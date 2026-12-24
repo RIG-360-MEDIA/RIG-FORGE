@@ -750,6 +750,7 @@ class Run {
       return null
     }
     this.free = calls.length
+    this.shelf.nextMessage()
     const outs: StepOut[] = []
     // What it chose together with a question was chosen without knowing the answer.
     const question = calls.findIndex((c) => isQuestion(this.byName.get(c.name)?.gateName))
@@ -854,7 +855,7 @@ class Run {
     const noted = (text: string): StepOut => ({ line: line(text), note: () => this.watch.note(call.name, call.args, text, false) })
     if (call.name === FINISH_TOOL.name) return { line: line('Not yet: read the results of your other calls first, then finish on its own.') }
     const tool = this.byName.get(call.name)
-    if (call.name === OPEN) return noted(this.openGroup(call))
+    if (call.name === OPEN) { const o = this.openGroup(call); return { line: line(o.text), note: () => (o.group ? this.watch.opened(o.group, turn) : this.watch.note(call.name, call.args, o.text, false)) } }
     if (call.name === MANY_TOOL) return this.forMany(call, turn)
     if (!tool) return (await this.doneBefore(call, turn)) ?? noted(this.noSuchTool(call.name) ?? `There is no tool called "${call.name.slice(0, 80)}". Tools: ${this.tools.map((t) => t.name).join(', ')}`)
     this.shelf.use(tool)
@@ -994,16 +995,17 @@ class Run {
   private recount = false
   private madeFile = false
 
-  private openGroup(call: Call): string {
+  private openGroup(call: Call): { text: string; group?: string } {
     const args = parseArgs(call.args)
     const id = isRecord(args) && typeof args.group === 'string' ? args.group.trim().replace(/[._].*$/, '') : ''
-    if (!this.opener) return 'You already see all your tools.'
+    if (!this.opener) return { text: 'You already see all your tools.' }
     const got = this.shelf.openGroup(id)
-    if (!got) return `There is no group "${id.slice(0, 40)}". Groups: ${[...this.shelf.groups.keys()].join(', ')}`
+    if (!got) return { text: `There is no group "${id.slice(0, 40)}". Groups: ${[...this.shelf.groups.keys()].join(', ')}` }
+    if (got.beside) return { text: `Not opened: there is no room for it beside ${got.beside.join(' and ')}. Use those first, then open it.`, group: id }
     const names = got.now.map((t) => toModelName(t.gateName)).join(', ')
-    if (got.was) return `Already open: ${names}. Call the one you need.`
+    if (got.was) return { text: `Already open: ${names}. Call the one you need.`, group: id }
     const hidden = this.shelf.hidden.map(toModelName)
-    return `Open from your next step on: ${names}.${hidden.length > 0 ? ` Too many to show all at once: ${hidden.join(', ')} can still be called by name.` : ''}${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}.` : ''}`
+    return { group: id, text: `Open from your next step on: ${names}.${hidden.length > 0 ? ` Too many to show all at once: ${hidden.join(', ')} can still be called by name.` : ''}${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}.` : ''}` }
   }
 
   private outcome(call: Call, tool: EngineTool, args: unknown, answer: GateAnswer, notes: readonly string[], shown = this.shown): StepOut {

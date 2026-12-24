@@ -12,7 +12,7 @@ import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { KeptPages } from './kept'
 import { CommandSender } from './link'
-import { ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
+import { AskChanged, ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
 import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
 import { CallStarter } from './calls'
@@ -90,6 +90,7 @@ import { mailLook } from './tools-google'
 import { pageRefusal } from './refusals'
 import { Watches } from './watches'
 import { Worker } from './worker'
+import { weekOfWatching } from './would-have'
 
 export interface WorkerParts {
   db: CoworkerDb
@@ -119,7 +120,7 @@ export interface WorkerParts {
   strictLook?: boolean
   /** The list of deletions, outside the database. The real worker does not start without it. */
   book?: Book
-  /** Which build this is. Shown to RIG. */
+  /** Which build this is (see coworkers/worker/version.ts). Shown to RIG, and kept with each job. */
   version?: string
   /** Is one of our own model machines there? Without it only its failed answers are noticed. */
   ping?: AlertsConfig['ping']
@@ -169,10 +170,10 @@ export function assemble(parts: WorkerParts): Crew {
   const comparer = (): CoworkerDef => { const d = defOf({ id: COMPARER, name: 'Compare', does: '', instructions: COMPARE_RULES, tools: COMPARE_TOOLS, asks: [] }, registry); return { ...d, tools: d.tools.filter((x) => x.risk === 'R') } }
   const queueFor = machineLines(p.modelPlaces)
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
-  const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
+  const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
     jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())) },
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()) },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })

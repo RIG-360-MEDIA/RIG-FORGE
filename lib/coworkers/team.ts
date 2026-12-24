@@ -23,7 +23,7 @@ import { opensFiles } from './people'
 import { chooseModel, forTalk } from './model-choice'
 import { wishedModel } from './model-moves'
 import { limitsIn, limitsOf, withMore } from './limits'
-import { copiedRun } from './quotes'
+import { asWritten, copiedRun } from './quotes'
 import { appendRecord } from './record'
 import { pointInWords, RIGHT_WHEN } from './right-when'
 import { STOPPED_BY_PERSON } from './stop'
@@ -311,7 +311,8 @@ async function ownWords(q: Query, parent: FullJob, text: string): Promise<void> 
   // The stored form writes line breaks as \\n: read them as breaks.
   const newest = pages.filter((p) => (room -= p.text.length) > 0).map((p) => p.text.replace(/\\[nrt"]/g, ' '))
   const copied = copiedRun(text, newest, said.map((s) => s.text))
-  if (copied) throw new NotDoneError(`copied-text: "${copied.slice(0, 120)}" stands in a page or file you read`)
+  const piece = copied && asWritten(text, copied)
+  if (copied) throw new NotDoneError(`copied-text: ${piece ? `"${piece.slice(0, 160)}"` : 'a part of it'} stands in a page or file you read`)
 }
 
 /** What the helper really opened, counted from the record. */
