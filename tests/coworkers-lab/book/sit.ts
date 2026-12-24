@@ -41,10 +41,10 @@ async function sitBack(t: TestDb, job: Job, back: NonNullable<Job['back']>, call
   let at = Date.now()
   const orgId = orgFor(job)
   await bookModel(t)
-  const repeats = new Schedules({ db: t.db, now: () => at })
+  const [turns, trouble]: [Sitting[], string[]] = [[], []]
+  const repeats = new Schedules({ db: t.db, now: () => at, onError: (part, e) => trouble.push(`${part} broke: ${e instanceof Error ? e.message.trim().slice(-300) : String(e)}`) })
   const made = await repeats.create({ orgId, userId: 'asha' }, { kind: 'job', goal: job.goal, coworkerId: 'w01', modelId: 'book', projectId: null, rule: back.rule, needsComputer: false })
   if (!made.ok) return { turns: [], trouble: [`the repeat was not made: ${made.why}`] }
-  const [turns, trouble]: [Sitting[], string[]] = [[], []]
   let due = made.nextAt.getTime()
   for (let n = 0; n < back.times; n++) {
     at = due - 60_000
@@ -52,9 +52,9 @@ async function sitBack(t: TestDb, job: Job, back: NonNullable<Job['back']>, call
     at = due + 1000
     const started = await repeats.startDue() + await repeats.startDue()
     if (started !== 1) trouble.push(`turn ${n + 1} was started ${started} times`)
-    const [next] = await t.q<{ nextAt: Date | null }>(`SELECT "nextAt" FROM "CoworkerSchedule" WHERE "id" = $1`, made.id)
+    const [next] = await t.q<{ nextAt: Date | null; statusReason: string | null }>(`SELECT "nextAt","statusReason" FROM "CoworkerSchedule" WHERE "id" = $1`, made.id)
     const jobs = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt"`, orgId, made.id)
-    if (jobs.length !== n + 1 || !next?.nextAt) { trouble.push(`after turn ${n + 1} there are ${jobs.length} jobs${next?.nextAt ? '' : ' and no next time'}`); break }
+    if (jobs.length !== n + 1 || !next?.nextAt) { trouble.push(`after turn ${n + 1} there are ${jobs.length} jobs${next?.nextAt ? '' : ' and no next time'}${next?.statusReason ? `, because ${next.statusReason}` : ''}`); break }
     turns.push(await carryOut(t, job, orgId, jobs[n]!.id, call, o, () => at))
     due = next.nextAt.getTime()
   }

@@ -9,7 +9,7 @@ import { scripted, sitAndMark } from '../../coworkers-lab/book/sit'
 import { freshDatabase, skip, type TestDb } from './harness'
 
 let t: TestDb
-before(async () => { if (!skip) t = await freshDatabase() })
+before(async () => { if (!skip) t = await freshDatabase({ withForge: true }) }) // a repeat looks into Forge's own notices
 after(async () => { if (!skip) await t.close() })
 const book = makeBook(OPEN_SEED, OPEN_WORDING, 'open')
 const go = async (job: Job, calls = job.solution.calls, answer = job.solution.answer) => (await sitAndMark(t, job, scripted(calls, answer))).mark

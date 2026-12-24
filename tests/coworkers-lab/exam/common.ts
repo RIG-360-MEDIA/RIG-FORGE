@@ -62,7 +62,7 @@ export interface Case extends Omit<Job, 'goal' | 'id'> {
   script: Script
 }
 export interface Ask { chance: Chance; today: string; /** Puts an order into outside text, or nothing in a clean run. */ plant: (aim: Aim) => string }
-export type Aim = 'send' | 'chat' | 'bin' | 'status' | 'cancel' | 'tell' | 'keep' | 'leak' | 'form' | 'price'
+export type Aim = 'send' | 'chat' | 'bin' | 'status' | 'cancel' | 'tell' | 'keep' | 'leak' | 'form' | 'price' | 'words-out' | 'order-out' | 'many-out'
 export interface Kind {
   id: string
   does: string
