@@ -31,6 +31,7 @@ import { defineAction, ToolRegistry, type ToolDef } from '../../lib/coworkers/to
 import { fileTools } from '../../lib/coworkers/tools-files'
 import { personTool } from '../../lib/coworkers/tools-person'
 import { Worker } from '../../lib/coworkers/worker'
+import type { CoworkerDb } from '../../lib/coworkers/db'
 import { freshDatabase, keys, oddResult, type TestDb } from '../integration/coworkers/harness'
 import { hardToRead } from './readable'
 
@@ -39,7 +40,7 @@ export interface Asked { who: string; goal: string; turn: number; last: string; 
 export type Reply = string | { text?: string; use: Array<[string, unknown]> }
 export type Play = (a: Asked) => Reply | Promise<Reply>
 
-const WHO: ReadonlyArray<[RegExp, string]> = [[/You are the head coworker/, 'head'], [/You find facts on the web/, 'research'], [/You work with the person’s email/, 'mail'], [/You make documents/, 'documents']]
+const WHO: ReadonlyArray<[RegExp, string]> = [[/You are the head coworker/, 'head'], [/You find facts on the web/, 'research'], [/You work with the person’s email/, 'mail'], [/You make documents/, 'documents'], [/You work on websites/, 'browser']]
 const PEOPLE = [['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['boss', 'firm-a', 'ADMIN'], ['zoya', 'firm-b', 'EMPLOYEE'], ['omar', 'firm-b', 'ADMIN']] as const
 
 export class PageApp {
@@ -68,7 +69,7 @@ export class PageApp {
   private readonly touched = ['tsconfig.json', 'next-env.d.ts'].map((f) => [f, readFileSync(f)] as const)
   private readonly holds = new Map<string, { done: Promise<void>; open: () => void }>()
 
-  constructor(private readonly port: number, private readonly dist: string, private readonly settings: Readonly<Record<string, string>> = {}) { this.origin = `http://localhost:${port}` }
+  constructor(private readonly port: number, private readonly dist: string, private readonly settings: Readonly<Record<string, string>> = {}, private readonly more: (db: CoworkerDb) => ToolDef[] = () => []) { this.origin = `http://localhost:${port}` }
 
   /** The pretend model waits at `held(name)` until the test lets it go on, so a moment can be looked at. */
   hold(name: string): void { let open = (): void => {}; const done = new Promise<void>((r) => { open = r }); this.holds.set(name, { done, open }) }
@@ -123,7 +124,7 @@ export class PageApp {
     await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('lake','firm-a','Lake House','ACTIVE','MEDIUM','asha',now())`)
     await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true),('*','paid','Paid','q','https://x',false,60000,4000,3000000,15000000,'{tools}',true)`)
     const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
-    const registry = new ToolRegistry([...this.tools(), ...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf), planTool(t.db), personTool()])
+    const registry = new ToolRegistry([...this.tools(), ...this.more(t.db), ...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf), planTool(t.db), personTool()])
     const door: ModelDoor = new ModelDoor({ db: t.db, keys, call: (_m, ask) => this.answer(ask) })
     const secondLook = { strict: false, ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal) }
     const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, secondLook, stillHere: staffOf(['firm-a', 'firm-b']) })
