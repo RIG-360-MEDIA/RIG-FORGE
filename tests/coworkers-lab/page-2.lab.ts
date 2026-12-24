@@ -128,6 +128,8 @@ test('a question answered in own words, help with something, a message taken bac
   assert.match(heard.at(-1)!, /The person says it is done\. They wrote: "It is the new site"/)
   await help.getByRole('button', { name: 'I can’t' }).or(help.getByRole('button', { name: "I can't" })).click()
   await page.getByText('Thinking').waitFor()
+  // The page says "Thinking" as soon as the answer is in; the worker takes the job up a moment later.
+  for (let i = 0; i < 150 && !/The person cannot do this now\./.test(heard.at(-1)!); i++) await page.waitForTimeout(200)
   assert.match(heard.at(-1)!, /The person cannot do this now\./)
 
   const box = page.getByLabel('Message Email and calendar')
