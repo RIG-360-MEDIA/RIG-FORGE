@@ -38,6 +38,8 @@ export interface WakeInput {
   until: string | null
   why: string
   byPerson: boolean
+  /** For `event`: also invitations from outside the firm. Only the person sets this, on the page. */
+  outsideToo?: boolean
 }
 export type WakeFault = 'no-such-job' | 'no-such-project' | 'no-such-answer' | 'only-an-admin-sees-proposals' | 'cannot-read-the-time' | 'too-soon' | 'too-late' | 'talk-is-gone-by-then' | 'ten-are-open' | 'twenty-today' | 'empty'
 
@@ -62,8 +64,8 @@ export async function wakeWhen(q: Query, who: Person, jobId: string, a: WakeInpu
   if (n!.open >= WAKE_LIMITS.open) return no('ten-are-open')
   if (n!.today >= AGAIN_LIMITS.perDay) return no('twenty-today')
   const id = randomUUID()
-  await q(`INSERT INTO "CoworkerAgain" ("id","organizationId","userId","jobId","why","at","createdAt","on","projectId","waitId","byPerson") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8,$9,$10,$11::boolean)`,
-    id, who.orgId, who.userId, jobId, why.slice(0, 2000), until.toISOString(), now.toISOString(), a.on, a.on === 'mail' || atGoogle(a.on) ? null : a.projectId, a.waitId, a.byPerson)
+  await q(`INSERT INTO "CoworkerAgain" ("id","organizationId","userId","jobId","why","at","createdAt","on","projectId","waitId","byPerson","outsideToo") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8,$9,$10,$11::boolean,$12::boolean)`,
+    id, who.orgId, who.userId, jobId, why.slice(0, 2000), until.toISOString(), now.toISOString(), a.on, a.on === 'mail' || atGoogle(a.on) ? null : a.projectId, a.waitId, a.byPerson, a.on === 'event' && a.byPerson && a.outsideToo === true)
   return { ok: true, id, until }
 }
 
