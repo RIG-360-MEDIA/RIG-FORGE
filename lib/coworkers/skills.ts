@@ -66,7 +66,7 @@ export class Skills {
 
   /** A person's own skill, or the firm's. Anyone may suggest one for the firm; an admin decides. */
   async write(who: Person, a: SkillInput & { scope: 'me' | 'firm' }): Promise<NoteResult | { ok: false; why: SkillFailure }> {
-    const says = phrases(a.says)
+    const says = phrases(a.says ?? (await this.saysOf(who, a)))
     if (!says) return { ok: false, why: 'too-many-phrases' }
     const note = { scope: a.scope, projectId: null, topic: a.name, useWhen: a.useWhen, text: a.steps }
     const r = await (a.scope === 'firm' && !(await this.own.isAdmin(who)) ? this.own.suggest(who, note) : this.own.write(who, note))
@@ -83,6 +83,14 @@ export class Skills {
     const r = await this.own.fromCoworker(who, { scope: 'me', projectId: null, topic: a.name, useWhen: a.useWhen, text: a.steps, source: null })
     if (r.ok) await this.dress(who, r.id, says, a.why ?? null)
     return r
+  }
+
+  /** Who changes only the steps keeps the words the skill is found by. */
+  private async saysOf(who: Person, a: { scope: 'me' | 'firm'; name: string }): Promise<string[]> {
+    const [s] = await this.cfg.db.tx((q) => q<{ says: string[] }>(
+      `SELECT s."says" FROM "CoworkerSkill" s JOIN "CoworkerNote" n ON n."id" = s."noteId" AND n."organizationId" = s."organizationId" AND n."status" = 'kept'
+       WHERE s."organizationId" = $1 AND s."scope" = $2 AND s."topic" = lower(btrim($3)) AND ($2 = 'firm' OR s."userId" = $4)`, who.orgId, a.scope, a.name, who.userId))
+    return s?.says ?? []
   }
 
   private async dress(who: Person, noteId: string, says: readonly string[], why: string | null): Promise<void> {

@@ -40,6 +40,21 @@ test('a send waits, does nothing before the yes, and happens once after it', { s
   assert.deepEqual((await s.records(job.orgId)).map((r) => r.event), ['asked', 'approved', 'started', 'done'])
 })
 
+test('a place nobody filled in: no card, nothing sent; the same with the place filled in is asked', { skip }, async () => {
+  const s = await setup(t)
+  const job = await s.job({ orgId: 'f-open' })
+  const bad = await s.gate.request({ ticket: s.ticket(job), requestKey: 'k1', ...mail('Dear [Client Name], the fee is fixed.') })
+  assert.equal(bad.status, 'failed')
+  assert.match(JSON.stringify(bad), /left-open: .*Client Name/)
+  const [row] = await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "organizationId" = 'f-open'`)
+  assert.notEqual(row?.status, 'waiting')
+  const soft = await s.gate.request({ ticket: s.ticket(job), requestKey: 'k2', ...mail('The venue is to be confirmed.') })
+  assert.equal(soft.status, 'waiting')
+  const [card] = await t.q<{ notes: unknown }>(`SELECT "notes" FROM "CoworkerAction" WHERE "organizationId" = 'f-open' AND "requestKey" = 'k2'`)
+  assert.match(JSON.stringify(card!.notes), /may still be open/)
+  assert.equal(s.world.effects.length, 0)
+})
+
 test('50 approvals and 50 runs at once give one yes and one send', { skip }, async () => {
   const s = await setup(t)
   s.world.mode = 'slow'

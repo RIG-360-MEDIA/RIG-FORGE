@@ -19,7 +19,9 @@ const MAX_NAME = 60
 /** Long work that was not heard of for this long is taken as lost. */
 export const LOST_MS = 10 * 60_000
 /** What an older helper cannot do. Anything else works with every one. */
-const NEEDS: Readonly<Record<string, number>> = { 'pc.replace': 2, 'pc.kept': 2, 'pc.now': 2, 'pc.back': 2, 'apps.picture': 2, 'apps.near': 2, 'apps.pressat': 2 }
+const NEEDS: Readonly<Record<string, number>> = { 'pc.replace': 2, 'pc.kept': 2, 'pc.now': 2, 'pc.back': 2, 'apps.picture': 2, 'apps.near': 2, 'apps.pressat': 2, 'pc.inside': 3 }
+/** A helper before this one should be updated. */
+export const NEWEST_HELPER = 3
 const SHUT: Readonly<Record<Exclude<ScreenState, 'open'>, string>> = { locked: 'pc-is-locked', permission: 'windows-asks-something', paused: 'paused-by-person' }
 /** Tools that work on a computer. Their open cards belong to the one the person saw. */
 const ON_A_COMPUTER = ['pc', 'apps', 'undo', 'forms', 'page']
@@ -80,7 +82,7 @@ export async function choices(q: Query, who: Owner & { jobId: string }, now: num
   const out: Choice[] = []
   for (const kind of ['windows', 'chrome'] as const) {
     const kept = root ? await pinned(q, who.orgId, root, kind) : null
-    out.push(...(await mine(q, who, kind)).map((c) => ({ name: c.name, kind, on: isOnline(c, now), here: c.id === kept, state: c.state, old: kind === 'windows' && c.version < 2, programs: c.about?.programs ?? [], folders: c.about?.folders ?? [] })))
+    out.push(...(await mine(q, who, kind)).map((c) => ({ name: c.name, kind, on: isOnline(c, now), here: c.id === kept, state: c.state, old: kind === 'windows' && c.version < NEWEST_HELPER, programs: c.about?.programs ?? [], folders: c.about?.folders ?? [] })))
   }
   return out
 }
@@ -126,6 +128,16 @@ export async function howFar(q: Query, who: Owner, jobId: string): Promise<Array
   return rows.map((r) => ({ actionId: r.actionId, done: Number(r.result?.done) || 0, of: Number(r.result?.of) || 0 }))
 }
 /** Both for the page, or null when the job is not theirs. */
+/** For a card: on which of several computers it happens. Null when there is only one, or it is no work on a computer. */
+export async function computerOnCard(q: Query, orgId: string, a: { tool: string; rootId: string; jobUserId: string }): Promise<string | null> {
+  if (!ON_A_COMPUTER.includes(a.tool)) return null
+  const [c] = await q<{ name: string; many: boolean }>(
+    `SELECT c."name", (SELECT count(*) FROM "CoworkerComputer" o WHERE o."organizationId" = $1 AND o."userId" = $3 AND o."kind" = c."kind" AND o."removedAt" IS NULL) > 1 AS "many"
+     FROM "CoworkerJobComputer" p JOIN "CoworkerComputer" c ON c."organizationId" = $1 AND c."id" = p."computerId" AND c."userId" = $3 WHERE p."organizationId" = $1 AND p."jobId" = $2 AND p."kind" = $4`,
+    orgId, a.rootId, a.jobUserId, ['forms', 'page'].includes(a.tool) ? 'chrome' : 'windows')
+  return c?.many ? c.name : null
+}
+
 export async function jobComputers(q: Query, who: Owner, jobId: string, now: number): Promise<{ computers: Choice[]; work: Array<{ actionId: string; done: number; of: number }> } | null> {
   const [job] = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, jobId, who.userId)
   return job ? { computers: await choices(q, { ...who, jobId }, now), work: await howFar(q, who, jobId) } : null

@@ -7,28 +7,19 @@ import type { CoworkerDb, Query } from './db'
 import { split, type Part } from './memory-typed'
 import { makeOffer, type Taker } from './offers'
 import type { Person } from './passkeys'
+import { ENGLISH, HINDI, HINGLISH, isDeadline, MAYBE, NOT, OTHERS, sentencesOf } from './promise-words'
 import { cutText } from './record'
 import { makeReminder } from './reminders'
 import { plainText, readDays, readTime } from './say-when'
 import { mayWorkOn } from './start'
 import { NotDoneError } from './tools'
 
-const DEEDS = 'send|share|give|hand|submit|prepare|finish|complete|write|draw|make|upload|forward|mail|e-?mail|whatsapp|call|phone|ring|ask|tell|talk to|speak to|meet|visit|go to|check|review|read|sign|approve|pay|buy|order|book|arrange|bring|get|collect|deliver|confirm|update|revise|correct|fix|measure|print|file|reply|answer|look at|follow up'
-const ENGLISH = new RegExp(`\\b(?:i'?ll|i will|i shall|i am going to|i'?m going to|i have to|i need to|i must)\\s+(?:also\\s+|then\\s+|definitely\\s+|try to\\s+)?((?:${DEEDS})\\b.*)$`, 'u')
-/** "main kal drawing bhej dunga", "bhejunga"; the ending says that it is the speaker, and later. */
-const HINGLISH = /(?:^|\s)[a-z]*(?:bhej|likh|bana|kar|de|le|mil|la|bata|dekh|jaa?|dikha|pahuncha|bula|puch|pooch)[a-z]*(?:\s?d(?:u|oo)|\s?l(?:u|oo)|u|oo|aau|aaoo)n?g[ai](?=\s|$)/u
-const HINDI = /(?:ूंगा|ूंगी|ऊंगा|ऊंगी)(?![\p{L}\p{M}])/u
-const NOT = /\b(?:won't|will not|not|never|nahi+n?|mat)\b|नहीं|नही(?![\p{L}\p{M}])/u
-/** "If they agree, I'll send it" is no promise yet, and what another person said is not theirs. */
-const MAYBE = /\b(?:if|unless|maybe|perhaps|might|agar|shayad)\b|अगर|शायद/u
-const OTHERS = /\b(?:he|she|they|\p{L}+) (?:said|says|told|wrote|writes)\b|["“”]|\bbola\b|\bboli\b|बोला|बोली|कहा/u
-
-export interface OwnWord { quote: string; /** What is to be done, without the day. */ what: string; on: string; time: string | null }
+export interface OwnWord { quote: string; /** What is to be done, without the day. */ what: string; on: string; time: string | null; /** It must be finished by that time. */ due: boolean }
 const MOST_LOOKED = 4000
 
 export function ownWords(text: string, said: Date): OwnWord[] {
   const out: OwnWord[] = []
-  for (const s of text.slice(0, MOST_LOOKED).normalize('NFC').split(/(?<=[.!?।])\s+|\n+|\s*[;]\s*/u).map((x) => x.trim()).filter((x) => x.length > 5 && x.length <= 300)) {
+  for (const s of sentencesOf(text.slice(0, MOST_LOOKED)).filter((x) => x.length > 5 && x.length <= 300)) {
     const plain = plainText(s).replace(/[.!।]+$/u, '')
     if (plain.endsWith('?') || NOT.test(plain) || MAYBE.test(plain) || OTHERS.test(plain)) continue
     const english = ENGLISH.exec(plain)
@@ -37,7 +28,7 @@ export function ownWords(text: string, said: Date): OwnWord[] {
     // Two days, or one that can be two: nobody guesses here.
     if (days.length !== 1 || days[0]!.days.length !== 1) continue
     const time = readTime(s)
-    out.push({ quote: s, what: english ? doing(english[1]!, days[0]!.words, time?.words ?? null) : s, on: days[0]!.days[0]!, time: time?.times.length === 1 ? time.times[0]! : null })
+    out.push({ quote: s, what: english ? doing(english[1]!, days[0]!.words, time?.words ?? null) : s, on: days[0]!.days[0]!, time: time?.times.length === 1 ? time.times[0]! : null, due: time?.times.length === 1 && isDeadline(s) })
   }
   return out
 }
@@ -71,7 +62,7 @@ async function card(q: Query, who: Person, r: { jobId: string; label: number }, 
   const had = await q<{ same: boolean }>(`SELECT "source" = $4 AS "same" FROM "CoworkerOffer" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = 'own-word' AND "jobId" = $3`, who.orgId, who.userId, r.jobId, source)
   if (had.length >= A_JOB || had.some((h) => h.same)) return false
   if ((await q(`SELECT 1 AS x FROM "CoworkerReminder" r JOIN "CoworkerReminderDate" d ON d."reminderId" = r."id" WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."jobId" = $3 AND d."on" = $4 LIMIT 1`, who.orgId, who.userId, r.jobId, w.on)).length > 0) return false
-  const made = await makeOffer(q, who, { kind: 'own-word', source, jobId: r.jobId, title: cutText(w.what, 100), why: `You wrote: "${cutText(w.quote, 250)}"`, body: { what: w.what, on: w.on, time: w.time }, label: r.label }, now)
+  const made = await makeOffer(q, who, { kind: 'own-word', source, jobId: r.jobId, title: cutText(w.what, 100), why: `You wrote: "${cutText(w.quote, 250)}"`, body: { what: w.what, on: w.on, time: w.time, due: w.due }, label: r.label }, now)
   return made.ok
 }
 
@@ -85,7 +76,7 @@ export const takeOwnWord = (make: TaskMaker | null): Taker => async (q, who, o, 
   if (o.how !== 'task') {
     // Said this afternoon for today: the morning is over.
     const at = typeof time === 'string' ? time : new Date(`${on}T09:00:00+05:30`) > now ? '09:00' : new Date(`${on}T18:00:00+05:30`) > now ? '18:00' : '23:30'
-    const r = await makeReminder(q, who, { title: cutText(what, 120), dates: [{ on, time: at, what: cutText(what, 160), quote: o.why }], jobId: o.jobId, label: o.label }, now)
+    const r = await makeReminder(q, who, { title: cutText(what, 120), dates: [{ on, time: at, what: cutText(what, 160), quote: o.why, due: typeof time === 'string' && o.body.due === true }], jobId: o.jobId, label: o.label }, now)
     return r.ok ? r : { ok: false, why: r.why }
   }
   const [j] = o.jobId ? await q<{ projectId: string | null }>(`SELECT "projectId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, o.jobId, who.userId) : []

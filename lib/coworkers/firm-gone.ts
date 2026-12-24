@@ -23,8 +23,13 @@ export class FirmDeleter {
 
   /** Goes as far as it can. False when there is nothing to do, or it has to wait. */
   async runOne(): Promise<boolean> {
-    const [l] = await this.cfg.db.tx((q) => q<Going>(`SELECT * FROM "CoworkerLeaving" WHERE "kind" = 'firm' AND "status" = 'deleting' ORDER BY "confirmedAt","id" LIMIT 1`))
-    if (!l || !(await this.signedOut(l))) return false
+    // One that has to wait, or cannot be finished, holds up no other firm.
+    for (const l of await this.cfg.db.tx((q) => q<Going>(`SELECT * FROM "CoworkerLeaving" WHERE "kind" = 'firm' AND "status" = 'deleting' ORDER BY ("stuck" IS NOT NULL),"confirmedAt","id" LIMIT 20`))) if (await this.one(l)) return true
+    return false
+  }
+
+  private async one(l: Going): Promise<boolean> {
+    if (!(await this.signedOut(l))) return false
     const org = l.organizationId
     // Twice: something may still have been written while the first round went over the tables.
     for (let round = 0; round < 2; round++) {

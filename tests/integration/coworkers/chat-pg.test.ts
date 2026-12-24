@@ -89,19 +89,21 @@ test('written at the very moment it finishes: never lost, and the earlier answer
   assert.deepEqual([(await w.view()).status, (await w.talk()).sort()], ['done', ['coworker: did that too', 'coworker: finished', 'person: wait, also this']])
 })
 
-test('waiting for a yes: the card stays exactly as it was; the message is read after the answer', { skip }, async () => {
-  const w = await world((h) => (h.turn === 1 ? [['mail.send', MAIL]] : `${/^Done/.test(h.last) || h.said.length > 1 ? `ok ${h.said[1]}` : '?'}`))
+test('waiting for a yes: the message is read at once, and the card stays exactly as it was', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['mail.send', MAIL]] : `ok ${h.said.slice(1).filter((x) => !x.startsWith('Before this goes')).join(' + ')}`))
   await w.drain()
   const [card] = (await w.view()).waiting
   assert.deepEqual(await w.tell('copy Ravi next time'), { ok: true, reopened: false })
   await w.drain()
   const now = await w.view()
   assert.deepEqual([now.status, now.waiting[0]!.hash, w.s.world.effects.filter((e) => e.tool === 'mail.send').length], ['waiting', card!.hash, 0])
+  assert.equal((await w.talk()).at(-1), 'coworker: ok copy Ravi next time\n\nOne thing still waits for your yes. It is not done yet.')
   assert.equal((await w.s.yes(w.who.orgId, 'asha', [card!.id])).ok, true)
   await w.gate.executeApproved(w.who.orgId, card!.id)
   await w.runner.wakeAfterAnswer(w.who.orgId, card!.id)
   await w.drain()
-  assert.deepEqual([w.s.world.effects.filter((e) => e.tool === 'mail.send').length, (await w.view()).answer], [1, 'ok copy Ravi next time'])
+  assert.equal(w.s.world.effects.filter((e) => e.tool === 'mail.send').length, 1)
+  assert.match((await w.view()).answer!, /^ok copy Ravi next time \+ The person said yes to .* and it is done/)
 })
 
 test('killed at every step while messages arrive: each is read once, at one step, and one mail goes out', { skip }, async () => {

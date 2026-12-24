@@ -1,17 +1,15 @@
 import { z } from 'zod'
 
-import { forgetLessons, LESSON_FILES, lessonJobs, lessonsJob } from '@/lib/coworkers/memory-lessons'
+import { forgetLessons, LESSON_FILES, lessonsJob, lessonsOf } from '@/lib/coworkers/memory-lessons'
 import { Notes } from '@/lib/coworkers/notes'
 import { refused, route } from '@/lib/coworkers/web'
 
-export const dynamic = 'force-dynamic'
-
-export const GET = route(async (c) => ({ jobs: await lessonJobs(c.db, c.who), most: LESSON_FILES }))
-
-const learn = z.object({ what: z.literal('learn'), files: z.array(z.string().max(60)).min(1).max(LESSON_FILES), forTheFirm: z.boolean() }).strict()
-const forget = z.object({ what: z.literal('forget'), jobId: z.string().max(60) }).strict()
-export const POST = route(async (c, body) => {
-  if (body.what === 'forget') return forgetLessons(c.db, new Notes({ db: c.db }), c.who, body.jobId)
-  const r = await c.desk.start(c.who, lessonsJob(body.forTheFirm, body.files))
-  return r.ok ? { id: r.id } : refused(r.why)
-}, z.discriminatedUnion('what', [learn, forget]))
+/** Learning from older letters: an ordinary job with fixed words. Each lesson waits for a yes, and all of it can be forgotten at once. */
+export const POST = route(async (c, b) => {
+  if (b.do === 'start') { const r = await c.desk.start(c.who, lessonsJob(b.forTheFirm, b.files)); return r.ok ? { id: r.id } : refused(r.why) }
+  if (b.do === 'list') return { lessons: await lessonsOf(c.db, c.who, b.jobId) }
+  return forgetLessons(c.db, new Notes({ db: c.db }), c.who, b.jobId)
+}, z.discriminatedUnion('do', [
+  z.strictObject({ do: z.literal('start'), forTheFirm: z.boolean(), files: z.array(z.string().max(60)).min(1).max(LESSON_FILES) }),
+  z.strictObject({ do: z.enum(['list', 'forget']), jobId: z.string().max(60) }),
+]))

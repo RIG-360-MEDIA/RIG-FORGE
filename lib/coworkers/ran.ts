@@ -11,16 +11,18 @@ export interface Ran { gateName: string; risk: Risk; state: string; about?: stri
 export const groupOf = (r: Ran): string => r.gateName.split('.')[0] ?? ''
 /** The coworker's own order of work: a plan or a note to itself changes nothing outside. */
 export const isOwnWork = (r: Ran): boolean => /^(?:plan|memory|person|results|job|team)\./.test(r.gateName)
-export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r)
+/** Typed into a page, and not sent: nothing changed on the site. */
+const onlyTyped = (r: Ran): boolean => r.risk === 'D' && /^(?:site|recipe)\./.test(r.gateName)
+export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r) && !onlyTyped(r)
 /** Behind these can be anything: a web form, a program on the PC, a tool the firm added. */
-const ANYTHING: readonly string[] = ['added', 'apps', 'forms', 'page', 'browser']
+const ANYTHING: readonly string[] = ['added', 'apps', 'forms', 'page', 'site', 'recipe', 'browser']
 /** What each group of Forge's own tools has to do with. A group that is not here may be new, and then it is believed. */
 const ABOUT: Readonly<Record<string, RegExp>> = {
   mail: /mail|draft/i, mailbox: /mail|draft|letter|repl|label/i, mailwatch: /mail|answer|repl|\bwait/i, calendar: /calendar|event|meeting|invit|remind|call|visit|appointment/i, schedules: /schedul|remind|repeat/i, tasks: /task|status|due date|deadline|remind|name|record|\bas (?:done|complete|closed)/i, projects: /project|status|deadline|due date|name|record/i,
   tickets: /ticket|status|record|\bas (?:done|complete|closed)/i, proposals: /proposal|status|file|pdf|document|letter|record|\bas sent/i, chats: /messag|chat/i, social: /post|repl|comment|draft/i, contacts: /contact|name|record/i, drive: /file|folder|document|drawing|name|drive/i,
   files: /file|folder|document|name|report/i, pc: /file|folder|document|drawing|photo|name|report/i, docs: /file|document|sheet|workbook|excel|word|pdf|presentation|slide|deck|letter|report/i, pdf: /file|document|pdf|letter|report|presentation/i,
   standing: /remind|note|schedul/i, board: /\bboard|\bcards?\b/i, library: /\blearn/i,
-  tables: /table|list|sheet|workbook|excel|file/i, undo: /file|folder|document|name|version|back/i, computers: /computer|pc\b/i,
+  remarks: /comment|remark|tracked change|file|document|word|letter|report/i, tables: /table|list|sheet|workbook|excel|file/i, undo: /file|folder|document|name|version|back/i, computers: /computer|pc\b/i,
   watch: /\bwatch|remind|repeat|\blook|\btell|notif|\bpages?\b/i, skills: /skill/i, knowledge: /knowledge|note|record/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
 }
 /** Nobody can say from outside what such a step did, so it may be what is spoken of. */
@@ -46,12 +48,14 @@ const BOOK = /book|reserve|schedul|postpone|prepone|tay\b|बुक|आरक्
 /** A draft in the mailbox is a letter that was written, but no file. */
 const DRAFTED = (r: Ran, words: string): boolean => r.gateName === 'mailbox.draft' && /letter|mail|draft|repl|notice/i.test(words) && !/excel|spreadsheet|\bword\b|\bpdf|slide|presentation/i.test(words)
 
+const endsReminder = (r: Ran, words: string): boolean => r.gateName === 'standing.change' && /remind/i.test(words)
+
 /** Can this step be what is claimed? `verb`: what is said to be done. `words`: the whole sentence, its things in English. */
 export function canShow(r: Ran, about: About, verb: string, words: string): boolean {
   if (about === 'sent') return (r.risk === 'S' && (!PAID.test(verb) || mayBeAny(r))) || (TO_DRIVE.test(verb) && changes(r) && groupOf(r) === 'drive')
-  if (about === 'deleted') return takesAway(r)
+  if (about === 'deleted') return takesAway(r) || endsReminder(r, words)
   if (about === 'file') return makesFile(r) || DRAFTED(r, words) || (/attach/i.test(verb) && r.risk === 'S')
-  if (CANCEL.test(verb)) return takesAway(r) || (r.gateName === 'mailwatch.stop' && fits(r, words))
+  if (CANCEL.test(verb)) return takesAway(r) || endsReminder(r, words) || (r.gateName === 'mailwatch.stop' && fits(r, words))
   // A reminder is set for a day too, but it books no meeting.
   if (BOOK.test(verb)) return books(r) && (groupOf(r) !== 'standing' || fits(r, words))
   return changes(r) && (fits(r, words) || !namesAThing(words))

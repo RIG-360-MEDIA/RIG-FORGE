@@ -232,7 +232,7 @@ export class MailNotes {
 }
 
 const WHY: Record<string, string> = { empty: 'Forge found no words of yours in it.', 'too-old': 'This job can no longer go on.', 'too-many-jobs': 'You have too many open jobs.', 'too-many-messages': 'This job has too many messages.', 'no-such-job': 'This job is gone.' }
-const NOT_TAKEN: Record<string, string> = { empty: 'empty', 'too-big': 'too big', 'unknown-type': 'a kind Forge does not open', 'old-or-locked': 'old or locked', 'has-macros': 'has macros', 'too-many-files': 'too many files' }
+const NOT_TAKEN: Record<string, string> = { empty: 'empty', 'too-big': 'too big', 'unknown-type': 'a kind Forge does not open', locked: 'locked with a password', 'other-packing': 'packed as RAR or 7-Zip', 'too-many-files': 'too many files' }
 /** The questions as the card shows them. */
 function questionLines(args: unknown, summary: string): string[] {
   const all = (args as { questions?: Array<{ question?: unknown; choices?: unknown }> } | null)?.questions

@@ -4,12 +4,14 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
+
+import JSZip from 'jszip'
 
 import { buildGuard, compile } from '../../../coworkers/windows/build.mjs'
 
@@ -118,7 +120,7 @@ after(async () => {
 })
 
 test('it says what it can do, and never a full path', { skip }, () => {
-  assert.deepEqual(hellos.at(-1), { version: 2, programs: ['draw'], folders: ['approved'] })
+  assert.deepEqual(hellos.at(-1), { version: 3, programs: ['draw'], folders: ['approved'] })
 })
 
 test('written over: the old one is kept, comes back after a restart with its date, and never over newer work', { skip }, async () => {
@@ -151,6 +153,57 @@ test('written over: the old one is kept, comes back after a restart with its dat
   chmodSync(f, 0o666)
   assert.equal(read(f), 'the person writes')
   assert.deepEqual(readdirSync(P()), ['Bill.txt'], 'nothing half written is left')
+})
+
+interface Found { files: Array<{ path: string; parts: Array<{ place: string; text: string }> }>; more: boolean; notRead: Record<string, number> }
+const inside = (words: string, folder: string | null = null): Promise<Found> => ok<Found>('pc.inside', { words, folder })
+const zipped = (files: Record<string, string>): Promise<Buffer> => { const z = new JSZip(); for (const [n, x] of Object.entries(files)) z.file(n, x); return z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) }
+const rels = (n: string, kind: string): string => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="t" Target="${kind}/${n}.xml"/></Relationships>`
+const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+const docx = (body: string, more: Record<string, string> = {}): Promise<Buffer> => zipped({ 'word/document.xml': `<w:document xmlns:w="w"><w:body>${body}</w:body></w:document>`, ...more })
+const para = (...runs: string[]): string => `<w:p>${runs.map((x) => `<w:r><w:t xml:space="preserve">${x}</w:t></w:r>`).join('')}</w:p>`
+
+test('words inside files: Word, Excel, PowerPoint and text, also in Hindi, with the place and a short part', { skip }, async () => {
+  mkdirSync(P('in', 'deep'), { recursive: true })
+  writeFileSync(P('in', 'letter.docx'), await docx(para('Dear client') + para('The mar', 'gin is ५० metres, ', 'says the bank'), { 'word/footer1.xml': `<w:ftr xmlns:w="w">${para('Lake House office')}</w:ftr>` }))
+  writeFileSync(P('in', 'deep', 'offer.xlsx'), await zipped({
+    'xl/workbook.xml': `<workbook ${R}><sheets><sheet name="सामान" sheetId="1" r:id="rId7"/></sheets></workbook>`, 'xl/_rels/workbook.xml.rels': rels('sheet9', 'worksheets'),
+    'xl/sharedStrings.xml': '<sst><si><t>Cement</t></si><si><r><t>Steel </t></r><r><t>bars</t></r></si></sst>', 'xl/worksheets/sheet9.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>50000</v></c></row><row r="4"><c r="A4" t="s"><v>1</v></c><c r="B4" t="inlineStr"><is><t>सीमेंट नहीं</t></is></c></row></sheetData></worksheet>',
+  }))
+  writeFileSync(P('in', 'talk.pptx'), await zipped({ 'ppt/presentation.xml': `<p:presentation xmlns:p="p" ${R}><p:sldIdLst><p:sldId id="256" r:id="rId7"/></p:sldIdLst></p:presentation>`, 'ppt/_rels/presentation.xml.rels': rels('slide3', 'slides'), 'ppt/slides/slide3.xml': '<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>The bank said yes</a:t></a:r></a:p></p:sld>' }))
+  writeFileSync(P('in', 'list.csv'), `name,sum\n${'x'.repeat(500)} Bank, 7 ${'y'.repeat(500)}\n`)
+  writeFileSync(P('in', 'old.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x62, 0x61, 0x6e, 0x6b]))
+  const by = (f: Found) => Object.fromEntries(f.files.map((x) => [path.basename(x.path), x.parts]))
+  const bank = by(await inside('BANK'))
+  assert.deepEqual(Object.keys(bank).sort(), ['letter.docx', 'list.csv', 'old.txt', 'talk.pptx'])
+  assert.deepEqual([bank['letter.docx'], bank['talk.pptx']], [[{ place: 'paragraph 2', text: 'The margin is ५० metres, says the bank' }], [{ place: 'slide 1', text: 'The bank said yes' }]])
+  assert.equal(bank['list.csv']![0]!.place, 'line 2')
+  assert.ok(bank['list.csv']![0]!.text.length <= 160 && bank['list.csv']![0]!.text.includes('Bank'))
+  assert.deepEqual(by(await inside('50 margin')), { 'letter.docx': [{ place: 'paragraph 2', text: 'The margin is ५० metres, says the bank' }] }, 'Hindi figures are figures, and a word cut in two is one word')
+  assert.deepEqual(by(await inside('सीमेंट steel cement')), { 'offer.xlsx': [{ place: 'सामान, row 1', text: 'Cement | 50000' }, { place: 'सामान, row 4', text: 'Steel bars | सीमेंट नहीं' }] })
+  assert.deepEqual([Object.keys(by(await inside('"steel bars"'))), Object.keys(by(await inside('"bars steel"')))], [['offer.xlsx'], []])
+  assert.deepEqual(by(await inside('lake')), { 'letter.docx': [{ place: 'bottom of the page', text: 'Lake House office' }] })
+  assert.deepEqual(Object.keys(by(await inside('bank', P('in', 'deep')))), [])
+  assert.equal(await no('pc.inside', { words: '  ', folder: null }), 'bad-request')
+  assert.equal(await no('pc.inside', { words: 'bank', folder: dir }), 'folder-not-approved')
+})
+
+test('words inside files: what is not looked into is counted, a bomb is left alone, and nothing on the PC changes', { skip }, async () => {
+  const d = P('odd'); mkdirSync(d)
+  writeFileSync(path.join(d, 'plan.pdf'), '%PDF bank'); writeFileSync(path.join(d, 'old.doc'), 'bank'); writeFileSync(path.join(d, 'locked.docx'), Buffer.from('d0cf11e0a1b11ae1', 'hex')); writeFileSync(path.join(d, 'photo.png'), 'bank')
+  writeFileSync(path.join(d, 'big.txt'), Buffer.alloc(21 * 1024 * 1024, 'bank '))
+  writeFileSync(path.join(d, 'bomb.docx'), await docx(para('x'.repeat(40_000_000)) + para('bank')))
+  writeFileSync(path.join(d, 'points.docx'), await zipped({ 'word/document.xml': `<!DOCTYPE x [<!ENTITY e SYSTEM "file:///${d.replace(/\\/g, '/')}/old.doc">]><w:document xmlns:w="w">${para('&e;')}</w:document>` }))
+  const outside = path.join(dir, 'outside'); mkdirSync(outside); writeFileSync(path.join(outside, 'x.txt'), 'bank'); symlinkSync(outside, path.join(d, 'link'), 'junction')
+  const was = readdirSync(d).map((n) => [n, statSync(path.join(d, n)).mtimeMs, statSync(path.join(d, n)).size])
+  const r = await inside('bank', d)
+  assert.deepEqual([r.files, r.more, r.notRead], [[], false, { pdf: 1, older: 1, away: 0, big: 1, broken: 3 }])
+  assert.deepEqual(readdirSync(d).map((n) => [n, statSync(path.join(d, n)).mtimeMs, statSync(path.join(d, n)).size]), was)
+  assert.ok((await inside('bank')).files.every((f) => f.path.startsWith(P())))
+  for (let i = 0; i < 60; i++) writeFileSync(path.join(d, `n${i}.txt`), 'bank')
+  const many = await inside('bank', d)
+  assert.deepEqual([many.files.length, many.more], [50, true])
+  rmSync(d, { recursive: true }); rmSync(P('in'), { recursive: true }); rmSync(outside, { recursive: true })
 })
 
 test('old versions end: after 30 days, and when there are too many; a file too big to keep is not written over', { skip }, async () => {

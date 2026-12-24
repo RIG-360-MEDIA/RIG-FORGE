@@ -18,10 +18,12 @@ export interface Shelf {
 export const SHOWN_AT_START = 15
 /** Room for one more group on top. */
 const MORE = 6
+/** And for what was asked for together in one message: closing one of these before it was used would send the coworker in a circle. */
+const TOGETHER = 6
 export const OPEN_TOOL = 'tools.open'
 
 /** Shown only once there is a reason for them. */
-export const LATER = ['plan.tick', 'team.again', 'team.tell', 'team.stop', 'results.read', 'results.find'] as const
+export const LATER = ['person.withdraw', 'plan.tick', 'team.again', 'team.tell', 'team.stop', 'results.read', 'results.find'] as const
 /** Always in sight: how it works with the person and the plan. */
 const ALWAYS = ['plan.set', 'person.ask', 'person.help', 'team.question', 'standing.notes', 'standing.wording', 'library.next', 'library.write']
 
@@ -39,6 +41,8 @@ export class ToolShelf<T extends ShelfTool> {
   private open: string[] = []
   private readonly usedAt = new Map<string, number>()
   private uses = 0
+  /** Opened in the message at hand, and not used yet. */
+  private fresh: Set<string> | null = null
   private readonly most: number
 
   /** `room`: how much all that is shown may take of what the model can read. A firm's own tools may each bring a long form. */
@@ -102,20 +106,31 @@ export class ToolShelf<T extends ShelfTool> {
 
   private tooBig = (): boolean => this.room !== undefined && this.sizeOf(this.wanted) > this.room.most
 
-  /** Null when there is no such group. */
-  openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[] } | null {
+  /** The coworker's next message begins. */
+  nextMessage(): void { this.fresh = new Set() }
+
+  /** Null when there is no such group. `beside`: it was not opened, because these were opened in the same message and fill the room. */
+  openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[]; beside?: string[] } | null {
     const now = this.groups.get(id)
     if (!now) return null
     const was = this.open.includes(id)
+    const before = this.open
     if (!was) this.open = [...this.open, id]
     this.usedAt.set(id, ++this.uses)
     const closed: string[] = []
     // Two more places: the call that ends the job and the one that opens groups.
     while ((this.wanted.length + 2 > this.most || this.tooBig()) && this.open.length > 1) {
-      const oldest = this.open.reduce((a, b) => (this.usedAt.get(a)! < this.usedAt.get(b)! ? a : b))
+      const old = this.open.filter((g) => !this.fresh?.has(g) && (g !== id || !this.fresh))
+      if (old.length === 0) {
+        if (this.wanted.length + 2 <= this.most + TOGETHER && !this.tooBig()) break
+        this.open = before
+        return { now: [], was: false, how: null, closed: [], beside: [...this.fresh!] }
+      }
+      const oldest = old.reduce((a, b) => (this.usedAt.get(a)! < this.usedAt.get(b)! ? a : b))
       this.open = this.open.filter((g) => g !== oldest)
       closed.push(oldest)
     }
+    this.fresh?.add(id)
     return { now: [...now], was, how: this.shelf?.about[id]?.how ?? null, closed }
   }
 

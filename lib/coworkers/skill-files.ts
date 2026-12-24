@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { mayHoldMacros } from './file-kinds'
 import { cleanName, keep, shortName, typeOf, type FileProblem, type JobPlace } from './files'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
@@ -20,11 +21,14 @@ const SEEN = `FROM "CoworkerSkillFile" f JOIN "CoworkerSkill" s ON s."id" = f."s
 
 const own = async (q: Query, who: Person, skillId: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "CoworkerSkill" s WHERE ${MAY_CHANGE} FOR UPDATE`, who.orgId, who.userId, skillId)).length === 1
 
-export type SkillFileFault = FileProblem | 'not-found'
+export type SkillFileFault = FileProblem | 'not-found' | 'has-macros'
 /** The same name takes the place of the old file. */
 export async function putSkillFile(db: CoworkerDb, who: Person, skillId: string, name: string, bytes: Buffer, now = new Date()): Promise<{ ok: true; file: SkillFile } | { ok: false; why: SkillFileFault }> {
   const t = typeOf(name, bytes)
   if ('why' in t) return { ok: false, why: t.why }
+  // A form or letterhead that everybody uses holds no small programs, and it is one file, not a pack of them.
+  if (mayHoldMacros(t.type)) return { ok: false, why: 'has-macros' }
+  if (t.type === 'zip') return { ok: false, why: 'unknown-type' }
   const file: SkillFile = { id: randomUUID(), name: cleanName(name, t.type), type: t.type, size: bytes.length, at: now }
   return db.tx(async (q) => {
     if (!(await own(q, who, skillId))) return { ok: false as const, why: 'not-found' as const }

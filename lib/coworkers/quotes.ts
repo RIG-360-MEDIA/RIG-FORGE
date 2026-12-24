@@ -42,4 +42,14 @@ export function copiedRun(text: string, pages: Iterable<string>, allowed: readon
   }
   return null
 }
+/** The same run as it was written, with its capitals and signs: a coworker copies what it is told, also names in small letters. */
+export function asWritten(text: string, run: string): string | null {
+  const [words, many] = [[...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)], run.split(' ').length]
+  for (let i = 0; i + many <= words.length; i++) {
+    const last = words[i + many - 1]!
+    const piece = text.slice(words[i]!.index, last.index! + last[0].length)
+    if (wordsOf(piece).join(' ') === run) return piece
+  }
+  return null
+}
 const runs = (w: readonly string[], many: number): string[] => Array.from({ length: Math.max(0, w.length - many + 1) }, (_, i) => w.slice(i, i + many).join(' '))

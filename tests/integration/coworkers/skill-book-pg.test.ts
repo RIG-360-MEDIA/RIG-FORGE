@@ -74,7 +74,7 @@ test('any version can be put back; it becomes the newest and nothing is lost', {
   const s = await skillOf()
   must(await putBack(t.db, asha, s.id, 1, () => now + 5))
   const v = (await versions(s.id))!
-  assert.deepEqual(v.map((x) => [x.no, x.steps === STEPS, x.inUse, x.why, x.says]), [[3, true, true, 'Version 1 was put back', ['compare rates']], [2, false, false, null, []], [1, true, false, null, ['compare rates']]])
+  assert.deepEqual(v.map((x) => [x.no, x.steps === STEPS, x.inUse, x.why, x.says]), [[3, true, true, 'Version 1 was put back', ['compare rates']], [2, false, false, null, ['compare rates']], [1, true, false, null, ['compare rates']]])
   assert.equal((await t.db.tx((q) => skillsFor(q, asha))).find((x) => x.name === 'Compare rates')!.steps, STEPS)
   const same = must(await putBack(t.db, asha, s.id, 3))
   assert.equal(same.id, v[0]!.no === 3 ? (await skillOf()).noteId : '')

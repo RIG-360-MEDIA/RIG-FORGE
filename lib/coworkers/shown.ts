@@ -18,7 +18,7 @@ export const MAX_STEPS = 300
 
 export const shownSchema = z.strictObject({
   place: z.string().min(1).max(200),
-  steps: z.array(z.strictObject({ how: z.enum(HOW), what: z.string().max(300), where: z.string().max(300) })).min(1).max(MAX_STEPS),
+  steps: z.array(z.strictObject({ how: z.enum(HOW), what: z.string().max(1_000), where: z.string().max(300) })).min(1).max(MAX_STEPS),
 })
 export type ShownIn = z.infer<typeof shownSchema>
 export interface ShownView { id: string; place: string; steps: ShownStep[]; createdAt: Date; expiresAt: Date }
@@ -30,7 +30,7 @@ const clean = (s: string, max: number): string => redact(noHidden(s.normalize('N
 /** Called with the computer's own signed request. */
 export async function keepShown(q: Query, who: Owner & { computerId: string }, raw: ShownIn, now: Date): Promise<string | null> {
   const place = clean(raw.place, 120)
-  const steps = raw.steps.map((s) => ({ how: s.how, what: clean(s.what, 160), where: clean(s.where, 160) })).filter((s) => s.what !== '' || s.how === 'open')
+  const steps = raw.steps.map((s) => ({ how: s.how, what: clean(s.what, s.how === 'said' ? 600 : 160), where: clean(s.where, 160) })).filter((s) => s.what !== '' || s.how === 'open')
   if (place === '' || steps.length === 0) return null
   const have = await q(`SELECT 1 AS x FROM "CoworkerShown" WHERE "organizationId" = $1 AND "userId" = $2 AND "expiresAt" > $3::timestamptz`, who.orgId, who.userId, now.toISOString())
   if (have.length >= MAX_KEPT) return null

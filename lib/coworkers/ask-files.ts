@@ -3,7 +3,8 @@
  * those parts only, and code then looks for each quote in the file itself. What cannot be proven is "not found", with the
  * nearest pages. The files never enter the talk of the coworker that asked.
  */
-import { cutParts, PartSearch, pagesWithoutText, sectionsOf, type FileText, type Part } from './file-parts'
+import { familyOf } from './file-kinds'
+import { cutParts, LINES_ONLY, NO_OPEN, NO_TEXT, pageRuns, pagesWith, PART_TEXT, PartSearch, SCANNED, sectionsOf, type FileText, type Part } from './file-parts'
 import { tokensOf } from './fold'
 import { withoutOrders } from './planted'
 import { quoteTrouble } from './quotes'
@@ -130,7 +131,7 @@ async function one(o: AskFiles, key: string, parts: readonly Part[], call: Call)
 
 /** Rows of a sheet mean little without the row of names above them. */
 function heading(f: FileText, p: Part): string {
-  if (f.type !== 'xlsx') return ''
+  if (familyOf(f.type) !== 'sheet') return ''
   const s = sectionsOf(f).find((x) => x.place === p.place && x.from <= p.from && x.to >= p.to)
   const first = s && f.text.slice(s.from, s.to).split('\n').find((l, i) => i > 0 && l.trim() !== '')
   return first && s && p.from > s.from ? ` (first row of this sheet: ${first.slice(0, 300)})` : ''
@@ -150,13 +151,16 @@ function prove(files: readonly FileText[], parts: readonly Part[], given: readon
     const at = all.findIndex((s) => s.from <= p.from && p.from < s.to)
     const s = all[at]
     if (!s) continue
-    if (quoteTrouble(answer, quote, f.text.slice(s.from, s.to)) === null) return { file: `${f.id} ${f.name}`, place: s.place }
+    if (quoteTrouble(answer, quote, f.text.slice(s.from, s.to)) === null) return { file: `${f.id} ${f.name}`, place: scanned(s.place, f.text.slice(s.from, s.to)) }
     // A sentence may run over to the next page.
     const next = all[at + 1]
     if (next && f.type === 'pdf' && quoteTrouble(answer, quote, f.text.slice(s.from, next.to)) === null && quoteTrouble(answer, quote, f.text.slice(next.from, next.to)) !== null) return { file: `${f.id} ${f.name}`, place: `${s.place} and ${next.place.slice(5)}` }
   }
   return null
 }
+
+/** Where a fact was read by a model from a picture, the coworker and the person are told with the page. */
+const scanned = (place: string, words: string): string => (words.includes(SCANNED) ? `${place ? `${place}, ` : ''}read from a scan` : place)
 
 function nearest(files: readonly FileText[], parts: readonly Part[], ranked: readonly number[]): string[] {
   const places = ranked.map((i) => parts[i]!).map((p) => `${files[p.file]!.id}${p.place ? ` ${p.place}` : ''}`)
@@ -166,7 +170,8 @@ function nearest(files: readonly FileText[], parts: readonly Part[], ranked: rea
 const oneLine = (s: string, most: number): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > most ? `${t.slice(0, most)}…` : t }
 
 /** Pages the reader could not see at all: said, never left out in silence. */
-export const notReadable = (files: readonly FileText[]): Array<{ file: string; why: string }> => files.flatMap((f) => {
-  const pages = pagesWithoutText(f)
-  return pages ? [{ file: `${f.id} ${f.name}`, why: `these pages are pictures without words: ${pages}` }] : f.text.trim() === '' ? [{ file: `${f.id} ${f.name}`, why: 'it holds no words' }] : []
+export const notReadable = (files: readonly FileText[], why = 'these pages are pictures without words'): Array<{ file: string; why: string }> => files.flatMap((f) => {
+  const kinds: Array<[string, string[]]> = [[why, [NO_TEXT, PART_TEXT]], ['these pages are drawings made of lines, whose words cannot be read here', [LINES_ONLY]], ['the pictures of these pages cannot be opened', [NO_OPEN]]]
+  const said = kinds.flatMap(([x, marks]) => { const pages = pagesWith(f, ...marks); return pages.length > 0 ? [{ file: `${f.id} ${f.name}`, why: `${x}: ${pageRuns(pages)}` }] : [] })
+  return said.length > 0 ? said : f.text.trim() === '' ? [{ file: `${f.id} ${f.name}`, why: 'it holds no words' }] : []
 })

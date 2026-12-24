@@ -50,8 +50,8 @@ export const guarded = (tools: ToolRegistry, undo: NonNullable<ToolOutcome['undo
 
 interface Step { id: string; undoes: string | null; jobId: string; requestKey: string; summary: string; status: string; finishedAt: Date | null; wayBack: WayBack | null; coworkerId: string; projectId: string | null }
 
-/** The person pressed "Undo". Nothing happens yet: the card with the exact change back waits for their yes. */
-export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now = new Date()): Promise<UndoAsked> {
+/** The person pressed "Undo". Nothing happens yet: the card with the exact change back waits for their yes. `tellSenior`: rings the bell of whoever must agree to it. */
+export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now = new Date(), tellSenior?: (q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string }, now: Date) => Promise<void>): Promise<UndoAsked> {
   return db.tx(async (q): Promise<UndoAsked> => {
     const [ref] = await q<{ jobId: string }>(`SELECT a."jobId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 AND j."userId" = $3`, who.orgId, actionId, who.userId)
     if (!ref) return { ok: false, why: 'not-found' }
@@ -86,6 +86,8 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
       risk === 'X' || senior !== undefined, new Date(now.getTime() + CARD_HOURS * 3_600_000).toISOString(), now.toISOString(), s.id, senior?.seniorUserId ?? null,
     )
     await appendRecord(q, { orgId: who.orgId, event: 'asked', jobId: s.jobId, actionId: id, actorId: who.userId, summary: `Undo of step ${s.requestKey}: ${summary}`, contentHash: hash }, now)
+    const [root] = senior?.seniorUserId && tellSenior ? await q<{ id: string; coworkerId: string }>(`${JOB_FAMILY} SELECT r."id", j."coworkerId" FROM root r JOIN "CoworkerJob" j ON j."organizationId" = $1 AND j."id" = r."id"`, who.orgId, s.jobId) : []
+    if (root) await tellSenior!(q, { ...root, organizationId: who.orgId, userId: who.userId }, now)
     return { ok: true, id }
   })
 }

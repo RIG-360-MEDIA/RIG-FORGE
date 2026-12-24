@@ -35,8 +35,8 @@ before(async () => {
 after(async () => { if (!skip) await t.close() })
 
 test('all ready skills are real: their coworker exists and can reach every tool the steps need, itself or by asking', () => {
-  assert.equal(BUILT_IN.length, 21)
-  assert.equal(new Set(BUILT_IN.map((s) => s.id)).size, 21)
+  assert.equal(BUILT_IN.length, 24)
+  assert.equal(new Set(BUILT_IN.map((s) => s.id)).size, 24)
   for (const s of BUILT_IN) {
     const c = findCoworker(s.coworker)
     assert.ok(c, `${s.id}: ${s.coworker}`)
@@ -125,6 +125,17 @@ test('gone after seven days, from the list and from the job that used it; that j
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerShown" WHERE "id" = $1`, id)).length, 0)
   assert.equal((await jobOf(jobId)).method, null)
   assert.deepEqual(await say(t.db, ravi, jobId, 'more', new Date(now)), { ok: false, why: 'too-old' })
+})
+
+test('the reasons said while showing go into the skill, with numbers and emails taken out', { skip }, async () => {
+  const id = await keepIt(asha, { place: 'portal.example', steps: [RAW.steps[0]!, { how: 'said' as const, what: `The smaller area counts, call 98765 43210 or meera@client.example ${'and so on '.repeat(80)}`, where: '' }, RAW.steps[1]!] } as unknown as typeof RAW)
+  const [v] = (await shown().list(asha)).filter((x) => x.id === id)
+  assert.equal(v!.steps[1]!.how, 'said')
+  assert.doesNotMatch(v!.steps[1]!.what, /98765|meera@/)
+  assert.ok(v!.steps[1]!.what.length <= 600)
+  const job = await jobOf(must(await start(asha, { shownId: id! })).id)
+  assert.match(job.method!, /2\. Said why: "The smaller area counts/)
+  await shown().remove(asha, id!)
 })
 
 test('odd input from a computer is refused', { skip }, async () => {

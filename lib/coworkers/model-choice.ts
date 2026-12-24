@@ -62,6 +62,13 @@ async function goneName(q: Query, who: Person, id: string): Promise<string> {
   return m?.name ?? 'A model that is gone'
 }
 
+/** For work the person starts without naming a model: the one this coworker would use today. */
+export async function usualModel(q: Query, who: Person, coworkerId: string, now: Date): Promise<string | null> {
+  const c = await coworkerFor(q, who, coworkerId)
+  const r = c && (await chooseModel(q, who, { coworkerId, tools: c.tools, label: 'work', now }))
+  return r?.ok ? r.modelId : null
+}
+
 /** For a job that will start by itself: no name, or one that is on now. */
 export async function mayName(q: Query, who: Person, modelId: string | null | undefined): Promise<boolean> {
   return !modelId || modelId === AUTO || (await listModels(q, who, modelId)).some((m) => m.enabled)

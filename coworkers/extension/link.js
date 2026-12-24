@@ -63,10 +63,16 @@ export const linked = async () => { const l = await saved(); return l ? { origin
 /** Sends what the person showed on this computer. */
 export const sendShown = (shown) => ask('shown', shown)
 
-let turn = Promise.resolve()
-/** Requests go one at a time, so their numbers arrive in order. */
-function ask(path, body) {
-  const mine = turn.then(async () => {
+/** What the person said while showing it, as text. It does not wait behind the long question that asks for work. */
+export const hearWhy = (sound) => send('why', { sound }, 1_000)
+
+let line = Promise.resolve()
+let sentAt = 0
+/** Numbers a request, signs it and sends it off, one after another. `gap`: long enough after the last, so they also arrive in order. */
+function send(path, body, gap = 0) {
+  const off = line.then(async () => {
+    const early = sentAt + gap - Date.now()
+    if (early > 0) await wait(early)
     const l = await saved()
     if (!l) throw Object.assign(new Error('not connected'), { refused: true })
     const { counter = 0 } = await chrome.storage.local.get('counter')
@@ -75,8 +81,16 @@ function ask(path, body) {
     const text = JSON.stringify(body)
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('')
     const signature = b64(await crypto.subtle.sign(SIGN, await store('readonly', (s) => s.get('own')), enc.encode(`forge-link.v1\n${l.computerId}\n${next}\n${path}\n${hash}`)))
-    return post(l.origin, path, text, { 'x-forge-computer': l.computerId, 'x-forge-counter': String(next), 'x-forge-signature': signature })
+    sentAt = Date.now()
+    return { answer: post(l.origin, path, text, { 'x-forge-computer': l.computerId, 'x-forge-counter': String(next), 'x-forge-signature': signature }) }
   })
+  line = off.catch(() => {})
+  return off.then((o) => o.answer)
+}
+let turn = Promise.resolve()
+/** Requests go one at a time, so their numbers arrive in order. */
+function ask(path, body) {
+  const mine = turn.then(() => send(path, body))
   turn = mine.catch(() => {})
   return mine
 }

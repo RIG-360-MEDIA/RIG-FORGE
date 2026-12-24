@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process'
 
 const G = 'guard.js'
+const Q = 'requests.js'
 const R = 'rules.js'
 const OWN = 'tests/coworkers-lab/own-yes.lab.ts'
 const LAB = 'tests/coworkers-lab/guard.lab.ts'
@@ -19,15 +20,15 @@ const BREAKS = [
   ['other tabs and helpers not sealed', LAB, R, "    rule(tabId, 'siteEverything', { initiatorDomains: hosts, resourceTypes: ALL_TYPES }),\n", ''],
   ['sites of frames forgotten', LAB, G, "  for (const frame of (await chrome.webNavigation.getAllFrames({ tabId })) ?? []) addHost(hosts, frame.url)\n", ''],
   ['video calls left on', LAB, G, "source: NO_CALLS,", "source: '',"],
-  ['rules end when the tab closes', LAB, G, "  if (t.state === 'free') void clear(tabId)\n  else ", '  void clear(tabId)\n  if (false) '],
+  ['rules end when the tab closes', LAB, G, "  if (t.state === 'free' || t.state === 'hands') void clear(tabId)\n  else ", '  void clear(tabId)\n  if (false) '],
   ['content not compared after a yes', LAB, G, 'if (changed.length > 0) {', 'if (false) {'],
-  ['page not read again after a yes', LAB, G, "if (JSON.stringify(now) !== JSON.stringify(approved.form))", 'if (false)'],
+  ['page not read again after a yes', LAB, G, "if (approved.form !== null && JSON.stringify(await readForm(tabId)) !== JSON.stringify(approved.form))", 'if (false)'],
   ['one yes, many requests', LAB, G, "if (r && !r.used && !a.turned", 'if (r && !a.turned'],
   ['covered button pressed', LAB, G, "  if (b.covered) throw new Error('something is covering it')\n", ''],
   ['lost guard does not lock', LAB, G, "void lock(source.tabId, `debugger-${reason}`)", 'void 0'],
   ['restart does not lock', LAB, G, "    await lock(g.tabId, 'add-on-restarted')\n", ''],
-  ['repeated fields: only the last is compared', LAB, G, "return [...new URLSearchParams(body)]", "return [...Object.entries(Object.fromEntries(new URLSearchParams(body)))]"],
-  ['content that cannot be read passes', LAB, G, "if (!a || !b || a.length !== b.length) return ['(content)']", "if (!a || !b) return []\n  if (a.length !== b.length) return ['(content)']"],
+  ['repeated fields: only the last is compared', LAB, Q, "return [...new URLSearchParams(body)]", "return [...Object.entries(Object.fromEntries(new URLSearchParams(body)))]"],
+  ['content that cannot be read passes', LAB, Q, "if (!a || !b || a.length !== b.length) return ['(content)']", "if (!a || !b) return []\n  if (a.length !== b.length) return ['(content)']"],
   ['quiet frame starts its own helper', LAB, G, "if (p.resourceType === 'Document') await noteHost(tabId, a.url)", ''],
   ['early connections left on', LAB, G, '  await earlyConnections(false)\n', ''],
 ]

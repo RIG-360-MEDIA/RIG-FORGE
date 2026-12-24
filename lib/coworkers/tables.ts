@@ -44,8 +44,8 @@ const later = true as const
 /** In the order in which a firm is taken away: what hangs on something else comes before it. */
 export const TABLES: Readonly<Record<string, TableRule>> = {
   // What hangs on a talk.
-  CoworkerMark: { person: 'firm', talk: 'with', files: TALK, later },
-  CoworkerAside: { person: 'gone', talk: 'with', files: TALK, later },
+  CoworkerMark: { person: 'firm', talk: 'with', files: TALK },
+  CoworkerAside: { person: 'gone', talk: 'with', files: TALK },
   CoworkerAgain: { person: 'firm', talk: 'with', files: INSIDE },
   CoworkerForgetJob: { person: 'none', talk: 'with', files: INSIDE },
   CoworkerNoteUse: { person: 'none', talk: 'with', files: INSIDE },
@@ -85,6 +85,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerNews: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerScheduleNotes: { person: 'none', talk: 'stays', files: INSIDE },
   CoworkerDeadlineSeen: { person: 'gone', talk: 'none', files: INSIDE },
+  CoworkerScheduleFile: { person: 'step', talk: 'none', files: { not: 'It stands with the repeating job. Each run has its copy in the folder of its job.' }, bite: 5 },
   CoworkerSchedule: { person: 'step', talk: 'none', files: 'rows' },
   CoworkerHandOver: { person: 'step', talk: 'none', files: INSIDE },
   CoworkerReminderDate: { person: 'gone', talk: 'none', files: PRIVATE },
@@ -107,15 +108,17 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerMemoryKey: { person: 'none', talk: 'none', files: KEYS },
   CoworkerPage: { person: 'gone', talk: 'stays', files: PRIVATE, bite: 50 },
   CoworkerShown: { person: 'gone', talk: 'none', files: PRIVATE, bite: 50 },
-  CoworkerRecipe: { person: 'firm', talk: 'stays', files: INSIDE, later },
+  // Ready steps for a website are kept by one person for their own coworkers.
+  CoworkerRecipe: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerSkillFile: { person: 'none', talk: 'none', files: { not: 'It stands with the skill, in the notes of the firm.' }, bite: 20 },
   CoworkerSkillVersion: { person: 'none', talk: 'stays', files: 'rows', only: `EXISTS (SELECT 1 FROM "CoworkerSkill" s WHERE s."id" = x."skillId" AND s."scope" <> 'me')` },
   CoworkerSkillTrial: { person: 'gone', talk: 'none', files: INSIDE },
   CoworkerSkill: { person: 'mine', talk: 'none', files: 'rows', only: `"scope" <> 'me'` },
   CoworkerBook: { person: 'mine', talk: 'stays', files: INSIDE, bite: 5 },
   CoworkerSound: { person: 'gone', talk: 'none', files: PRIVATE, bite: 2 },
+  CoworkerDictation: { person: 'gone', talk: 'none', files: INSIDE },
   CoworkerWord: { person: 'gone', talk: 'none', files: 'rows', only: `"userId" = ''` },
-  CoworkerMateVersion: { person: 'gone', talk: 'none', files: PRIVATE, later },
+  CoworkerMateVersion: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerMate: { person: 'step', talk: 'none', files: PRIVATE },
   CoworkerPerson: { person: 'gone', talk: 'none', files: INSIDE },
   // Devices, keys and sign-ins.
@@ -126,6 +129,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerComputer: { person: 'step', talk: 'none', files: KEYS },
   CoworkerCheck: { person: 'firm', talk: 'none', files: INSIDE },
   CoworkerSignIn: { person: 'step', talk: 'none', files: KEYS },
+  CoworkerSiteSignIn: { person: 'gone', talk: 'none', files: KEYS },
   CoworkerSignInClient: { person: 'none', talk: 'none', files: KEYS },
   CoworkerPlugin: { person: 'step', talk: 'none', files: 'rows', hides: ['secret', 'secretHeader', 'settings', 'seen', 'older', 'test'] },
   // Rules, money and models of the firm.

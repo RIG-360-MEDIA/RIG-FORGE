@@ -8,7 +8,9 @@ import { z } from 'zod'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
+import { fillOf } from './fill'
 import { lockJob, type JobRow } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { LABELS } from './labels'
 import { opensAt, type Hours } from './model-hours'
 import { findModel, type ListedModel, type ModelRow } from './model-list'
@@ -22,6 +24,7 @@ import { appendRecord } from './record'
 import { sideModel } from './side-models'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { TITLE_KEY } from './title'
+import { workTime } from './work-time'
 
 const toolCall = z.object({ id: z.string().min(1).max(200), name: z.string().min(1).max(200), args: z.string().max(300_000) }).strict()
 const picture = z.object({ type: z.enum(['image/png', 'image/jpeg']), data: z.string().max(12_000_000) }).strict()
@@ -62,7 +65,7 @@ export interface CallHow { once?: boolean; firstMs?: number }
 
 export type DoorRefusal =
   | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'no-model-chosen'
-  | ModelNo | 'too-long' | 'money-limit' | 'still-running' | 'model-changed' | 'side-off' | 'no-side-model'
+  | ModelNo | 'too-long' | 'money-limit' | 'run-limit' | 'still-running' | 'model-changed' | 'side-off' | 'no-side-model'
 export type DoorAnswer =
   | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean; /** Limits of which most is used now. */ near?: Purse[] }
   /** `model-away`: it may answer later, so the job waits. `model-failed`: trying again would not help. */
@@ -72,9 +75,17 @@ export type DoorAnswer =
     room?: number
     /** With `money-limit`: whose. */
     scope?: Scope | 'none'
+    /** With `run-limit`: which one of the limits the person set for each run of a repeating job. */
+    limit?: 'money' | 'time'
     /** With `switched-off`: everything is, so another model would not help. */
     all?: true
   }
+/** Has this run, with its helpers, worked as long as its person allows? */
+async function outOfTime(q: Query, orgId: string, jobId: string, now: Date): Promise<boolean> {
+  const [r] = await q<{ id: string; most: number | null }>(`${JOB_FAMILY} SELECT j."id", j."mostMinutes" AS "most" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM root)`, orgId, jobId)
+  return r?.most != null && (await workTime(q, orgId, [r.id], now)).get(r.id)! >= r.most * 60_000
+}
+
 /** `changes`: this question may be the first one for a model the person changed to. Only the engine knows what to do then. */
 export interface AskMore { changes?: boolean }
 
@@ -97,8 +108,20 @@ export interface DoorConfig {
   waitMs?: number
   /** What our own machines say they read at once. The smaller number of theirs and the list's counts. */
   sizes?: ModelSizes
-  /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. */
-  onDrift?: (jobId: string, requestKey: string) => void
+  /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. `fresh` is false when this change of the job is already in the record. */
+  onDrift?: (jobId: string, requestKey: string, fresh: boolean) => void
+  /** Which version of the coworkers program this is. Kept with each job it begins. */
+  version?: string
+}
+
+/** For the error log. The step only: the words of a job never go there. */
+export class AskChanged extends Error {
+  readonly code: string
+  constructor(step: string) {
+    super(`step ${step} is asked in other words than the first time`)
+    this.name = 'AskChanged'
+    this.code = step
+  }
 }
 
 /** Counted from when the machine takes the question. A long answer from a machine of ours needs minutes; a dead line is noticed much earlier. */
@@ -106,6 +129,7 @@ const DEFAULT_TIMEOUT_MS = 12 * 60 * 1000
 /** How long a question may stand in the waiting line. Leaving it early would only put the job at the end again. */
 const MOST_WAIT_MS = 2 * 60 * 60 * 1000
 const ACTIVE = ['planning', 'working']
+const BESIDE = [...ACTIVE, 'queued', 'waiting', 'paused']
 /** A title is made when the person has their answer already. Not after a Stop: then nothing more runs. */
 const FOR_TITLE = [...ACTIVE, 'queued', 'waiting', 'done']
 /** A model that did not answer, and has a spare, is left alone for this long: else every step waits for it first. */
@@ -123,6 +147,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   'identity-content': 'This job holds an identity document. No model may read it.',
   'work-content-not-allowed': 'Your firm has not allowed this outside model for project content.',
   'money-limit': 'The spending limit is reached. A person must raise it or stop the job.',
+  'run-limit': 'This run has used what the person allows for one run.',
   'too-long': 'This is more than the model can read at once.',
   'model-away': 'The model is not answering now.',
 }
@@ -162,6 +187,7 @@ function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
   return (raw + BigInt(999)) / BigInt(1000)
 }
 
+type AskingJob = JobRow & { modelId?: string | null; engineVersion?: string | null; strongModelId?: string | null; modelBefore?: string | null }
 const restKey = (m: ModelRow): string => `${m.organizationId}\n${m.id}`
 const FAULTS: readonly string[] = ['model-failed', 'model-away']
 const MOST_SPARES = 3
@@ -281,9 +307,11 @@ export class ModelDoor {
     const strong = other !== null
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
-      const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null; strongModelId?: string | null; modelBefore?: string | null }) | null
+      const job = (await lockJob(q, c.orgId, c.jobId)) as AskingJob | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
-      if (!(requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
+      // A side question of the person may be answered while the job itself waits. Only for a question that is really stored.
+      const beside = requestKey.startsWith('aside:') && (await q(`SELECT 1 AS x FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'waiting'`, c.orgId, job.id, requestKey.slice(6))).length === 1
+      if (!(beside ? BESIDE : requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       if (c.run !== undefined && job.runs !== c.run) return no('job-taken-over')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
       // A step keeps its first answer, whichever model gave it: the person may have changed the model since.
@@ -294,7 +322,7 @@ export class ModelDoor {
       )
       // Forge may have been updated while the job waited, so rules or tool texts read a little differently now. The step was
       // still answered: the job goes on from that answer instead of breaking.
-      if (seen && seen.requestHash !== requestHash) this.cfg.onDrift?.(job.id, requestKey)
+      if (seen && seen.requestHash !== requestHash) this.cfg.onDrift?.(job.id, requestKey, await this.noteChange(q, c, job, requestKey, requestHash, now))
       // "Too long" is kept like an answer: the engine shortened the talk because of it, and must do the same again.
       if (seen?.status === 'failed' && seen.reason === 'too-long') return no('too-long')
       if (seen?.status === 'done' && seen.answer) return { ok: true, reply: seen.answer, modelId: seen.modelId, nearLimit: false }
@@ -330,11 +358,14 @@ export class ModelDoor {
       }
       const maxOutput = answerRoom(model, { ...ask, maxOutput: ask.maxOutput + thinkingRoom(model.settings, ask.think) })
       const reserve = costOf(model, mostTokens(ask), maxOutput)
+      if (requestKey !== TITLE_KEY && (await outOfTime(q, c.orgId, job.id, now))) return { ...no('run-limit'), limit: 'time' }
       const money = await checkMoney(q, job, reserve, now)
+      if (!money.ok && money.purse?.own) return { ...no('run-limit'), limit: 'money' }
       if (!money.ok) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: money-limit (${money.scope})` }, now)
         return { ...no('money-limit'), scope: money.scope, ...(money.scope === 'none' ? { message: NO_LIMIT } : {}) }
       }
+      if (this.cfg.version && !job.engineVersion) await q(`UPDATE "CoworkerJob" SET "engineVersion" = $3 WHERE "organizationId" = $1 AND "id" = $2 AND NOT EXISTS (SELECT 1 FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2)`, c.orgId, job.id, this.cfg.version)
       const callId = randomUUID()
       // A failed try of the same step is replaced, but what it may have cost stays counted.
       await q(
@@ -342,13 +373,25 @@ export class ModelDoor {
         c.orgId, job.id, requestKey, model.id,
       )
       await q(
-        `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reservedMicros","createdAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz)`,
-        callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
+        `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reservedMicros","createdAt","fill")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz,$10::jsonb)`,
+        callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(), JSON.stringify(fillOf(ask)),
       )
       await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : other === 'strong' ? ', the stronger one' : other === 'before' ? ', the one before' : ''}`, contentHash: requestHash }, now)
       return { callId, maxOutput, model, job, near: money.near, strong, spare: failed !== null }
     })
+  }
+
+  /**
+   * One line in the record for each change of a job: every later step holds the changed one too, so they all differ.
+   * Returns false when the line is already there.
+   */
+  private async noteChange(q: Query, c: TicketClaims, job: AskingJob, step: string, hash: string, now: Date): Promise<boolean> {
+    const to = this.cfg.version ?? 'unknown'
+    const [known] = await q(`SELECT 1 AS x FROM "CoworkerRecord" WHERE "organizationId" = $1 AND "jobId" = $2 AND "event" = 'ask-changed' AND ("contentHash" = $3 OR "summary" LIKE '%to ' || $4) LIMIT 1`, c.orgId, job.id, hash, to)
+    if (known) return false
+    await appendRecord(q, { orgId: c.orgId, event: 'ask-changed', jobId: job.id, actorId: c.coworkerId, summary: `${step}: asked in other words than the first time, program ${job.engineVersion ?? 'unknown'} to ${to}`, contentHash: hash }, now)
+    return true
   }
 
   private async run(a: Admitted, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer> {

@@ -35,7 +35,7 @@ const tmp = mkdtempSync(path.join(process.env.COWORKERS_LAB_TMP ?? os.tmpdir(), 
 
 function run(file, test = TEST, helper = '') {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', test], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file, COWORKERS_HELPER_SOURCE: helper, COWORKERS_FILES_SOURCE: helper ? path.join(tmp, 'Files.cs') : '' } })
+    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', test], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file, COWORKERS_HELPER_SOURCE: helper, COWORKERS_FILES_SOURCE: helper ? path.join(tmp, 'Files.cs') : '', COWORKERS_INSIDE_SOURCE: helper ? path.join(tmp, 'Inside.cs') : '' } })
     let out = ''
     const timer = setTimeout(() => spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f']), 400_000)
     p.stdout.on('data', (d) => { out += d })
@@ -48,6 +48,8 @@ function run(file, test = TEST, helper = '') {
 const APPS_TEST = 'tests/coworkers-lab/windows/apps.lab.ts'
 const HELPER = readFileSync('coworkers/windows/Helper.cs', 'utf8').replace(/\r\n/g, '\n')
 const FILES = readFileSync('coworkers/windows/Files.cs', 'utf8').replace(/\r\n/g, '\n')
+const INSIDE = readFileSync('coworkers/windows/Inside.cs', 'utf8').replace(/\r\n/g, '\n')
+const HELPER_TEST = 'tests/coworkers-lab/windows/helper.lab.ts'
 const APPS_BREAKS = [
   ['helper: signature not checked', 'if (!k.VerifyData(', 'if (false && !k.VerifyData('],
   ['helper: runs a command twice', 'if (s.done.Contains(id)) return null;', ''],
@@ -71,6 +73,14 @@ const APPS_BREAKS = [
   ['files: parts are left behind', '} finally { File.Delete(part); }', '} finally { }', 'files'],
   ['files: one bad file hides the rest', 'if (done == 0) throw', 'if (not.Count > 0) throw', 'files'],
   ['files: parts land in the wrong place', 'FileAccess.Write)) { s.Seek((long)part * Part, SeekOrigin.Begin); s.Write', 'FileAccess.Write)) { s.Write', 'files'],
+  ['inside: one of the words is enough', 'return seen.All(x => x);', 'return seen.Any(x => x);', 'inside'],
+  ['inside: the whole line leaves the PC', 'PartLong = 160', 'PartLong = 16000', 'inside'],
+  ['inside: any folder is looked into', 'PcFiles.Folder(folder, folders)', 'folder', 'inside'],
+  ['inside: what a document points to is followed', 'DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null', 'DtdProcessing = DtdProcessing.Parse, XmlResolver = new XmlUrlResolver()', 'inside'],
+  ['inside: a bomb is unpacked', 'MaxCharactersInDocument = MaxChars, ', '', 'inside'],
+  ['inside: links are followed', 'if (!PcFiles.Plain(x.Attributes)) continue;', '', 'inside'],
+  ['inside: Hindi figures are other figures', "if (b[i] >= '\\u0966' && b[i] <= '\\u096F') b[i]", 'if (false) b[i]', 'inside'],
+  ['inside: broken files are not counted', 'broken++; continue;', 'continue;', 'inside'],
 ]
 
 let missed = 0
@@ -79,7 +89,7 @@ const chosen = all.filter((b) => b[0].includes(only))
 // A test that already fails would "catch" everything, so the tests must pass first.
 for (const [kind, test] of [['old', TEST], ['new', APPS_TEST]]) {
   if (!chosen.some((b) => (b[3] === 'old') === (kind === 'old'))) continue
-  for (const [n, text] of [['Guard.cs', source], ['Helper.cs', HELPER], ['Files.cs', FILES]]) writeFileSync(path.join(tmp, n), text)
+  for (const [n, text] of [['Guard.cs', source], ['Helper.cs', HELPER], ['Files.cs', FILES], ['Inside.cs', INSIDE]]) writeFileSync(path.join(tmp, n), text)
   const out = await run(path.join(tmp, 'Guard.cs'), test, kind === 'old' ? '' : path.join(tmp, 'Helper.cs'))
   if (!/^# fail 0$/m.test(out) || !/^# pass [1-9]/m.test(out)) {
     console.log(`the tests fail before any break: ${/^not ok \d+ - (.*)$/m.exec(out)?.[1] ?? out.slice(-300)}`)
@@ -87,14 +97,15 @@ for (const [kind, test] of [['old', TEST], ['new', APPS_TEST]]) {
   }
 }
 for (const [name, from, to, kind] of chosen) {
-  const base = kind === 'helper' ? HELPER : kind === 'files' ? FILES : source
+  const base = kind === 'helper' ? HELPER : kind === 'files' ? FILES : kind === 'inside' ? INSIDE : source
   const found = base.split(from).length - 1
   const file = path.join(tmp, 'Guard.cs')
   const helper = path.join(tmp, 'Helper.cs')
-  writeFileSync(file, kind === 'helper' || kind === 'files' ? source : source.replace(from, () => to))
+  writeFileSync(file, kind === 'helper' || kind === 'files' || kind === 'inside' ? source : source.replace(from, () => to))
   writeFileSync(path.join(tmp, 'Files.cs'), kind === 'files' ? FILES.replace(from, () => to) : FILES)
+  writeFileSync(path.join(tmp, 'Inside.cs'), kind === 'inside' ? INSIDE.replace(from, () => to) : INSIDE)
   writeFileSync(helper, kind === 'helper' ? HELPER.replace(from, () => to) : HELPER)
-  const out = found === 1 ? await run(file, kind === 'old' ? TEST : APPS_TEST, helper) : ''
+  const out = found === 1 ? await run(file, kind === 'old' ? TEST : kind === 'inside' ? HELPER_TEST : APPS_TEST, helper) : ''
   const first = /^not ok \d+ - (.*)$/m.exec(out)?.[1]
   const bad = found !== 1 || /error CS\d+|hookFailed/.test(out) || (!first && !/^# fail 0$/m.test(out))
   if (bad || !first) missed += 1
