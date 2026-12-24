@@ -6,6 +6,7 @@ import { GROUPS, type Mates } from './mates'
 import { jobFiles, shortName } from './files'
 import { forTalk } from './model-choice'
 import type { Notes, NoteResult } from './notes'
+import { changeActions } from './schedule-change'
 import type { Schedules, ScheduleView } from './schedules'
 import { blanksIn } from './blanks'
 import { ownWords } from './own-words'
@@ -191,6 +192,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           },
           check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule) && sameSettings(s.extras, extrasFrom(a.settings))), c),
         }),
+        ...changeActions({ db: o.db, now: () => o.schedules.time(), scheduleOf, listOf: (c) => o.schedules.list(c), filesOf, asItIs, sinceThen }),
         pause: defineAction({
           returns: all({ paused: YES }),
           risk: 'C', describe: 'Pause a repeating job.', args: oneSchedule, summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,

@@ -32,7 +32,7 @@ export const THINGS: Readonly<Record<string, { name: string; acts: readonly stri
   proposals: { name: 'Creating or changing proposals', acts: ['proposals.create', 'proposals.edit', 'proposals.mark-sent'] },
   money: { name: 'Looking at fees and payments', acts: ['payments.view', 'proposals.list', 'proposals.read'] },
   memory: { name: 'Remembering something for later jobs', acts: ['memory.save'] },
-  repeating: { name: 'Starting or pausing a repeating job', acts: ['schedules.create', 'schedules.pause'] },
+  repeating: { name: 'Starting, changing or pausing a repeating job', acts: ['schedules.create', 'schedules.change', 'schedules.pause', 'schedules.end'] },
   added: { name: 'Using a tool my company added', acts: ['added.read', 'added.change'] },
 }
 const MOST_RULES = 50

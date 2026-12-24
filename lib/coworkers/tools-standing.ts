@@ -12,20 +12,20 @@ import { WAKE_LIMITS, wakeWhen, type WakeFault } from './wake-when'
 import { handInWording } from './wording'
 
 const FAULT: Readonly<Record<AgainFault, string>> = {
-  'too-soon': 'at least one minute from now', 'too-late': 'at most seven days from now: for later, make a reminder with standing__remind', 'cannot-read-the-time': 'write it as 2027-01-07 09:00, or minutes as 45',
+  'too-soon': 'at least one minute from now', 'too-late': 'at most 90 days from now: for later, make a reminder with standing__remind', 'talk-is-gone-by-then': 'this firm deletes old talks before that day: make a reminder with standing__remind', 'cannot-read-the-time': 'write it as 2027-01-07 09:00, or minutes as 45',
   'five-are-open': `${AGAIN_LIMITS.open} are open for this person already: say in your answer what should be looked at again`, 'twenty-today': 'enough for today: say in your answer what should be looked at again', 'no-such-job': 'only the coworker that leads the job may do this',
 }
 
 const WAIT_WORDS = { 'new-file': 'a new file', 'proposal-answer': 'an answer to a proposal', 'site-question': 'a question or answer from a site', email: 'the email' } as const
 const NO_WAKE: Readonly<Record<WakeFault, string>> = {
   'no-such-job': 'only the coworker that leads the job may do this', 'no-such-project': 'the person does not work on this project: take the id from projects__list', 'no-such-answer': 'begin with mailwatch__answer and give the id it returns, only for an email',
-  'only-an-admin-sees-proposals': 'this person cannot see proposals in Forge', 'cannot-read-the-time': 'write it as 2027-01-07 09:00', 'too-soon': 'at least one minute from now', 'too-late': `at most ${WAKE_LIMITS.days} days from now`,
+  'only-an-admin-sees-proposals': 'this person cannot see proposals in Forge', 'cannot-read-the-time': 'write it as 2027-01-07 09:00', 'too-soon': 'at least one minute from now', 'too-late': `at most ${WAKE_LIMITS.days} days from now`, 'talk-is-gone-by-then': 'this firm deletes old talks before that day: choose an earlier one',
   'ten-are-open': 'enough is waited for already: say in your answer what is still missing', 'twenty-today': 'enough for today: say in your answer what is still missing', empty: 'say why',
 }
 
 export function standingTools(db: CoworkerDb, now: () => number = Date.now): ToolDef[] {
   return [{
-    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, remind the person on a day, move or end a reminder, notes for the next run',
+    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, set or move a reminder, notes for the next run',
     actions: {
       notes: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ kept: YES }),
@@ -44,7 +44,7 @@ export function standingTools(db: CoworkerDb, now: () => number = Date.now): Too
       }),
       again: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ at: T }),
-        describe: 'Come back to this talk by yourself at a later time and look again, such as when a page or an answer is awaited. From one minute to seven days. Then finish this answer; do not wait.',
+        describe: 'Come back to this talk by yourself at a later time and look again, such as when a page or an answer is awaited. From one minute to 90 days. Then finish this answer; do not wait.',
         args: z.strictObject({ when: z.string().max(20).describe('Indian time as 2027-01-07 09:00, or minutes from now as 45'), why: z.string().trim().min(3).max(500).describe('What to look at, and what you hope to find') }),
         summary: (a) => `Look again (${a.when}): ${a.why}`,
         run: async (a, c) => {

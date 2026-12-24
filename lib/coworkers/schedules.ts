@@ -72,6 +72,9 @@ export class Schedules {
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, error: unknown) => void }) { this.now = cfg.now ?? Date.now }
 
+  /** Its own clock, for who changes a job through it. */
+  time(): number { return this.now() }
+
   async list(who: Person): Promise<ScheduleView[]> {
     const { rows, nameOf, lacks } = await this.cfg.db.tx(async (q) => { const rows = await q<Row & { jobId: string | null; jobStatus: string | null; jobWhy: string | null; jobOutcome: string | null; fault: string | null; files: string[]; news: Array<{ at: string; line: string; jobId: string | null }> | null }>(
       `SELECT s.*, COALESCE(s."lastFault", s."runFault") AS "fault", j."id" AS "jobId", j."status" AS "jobStatus", j."statusReason" AS "jobWhy", j."outcome" AS "jobOutcome",

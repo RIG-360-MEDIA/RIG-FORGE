@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { AGAIN_LIMITS, comeBack, mayComeBack, readWhen, type StillHere } from './again'
+import { AGAIN_LIMITS, comeBack, keptDays, mayComeBack, readWhen, type StillHere } from './again'
 import type { CoworkerDb, Query } from './db'
 import { newThings } from './happenings'
 import { labelRank, type Label } from './labels'
@@ -36,16 +36,18 @@ export interface WakeInput {
   why: string
   byPerson: boolean
 }
-export type WakeFault = 'no-such-job' | 'no-such-project' | 'no-such-answer' | 'only-an-admin-sees-proposals' | 'cannot-read-the-time' | 'too-soon' | 'too-late' | 'ten-are-open' | 'twenty-today' | 'empty'
+export type WakeFault = 'no-such-job' | 'no-such-project' | 'no-such-answer' | 'only-an-admin-sees-proposals' | 'cannot-read-the-time' | 'too-soon' | 'too-late' | 'talk-is-gone-by-then' | 'ten-are-open' | 'twenty-today' | 'empty'
 
 export async function wakeWhen(q: Query, who: Person, jobId: string, a: WakeInput, now: Date): Promise<{ ok: true; id: string; until: Date } | { ok: false; why: WakeFault }> {
   const no = (why: WakeFault) => ({ ok: false as const, why })
   const why = noHidden(a.why).trim()
   if (why === '') return no('empty')
-  const until = a.until === null ? new Date(now.getTime() + WAKE_LIMITS.usual * DAY) : readWhen(a.until, now)
+  const kept = await keptDays(q, who.orgId)
+  const until = a.until === null ? new Date(now.getTime() + Math.min(WAKE_LIMITS.usual, kept) * DAY) : readWhen(a.until, now)
   if (!until) return no('cannot-read-the-time')
   if (until.getTime() - now.getTime() < AGAIN_LIMITS.soonest) return no('too-soon')
   if (until.getTime() - now.getTime() > WAKE_LIMITS.days * DAY) return no('too-late')
+  if (until.getTime() - now.getTime() > kept * DAY) return no('talk-is-gone-by-then')
   await q(`SELECT pg_advisory_xact_lock(7242, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
   if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL AND "checkId" IS NULL`, who.orgId, jobId, who.userId)).length === 0) return no('no-such-job')
   // Waiting for something that can never come would only look like work.
@@ -98,7 +100,7 @@ async function one(q: Query, id: string, now: Date, stillHere?: StillHere): Prom
   if (!w) return false
   const end = (status: 'done' | 'dropped') => q(`UPDATE "CoworkerAgain" SET "status" = $2 WHERE "id" = $1`, id, status)
   await q(`UPDATE "CoworkerAgain" SET "lookedAt" = $2::timestamptz WHERE "id" = $1`, id, now.toISOString())
-  const may = await mayComeBack(q, w, stillHere)
+  const may = await mayComeBack(q, w, now, stillHere)
   if (may === 'never') { await end('dropped'); return false }
   const came = await whatCame(q, w)
   if (came === 'given-up') { await end('dropped'); return false }

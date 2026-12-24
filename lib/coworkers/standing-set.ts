@@ -10,7 +10,7 @@ import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob, type StartFailure } from './start'
 import { canTry, lastTryDay } from './trigger-try'
-import { anyRuleSchema, clockInWords, dayInWords, ruleInWords, type Rule } from './when'
+import { anyRuleSchema, clockInWords, dayInWords, lookSchema, nextLook, ruleInWords, type Rule } from './when'
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const extrasSchema = z.strictObject({
@@ -136,11 +136,24 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
   return { ok: true, when: ruleInWords(rule), next: nextDates(rule, x, now), leftAlone }
 }
 
+export const SAID_TO_END = 'said-to-end'
 /** The goal is reached, says the person: it ends for good, and its last word is kept. */
 export async function endSchedule(q: Query, who: Person, id: string, why: string, now: Date): Promise<boolean> {
   const rows = await q<{ goal: string }>(`UPDATE "CoworkerSchedule" SET "status" = 'ended', "statusReason" = $4, "nextAt" = NULL, "dueAt" = NULL WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" <> 'ended' RETURNING "goal"`, id, who.orgId, who.userId, why)
   if (rows[0]) await appendRecord(q, { orgId: who.orgId, event: 'schedule-ended', jobId: null, actorId: who.userId, summary: `${why}: ${cutText(rows[0].goal, 200)}` }, now)
   return rows.length === 1
+}
+
+/** Taken back: a job that a coworker ended at the person's word stands as it stood before, with its notes, files and runs. */
+export async function openSchedule(q: Query, who: Person, id: string, status: 'on' | 'paused', now: Date): Promise<boolean> {
+  const [s] = await q<Full>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" = 'ended' AND "statusReason" = '${SAID_TO_END}' FOR UPDATE`, id, who.orgId, who.userId)
+  if (!s) return false
+  const [often, rule] = [lookSchema.safeParse(s.rule).data, anyRuleSchema.safeParse(s.rule).data]
+  const next = rule ? nextWithin(rule, s.endsOn, now) : often ? nextLook(often, now) : null
+  if (status === 'on' && !next) return false
+  await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = NULL, "nextAt" = $3::timestamptz, "faults" = 0, "retries" = 0, "badRuns" = 0, "freshFrom" = $4::timestamptz WHERE "id" = $1`, id, status, status === 'on' ? next!.toISOString() : null, now.toISOString())
+  await appendRecord(q, { orgId: who.orgId, event: 'schedule-changed', jobId: null, actorId: who.userId, summary: `it goes on after all: ${cutText(s.goal, 200)}` }, now)
+  return true
 }
 
 // --- before a run ------------------------------------------------------------------------------------------------------

@@ -29,7 +29,7 @@ export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'tea
 /** For one that leads a talk: who may ask nobody never sees these. */
 export const LEADS: readonly string[] = ['team.ask', 'team.again', 'team.tell', 'team.stop']
 /** Done by the engine itself, never the model's to call. */
-const INSIDE = ['team.collect', 'team.answer', 'team.more', 'review.look']
+const INSIDE = ['team.collect', 'team.answer', 'team.more', 'review.look', 'schedules.put-back']
 
 const HEAD: Coworker = {
   id: 'w01', name: 'Head', does: 'Plans the work, shares it out and checks it',

@@ -158,7 +158,7 @@ test('what a coworker has not is known by name, with the one it may ask for it',
     const has = d.tools.map((t) => t.gateName)
     assert.deepEqual(has.filter((n) => n in d.lacks!), [], c.name)
     // Steps of the program itself are nobody's to know.
-    assert.deepEqual(every.filter((n) => !has.includes(n) && !(n in d.lacks!)).sort(), ['review.look', 'team.answer', 'team.collect', 'team.more'].filter((n) => every.includes(n)).sort(), c.name)
+    assert.deepEqual(every.filter((n) => !has.includes(n) && !(n in d.lacks!)).sort(), ['review.look', 'schedules.put-back', 'team.answer', 'team.collect', 'team.more'].filter((n) => every.includes(n)).sort(), c.name)
     for (const [n, l] of Object.entries(d.lacks!)) assert.ok(l.why === 'off' ? l.who === undefined : l.why === (c.asks.includes((l.who ?? '').slice(0, 3)) ? 'ask' : 'other') && /^w\d\d \(/.test(l.who ?? ''), `${c.name} ${n}`)
   }
   assert.deepEqual(defOf(COWORKERS[0]!, registry).lacks!['apps.click'], { why: 'ask', who: 'w10 (Desktop)' })

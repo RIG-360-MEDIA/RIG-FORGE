@@ -28,7 +28,7 @@ export const extrasFrom = (s: SaidSettings | null | undefined): Extras =>
   (s ? { mode: s.only ?? null, onlyIf: s.onlyIf ?? null, endsOn: s.lastDay ?? null, quiet: s.quiet ?? null, times: s.times ?? null, doneWhen: s.until ?? null, mostRupees: s.mostRupees ?? null, mostMinutes: s.mostMinutes ?? null } : NO_EXTRAS)
 
 /** "9 pm", "21:00" and "रात 9 बजे" all name the hour of 21:00. */
-function namesHour(text: string, time: string): boolean {
+export function namesHour(text: string, time: string): boolean {
   const h = Number(time.slice(0, 2))
   return [...plainText(text).matchAll(/\d+/g)].some((m) => Number(m[0]) === h || Number(m[0]) === (h % 12 || 12))
 }
