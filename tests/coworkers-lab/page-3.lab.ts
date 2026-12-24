@@ -12,7 +12,7 @@ import { drawing } from './drawing'
 import { PageApp } from './page-app'
 
 const app = new PageApp(4391, '.next-suite-dev-page2')
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 

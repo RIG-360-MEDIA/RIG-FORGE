@@ -27,7 +27,7 @@ app.more = [{ id: 'site', name: 'Websites', about: 'websites', actions: {
     prepare: async (a) => ({ ...a, card: CARD, hidden: 'only-for-the-program' }), run: async () => ({ result: { sent: true }, label: 'work', outsideText: false }),
   }),
 } }]
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 

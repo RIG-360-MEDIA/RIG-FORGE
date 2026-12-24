@@ -19,7 +19,7 @@ app.more = [{ id: 'schedules', name: 'Repeating jobs', about: 'jobs that repeat'
     before: async () => ({ notes: [{ kind: 'info', text: 'Until now: Every day at 8 am' }] }), run: async () => ({ result: { changed: true }, label: 'work', outsideText: false }),
   }),
 } }]
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 

@@ -62,8 +62,8 @@ export class PageApp {
   readonly sent: Array<{ tool: string; args: unknown }> = []
   readonly problems: string[] = []
   log = ''
-  /** Set before `start`: the app is built and served as on the real server, not compiled on the way. */
-  built = false
+  /** Built and served as on the real server. Compiled on the way (LAB_DEV=1) some files are loaded twice, and Forge's own functions then lose the company. */
+  built = process.env.LAB_DEV !== '1'
   /** Every answer 500 of the server, by the name of the fault. */
   readonly broke: string[] = []
   readonly origin: string

@@ -1,5 +1,4 @@
-// The page as it runs on the real server: built first, then served. The other files let Next compile on the way, and that
-// loads some files twice, so what only goes wrong there (or only here) shows itself by comparing the two.
+// The main ways through the page on the app as it is built for the real server, and a look through what was built.
 //   node --import tsx --test tests/coworkers-lab/page-built.lab.ts
 import './plain-ok'
 import assert from 'node:assert/strict'
@@ -12,7 +11,6 @@ import { skip } from '../integration/coworkers/harness'
 import { PageApp } from './page-app'
 
 const app = new PageApp(4391, '.next-suite-dev-built')
-app.built = true
 before(async () => { if (!skip) await app.start() }, { timeout: 1_800_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })

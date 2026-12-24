@@ -14,7 +14,7 @@ import { PageApp } from './page-app'
 
 // Nobody listens at this address: a recording stays "waiting", which is the moment to look at.
 const app = new PageApp(4391, '.next-suite-dev-page2', { COWORKERS_SPEECH_URL: 'http://127.0.0.1:9', COWORKERS_SPEECH_KEY: 'k'.repeat(32) })
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 

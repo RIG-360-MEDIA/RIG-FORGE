@@ -16,7 +16,7 @@ const app = new PageApp(4391, '.next-suite-dev-page2')
 app.more = [{ id: 'site', name: 'Websites', about: 'websites', actions: {
   open: defineAction({ risk: 'R', describe: 'Open a page.', args: z.strictObject({ address: z.string() }), summary: (a) => `Open ${a.address}`, run: async () => ({ result: { page: 'p1', text: 'Sign in' }, label: 'work', outsideText: true }) }),
 } }]
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 
