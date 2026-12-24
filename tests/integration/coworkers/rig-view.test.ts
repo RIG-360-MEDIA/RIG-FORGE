@@ -115,6 +115,7 @@ describe('RIG looks', { skip }, () => {
     const third = await open()
     await w.q(`UPDATE "User" SET "role" = 'EMPLOYEE' WHERE "id" = 'boss'`)
     assert.equal(await access.look(third), null)
+    assert.deepEqual(await w.q(`SELECT "looks" FROM "CoworkerRigAccess" WHERE "id" = $1`, third), [{ looks: 0 }], 'nothing was shown, so no look is written down')
     assert.equal(await access.look('nothing'), null)
   })
 })

@@ -48,6 +48,8 @@ describe('an older copy is put back', { skip }, () => {
     await w.put('CoworkerSchedule', { ...plan, id: 's1', rule: { every: 'day', time: '09:00' }, nextAt: w.at(1) }); await w.put('CoworkerSchedule', { ...plan, id: 's2', rule: { every: 'once', on: '2026-12-22', time: '09:00' }, nextAt: w.at(1) })
     await w.put('CoworkerRigAccess', { organizationId: 'firm-a', jobId: done, byUserId: 'boss', at: w.at(0), until: w.at(-1), endedAt: null })
     const theirs = await w.job(omar, 0, { status: 'working', answer: null })
+    await w.put('CoworkerCaller', { id: 'shop', organizationId: 'firm-a', userId: 'asha', status: 'on', secret: 'v1:x', projectId: null, fits: [] })
+    for (const state of ['waits', 'started', 'dropped']) await w.put('CoworkerCall', { id: state, organizationId: 'firm-a', userId: 'asha', callerId: 'shop', callId: state, state, why: null, jobId: null, tryAt: state === 'waits' ? w.at(0) : null })
     await house.start()
     assert.equal(await house.mayWork(), true)
     const putBack = await w.copy()
@@ -71,6 +73,7 @@ describe('an older copy is put back', { skip }, () => {
     assert.deepEqual([await jobOf(open), await jobOf(helper), await jobOf(theirs), (await jobOf(done))?.status], [...Array(3).fill({ status: 'paused', statusReason: 'restored' }), 'done'])
     assert.deepEqual((await w.q<{ status: string }>(`SELECT "status" FROM "CoworkerCommand" ORDER BY "id"`)).map((c) => c.status), ['cancelled', 'unsure', 'done', 'unsure'])
     assert.deepEqual([await w.count('CoworkerComputer', 'firm-a', '"removedAt" IS NULL'), await w.count('CoworkerStepUp', 'firm-a'), await w.count('CoworkerPairing', 'firm-a'), await w.count('CoworkerRigAccess', 'firm-a', '"endedAt" IS NULL')], [0, 0, 0, 0])
+    assert.deepEqual(await w.q(`SELECT "id","state","why","tryAt" FROM "CoworkerCall" ORDER BY "id"`), [{ id: 'dropped', state: 'dropped', why: null, tryAt: null }, { id: 'started', state: 'started', why: null, tryAt: null }, { id: 'waits', state: 'held', why: 'restored', tryAt: null }], 'a call that waited may have started its job already: the person looks')
     const [s1, s2] = await w.q<{ status: string; nextAt: Date | null }>(`SELECT "status","nextAt" FROM "CoworkerSchedule" ORDER BY "id"`)
     assert.ok(s1!.status === 'on' && s1!.nextAt!.getTime() > w.now(), 'a turn that was missed is not made up for')
     assert.deepEqual(s2, { status: 'ended', nextAt: null })
@@ -111,7 +114,7 @@ describe('an older copy is put back', { skip }, () => {
   test('boards wait for their person, a look that was due is not done twice, and what is new in Forge is counted from now', async () => {
     const mine = { organizationId: 'firm-a', userId: 'asha' }
     const base = { ...mine, status: 'on', statusReason: null, coworkerId: 'w03', modelId: 'qwen', projectId: null, dueAt: null, lastAt: null, needsComputer: false, nextAt: w.at(0), watch: null, state: null, kind: 'job' }
-    await w.put('CoworkerSchedule', { ...base, id: 's1', rule: { every: 'happening' }, onlyIf: 'new-file' })
+    await w.put('CoworkerSchedule', { ...base, id: 's1', rule: { every: 'happening' }, onlyIf: 'new-file', freshFrom: w.at(2) })
     await w.put('CoworkerSchedule', { ...base, id: 's2', rule: { every: 'day', time: '09:00' }, endsOn: '2026-12-22' })
     const board = (id: string, state: string, userId: string) => w.put('CoworkerBoard', { ...mine, userId, id, goal: 'Bid', doneWhen: null, projectId: null, state, fromJobId: null, createdAt: w.at(1), endedAt: null })
     await board('b1', 'on', 'asha'); await board('b2', 'on', 'asha'); await board('b3', 'paused', 'ravi')

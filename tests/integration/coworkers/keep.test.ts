@@ -120,6 +120,19 @@ describe('how long things are kept', { skip }, () => {
     assert.ok(await w.db.tx((q) => openFile(q, 'firm-a', id, String(fresh.id))))
   })
 
+  test('pictures and files of a job that is kept on purpose stay, and go once it is let go', async () => {
+    const [kept, other] = [await w.job(asha, 40), await w.job(asha, 40)]
+    for (const jobId of [kept, other]) for (const source of ['computer', 'person']) await w.put('CoworkerFile', { organizationId: 'firm-a', userId: 'asha', jobId, messageId: null, actionId: null, source, type: 'png', text: 'words', createdAt: w.at(40), size: 3, no: null, goneAt: null })
+    await times({ fileDays: 30 })
+    const h = must(await keep.hold(asha, { scope: 'job', target: kept, why: 'Court case' }))
+    await keeper.firm('firm-a')
+    const left = (jobId: string): Promise<number> => w.count('CoworkerFile', 'firm-a', `"jobId" = '${jobId}' AND "goneAt" IS NULL AND octet_length("bytes") > 0`)
+    assert.deepEqual([await left(kept), await left(other)], [2, 0])
+    must(await keep.release(asha, h.id))
+    await keeper.firm('firm-a')
+    assert.equal(await left(kept), 0)
+  })
+
   test('"keep this": one job, one person or the whole firm is left alone until the hold ends', async () => {
     const [a, b, c] = [await w.job(asha, 100), await w.job(asha, 100), await w.job(ravi, 100)]
     const helper = await w.job(asha, 100, { parentJobId: b })
