@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import { say } from '../../../lib/coworkers/chat'
 import { defineAction, NotDoneError } from '../../../lib/coworkers/tools'
+import { personTool } from '../../../lib/coworkers/tools-person'
 import { siteTools } from '../../../lib/coworkers/tools-site'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { makeWorld, type Script } from './world'
@@ -191,6 +192,61 @@ test('who goes on looking at a page that stands still is stopped by the gate, fo
   assert.ok((await say(t.db, asha, jobId, 'now again please: https://portal.example/doors', new Date(w.s.clock.ms))).ok)
   await w.drain()
   assert.equal((await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'site' ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`, jobId))[0]!.status, 'done')
+})
+
+/** A site that wants a sign-in until the person has done it, and again when `again` is set. */
+const locked = (s: { open: boolean }) => siteTools({
+  db: t.db, forgeHosts: ['forge.example'],
+  hands: { bringSignIn: async () => {}, ask: async (_c: unknown, _w: unknown, _what: string, a: { address?: string }, shape: { parse: (v: unknown) => unknown }) => {
+    const text = s.open ? 'Bid for Cedar Point. Last day: 14 January.' : 'Sign in to see your bids.'
+    return { value: shape.parse({ page: 'p1abcd', address: a.address ?? BID, title: 'Bids', text, size: text.length, ...(s.open ? {} : { password: true }) }), personal: false }
+  } } as never,
+})[0]!
+const asks = (what: string, where?: string): Array<[string, unknown]> => [['person.help', { what, ...(where ? { where } : {}) }]]
+
+test('the person signs in once: the lead hears it from Forge, and a second card waits until a page asks for it again', { skip }, async () => {
+  const site = { open: false }
+  const w = await makeWorld(t, (h) => {
+    w.s.clock.ms += 1000
+    if (h.coworker === 'w04') return [openIt(BID), asks('Please sign in, then press Done', BID), openIt(BID)][h.turn - 1] ?? 'message_for_person: The page is open, please sign in.'
+    return [[['team.ask', { coworker: 'w04', task: `open ${BID}` }]], asks('Sign in to the bid site'), asks('Sign in now', 'https://other.example/login'), asks('Tick the box and send the form yourself', BID)][h.turn - 1] as never ?? 'The last day is 14 January.'
+  }, { without: ['site', 'person'], more: () => [locked(site), personTool()] })
+  const { jobId } = await w.job(`What is the last day of my bid at ${BID}? I sign in myself in your browser.`)
+  await w.drain()
+  const cards = () => t.q<{ id: string; status: string; reason: string; jobId: string }>(`SELECT * FROM "CoworkerAction" WHERE "tool" = 'person' ORDER BY "createdAt", "id"`)
+  const [first] = await cards()
+  site.open = true
+  assert.equal((await w.approvals.answer('firm-a', 'asha', first!.id, ['done'])).ok, true)
+  await w.main.wakeAfterAnswer('firm-a', first!.id)
+  await w.drain()
+  assert.match(w.heard.filter((h) => h.coworker === 'w03' && h.turn === 2)[0]!.all, /The person has already done what this coworker asked of them, such as signing in\. Do not ask them for it again/)
+  const now = (await cards()).slice(1)
+  assert.deepEqual(now[0] && [now[0].jobId, now[0].status, now[0].reason], [jobId, 'refused', 'person-did-this'])
+  assert.ok(now.slice(1).every((c) => c.status === 'waiting'), `another site, or something else to do there, is a new question ${JSON.stringify(now)}`)
+  assert.ok(now.length >= 2)
+})
+
+test('when the page asks for a sign-in again, or the person wrote since, the card comes', { skip }, async () => {
+  for (const [how, want] of [['closed', 'waiting'], ['wrote', 'waiting'], ['nothing', 'refused']] as const) {
+    const site = { open: false }
+    let looked: number | null = null
+    const w = await makeWorld(t, (h) => {
+      w.s.clock.ms += 1000
+      if (h.turn === 1) return openIt(BID)
+      if (h.turn === 2) return asks('Please sign in', BID)
+      if (!/Same as in step|Cedar Point/.test(h.all)) { site.open = how !== 'closed'; return openIt(BID) }
+      return h.turn === (looked ??= h.turn) ? asks('Please sign in again', BID) : 'The last day is 14 January.'
+    }, { without: ['site', 'person'], more: () => [locked(site), personTool()] })
+    const { jobId } = await w.job(`What is the last day of my bid at ${BID}?`)
+    await w.drain()
+    const cards = () => t.q<{ id: string; status: string }>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'person' ORDER BY "createdAt", "id"`, jobId)
+    const [first] = await cards()
+    assert.equal((await w.approvals.answer('firm-a', 'asha', first!.id, ['done'])).ok, true)
+    if (how === 'wrote') { w.s.clock.ms += 1000; assert.ok((await say(t.db, asha, jobId, 'I was signed out again', new Date(w.s.clock.ms))).ok) }
+    await w.main.wakeAfterAnswer('firm-a', first!.id)
+    await w.drain()
+    assert.equal((await cards())[1]?.status, want, how)
+  }
 })
 
 /** `goal` is what the person wrote; the coworker tries their Chrome, does as it is told, and tries again. */

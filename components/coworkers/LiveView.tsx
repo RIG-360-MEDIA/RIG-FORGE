@@ -10,6 +10,7 @@ import { Plain } from './bits'
 import css from './coworkers.module.css'
 import own from './live.module.css'
 import Driving from './Driving'
+import { websiteMoves } from './parts'
 import { NO_ANSWER, useBrowserState, useLive, wordsFor } from './useLive'
 
 const siteOf = (address: string | null | undefined): string => { try { return new URL(address ?? '').hostname.replace(/^www\./, '') } catch { return '' } }
@@ -23,7 +24,7 @@ const KEPT: Record<string, string> = {
  * help. Who has the mouse is read from the picture, never guessed from a press.
  */
 export default function LiveView({ job, asksHelp }: { job: Job; asksHelp: boolean }) {
-  const steps = [...job.steps, ...job.team.flatMap((h) => h.steps)].filter((s) => s.tool === 'site').length
+  const steps = websiteMoves([...job.steps, ...job.team.flatMap((h) => h.steps)])
   const { state, address, look } = useBrowserState(job.id, steps + (asksHelp ? 1 : 0))
   const [opened, setOpened] = useState<boolean | null>(null)
   const [mine, setMine] = useState(false)

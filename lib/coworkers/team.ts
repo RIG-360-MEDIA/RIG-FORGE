@@ -6,6 +6,7 @@
  * The two talk in fixed forms, not in free chat: a full brief on the way out, an honest account on the way back.
  */
 import { PAGE_STANDS, waitedInVain } from './browser-memory'
+import { whatPersonDid } from './helped'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
@@ -374,6 +375,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),
     ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: bareAddress(s.summary).slice(0, 160), why: s.reason, ...(s.risk === 'S' ? { to: peopleIn(s.args).slice(0, 50) } : {}) })) } : {}),
     ...((await waitedInVain(q, { orgId: child.organizationId, jobId: child.id })) ? { stands: PAGE_STANDS } : {}),
+    ...(await whatPersonDid(q, child.organizationId, child.id)),
     answer: child.answer ?? 'No answer.',
   }
 }

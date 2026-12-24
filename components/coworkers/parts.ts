@@ -10,6 +10,19 @@ export type Made = NonNullable<NonNullable<Job['steps'][number]['seen']>['made']
 /** A reason may be, or end with, one of the program's own words. Those are never shown raw. */
 export const cardWhy = (why: string): string => why.replace(/(^|: )([a-z][a-z0-9]*(?:-[a-z0-9]+)+)\.?$/, (_all, lead: string, code: string) => `${lead}${lead ? whyNot(code) : whyNot(code).replace(/^./, (c) => c.toUpperCase())}.`)
 
+const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
+/** Reasons that say more than the status does. */
+const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'no-web-now': 'You had already said no to looks like this', 'changed-since': 'Not done, because it was changed since', 'site-resting': 'Not opened: the website asked for a pause', 'own-browser-first': 'Not opened in your Chrome: it tries its own browser first', 'page-stands-still': 'Not opened again: the page had not changed' }
+/** What stands behind a step that did not simply go well. Empty when there is nothing to say. */
+export const stepSays = (status: string, reason: string | null): string => (STEP[status] === undefined ? '' : WHY[reason ?? ''] ?? STEP[status]!)
+
+/**
+ * When to ask again whether a page is open: at each new step on a website, and once more when it has ended. While the
+ * first step runs, the browser may not have opened its page yet. Ready steps open pages too.
+ */
+export const websiteMoves = (steps: ReadonlyArray<{ tool: string; status: string }>): number =>
+  steps.filter((s) => s.tool === 'site' || s.tool === 'recipe').reduce((n, s) => n + (s.status === 'approved' || s.status === 'running' ? 1 : 2), 0)
+
 export interface BoardRow { key: number; title: string; task: string; /** It begins when the one above is done. */ after: boolean }
 
 /** Each card waits for the one above it, unless the person says that it may begin at once. */
