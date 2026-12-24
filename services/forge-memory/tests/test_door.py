@@ -7,6 +7,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pytest
 
 pytest.importorskip("fastapi")
@@ -20,6 +21,10 @@ from forge_memory.db import admin  # noqa: E402
 from forge_memory.door.app import Door, create_app  # noqa: E402
 from forge_memory.door.rooms import FirmRoom, Plan  # noqa: E402
 from forge_memory.door.sign import SIGN, Gate, Refused, sign  # noqa: E402
+from forge_memory.index.store import IndexStore  # noqa: E402
+from forge_memory.index.worker import home_of  # noqa: E402
+from forge_memory.office import see  # noqa: E402
+from forge_memory.search.pictures import BUILD  # noqa: E402
 from made_office import Office  # noqa: E402
 from test_search import WordEmbedder, lib, world  # noqa: E402, F401
 
@@ -270,3 +275,36 @@ def test_the_app_is_told_when_we_hold_nothing_for_a_state(house):
     with law.desk() as desk:
         empty = [n for n, (_, up, _) in desk.places.by_id.items() if up is not None and not any(desk.places.by_id[i][2] for i in desk.places.inside(desk.places.state_above(n)).values())]
         assert not empty or desk.places.holds(desk.places.place(empty[0])) is False
+
+
+class OneLook:
+    name, dims = "one look", 3
+
+    def words(self, texts):
+        return np.ones((len(texts), 3), dtype=np.float32)
+
+
+def test_a_picture_is_handed_out_only_to_those_who_may_see_its_folder_and_never_to_another_firm(settings, house):
+    office = house["office"]
+    shut = office.file("Pictures in this folder", "x.jpg", ["user:11"])
+    with admin(office.firm.settings, office.firm.database) as con:
+        source = con.execute("SELECT id FROM source WHERE kind = 'office_drive'").fetchone()[0]
+        item = con.execute("SELECT item_id FROM item_version WHERE hash = %s", (shut,)).fetchone()[0]
+        con.execute("INSERT INTO item_place (item_id, source_id, source_key) VALUES (%s, %s, 'nas/Accounts')", (item, source))
+        one = con.execute("INSERT INTO picture (place, folder, hash, name, changed, wide, high, state, small, meaning, model) VALUES ('nas/Accounts/x.jpg', 'nas/Accounts', repeat('a', 64), 'x.jpg', current_date, 9, 9, 'seen', 'small copy', 'm', 'one look') RETURNING id").fetchone()[0]
+    stores = [IndexStore(office.store.client, f"{firm.database}__{BUILD}", home_of(own)) for firm, own in ((office.firm, office.con), (house["other"].firm, house["other"].con))]
+    for store in stores:
+        see.make(store, 3)
+    door = Door(settings, house["door"].plan, QuotingModel(), WordEmbedder(), desks=1, wait=30, eyes=OneLook())
+    web = TestClient(create_app(door))
+    own, other = Caller(web, house["one"].key, "one"), Caller(web, house["two"].key, "two")
+    ask = lambda caller, *users: caller.send("/v1/picture", {"readers": [{"user": user, "groups": ["staff"]} for user in users], "picture": one})  # noqa: E731
+    good = ask(own, "11")
+    assert good.status_code == 200 and good.content == b"small copy" and good.headers["content-type"] == "image/jpeg"
+    assert [ask(own, "12").status_code, ask(own, "11", "12").status_code, ask(other, "11").status_code] == [404, 404, 404], "nobody else, not in a group, not in another firm"
+    for store in stores:
+        store.drop()
+    with admin(office.firm.settings, office.firm.database) as con:
+        con.execute("DELETE FROM picture")
+        con.execute("DELETE FROM item_place WHERE source_key = 'nas/Accounts'")
+    assert house["one"].send("/v1/picture", {"readers": [{"user": "11", "groups": ["staff"]}], "picture": one}).status_code == 404, "a door without eyes shows no pictures"

@@ -129,3 +129,12 @@ def test_a_table_is_searched_with_the_sentence_above_it():
             (4, "clause", "Rule 7", "Every shop needs a door.", "en", 2), (5, "table", "Rule 7", "| a | b |", "en", 2)]
     got = {row[0]: row[2] for row in with_leads(rows)}
     assert "corridor" in got[2] and "corridor" in got[3] and got[5] == "Rule 7" and got[1] == "Rule 6"
+
+
+def test_the_title_printed_again_on_the_next_page_does_not_push_the_sentence_away():
+    from forge_memory.read.save import with_leads
+
+    rows = [(1, "clause", "", "Table-17 the following shall be substituted, namely,-", "en", 1), (2, "table", "", "Table-17 Setbacks\n| Plot | Front |", "en", 1), (3, "clause", "", "Table-17  setbacks", "en", 2),
+            (4, "table", "", "| 750 | 3 |", "en", 2), (5, "clause", "", "Table-18 Heights", "en", 3), (6, "table", "", "| 15 | 3 |", "en", 3)]
+    got = {row[0]: row[2] for row in with_leads(rows)}
+    assert "substituted" in got[4] and "substituted" not in got[6] and "Table-18" in got[6]

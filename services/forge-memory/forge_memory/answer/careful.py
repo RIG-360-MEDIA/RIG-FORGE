@@ -24,7 +24,7 @@ AREA = re.compile(
     r"development authority|improvement trust|housing board|capital region)\b|छावनी|गाँव|गांव|ग्राम|पंचायत|औद्योगिक|नगर ?पालिका|नगर ?निगम|वन क्षेत्र|हवाई अड्ड", re.I)
 AFTER = ("{question}\nSource 1 is the older text; it says: {text}\nThe other sources are later papers that change it. Give the rule as it counts after these changes. "
          "Take it from the later paper if that changes this very point. If the later paper omits this rule or table and puts nothing in its place, say that it no longer counts and which paper omitted it, without the old figure. If the later paper changes something else, take it from source 1.")
-TABLE = re.compile(r"\btable\s*[-–—:.]?\s*(\d+(?:\.\d+)?\s?[a-z]?)\b", re.I)
+TABLE = re.compile(r"\btable\s*[-–—:.]?\s*(\d+(?:\.\d+)?(?:\s?[a-z]?\b|(?=[^\W\d_]{4})))", re.I)  # also "Table-17Minimum setbacks", printed without a gap
 RULE_NO = re.compile(r"(?:^|>\s*)(\d+[A-Z]?)\.\s")
 STRUCK = re.compile(r"\b(table|rule|regulation|bye-?law|clause)\s*[-–—:.]?\s*(\d+(?:\.\d+)?\s?[a-z]?)\b[\s,]*(?:of the (?:said|principal) \w+[\s,]*)?"
                     r"(?:shall be|shall stand|is|are|stands?)\s+(?:hereby\s+)?(?:omitted|deleted)", re.I)
@@ -95,18 +95,28 @@ def _titles(hit: Hit) -> str:
 
 
 def _table_number(hit: Hit) -> str:
-    found = TABLE.findall(hit.heading) or TABLE.findall(_titles(hit)[:200])[:1]
+    found = TABLE.findall(hit.heading) or TABLE.findall(_titles(hit)[:200])[:1] or TABLE.findall(hit.lead)
     return _number(found[-1]) if found else ""
+
+
+def _table_said(hit: Hit) -> str:
+    """The sentence above a table that names this table: "table-17 the following shall be substituted, namely,-". Headings are now and then left over from an earlier rule."""
+    number = _table_number(hit)
+    return "\n".join(part for part in re.split(r"[\n;]|\.\s", hit.lead) if number and number in map(_number, TABLE.findall(part)))
 
 
 def _put_in_place(old: Hit, new: Hit) -> bool:
     """The later paper prints the whole table again and says that it takes the place of the old one: the same number, or the very same titles of the columns."""
     if (new.code != "change" or new.file == old.file or new.place != old.place or old.dated is None or new.dated is None or new.dated <= old.dated
-            or not WHOLE_AGAIN.search(new.heading) or ROW_ONLY.search(new.heading)):
+            or not any(WHOLE_AGAIN.search(words) and not ROW_ONLY.search(words) for words in (new.heading, _table_said(new)))):
         return False
     before, after = _titles(old), _titles(new)
     numbers = _table_number(old), _table_number(new)
-    if len(_words(before)) < SENTENCE or len(_words(after)) < SENTENCE or (all(numbers) and numbers[0] != numbers[1]):
+    if all(numbers) and numbers[0] != numbers[1]:
+        return False
+    if all(numbers) and new.lead and TABLE.search(old.lead) and len(_words(old.body)) >= SENTENCE and likeness(old.body, new.body) >= ALMOST_ALL:
+        return True  # a later part of a long table: it has no titles of its own, only rows
+    if len(_words(before)) < SENTENCE or len(_words(after)) < SENTENCE:
         return False
     alike = min(likeness(before, after), likeness(after, before))
     return alike >= (HALF if all(numbers) else ALMOST_ALL)

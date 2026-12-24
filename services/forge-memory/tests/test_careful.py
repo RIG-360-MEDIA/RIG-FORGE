@@ -259,3 +259,17 @@ def test_another_table_or_a_single_row_takes_nothing_away(change):
     new = _table(2, date(2026, 7, 29), "| 36 | 48 | 18 | 10 |", "Table-18 the following shall be substituted, namely,-")
     other = replace(new, **change)
     assert without_replaced([old, new]) == [new] and without_replaced([old, other]) == [old, other]
+
+
+ROWS = "| 7 | 750 - 1000 | Stilt and one cellar floor | 15 | All type of roads | 3 | 4.0 |\n|---|---|---|---|---|---|---|\n"
+SAID = "VII. In Rule 57,-\nIn sub rule (2), clause(a), table-17 the following shall be substituted, namely,-\n(a)The setbacks as per Table-17 shall be followed."
+
+
+def test_the_later_pages_of_an_old_table_go_too_and_a_stale_heading_does_not_hide_the_new_one():
+    new = _table(5, date(2026, 7, 29), "| 750 - 1000 | Stilt and one cellar floor | All type of roads | 3 |", "3. after clause (ii), the following clause (iii) shall… > Table-17 Setbacks", lead=SAID)
+    rest = _table(6, date(2025, 6, 26), "", "2. after sub-rule (7), the following shall be inserted", lead=SAID, body=ROWS)
+    glued = _table(7, date(2025, 12, 19), "", "5. In sub-rule (5) > Table-17MinimumSetbacks andheight", lead=SAID, body=ROWS)
+    assert without_replaced([rest, glued, new]) == [new]
+    assert without_replaced([rest, replace(new, lead="table-18 the following shall be substituted, namely,-")]) != [new], "that sentence is about another table"
+    other = replace(rest, body="| Shop | Parking spaces for every visitor of the hall |\n|---|---|\n")
+    assert without_replaced([other, new]) == [other, new]

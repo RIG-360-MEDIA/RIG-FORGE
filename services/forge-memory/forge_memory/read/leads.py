@@ -17,6 +17,12 @@ def last_lines(words: str, heading: str) -> str:
     return "\n".join(line.strip() for line in words.split("\n") if line.strip() and line.strip() not in heading)
 
 
+def title_again(words: str, table_before: str) -> bool:
+    """A long table repeats its title on the next page. That is not the sentence above the table."""
+    squeezed = "".join(words.lower().split())
+    return 0 < len(words.strip()) <= 200 and "".join(table_before.lower().split()).startswith(squeezed)
+
+
 def lead_of(above: str, heading: str) -> str:
     """Empty when the passage above is an ordinary one that says nothing about a table."""
     return last_lines(re.sub(r"[ \t]+", " ", above.strip()[-600:]), heading) if OPENS.search(above.strip()[-200:]) else ""

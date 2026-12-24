@@ -137,3 +137,7 @@ def test_a_table_brings_the_sentence_above_it_but_not_from_a_paper_that_is_shut(
     open_ids, shut = paper("group:everyone", *pieces), paper("group:nobody-here", *pieces)
     got = {row[0]: row[1] for row in shelf.chat.execute("SELECT * FROM lead_ins(%s, %s)", (shelf.seal(), [*open_ids, *shut])).fetchall()}
     assert set(got) == {open_ids[1], open_ids[2]} and got[open_ids[2]].startswith("With bought rights"), "also for the second part of the table; a plain sentence above is no title"
+    again = paper("group:everyone", ("clause", "Table-7 the following shall be substituted, namely,-"), ("table", "Table-7 Size of plots\n| a | b |"), ("clause", "Table-7  size of plots"), ("table", "| c | d |"),
+                  ("clause", "Table-8 Heights"), ("table", "| e | f |"))
+    got = {row[0]: row[1] for row in shelf.chat.execute("SELECT * FROM lead_ins(%s, %s)", (shelf.seal(), again)).fetchall()}
+    assert "substituted" in got[again[3]] and got[again[5]] == "Table-8 Heights", "a title printed again on the next page is not the sentence above; the title of a new table is"

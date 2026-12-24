@@ -24,7 +24,8 @@ from ..index.store import MARKER_ID, IndexStore
 from ..search.pictures import BUILD, LOOKS
 
 PRIVATE = ("a photo of an Aadhaar card", "a photo of a PAN card", "a photo of a passport page", "a photo of a driving licence", "a photo of a voter identity card", "a photo of a bank cheque",
-           "a photo of a bank card", "a scan of a bank statement", "a scan of a salary slip", "a passport size portrait photo of a person")
+           "a photo of a bank card", "a scan of a bank statement", "a scan of a salary slip", "a passport size portrait photo of a person",
+           "a stamp paper deed with portrait photos and fingerprints", "a payment receipt with an account number")
 # What else a flat paper or a face in an office drive can be. Only a picture that is nearer to a private paper than to all of these is thrown out.
 ORDINARY = ("a photo of a building", "a photo of a construction site", "an architectural drawing", "a floor plan", "a 3d render of a building", "a photo of a room", "a logo", "a map",
             "a page of a report", "a screenshot of a computer program", "a table with numbers", "a photo of furniture", "a photo of a material sample", "a photo of a group of people",

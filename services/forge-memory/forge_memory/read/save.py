@@ -13,7 +13,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from .cut import DIGITS, Piece, cut_rows_from_body
-from .leads import lead_of
+from .leads import lead_of, title_again
 from .numbers import UNCLEAR
 from .paper import READER, READER_VERSION, Page
 
@@ -134,12 +134,12 @@ def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[
 
 def with_leads(rows: Sequence[Sequence[Any]]) -> list[tuple[Any, ...]]:
     """A table is searched together with the sentence above it: "corridor" may stand only there. A long table in several pieces has it in each."""
-    done, above = [], ""
+    done, above, table = [], "", ""
     for piece, kind, heading, body, lang, page in rows:
         if kind == "table":
-            heading = "\n".join(part for part in (heading, lead_of(above, heading)) if part)
-        elif kind != "page":
-            above = body or ""
+            heading, table = "\n".join(part for part in (heading, lead_of(above, heading)) if part), body
+        elif kind != "page" and not title_again(body or "", table):
+            above, table = body or "", ""
         done.append((piece, kind, heading, body, lang, page))
     return done
 
