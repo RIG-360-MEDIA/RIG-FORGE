@@ -59,9 +59,10 @@ class Desk:
         if self.model is None:
             raise ValueError("no answer model was given")
         known = self.places.finder(here)
-        gear = Agent(self.model, Shelf(self.finder), known, self.places.held(), limits=limits or Limits()) if agent else None
+        shelf = Shelf(self.finder)
+        gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
-                        said_places=self.places.said_in)
+                        said_places=self.places.said_in, extent=shelf.extent)
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)

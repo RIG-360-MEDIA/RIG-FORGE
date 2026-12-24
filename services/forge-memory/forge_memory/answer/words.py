@@ -149,6 +149,16 @@ SAID = {
         "hi": "पन्ना {page} का नियम एक ख़ास मामले के लिए है: {words}। सामान्य नियम मुझे नहीं मिला।",
         "hinglish": "Page {page} ka niyam ek khaas case ke liye hai: {words}. General niyam mujhe nahi mila.",
     },
+    "general_only": {
+        "en": "This is the general rule. I found no special rule for {words}; there may be one.",
+        "hi": "यह सामान्य नियम है। {words} के लिए अलग नियम मुझे नहीं मिला; हो सकता है कि ऐसा नियम हो।",
+        "hinglish": "Yeh general niyam hai. {words} ke liye alag niyam mujhe nahi mila; ho sakta hai aisa niyam ho.",
+    },
+    "not_covered": {
+        "en": "The rules we hold do not count for {name}, so I give no figure from them. {paper}, page {page}, says: “{words}”.",
+        "hi": "हमारे पास जो नियम हैं वे {name} पर लागू नहीं होते, इसलिए उनका कोई आँकड़ा नहीं देता। {paper}, पन्ना {page}: “{words}”।",
+        "hinglish": "Hamare paas jo niyam hain woh {name} par lagu nahi hote, isliye unka koi figure nahi deta. {paper}, page {page}: “{words}”.",
+    },
     "special_too": {
         "en": "The rule on page {page} is made for a special case: {words}.",
         "hi": "पन्ना {page} का नियम एक ख़ास मामले के लिए है: {words}।",

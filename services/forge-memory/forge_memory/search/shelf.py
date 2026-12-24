@@ -62,6 +62,12 @@ class Shelf:
         ids = [row[0] for row in self.con.execute("SELECT piece_id FROM pieces_with(%s, %s, %s, %s)", (seal, place, list(words), _day(day)))]
         return self._opened(seal, ids, place, day)
 
+    def extent(self, seal: str, place: int, files: Sequence[str], day: str | None = None) -> list[Hit]:
+        """The passages of these papers that say where they count."""
+        ids = [row[0] for row in self.con.execute("SELECT piece_id FROM pieces_on_extent(%s, %s)", (seal, list(files)))]
+        opened = self.finder.open(seal, ids, Ask("", place, day), _day(day))
+        return [opened[i] for i in ids if i in opened]
+
     def _opened(self, seal: str, ids: Sequence[int], place: int, day: str | None) -> list[Hit]:
         """Like a search: a clause never comes without the later paper that changes it."""
         ask, on = Ask("", place, day), _day(day)

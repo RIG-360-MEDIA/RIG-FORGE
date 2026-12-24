@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
+from .careful import NotThere, in_doubt, newest, not_covered, special_first
 from .check import Part, _figures, check, limits_left_out, misprinted
 from .measures import facts_of, plot_from_sides, shorten_table, weight
 from .place import Place
@@ -199,9 +200,11 @@ class Answerer:
 
     def __init__(self, finder: CanFind, model: Model, known_place: Callable[[str], Place | None], office: OfficeLook | None = None,
                  agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
-                 said_places: Callable[[str], Sequence[str]] | None = None) -> None:
+                 said_places: Callable[[str], Sequence[str]] | None = None,
+                 extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None) -> None:
         self.said_places = said_places  # the known places whose names stand in a text: the model sometimes overlooks a place
         self.near_place = near_place  # the town with this or almost this name in the papers of a state
+        self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.known_place, self.office, self.agent = finder, model, known_place, office, agent
         self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
@@ -265,7 +268,7 @@ class Answerer:
             if not parts and found.hits and ask and not once:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits) or (verdict, parts, detail, used)
             if ask and not once:
-                verdict, parts, detail, used = self._with_meanings(asked, ask, language, self._general_first(asked, ask, language, (verdict, parts, detail, used)))
+                verdict, parts, detail, used = self._careful(asked, ask, language, (verdict, parts, detail, used))
         except NoAnswer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
                          closest=[*found.hits[:4], *files[:4]], seconds=seconds, place=place), []
@@ -275,6 +278,11 @@ class Answerer:
         if not parts:
             return Reply("not_found", language, _not_found(place, self.office is not None and not away, language), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
+        stop = self._stopped(asked, place, full, parts) if not once else None
+        if stop and place:
+            return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
+                         warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
+                         closest=[stop.page], seconds=seconds, place=place), used
         warnings = warnings + self._about(parts, used, language, asked.said) + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
@@ -287,6 +295,30 @@ class Answerer:
         known = {hit.piece for hit in seen}
         wider = [hit for hit in self._rules(asked.seal, replace(ask, how_many=MORE), asked.village)[1].hits if hit.piece not in known]
         return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
+
+    def _careful(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
+        """What was found is held against later changes, special cases and named classes before it counts."""
+        if not read[1] or not self.second_look:
+            return self._with_meanings(asked, ask, language, read)
+
+        def once(question: str, said: str, tongue: str, hits: Sequence[Hit]) -> tuple[str, list[Part], str]:
+            return self._read_once(question, said, tongue, hits, (), repair=True)[:3]
+
+        read = newest(once, ask.question, asked.said, language, self._general_first(asked, ask, language, read))
+        read = special_first(once, lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read)
+        return self._with_meanings(asked, ask, language, read)
+
+    def _stopped(self, asked: _Asked, place: Place | None, question: str, parts: Sequence[Part]) -> NotThere | None:
+        """The papers behind the answer say themselves that they do not count in this place."""
+        if place is None or self.extent is None or not self.second_look or not in_doubt(place, f"{question} {asked.question}"):
+            return None
+        extent = self.extent
+
+        def on_extent(files: Sequence[str]) -> Sequence[Hit]:
+            with self._finding:
+                return extent(asked.seal, place.id, files, asked.day)
+
+        return not_covered(self.model, on_extent, place, question, parts)
 
     def _general_first(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
         """Everything that was found is made for a special case (disabled people, special projects): the general rule is looked for once more, further down.
@@ -335,7 +367,10 @@ class Answerer:
             noted = detail
             if not parts:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits, "en") or (verdict, parts, detail, used)
-            verdict, parts, detail, used = self._with_meanings(asked, ask, "en", self._general_first(asked, ask, "en", (verdict, parts, detail, used)))
+            verdict, parts, detail, used = self._careful(asked, ask, "en", (verdict, parts, detail, used))
+            stop = self._stopped(asked, place, question, parts)
+            if stop:
+                return Looked([], "", [stop.page], f"these rules do not count in {place.not_held or place.name}: {stop.words}")
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits, "" if parts else noted or detail)
         return look
 
@@ -359,6 +394,8 @@ class Answerer:
         first, seen = quick()
         if first.status == "no_model" and not work.parts:
             return first
+        if first.parts and not work.parts:  # the quick look was made without the careful checks; now it would be the answer itself
+            first, seen = self._fast(asked, warnings, first.seconds, started)
         seconds = {**first.seconds, "steps": round(time.monotonic() - started, 1)}
         if work.ask and not work.parts:
             return Reply("ask", language, say(f"need_{work.ask}", language), missing=DETAILS[work.ask], warnings=warnings, note=first.note, seconds=seconds,
@@ -523,6 +560,8 @@ class Answerer:
         lines += [say("special" if alone else "special_too", language, page=part.source.page, words=part.only_for.rstrip(". ")) for part in parts if part.only_for]
         lines += [say("limit", language, page=part.source.page, words=limit) for part in parts for limit in limits_left_out(part, told)]
         lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
+        if parts and all(part.case_left for part in parts):
+            lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
         for page in pages:
             for change in page.changes:
                 if change not in used and change in by_piece:
