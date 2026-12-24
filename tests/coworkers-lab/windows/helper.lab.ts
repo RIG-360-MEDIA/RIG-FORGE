@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
@@ -63,9 +63,11 @@ async function tell(r: Record<string, string>): Promise<{ ok: boolean; why?: str
   await until('an answer', () => said.slice(n).some((x) => 'ok' in JSON.parse(x)))
   return Object.assign({}, ...said.slice(n).map((x) => JSON.parse(x) as Obj))
 }
-function send(what: string, args: Obj = {}, o: { yes?: boolean; job?: string; by?: string } = {}): { id: string; first: Promise<Said>; end: Promise<Said> } {
+/** What the web side tells of the firm's own programs. */
+let offers: Obj[] | null = null
+function send(what: string, args: Obj = {}, o: { yes?: boolean; job?: string; by?: string; programs?: Obj[] } = {}): { id: string; first: Promise<Said>; end: Promise<Said> } {
   const id = randomUUID()
-  const body = JSON.stringify({ v: 1, id, computerId: settings().link!.computerId, actionId: id, jobId: o.job ?? 'job-1', what, args, hasEffect: o.yes ?? false, expiresAt: Date.now() + 90_000, ...(o.by ? { by: o.by } : {}) })
+  const body = JSON.stringify({ v: 1, id, computerId: settings().link!.computerId, actionId: id, jobId: o.job ?? 'job-1', what, args, hasEffect: o.yes ?? false, expiresAt: Date.now() + 90_000, ...(o.by ? { by: o.by } : {}), ...(o.programs ? { programs: o.programs } : {}) })
   queue.push({ body, signature: sign('sha256', Buffer.from(body), { key: worker.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') })
   return { id, first: until(`${what} to begin`, () => results.get(id)?.[0]), end: until(`the end of ${what}`, () => results.get(id)?.find((r) => r.status !== 'going')) }
 }
@@ -96,7 +98,7 @@ before(async () => {
     let out: unknown = null
     if (where === 'pair') out = { ok: true, computerId: 'pc-1', commandKey: der(worker.publicKey, 'spki') }
     if (where === 'hello') { hellos.push(b); out = { session: `s${hellos.length}` } }
-    if (where === 'next') { state = b.state; for (let i = 0; i < 8 && queue.length === 0; i++) await sleep(25); out = { command: queue.shift() ?? null, now: Date.now() } }
+    if (where === 'next') { state = b.state; for (let i = 0; i < 8 && queue.length === 0; i++) await sleep(25); out = { command: queue.shift() ?? null, now: Date.now(), ...(offers ? { programs: offers } : {}) } }
     if (where === 'result') { const id = String(b.commandId); results.set(id, [...(results.get(id) ?? []), { status: b.status as Said['status'], result: (b.result ?? {}) as Obj }]); out = { kept: true, ...(stopAll && b.status === 'going' ? { stop: true } : {}) } }
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
   })())
@@ -120,7 +122,42 @@ after(async () => {
 })
 
 test('it says what it can do, and never a full path', { skip }, () => {
-  assert.deepEqual(hellos.at(-1), { version: 3, programs: ['draw'], folders: ['approved'] })
+  assert.deepEqual(hellos.at(-1), { version: 4, programs: ['draw'], folders: ['approved'] })
+})
+
+test('a drawing program an admin added: ticked here, signed into the command, and signed by the right maker, or not at all', { skip }, async () => {
+  const exe = path.join(dir, 'FirmDraw.exe')
+  copyFileSync(path.join(dir, 'FakeDraw.exe'), exe)
+  const it = { id: 'firm-draw', name: 'Firm Draw', path: exe, signer: 'Draw Makers', drawn: true }
+  const began = async (o: Obj = {}): Promise<Said> => send('apps.open', { program: 'firm-draw', file: null }, { programs: [{ ...it, ...o }] }).end
+  offers = [it]
+  await until('the list to arrive', () => (settings() as unknown as { offered: unknown[] }).offered.length === 1)
+  assert.equal((await began()).result.why, 'program-not-allowed', 'nobody ticked it')
+  // Not signed at all: it cannot be ticked.
+  await tell({ do: 'tick', program: 'firm-draw', on: 'yes' })
+  assert.equal((await began()).result.why, 'program-not-allowed', 'no signature')
+  writeFileSync(`${exe}.signer`, 'Someone Else')
+  await tell({ do: 'tick', program: 'firm-draw', on: 'yes' })
+  assert.equal((await began()).result.why, 'program-not-allowed', 'signed by someone else')
+  writeFileSync(`${exe}.signer`, 'Draw Makers')
+  await tell({ do: 'tick', program: 'firm-draw', on: 'yes' })
+  // Ticked and right, but the command does not hold it, or holds another one.
+  assert.equal(await no('apps.open', { program: 'firm-draw', file: null }), 'program-not-allowed')
+  assert.equal((await began({ drawn: false })).result.why, 'program-not-allowed')
+  const open = await began()
+  assert.equal(open.status, 'done', JSON.stringify(open))
+  try {
+    const list = async (): Promise<Array<{ program: string; window: number }>> => ((await send('apps.list', {}, { programs: [it] }).end).result as unknown as { windows: Array<{ program: string; window: number }> }).windows.filter((w) => w.program === 'firm-draw')
+    let w = await list()
+    for (let i = 0; i < 40 && w.length === 0; i++) { await sleep(250); w = await list() }
+    const shot = (await send('apps.picture', { window: w[0]!.window }, { programs: [it] }).end).result as unknown as { drawn: boolean }
+    assert.equal(shot.drawn, true, 'a press at a place is open to it')
+    writeFileSync(`${exe}.signer`, 'Someone Else')
+    assert.equal((await send('apps.picture', { window: w[0]!.window }, { programs: [it] }).end).result.why, 'program-not-allowed', 'swapped later')
+  } finally {
+    try { process.kill((open.result as unknown as { started: number }).started) } catch { /* it has ended */ }
+    offers = []
+  }
 })
 
 test('written over: the old one is kept, comes back after a restart with its date, and never over newer work', { skip }, async () => {

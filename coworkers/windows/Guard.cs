@@ -184,7 +184,7 @@ class Guard {
     }
   }
   /// Only an administrator can change files here, so the program at this path is the one that was tested.
-  static bool AdminOnly(string path) {
+  public static bool AdminOnly(string path) {
 #if LAB
     return true;
 #else

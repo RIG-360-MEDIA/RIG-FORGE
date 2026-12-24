@@ -6,8 +6,10 @@
 import { Buffer } from 'node:buffer'
 import { fileURLToPath } from 'node:url'
 
+import { beside } from './beside.mjs'
 import { change, places, remarksOf, settle } from './change.mjs'
 import { COLOURS, putCharts } from './charts.mjs'
+import { looked } from './look.mjs'
 import { no, openZip, Say } from './parts.mjs'
 import { READ, TABLES } from './read.mjs'
 import { pagePicture, upright } from './scan.mjs'
@@ -93,7 +95,9 @@ const MAKE = {
         } else w[at] = typeof v === 'number' ? { t: 'n', v } : typeof v === 'boolean' ? { t: 'b', v } : { t: 's', v }
       }))
       w['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(s.rows.length - 1, 0), c: Math.max(cols - 1, 0) } })
-      w['!cols'] = Array.from({ length: cols }, (_, c) => ({ wch: Math.min(60, Math.max(9, ...s.rows.slice(0, 500).map((r) => String(typeof r[c] === 'object' ? '' : r[c] ?? '').length + 2))) }))
+      // As it is shown, not as it is given: 1250000 may stand there as ₹12,50,000.00, and a sum is longer than its parts.
+      const shown = (v) => { const n = typeof v === 'object' && v !== null ? v.number ?? v.value ?? '' : v ?? ''; return typeof n === 'number' && v.style ? (X.default ?? X).SSF.format(v.style, n) : typeof n === 'number' && typeof v === 'object' ? String(Math.round(n * 100) / 100) : String(n) }
+      w['!cols'] = Array.from({ length: cols }, (_, c) => ({ wch: Math.min(60, Math.max(9, ...s.rows.filter((_, i) => i < 500 || i >= s.rows.length - 20).map((r) => shown(r[c]).length + 2))) }))
       X.utils.book_append_sheet(book, w, s.name)
       wide.push({ cols, charts: s.charts })
     }
@@ -288,7 +292,9 @@ async function run(m) {
   if (m.do === 'change') return change(m.kind, m.bytes, m.what)
   if (m.do === 'answers') return { bytes: await putAnswers(m.bytes, m.answers) }
   if (m.do === 'page') return pagePicture(m.bytes, m.page)
+  if (m.do === 'look') return looked(m.kind, m.bytes)
   if (m.do === 'picture') return upright(m.bytes, m.most)
+  if (m.do === 'beside') return beside(m.pictures)
   if (m.do === 'remarks') return remarksOf(m.bytes)
   if (m.do === 'settle') return settle(m.bytes, m.what)
   if (m.do === 'unpack') return unpackZip(m.bytes, m.only)

@@ -91,6 +91,8 @@ function share(m, to) {
 const covered = (found, to) => Math.min(1, found.reduce((n, x) => n + share(times(to.m, x.m), to), 0))
 /** A page with a few words of text on it, such as the stamp of a scanner program, that is a picture for the rest. */
 export async function mostlyPicture(page) { const { found } = await picturesOn(page, await reader()); return found.length > 0 && covered(found, shown(page)) > 0.5 }
+/** Any picture at all on the page. */
+export async function hasPicture(page) { return (await picturesOn(page, await reader())).found.length > 0 }
 /** What the reading program needs to know about a PDF so that pictures can be asked for later. */
 export const forReading = async (bytes) => { await reader(); return { data: new Uint8Array(bytes), nativeImageDecoderSupport: 'display' } }
 

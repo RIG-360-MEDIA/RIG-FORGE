@@ -15,9 +15,12 @@ using System.Windows.Forms;
 
 class Refused401 : Exception { }
 class LinkInfo { public string origin; public string computerId; public string commandKey; public string name; public string keyName; }
+/// A program an admin of the firm added in Forge. The person ticks it here; `Signed.cs` checks who made it.
+class FirmProgram { public string id; public string name; public string path; public string signer; public bool drawn; }
 class Settings {
   public LinkInfo link; public long counter; public List<string> done = new List<string>();
   public List<string> programs = new List<string>(); public List<string> folders = new List<string>();
+  public List<FirmProgram> offered = new List<FirmProgram>(), ticked = new List<FirmProgram>(); // the firm's own programs: said by Forge, and agreed to here
   public List<string> stopped = new List<string>(); // jobs the person stopped here
   public Program_[] lab; // read by the test version only
 }
@@ -25,7 +28,7 @@ class Settings {
 /// Programs people can tick. Only tested ones; the path is fixed here, so settings cannot point a name at something else.
 static class Catalog {
   static string Pf(string p) { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), p); }
-  static readonly string[] None = new string[0];
+  public static readonly string[] None = new string[0];
   public static readonly Tuple<string, Program_>[] All = {
     Tuple.Create("Word", new Program_ { id = "word", path = Pf(@"Microsoft Office\root\Office16\WINWORD.EXE"), level = "full", free = None, never = None }),
     Tuple.Create("Excel", new Program_ { id = "excel", path = Pf(@"Microsoft Office\root\Office16\EXCEL.EXE"), level = "full", free = None, never = None }),
@@ -33,10 +36,33 @@ static class Catalog {
   };
 }
 
+/// The firm's own programs. Three things must fit: the person ticked it here, the command holds it signed by Forge's worker,
+/// and the file on this PC is signed by whom the admin named.
+static class Firm {
+  public static bool Same(FirmProgram a, FirmProgram b) { return a.id == b.id && a.path == b.path && a.signer == b.signer && a.drawn == b.drawn; }
+  static string Word(Dictionary<string, object> d, string key) { object v; return d.TryGetValue(key, out v) ? v as string : null; }
+  public static FirmProgram[] From(object list) {
+    var all = list as System.Collections.IEnumerable;
+    if (all == null || list is string) return new FirmProgram[0];
+    return all.Cast<object>().Select(x => x as Dictionary<string, object>).Where(x => x != null).Select(x => {
+      object drawn;
+      return new FirmProgram { id = Word(x, "id"), name = Word(x, "name"), path = Word(x, "path"), signer = Word(x, "signer"), drawn = x.TryGetValue("drawn", out drawn) && true.Equals(drawn) };
+    }).Where(x => !string.IsNullOrEmpty(x.id) && !string.IsNullOrEmpty(x.name) && !string.IsNullOrEmpty(x.path) && !string.IsNullOrEmpty(x.signer) && !Catalog.All.Any(c => c.Item2.id == x.id)).Take(30).ToArray();
+  }
+  /// Why it cannot be used on this PC, for the window here. Null when it can.
+  public static string Wrong(FirmProgram p) {
+    if (!File.Exists(p.path)) return "not on this PC";
+    if (Never.Is(p.path) || !Guard.AdminOnly(p.path)) return "never allowed";
+    var by = Signed.By(p.path);
+    return by == null ? "no valid signature" : by != p.signer ? "signed by someone else" : null;
+  }
+}
+
 class Link {
   const int Remember = 500, LongestMs = 80000;
   /// 2: files can be written over with the old one kept, work can take long, a locked screen is told, pictures of a window.
-  const int Version = 3;
+  /// 4: programs of the firm's own list.
+  const int Version = 4;
   static readonly string[] ForgeHosts = { }; // filled in for each installation; empty = any https address the person types
   static readonly byte[] SpkiHead = { 0x30,0x59,0x30,0x13,0x06,0x07,0x2a,0x86,0x48,0xce,0x3d,0x02,0x01,0x06,0x08,0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07,0x03,0x42,0x00,0x04 };
   readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
@@ -47,6 +73,7 @@ class Link {
   public Settings s;
   public volatile bool paused;
   public Action<string> onStatus = x => { };
+  public Action onOffer = () => { };
 
   public Link(string dir) {
     Directory.CreateDirectory(dir);
@@ -180,14 +207,36 @@ class Link {
     return c;
   }
 
-  public Config Rules() {
+  /// `allowed`: what the worker signed into this command. Without a command: what Forge said last, only for what is shown here.
+  public Config Rules(FirmProgram[] allowed = null) {
     Program_[] p;
 #if LAB
     p = s.lab ?? new Program_[0];
 #else
     p = Catalog.All.Select(x => x.Item2).Where(x => s.programs.Contains(x.id) && File.Exists(x.path)).ToArray();
 #endif
+    var list = allowed ?? s.offered.ToArray();
+    var firm = s.ticked.Where(x => list.Any(y => Firm.Same(x, y)) && Firm.Wrong(x) == null);
+    p = p.Concat(firm.Select(x => new Program_ { id = x.id, path = x.path, level = "full", free = Catalog.None, never = Catalog.None, drawn = x.drawn })).ToArray();
     return new Config { programs = p, folders = s.folders.ToArray(), home = home };
+  }
+
+  /// What Forge offers. Kept, so the window shows it also without a connection. A program that changed has to be ticked anew.
+  void Offer(Dictionary<string, object> said) {
+    object list;
+    if (!said.TryGetValue("programs", out list)) return;
+    var now = Firm.From(list);
+    if (now.Length == s.offered.Count && now.All(x => s.offered.Any(y => Firm.Same(x, y) && x.name == y.name))) return;
+    lock (gate) { s.offered = now.ToList(); s.ticked = s.ticked.Where(x => now.Any(y => Firm.Same(x, y))).ToList(); Save(); }
+    onOffer();
+  }
+  public void Tick(string id, bool on) {
+    lock (gate) {
+      var p = s.offered.FirstOrDefault(x => x.id == id);
+      var more = on && p != null && Firm.Wrong(p) == null ? new[] { p } : new FirmProgram[0];
+      s.ticked = s.ticked.Where(x => x.id != id).Concat(more).ToList();
+      Save();
+    }
   }
 
   /// For the strip on the screen.
@@ -214,7 +263,8 @@ class Link {
         if (effect && work.Busy) throw new Refused("still-busy-with-the-last-one");
         if (effect || (what.StartsWith("apps.") && what != "apps.list")) Banner.Working(job, by as string, Doing(what));
         var a = c["args"] as Dictionary<string, object> ?? new Dictionary<string, object>();
-        var rules = Rules();
+        object allowed; c.TryGetValue("programs", out allowed);
+        var rules = Rules(Firm.From(allowed));
         result = what.StartsWith("pc.") ? PcFiles.Carry(what, a, effect, rules.folders, home, far) : new Guard(rules).Carry(what, a, effect); status = "done"; // made afresh, so a tick taken away counts at once
       }
       catch (Refused e) { status = "failed"; why = e.Message; }
@@ -236,11 +286,14 @@ class Link {
     var pause = 1000;
     for (LinkInfo l; (l = s.link) != null;) {
       try {
-        var session = (string)Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = s.folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() })["session"];
+        var hi = Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = s.folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() });
+        var session = (string)hi["session"];
+        Offer(hi);
         onStatus("Connected");
         while (s.link == l) {
           var got = Ask(l, "next", new { session = session, state = paused ? "paused" : Present.Screen() });
           pause = 1000;
+          Offer(got);
           work.Tell((id, status, result) => { object stop; return !(Ask(l, "result", new { session = session, commandId = id, status = status, result = result }).TryGetValue("stop", out stop) && true.Equals(stop)) || status != "going"; });
           var cmd = got["command"] as Dictionary<string, object>;
           if (cmd == null) continue;
@@ -283,6 +336,7 @@ class Screen_ : Form {
     tray.ContextMenuStrip = menu;
     tray.DoubleClick += (a, b) => { Show(); Activate(); };
     link.onStatus = x => { if (IsHandleCreated) BeginInvoke((Action)(() => { var was = link.s.link == null; status.Text = x; if (was && page.Tag as string != "off") Fill(); })); };
+    link.onOffer = () => { if (IsHandleCreated && !link.Waiting) BeginInvoke((Action)Fill); };
     Fill();
     if (link.s.link != null) Go();
   }
@@ -326,6 +380,11 @@ class Screen_ : Form {
       var id = c.Item2.id; var there = File.Exists(c.Item2.path);
       var box = Put(new CheckBox { Text = there ? c.Item1 : c.Item1 + " (not on this PC)", AutoSize = true, Enabled = there, Checked = there && link.s.programs.Contains(id) }, 4);
       box.CheckedChanged += (a, b) => { link.s.programs = box.Checked ? link.s.programs.Concat(new[] { id }).Distinct().ToList() : link.s.programs.Where(x => x != id).ToList(); link.Save(); if (!link.Waiting) BeginInvoke((Action)Fill); };
+    }
+    foreach (var x in link.s.offered) {
+      var it = x; var wrong = Firm.Wrong(it);
+      var box = Put(new CheckBox { Text = wrong == null ? it.name : it.name + " (" + wrong + ")", AutoSize = true, Enabled = wrong == null, Checked = wrong == null && link.s.ticked.Any(y => Firm.Same(y, it)) }, 4);
+      box.CheckedChanged += (a, b) => link.Tick(it.id, box.Checked);
     }
     Say("Show a coworker how", true, 4).Margin = new Padding(0, 16, 0, 4);
     if (link.Waiting) {
@@ -372,6 +431,7 @@ static class Start {
       var r = j.Deserialize<Dictionary<string, string>>(line);
       try {
         if (r["do"] == "connect") { lab.Connect(r["address"], r["code"], r["name"]); worker.Start(); }
+        if (r["do"] == "tick") lab.Tick(r["program"], r["on"] == "yes");
         if (r["do"] == "pause") lab.paused = true;
         if (r["do"] == "go") lab.paused = false;
         if (r["do"] == "screen") Present.labScreen = r["is"];

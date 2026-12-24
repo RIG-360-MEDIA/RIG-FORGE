@@ -5,7 +5,7 @@ export interface Opened { view: View | null; job: string | null; tab?: string; i
 
 export const NOTHING: Opened = { view: null, job: null }
 /** Places a guide may send an admin to. */
-const PLACES: Readonly<Record<string, string>> = { models: 'models', rules: 'rules', tools: 'tools', rights: 'rights', devices: 'devices', computers: 'devices', setup: 'setup', stop: 'stop', keep: 'keep', leave: 'leave', alerts: 'alerts', help: 'help' }
+const PLACES: Readonly<Record<string, string>> = { models: 'models', rules: 'rules', tools: 'tools', rights: 'rights', devices: 'devices', computers: 'devices', setup: 'setup', stop: 'stop', keep: 'keep', leave: 'leave', alerts: 'alerts', programs: 'programs', help: 'help' }
 /** Only words we know lead anywhere. An id is only ever compared or put into an address of our own. */
 export function openedBy(search: string): Opened {
   const at = new URLSearchParams(search)

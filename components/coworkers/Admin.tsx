@@ -13,14 +13,15 @@ import Keep from './Keep'
 import Leave from './Leave'
 import LetRigLook from './LetRigLook'
 import Problem from './Problem'
+import Programs from './Programs'
 import RigView from './RigView'
 import Switches from './Switches'
 
-export type AdminPart = 'setup' | 'stop' | 'keep' | 'leave' | 'alerts' | 'help' | 'rig'
-export const ADMIN_PARTS: readonly string[] = ['setup', 'stop', 'keep', 'leave', 'alerts', 'help', 'rig'] satisfies AdminPart[]
+export type AdminPart = 'setup' | 'stop' | 'keep' | 'leave' | 'alerts' | 'programs' | 'help' | 'rig'
+export const ADMIN_PARTS: readonly string[] = ['setup', 'stop', 'keep', 'leave', 'alerts', 'programs', 'help', 'rig'] satisfies AdminPart[]
 const PARTS: ReadonlyArray<{ id: AdminPart; name: string; for: 'all' | 'admin' | 'rig' }> = [
   { id: 'setup', name: 'Set up', for: 'admin' }, { id: 'stop', name: 'Stop', for: 'all' }, { id: 'keep', name: 'Keep', for: 'all' }, { id: 'alerts', name: 'Alerts', for: 'admin' },
-  { id: 'leave', name: 'Leaving', for: 'admin' }, { id: 'help', name: 'Help from RIG', for: 'all' }, { id: 'rig', name: 'All companies', for: 'rig' },
+  { id: 'programs', name: 'Programs', for: 'admin' }, { id: 'leave', name: 'Leaving', for: 'admin' }, { id: 'help', name: 'Help from RIG', for: 'all' }, { id: 'rig', name: 'All companies', for: 'rig' },
 ]
 interface AdminProps { part?: string; jobId?: string; /** Opens a place of the page around it. False: it does not know this place. */ onPlace?: (to: string) => boolean; /** Stands inside the settings, which have a name on top already. */ inside?: boolean; /** Something was stopped or let work again. */ onChanged?: () => void }
 
@@ -44,6 +45,7 @@ export default function Admin({ part, jobId = '', onPlace, inside = false, onCha
       {now === 'stop' && <Switches onChanged={onChanged} />}
       {now === 'keep' && <Keep jobId={jobId} />}
       {now === 'alerts' && <Alerts />}
+      {now === 'programs' && <Programs />}
       {now === 'leave' && <Leave />}
       {now === 'help' && <><Problem jobId={jobId} />{data.isAdmin && <LetRigLook jobId={jobId} />}</>}
       {now === 'rig' && <RigView />}
