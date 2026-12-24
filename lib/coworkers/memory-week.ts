@@ -42,7 +42,7 @@ const place = (n: NoteDb): string => `${n.scope} ${n.projectId ?? ''}`
 export class MemoryWeek {
   private readonly now: () => number
   /** `made`: called once for the questions of a week, in the same step that makes them. */
-  constructor(private readonly cfg: { db: CoworkerDb; notes: Notes; now?: () => number; made?: (q: Query, who: Person, now: Date) => Promise<void> }) { this.now = cfg.now ?? Date.now }
+  constructor(private readonly cfg: { db: CoworkerDb; notes: Pick<Notes, 'forget' | 'markRight'>; now?: () => number; made?: (q: Query, who: Person, now: Date) => Promise<void> }) { this.now = cfg.now ?? Date.now }
 
   /** The open questions of this week. The first call of a new week chooses them; no question is a normal answer. */
   async card(who: Person): Promise<WeekAsk[]> {
@@ -125,7 +125,7 @@ const AT_ONCE = 20
  * The worker makes the questions for whoever was at work here in the last days, and the bell says so once. Somebody who is
  * away is not asked: a question is only there for a week. It looks once an hour, and at each person once a day.
  */
-export function weekRound(cfg: { db: CoworkerDb; notes: Notes; now: () => number }): () => Promise<void> {
+export function weekRound(cfg: { db: CoworkerDb; notes: Pick<Notes, 'forget' | 'markRight'>; now: () => number }): () => Promise<void> {
   const seen = new Map<string, number>()
   let next = 0
   const week = new MemoryWeek({ ...cfg, made: (q, who, now) => note(q, who, 'TASK_DONE', 'A small question about what coworkers remember', 'It takes one press.', '/dashboard/coworkers?week=1', now) })

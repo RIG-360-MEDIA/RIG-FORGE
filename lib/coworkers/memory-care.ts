@@ -4,9 +4,10 @@ import { weekRound } from './memory-week'
 import { makeCards } from './memory-card'
 import { findHabits } from './memory-habit'
 import { learnOnce, type LearnConfig } from './memory-learn'
+import type { Notes } from './notes'
 import { wipeJobs, wipeWhatEnded } from './memory-wipe'
 
-export interface CareConfig extends Partial<Pick<LearnConfig, 'notes' | 'ask' | 'lookMs'>> { db: CoworkerDb; now?: () => number }
+export interface CareConfig extends Partial<Pick<LearnConfig, 'ask' | 'lookMs'>> { db: CoworkerDb; notes?: Pick<Notes, 'learned' | 'forget' | 'markRight'>; now?: () => number }
 
 export function memoryCare(cfg: CareConfig): () => Promise<void> {
   const now = cfg.now ?? Date.now
