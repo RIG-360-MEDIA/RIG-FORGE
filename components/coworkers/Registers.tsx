@@ -27,9 +27,9 @@ export default function Registers({ projects, isAdmin, first }: { projects: Read
       {make ? <RegisterMake projects={projects} isAdmin={isAdmin} onCancel={() => setMake(false)} onMade={(id) => { setMake(false); void act(async () => setOpen(id)) }} /> : <button type="button" className={cn(css.pill, css.solid, 'mt-5')} onClick={() => setMake(true)}>New list</button>}
       <ul className="mt-2">
         {data.registers.map((r) => (
-          <li key={r.id} className={LINE}>
-            <button type="button" className="block w-full text-left" onClick={() => setOpen(r.id)}><span className="block break-words font-semibold"><Plain text={r.name} /></span><span className={SOFT}>{r.whose} · {r.open} open{r.closed > 0 && `, ${r.closed} closed`}</span></button>
-            {r.waits && <p className="text-sm">{r.mayAgree ? 'Somebody wants the whole company to use this list.' : 'Waits for an admin. Until then only you see it.'}{r.mayAgree && <button type="button" className={cn(css.pill, css.solid, 'ml-3')} disabled={busy} onClick={() => void act(() => api('registers', { what: 'agree', id: r.id }))}>Let everyone use it</button>}</p>}
+          <li key={r.id} className={cn(LINE, 'flex flex-wrap items-center gap-x-4 gap-y-1')}>
+            <button type="button" className="min-w-0 flex-1 basis-52 text-left" onClick={() => setOpen(r.id)}><span className="block break-words font-semibold"><Plain text={r.name} /></span><span className={SOFT}>{r.whose} · {r.open} open{r.closed > 0 && `, ${r.closed} closed`}</span></button>
+            {r.waits && <p className="order-last w-full text-sm">{r.mayAgree ? 'Somebody wants the whole company to use this list.' : 'Waits for an admin. Until then only you see it.'}{r.mayAgree && <button type="button" className={cn(css.pill, css.solid, 'ml-3')} disabled={busy} onClick={() => void act(() => api('registers', { what: 'agree', id: r.id }))}>Let everyone use it</button>}</p>}
             <span className="flex flex-wrap gap-x-4 text-[13px]"><a className={css.text} href={`/api/coworkers/registers/${encodeURIComponent(r.id)}`} download>Save as Excel</a>{r.mayDelete && <Small off={busy} sure={`Delete “${r.name}” with its ${r.open + r.closed} rows for good?`} label={`Delete ${r.name}`} onClick={() => void act(() => api('registers', { what: 'delete', id: r.id }))}>Delete</Small>}</span>
           </li>
         ))}

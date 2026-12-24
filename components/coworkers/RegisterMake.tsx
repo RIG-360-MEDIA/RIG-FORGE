@@ -26,7 +26,7 @@ export default function RegisterMake({ projects, isAdmin, onMade, onCancel }: Re
         {columns.map((c, i) => (
           <span key={c.at} className="flex flex-wrap items-center gap-2">
             <input required maxLength={100} aria-label={`Name of column ${i + 1}`} className={cn(css.field, 'min-w-0 flex-1 basis-40')} value={c.name} onChange={(e) => set(c.at, { name: e.target.value })} />
-            <select aria-label={`What is in column ${i + 1}`} className={cn(css.field, 'w-auto')} value={c.kind} onChange={(e) => set(c.at, { kind: e.target.value as Column['kind'] })}>{KIND.map(([id, words]) => <option key={id} value={id}>{words}</option>)}</select>
+            <select aria-label={`What is in column ${i + 1}`} className={cn(css.field, css.fit)} value={c.kind} onChange={(e) => set(c.at, { kind: e.target.value as Column['kind'] })}>{KIND.map(([id, words]) => <option key={id} value={id}>{words}</option>)}</select>
             {i > 0 && <button type="button" className={cn(css.text, 'text-[13px]')} aria-label={`Take column ${i + 1} away`} onClick={() => setColumns(columns.filter((x) => x.at !== c.at))}>Take away</button>}
           </span>
         ))}

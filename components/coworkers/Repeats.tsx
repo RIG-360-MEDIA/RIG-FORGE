@@ -14,13 +14,14 @@ import Reminders from './Reminders'
 import type { Draft } from './repeatDraft'
 import RepeatJobs from './RepeatJobs'
 import Watching, { watchesOf } from './Watching'
+import Week from './Week'
 
-const TABS = [['jobs', 'Jobs'], ['watching', 'Watching'], ['reminders', 'Reminders'], ['answers', 'Answers'], ['emails', 'Emails'], ['programs', 'Other programs']] as const
+const TABS = [['jobs', 'Jobs'], ['watching', 'Watching'], ['reminders', 'Reminders'], ['answers', 'Answers'], ['emails', 'Emails'], ['programs', 'Other programs'], ['week', 'This week']] as const
 type Tab = (typeof TABS)[number][0]
-interface RepeatsProps { choices: Choices; tab?: string; first?: string; news?: boolean; start?: Partial<Draft> | null; onJob: (id: string) => void; /** Words for the box of a new job. */ onWrite: (text: string) => void }
+interface RepeatsProps { choices: Choices; tab?: string; first?: string; news?: boolean; start?: Partial<Draft> | null; onJob: (id: string) => void }
 
 /** Everything that begins by itself or waits for a day: one place, one part at a time. */
-export default function Repeats({ choices, tab: opened, first, news, start, onJob, onWrite }: RepeatsProps) {
+export default function Repeats({ choices, tab: opened, first, news, start, onJob }: RepeatsProps) {
   const list = useLoad<{ schedules: Repeat[] }>('schedules')
   const [picked, setPicked] = useState<Tab | null>(TABS.find(([id]) => id === opened)?.[0] ?? null)
   // A link to one thing does not say whether it is a job or something that is watched.
@@ -36,8 +37,9 @@ export default function Repeats({ choices, tab: opened, first, news, start, onJo
       {tab === 'jobs' && <RepeatJobs choices={choices} list={list} first={first} start={start} onJob={onJob} />}
       {tab === 'watching' && <Watching list={list} first={first} news={news} onJob={onJob} />}
       {tab === 'reminders' && <Reminders onJob={onJob} />}
-      {tab === 'answers' && <Awaited first={first} onWrite={onWrite} />}
+      {tab === 'answers' && <Awaited first={first} onJob={onJob} />}
       {tab === 'emails' && <MailStarts choices={choices} onJob={onJob} />}
+      {tab === 'week' && <Week />}
       {tab === 'programs' && <Callers choices={choices} first={first} onJob={onJob} />}
     </div>
   )
