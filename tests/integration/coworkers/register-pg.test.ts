@@ -123,9 +123,8 @@ test('a project’s register: its people read it, a change needs a yes, others h
   await refused(ravi, lead, 'putshared', put('Drawing register', [['a-1', null, null]]), /nothing to do/)
   // A job of somebody who is not with the project cannot make one there.
   const m = await job(meera)
-  const a = await act(meera, m, 'share', { name: 'Another', columns: COLUMNS, for: 'project', project: 'school' })
-  await yes(meera, (a as { actionId: string }).actionId)
-  assert.equal((await step((a as { actionId: string }).actionId)).status, 'failed')
+  await refused(meera, m, 'share', { name: 'Another', columns: COLUMNS, for: 'project', project: 'school' }, /no such project, or you are not with it/)
+  assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerRegister"`)).length, 1)
 })
 
 test('a register of the firm waits for an admin, is then read by all, and never without a yes by a job that read private things', { skip }, async () => {

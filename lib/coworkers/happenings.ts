@@ -29,8 +29,10 @@ const fromGoogle = (kind: 'event' | 'drive-file', tool: string): string => `SELE
         AND (x."status" <> 'done' OR n."ref" IN (x."result"->>'id', x."args"->'event'->>'id')) AND n."at" BETWEEN x."startedAt" - interval '1 minute' AND COALESCE(x."finishedAt", now()) + interval '2 minutes')`
 
 const FOUND: Readonly<Record<Happening, string>> = {
-  event: fromGoogle('event', 'calendar'),
-  'drive-file': `${fromGoogle('drive-file', 'drive')} AND ((SELECT s."driveFolder" FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5) IS NULL OR lower((SELECT s."driveFolder" FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5)) = lower(n."place"))`,
+  // Anybody can invite the person or share a file with them. That starts nothing, unless the person said that it counts.
+  event: `${fromGoogle('event', 'calendar')} AND (NOT n."outside" OR EXISTS (SELECT 1 FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5 AND s."outsideToo") OR EXISTS (SELECT 1 FROM "CoworkerAgain" g WHERE g."organizationId" = $1 AND g."id" = $5 AND g."outsideToo"))`,
+  'drive-file': `${fromGoogle('drive-file', 'drive')} AND CASE WHEN EXISTS (SELECT 1 FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5 AND s."driveFolder" IS NOT NULL)
+    THEN n."placeId" = (SELECT s."driveFolderId" FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5) ELSE NOT n."outside" END`,
   'new-file': `SELECT 'file:' || m."id" AS "key", 'New file "' || m."fileName" || '" in the project ' || p."name" || COALESCE(', task "' || k."title" || '"', '') || ', from ' || w."name" AS "line", m."createdAt" AS "at"
     FROM "ThreadMessage" m ${ME} JOIN "User" w ON w."id" = m."authorId" LEFT JOIN "ProjectThread" pt ON pt."id" = m."projectThreadId" LEFT JOIN "TaskThread" tt ON tt."id" = m."taskThreadId" LEFT JOIN "Task" k ON k."id" = tt."taskId"
       JOIN "Project" p ON p."id" = COALESCE(pt."projectId", k."projectId") AND ${MEMBER}

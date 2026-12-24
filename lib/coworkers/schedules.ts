@@ -36,7 +36,7 @@ const ONLINE_MS = 90_000
 const STEPS = [3, 1, 0]
 const MAX_DEADLINES = 15
 
-export type ScheduleFailure = 'not-found' | 'empty' | 'too-long' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'only-its-time' | 'too-many-schedules' | 'files-not-found' | 'too-many-files' | 'too-big'
+export type ScheduleFailure = 'not-found' | 'empty' | 'too-long' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'which-folder' | 'only-its-time' | 'too-many-schedules' | 'files-not-found' | 'too-many-files' | 'too-big'
 export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; /** Empty: the usual one, looked up each time it starts. */ modelId?: string | null; projectId: string | null; rule: Rule; needsComputer: boolean; /** How far it may go, until when, quiet hours. */ extras?: Extras; /** Files of this person that go with every run. */ files?: readonly string[] }
 export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines' | Watch['what']; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | LookRule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean

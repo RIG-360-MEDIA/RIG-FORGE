@@ -9,6 +9,7 @@ import type { CoworkerDb } from './db'
 import { keep } from './files'
 import { all, maybe, N, T } from './gives'
 import { kindNote, pageKind } from './page-kind'
+import { ours } from './planted'
 import type { ToolContext, ToolOutcome } from './tools'
 import { shortName, SHOWN_CHARS } from './words'
 
@@ -69,7 +70,7 @@ export class SiteAnswers {
       ...first,
       s.fault ? faultNote(s.fault, more.sent === true) : null,
       s.fault ? null : kindNote(kind),
-      s.password || s.code ? 'Passwords and codes are only for the person: ask with person__help.' : null,
+      s.password || s.code ? ours('Passwords and codes are only for the person: ask with person__help.') : null,
       s.stopped ? (s.stopped.why ? `${STOPPED}this button sends several things at once. Only the person can press it: ask with person__help.` : s.stopped.list ? `${STOPPED}the site wants "${s.stopped.button}" sent to it before it goes on. Nothing was sent. If that is wanted, use site__send with the number of this list.` : `${STOPPED}"${s.stopped.button}" would change something on the site. Nothing was sent. If that is what is wanted, use site__send.`) : null,
       s.cookies ? (s.cookies.pressed.length > 0 ? `A cookie box was closed with "${s.cookies.pressed[0]}".` : 'A cookie box was hidden. Nothing was accepted.') : null,
       s.moved === false && !s.stopped && s.files.length === 0 ? NOTHING_CHANGED : null,

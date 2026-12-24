@@ -27,8 +27,16 @@ CREATE TABLE IF NOT EXISTS "CoworkerGoogleNews" (
   "at"             timestamptz NOT NULL,
   PRIMARY KEY ("organizationId", "userId", "key")
 );
--- Only files of this Drive folder, by its name.
+-- Which folder it lies in, and whether somebody outside the firm made it or invites. Not known counts as outside.
+ALTER TABLE "CoworkerGoogleNews" ADD COLUMN IF NOT EXISTS "placeId" text;
+ALTER TABLE "CoworkerGoogleNews" ADD COLUMN IF NOT EXISTS "outside" boolean NOT NULL DEFAULT true;
+-- Only files of this Drive folder. Its number counts: anybody can share a folder with the same name.
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "driveFolder" text;
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "driveFolderId" text;
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "driveFolderOwner" text;
+-- The person said that invitations from outside the firm count too.
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "outsideToo" boolean NOT NULL DEFAULT false;
+ALTER TABLE "CoworkerAgain" ADD COLUMN IF NOT EXISTS "outsideToo" boolean NOT NULL DEFAULT false;
 ALTER TABLE "CoworkerSchedule" DROP CONSTRAINT IF EXISTS "CoworkerSchedule_onlyIf_check";
 ALTER TABLE "CoworkerSchedule" ADD CONSTRAINT "CoworkerSchedule_onlyIf_check" CHECK ("onlyIf" IN ('new-file','proposal-reply','question','event','drive-file'));
 ALTER TABLE "CoworkerAgain" DROP CONSTRAINT IF EXISTS "CoworkerAgain_on_check";

@@ -17,7 +17,7 @@ import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
 import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
-import { ASKS, heldBack, type JobMode } from './job-mode'
+import { ASKS, heldBack, isTrying, type JobMode } from './job-mode'
 import { decide, type PolicyDecision } from './policy'
 import { LOST_MS } from './computers'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -92,6 +92,7 @@ export interface JobRow {
   scheduleId?: string | null
   /** What it may do at most, when nobody watches it. */
   mode?: JobMode | null
+  standing?: unknown
   coworkerId: string
   status: string
   label: number
@@ -755,9 +756,9 @@ const askedTheLead = async (q: Query, job: JobRow): Promise<number> =>
 
 /** Before every other rule: what a job that runs by itself may do at most, its helpers too, and that nobody is there to answer it. */
 async function nobodyWatches(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>): Promise<PolicyDecision | null> {
-  const [top] = job.parentJobId ? await q<Pick<JobRow, 'mode' | 'scheduleId'>>(`${JOB_FAMILY} SELECT "mode","scheduleId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM root)`, job.organizationId, job.id) : [job]
+  const [top] = job.parentJobId ? await q<Pick<JobRow, 'mode' | 'scheduleId' | 'standing'>>(`${JOB_FAMILY} SELECT "mode","scheduleId","standing" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM root)`, job.organizationId, job.id) : [job]
   const name = `${req.tool}.${req.action}`
-  const why = heldBack(top?.mode ?? null, def.risk, name) ?? ((top?.scheduleId || top?.mode) && ASKS.includes(name) ? 'nobody-there' as const : null)
+  const why = heldBack(top?.mode ?? null, def.risk, name, isTrying(top?.standing)) ?? ((top?.scheduleId || top?.mode) && ASKS.includes(name) ? 'nobody-there' as const : null)
   return why ? { kind: 'refuse', why } : null
 }
 

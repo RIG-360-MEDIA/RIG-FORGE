@@ -12,6 +12,7 @@ import { all, ANY, list, maybe, N, T, YES } from './gives'
 import { noHidden } from './letters'
 import { giveMade, MADE } from './made-files'
 import type { Office } from './office'
+import { ours } from './planted'
 import { bookOf, LAKH, styleKey } from './table-book'
 import { plainWords } from './quotes'
 import { joined, withColumn } from './table-join'
@@ -81,7 +82,7 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
           const found = plain.flatMap((t, i) => shaped(t, raw[i]!.more) ?? []).filter((t) => a.only === null || t.name.toLowerCase().includes(a.only.trim().toLowerCase()))
           if (found.length === 0) throw new NotDoneError(a.only === null ? 'no-table-in-this-file' : 'no-such-table')
           const hidden = new Set(raw.filter((t) => t.hidden).map((t) => t.name))
-          const notes = (t: Table): string[] => [...t.notes, ...(hidden.has(t.name) ? ['This sheet is hidden in the file.'] : []), ...(type === 'pdf' ? ['Taken from a PDF by where the words stand: compare the first rows and the total with the page before you use it.'] : [])]
+          const notes = (t: Table): string[] => [...t.notes, ...(hidden.has(t.name) ? ['This sheet is hidden in the file.'] : []), ...(type === 'pdf' ? [ours('Taken from a PDF by where the words stand: compare the first rows and the total with the page before you use it.')] : [])]
           const kept = await keep(ctx, found.slice(0, MOST_FROM_ONE_FILE).map((t) => ({ ...t, notes: notes(t), file: shortName(f) })))
           // A sheet is nothing but its tables. In a letter or a tender, the words around them are still unread.
           const whole = familyOf(f.type) === 'sheet' || f.type === 'csv'
@@ -163,7 +164,7 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
           return out({
             ...about(kept!), matched: j.matched, leftAlone: j.leftAlone.slice(0, MOST_ROWS), rightAlone: j.rightAlone.slice(0, MOST_ROWS), manyRight: j.manyRight.slice(0, 10).map((m) => ({ ...m, rows: m.rows.slice(0, 10) })), usedTwice: j.usedTwice.slice(0, 10),
             counts: { leftAlone: j.leftAlone.length, rightAlone: j.rightAlone.length, manyRight: j.manyRight.length },
-            ...(j.leftAlone.length + j.rightAlone.length + j.manyRight.length > 0 ? { next: 'Name the rows without a partner in your answer. `near` is only a guess: ask before you treat two names as one.' } : {}),
+            ...(j.leftAlone.length + j.rightAlone.length + j.manyRight.length > 0 ? { next: ours('Name the rows without a partner in your answer. `near` is only a guess: ask before you treat two names as one.') } : {}),
           })
         }),
       }),

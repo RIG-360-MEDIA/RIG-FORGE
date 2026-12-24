@@ -10,6 +10,7 @@ import { keep, keepText, paperWords, shortName, typeOf } from './files'
 import { all, N, T } from './gives'
 import { noHidden } from './letters'
 import type { Office } from './office'
+import { ours } from './planted'
 import { NotDoneError, type ToolContext, type ToolOutcome } from './tools'
 import { z } from 'zod'
 
@@ -55,7 +56,7 @@ export async function giveMade(
   if (!k.ok) throw new NotDoneError(k.why)
   const papers = await at.db.tx(async (q) => { await keepText(q, ctx.orgId, k.file.id, back.text, back.notes); return paperWords(q, ctx.orgId, ctx.jobId) })
   const faults = [...(copy ? [`it says word for word what ${copy.of} says, which was given to you. That does not count as made: put in what was asked for, or say in your answer that only the looks are new`] : []), ...seen.faults, ...looks, ...(papers ? nameSlips(back.text, papers) : [])]
-  const next = faults.length > 0 ? { next: 'Look at each fault. Put right what is wrong and make the file again under the same name, or say in your answer why it is right as it is.' } : {}
+  const next = faults.length > 0 ? { next: ours('Look at each fault. Put right what is wrong and make the file again under the same name, or say in your answer why it is right as it is.') } : {}
   return {
     result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size, holds: seen.holds, faults, ...o.more, ...next }, label: 'private', outsideText: o.outside ?? false,
     cover: { made: [{ id: shortName(k.file), name: k.file.name, outOf: o.outOf ?? [] }], ...(o.uses && o.uses.length > 0 ? { used: [...o.uses] } : {}) },
