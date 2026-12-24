@@ -318,3 +318,10 @@ test('capitals, spaces and the number of a window do not make another request; o
 })
 
 test('www. is the same site', () => assert.equal(hostOf('https://www.Portal.gov.in/a'), hostOf('http://portal.gov.in/b')))
+
+test('the last check names what a helper looked at, with its name, so a right answer is not doubted', async () => {
+  const w = new World((a) => (a.n === 1 ? [['team.ask', { coworker: 'w02', task: 'Read my open page' }], ['files.make', { id: 'note' }]] : 'The last day is 5 May.'),
+    (n) => (n === 'team.collect' ? { name: 'Browser', finished: true, answer: 'The last day is 5 May.', did: [], looked: ['page.read tender.example/notice'] } : n === 'team.ask' ? { jobId: 'kid' } : { ok: true }), { tools: TOOLS })
+  done(await w.end())
+  assert.match(texts(w.asks.at(-1)!), /What you looked up or read:\n- Browser, for you: page\.read tender\.example\/notice: done/)
+})

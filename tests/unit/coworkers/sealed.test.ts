@@ -137,6 +137,10 @@ test('this test would notice: planted ways round are found', () => {
   ]
   for (const [code, found] of planted) assert.ok(found(readText(code)), code)
 })
+test('only a skill may say that a person agreed to its text as orders', () => {
+  const says = readdirSync('lib/coworkers').filter((f) => f.endsWith('.ts') && /\bagreed: true\b/.test(readFileSync(path.join('lib/coworkers', f), 'utf8')))
+  assert.deepEqual(says, ['tools-own.ts'])
+})
 function readText(code: string): Facts {
   const file = path.join(process.env.TEMP ?? '.', `planted-${process.pid}.ts`)
   writeFileSync(file, code)
