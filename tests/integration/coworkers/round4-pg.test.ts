@@ -17,10 +17,13 @@ after(async () => { if (!skip) await t.close() })
 const asha = { orgId: 'firm-a', userId: 'asha' }
 let faults: string[] = []
 let tried: string[] = []
+/** So many must have begun before the first one ends: on a slow machine they do not meet by themselves. */
+let together = 1
 const site = { id: 'site', name: 'Sites', actions: { read: defineAction({
   risk: 'R', args: z.strictObject({ address: z.string() }), summary: (a) => `Read ${a.address}`, outgoing: (a) => [{ kind: 'address' as const, value: a.address }],
   run: async (a) => {
     tried.push(a.address)
+    for (let i = 0; tried.length < together && i < 1000; i++) await new Promise((r) => setTimeout(r, 10))
     const why = faults.shift() ?? 'ok'
     if (why !== 'ok') throw new NotDoneError(why)
     return { result: { text: 'page' }, label: 'public', outsideText: false }
@@ -33,7 +36,7 @@ async function world(script: Script): ReturnType<typeof makeWorld> {
 }
 const read = (address: string): Array<[string, unknown]> => [['site.read', { address }]]
 const rows = () => t.q<{ status: string; reason: string }>(`SELECT "status","reason" FROM "CoworkerAction" WHERE "tool" = 'site' AND "jobId" IN (SELECT "id" FROM "CoworkerJob") ORDER BY "createdAt", "id"`)
-const start = (f: string[]): void => { faults = f; tried = [] }
+const start = (f: string[], n = 1): void => { faults = f; tried = []; together = n }
 
 test('three failures in a row: the site rests, also under another page, letter case and for a helper; other sites go on', { skip }, async () => {
   start(['page-broken', 'page-too-slow', 'page-refused-us'])
@@ -83,7 +86,7 @@ test('after a new message of the person it is tried again; another job is not bo
 })
 
 test('two that end at the same moment, one of them good: the site does not rest', { skip }, async () => {
-  start(['page-broken', 'page-broken', 'page-broken', 'ok', 'ok'])
+  start(['page-broken', 'page-broken', 'page-broken', 'ok', 'ok'], 4)
   const w = await makeWorld(t, (h) => (h.turn === 1 ? [1, 2, 3, 4].flatMap((n) => read(`https://even.example/${n}`)) : h.turn === 2 ? read('https://even.example/5') : 'Read.'), { more: () => [site] })
   await w.job()
   await w.drain()
