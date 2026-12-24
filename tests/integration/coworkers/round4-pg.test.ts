@@ -227,7 +227,7 @@ test('the person signs in once: the lead hears it from Forge, and a second card 
 })
 
 test('when the page asks for a sign-in again, or the person wrote since, the card comes', { skip }, async () => {
-  for (const [how, want] of [['closed', 'waiting'], ['wrote', 'waiting'], ['nothing', 'refused']] as const) {
+  for (const [how, want] of [['closed', 'waiting'], ['wrote', 'waiting'], ['nothing', 'refused'], ['form', 'waiting']] as const) {
     const site = { open: false }
     let looked: number | null = null
     const w = await makeWorld(t, (h) => {
@@ -235,7 +235,7 @@ test('when the page asks for a sign-in again, or the person wrote since, the car
       if (h.turn === 1) return openIt(BID)
       if (h.turn === 2) return asks('Please sign in', BID)
       if (!/Same as in step|Cedar Point/.test(h.all)) { site.open = how !== 'closed'; return openIt(BID) }
-      return h.turn === (looked ??= h.turn) ? asks('Please sign in again', BID) : 'The last day is 14 January.'
+      return h.turn === (looked ??= h.turn) ? asks(how === 'form' ? 'Tick the box and send the form yourself' : 'Please sign in again', BID) : 'The last day is 14 January.'
     }, { without: ['site', 'person'], more: () => [locked(site), personTool()] })
     const { jobId } = await w.job(`What is the last day of my bid at ${BID}?`)
     await w.drain()
