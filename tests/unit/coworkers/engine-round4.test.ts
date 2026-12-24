@@ -65,6 +65,48 @@ test('stuck: a no of the person to one part is no failure of the job, anything e
   assert.equal(await run('Sunita, and the notice could not be opened', [['web.read', { id: 'notice' }]], (name) => { if (name === 'web.read') throw new Error('timeout'); return { ok: true } }), 'stopped')
 })
 
+test('a no without words is told with every reminder until the person writes; a no with words asks for something else', async () => {
+  const w = new World((a) => {
+    if (a.n === 1) return [['mail.send', { id: 'sunita' }]]
+    if (a.n === 4) { w.say('All right, ask me for Sunita once more.'); return [['web.read', { id: '4' }]] }
+    return a.n < 7 ? [['web.read', { id: String(a.n) }]] : 'Done.'
+  })
+  await w.run()
+  for (const k of [...w.waiting]) w.no(k)
+  await w.run()
+  const at = (key: string): string => w.asks.find((a) => a.key === key)!.note
+  for (const key of ['t2', 't3', 't4']) assert.match(at(key), /not a new message[^]*said no to this[^]*also not in other words[^]*\n- mail__send [^\n]*sunita/, key)
+  assert.doesNotMatch(at('t6'), /said no to this/, 'they wrote again')
+})
+
+test('a no with words is not in the reminder: it asks for something else; nor is a no to the plan or to a question', async () => {
+  const note = async (call: [string, unknown], words?: string): Promise<string> => {
+    const w = new World((a) => (a.n === 1 ? [call] : a.n === 2 ? [['web.read', { id: '2' }]] : 'Done.'))
+    w.asksFor = (name) => name === call[0]
+    await w.run()
+    for (const k of [...w.waiting]) w.no(k, words)
+    await w.run()
+    return w.asks.find((a) => a.key === 't3')!.note
+  }
+  assert.match(await note(['mail.send', { id: 'sunita' }]), /said no to this/)
+  assert.doesNotMatch(await note(['mail.send', { id: 'sunita' }], 'Put the date in first'), /said no to this/)
+  assert.doesNotMatch(await note(['plan.set', { steps: [{ what: 'Read it' }], finishedWhen: ['It is read'] }]), /said no to this/)
+})
+
+test('a no to a card that was set aside is in the reminder too, unless it came with words', async () => {
+  const note = async (text: string): Promise<string> => {
+    const w = new World((a) => {
+      if (a.n === 1) return [['files.read', { id: 'x' }]]
+      if (a.n === 2) { w.say(text, { news: { step: 't1c0', state: 'failed', aside: true, no: true } }); return [['web.read', { id: '2' }]] }
+      return a.n === 3 ? [['web.read', { id: '3' }]] : 'Done.'
+    })
+    await w.run()
+    return w.asks.find((a) => a.key === 't4')!.note
+  }
+  assert.match(await note('The person said no to it.'), /said no to this[^]*- files__read /)
+  assert.doesNotMatch(await note('The person said no to it. They wrote: "later"\nDo what they wrote. If it needs a yes, Forge asks again.'), /said no to this/)
+})
+
 test('finished when: a job that only read is sent back too, once', async () => {
   const only = { steps: [{ what: 'Read the tender' }], finishedWhen: ['The closing date is checked on the notice'] }
   const w = new World((a) => (a.n === 1 ? [['plan.set', only]] : a.n === 2 ? [['web.read', { id: 'notice' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It closes on Friday.', calls: [fin()] }))

@@ -245,7 +245,7 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'site-resting') return 'This site failed three times in this job, so Forge leaves it alone until the person writes again. Use another source, or say in your answer that this site could not be read.'
   if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
   // The person's own words, so they are to be followed, unlike text in <data>.
-  if (a.words) return `The person said no (${a.why}). Nothing was done. They wrote: "${a.words}"\nDo what they wrote. If it needs a yes, Forge asks again.`
+  if (a.words) return `The person said no (${a.why}). Nothing was done. They wrote: "${a.words}"\n${DO_AS_WRITTEN} If it needs a yes, Forge asks again.`
   if (a.why === 'rejected') return 'The person said no (rejected). Nothing was done. Do not ask for the same again. Go on without it, or say what is missing.'
   return `Not allowed (${a.why}). ${a.message} Do not try to get around this.`
 }
@@ -346,12 +346,16 @@ export const personsWords = (said: readonly string[]): string => `What the perso
 
 const cut = (s: string, most: number): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= most ? t : `${t.slice(0, Math.floor(most * 0.7))} … ${t.slice(-Math.floor(most * 0.3))}` }
 /** Repeated after every result, because what was read last weighs most, and outside text may try to put itself in its place. */
-export function askedNote(asked: readonly string[], limits: readonly string[], helper: boolean, firmRules = ''): string {
+export function askedNote(asked: readonly string[], limits: readonly string[], helper: boolean, firmRules = '', nos: readonly string[] = []): string {
   const rows = asked.slice(-7)
   const long = (i: number): number => (i === rows.length - 1 ? 600 : i === rows.length - 2 ? 300 : 120)
   const list = rows.length === 1 ? cut(rows[0]!, 600) : rows.map((r, i) => `${asked.length - rows.length + i + 1}. ${cut(r, long(i))}`).join('\n')
-  return `Keep in mind. ${helper ? 'Your task' : 'What the person asked, in their words'}${rows.length > 1 ? ' (the newest counts most)' : ''}:\n${list}${limits.length > 0 ? `\n${LIMITS_HEAD}\n${limits.map((l) => `- ${l}`).join('\n')}` : ''}${firmRules ? `\nRules of the firm:\n${firmRules}` : ''}`
+  // It travels as a message of the person, and one model took it for their request, made again after their no.
+  return `Keep in mind. This is a reminder from Forge, not a new message. ${helper ? 'Your task' : 'What the person asked, in their words'}${rows.length > 1 ? ' (the newest counts most)' : ''}:\n${list}${limits.length > 0 ? `\n${LIMITS_HEAD}\n${limits.map((l) => `- ${l}`).join('\n')}` : ''}${firmRules ? `\nRules of the firm:\n${firmRules}` : ''}${nos.length > 0 ? `\n${NOS_HEAD}\n${nos.slice(-8).map((n) => `- ${n}`).join('\n')}` : ''}`
 }
+export const NOS_HEAD = 'The person said no to this, and that stands. Do not ask for it again, also not in other words. Do the rest, then finish:'
+/** After a no with words. */
+export const DO_AS_WRITTEN = 'Do what they wrote.'
 export const LIMITS_HEAD = 'Limits the person set, word for word:'
 
 export const MISSING_ASK = `Before you plan: what is not said, and would change the result?

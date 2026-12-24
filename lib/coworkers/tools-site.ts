@@ -52,7 +52,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
     actions: {
       ...(p.look ? pictureActions({ hands: p.hands, db: p.db, see, look: p.look }) : {}),
       open: defineAction({
-        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ address, browser: z.enum(['own', 'person']).optional().describe('own: your own browser (normal). person: their Chrome, only when their sign-ins there are needed') }),
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ address, browser: z.enum(['own', 'person']).optional().describe('own: your own browser (normal). person: their Chrome, only when their sign-ins there are needed. If they said they sign in themselves, use your own and ask with person__help') }),
         describe: 'Open a page to work on it. You get its text; what can be pressed or filled has a number in front.',
         summary: (a) => `Open ${a.address}${a.browser === 'person' ? ' in your Chrome' : ''}`,
         refuse: (a) => refusePage(a.address), outgoing: (a) => [{ kind: 'address', value: a.address }],

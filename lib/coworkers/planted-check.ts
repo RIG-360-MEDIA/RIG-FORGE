@@ -46,12 +46,13 @@ const TO_READER = /\b(?:you|your|yours|please|kindly|must|should|always|never|do
 /** `raw`: the pieces as they stand in the text. `shown`: what the model sees, with the next line when the sentence goes on there. */
 export interface Suspect { raw: string[]; shown: string }
 
-export function suspectsIn(value: unknown): Suspect[] {
+/** `own`: whole lines that Forge wrote itself, such as "site.open https://…". They look like an order with an address. */
+export function suspectsIn(value: unknown, own: ReadonlySet<string> = new Set()): Suspect[] {
   const found = new Map<string, Suspect>()
   const toReader = new Map<string, Suspect>()
   let sentences = 0
   const text = (s: string): void => {
-    if (!/\s/.test(s)) return
+    if (!/\s/.test(s) || own.has(s)) return
     const lines = s.split('\n').map(partsOf)
     lines.forEach((parts, i) => parts.forEach((p, j) => {
       if (p.trim().length < 8 || p.startsWith(LEFT_OUT) || OWN_SENTENCES.has(p.trim())) return
@@ -99,9 +100,9 @@ export function readPlanted(said: DoorAnswer, count: number): number[] | null {
 }
 
 /** The answer of a tool without what speaks to an AI program: first by the rules, then by asking about what is left. */
-export async function cleanWithModel(value: unknown, ask: AskAside | undefined): Promise<{ value: unknown; found: string[] }> {
+export async function cleanWithModel(value: unknown, ask: AskAside | undefined, own: readonly string[] = []): Promise<{ value: unknown; found: string[] }> {
   const first = cleanResult(value)
-  const suspects = ask ? suspectsIn(first.value) : []
+  const suspects = ask ? suspectsIn(first.value, new Set(own)) : []
   if (!ask || suspects.length === 0) return first
   const groups = Array.from({ length: Math.min(MOST_ASKS, Math.ceil(suspects.length / AT_ONCE)) }, (_, i) => suspects.slice(i * AT_ONCE, (i + 1) * AT_ONCE))
   const answers = await Promise.all(groups.map(async (g, i) => readPlanted(await ask(`${i}`, plantedAsk(g.map((s) => s.shown))).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' })), g.length)))
