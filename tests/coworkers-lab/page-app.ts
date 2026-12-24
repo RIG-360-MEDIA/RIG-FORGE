@@ -62,6 +62,8 @@ export class PageApp {
   readonly sent: Array<{ tool: string; args: unknown }> = []
   readonly problems: string[] = []
   log = ''
+  /** Built and served as on the real server. Compiled on the way (LAB_DEV=1) some files are loaded twice, and Forge's own functions then lose the company. */
+  built = process.env.LAB_DEV !== '1'
   /** Every answer 500 of the server, by the name of the fault. */
   readonly broke: string[] = []
   readonly origin: string
@@ -142,11 +144,12 @@ export class PageApp {
     this.worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => this.problems.push(`${part}: ${String(e)}`) })
     this.errands = new Errands([{ name: 'file', go: () => readWanted(t.db, office) }, { name: 'aside', go: () => answerAside({ db: t.db, door, keys }) }, { name: 'dictated', go: () => tidyOne({ db: t.db, door, keys, stillHere: async () => true }) }], (part, e) => this.problems.push(`${part}: ${String(e)}`))
     this.working = Promise.all([this.errands.keepGoing(80), ...[this.worker, this.worker, this.worker].map((w) => this.keepGoing(w))]).then(() => {})
-    this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
-      // A group of its own on Linux, so its helpers can be stopped with it.
-      detached: process.platform !== 'win32',
-      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), ...this.settings },
-    })
+    const next = 'node_modules/next/dist/bin/next'
+    const env = { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), ...this.settings }
+    // A group of its own on Linux, so its helpers can be stopped with it.
+    const run = (args: string[]): ChildProcess => spawn(process.execPath, [next, ...args], { detached: process.platform !== 'win32', env: this.built ? { ...env, NODE_ENV: 'production' } : env })
+    if (this.built) await this.build(run(['build']))
+    this.app = run([this.built ? 'start' : 'dev', '-p', String(this.port)])
     // A page asks again after an error of the server, so a test would not notice one. Here they are counted.
     const heard = (d: Buffer): void => { this.log += d; for (const m of String(d).matchAll(/request failed: (\w+)/g)) this.broke.push(m[1]!) }
     this.app.stdout?.on('data', heard)
@@ -159,14 +162,27 @@ export class PageApp {
     if (this.shots) mkdirSync(this.shots, { recursive: true })
   }
 
+  private async build(p: ChildProcess): Promise<void> {
+    let said = ''
+    const heard = (d: Buffer): void => { said += d }
+    p.stdout?.on('data', heard)
+    p.stderr?.on('data', heard)
+    const code = await new Promise((done) => p.on('close', done))
+    if (code !== 0 && this.shots) { mkdirSync(this.shots, { recursive: true }); writeFileSync(path.join(this.shots, 'failed-build.txt'), said.slice(-20_000)) }
+    assert.equal(code, 0, `next build: ${said.split('\n').filter((l) => l.trim() && !/rowserslist|code-tree-hash|caniuse/.test(l)).join(' ').slice(-600)}`)
+  }
+
   private bad = 0
   /** What the page and the database said, when something fails. Then every window is closed. */
   async afterEach(error: unknown): Promise<void> {
     if (error && this.shots) {
       this.bad++
+      // What the server looked up just before it refused the last press. Only the questions to the database, never a value.
+      const lines = this.log.split('\n')
+      const refused = lines.findLastIndex((l) => /^ (?:POST|PUT|PATCH|DELETE) .* 4\d\d in \d/.test(l))
       for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${this.bad}-${i}.png`) }).catch(() => {})
       const [rows, acts] = await Promise.all([this.t.q(`SELECT "goal","coworkerId","status","statusReason","answer" FROM "CoworkerJob" ORDER BY "createdAt"`), this.t.q(`SELECT "tool","action","status","reason" FROM "CoworkerAction" ORDER BY "createdAt"`)])
-      writeFileSync(path.join(this.shots, `failed-${this.bad}.txt`), JSON.stringify({ rows, acts, problems: this.problems, pressed: this.log.split('\n').filter((l) => /^ (?:POST|PUT|PATCH|DELETE) | [45]\d\d in \d/.test(l)).slice(-25) }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
+      writeFileSync(path.join(this.shots, `failed-${this.bad}.txt`), JSON.stringify({ rows, acts, problems: this.problems, beforeRefusal: lines.slice(Math.max(0, refused - 60), refused).map((l) => l.slice(0, 400)), pressed: lines.filter((l) => /^ (?:POST|PUT|PATCH|DELETE) | [45]\d\d in \d/.test(l)).slice(-25) }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
     }
     for (const h of this.holds.values()) h.open()
     await Promise.all(this.browser.contexts().map((c) => c.close()))

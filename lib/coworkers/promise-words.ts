@@ -2,7 +2,8 @@
 import { plainText, readTime } from './say-when'
 
 const DEEDS = 'send|share|give|hand|submit|prepare|finish|complete|write|draw|make|upload|forward|mail|e-?mail|whatsapp|call|phone|ring|ask|tell|talk to|speak to|meet|visit|go to|check|review|read|sign|approve|pay|buy|order|book|arrange|bring|get|collect|deliver|confirm|update|revise|correct|fix|measure|print|file|reply|answer|look at|follow up'
-export const ENGLISH = new RegExp(`\\b(?:i'?ll|i will|i shall|i am going to|i'?m going to|i have to|i need to|i must)\\s+(?:also\\s+|then\\s+|definitely\\s+|try to\\s+)?((?:${DEEDS})\\b.*)$`, 'u')
+// String.raw: Next's tool for making the code small loses a backslash of a plain template string (tests/unit/coworkers/built-text.test.ts).
+export const ENGLISH = new RegExp(String.raw`\b(?:i'?ll|i will|i shall|i am going to|i'?m going to|i have to|i need to|i must)\s+(?:also\s+|then\s+|definitely\s+|try to\s+)?((?:${DEEDS})\b.*)$`, 'u')
 /** "main kal drawing bhej dunga", "bhejunga"; the ending says that it is the speaker, and later. */
 export const HINGLISH = /(?:^|\s)[a-z]*(?:bhej|likh|bana|kar|de|le|mil|la|bata|dekh|jaa?|dikha|pahuncha|bula|puch|pooch)[a-z]*(?:\s?d(?:u|oo)|\s?l(?:u|oo)|u|oo|aau|aaoo)n?g[ai](?=\s|$)/u
 export const HINDI = /(?:ूंगा|ूंगी|ऊंगा|ऊंगी)(?![\p{L}\p{M}])/u

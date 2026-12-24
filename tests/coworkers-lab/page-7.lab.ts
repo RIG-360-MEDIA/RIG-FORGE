@@ -20,7 +20,7 @@ before(async () => {
   await new Promise<void>((done) => speech.listen(0, '127.0.0.1', done))
   settings.COWORKERS_SPEECH_URL = `http://127.0.0.1:${(speech.address() as AddressInfo).port}`
   await app.start()
-}, { timeout: 300_000 })
+}, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { speech.close(); if (!skip) await app.stop() })
 

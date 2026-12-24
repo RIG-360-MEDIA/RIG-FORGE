@@ -19,7 +19,7 @@ app.more = [{ id: 'schedules', name: 'Repeating jobs', about: 'jobs that repeat'
     before: async () => ({ notes: [{ kind: 'info', text: 'Until now: Every day at 8 am' }] }), run: async () => ({ result: { changed: true }, label: 'work', outsideText: false }),
   }),
 } }]
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 
@@ -172,7 +172,7 @@ test('a costly model: the server asks for the yes even when the page did not kno
   await page.getByRole('button', { name: /New repeating job/ }).click()
   await page.getByLabel('What should get done?').fill('Sum up the news on steel')
   // The head has finished three small jobs by now, so its next one is known to be cheap. Research has none.
-  await page.getByLabel('Who', { exact: true }).selectOption({ label: 'Research' })
+  await page.locator('label', { hasText: /^Who/ }).locator('select').selectOption({ label: 'Research' })
   await page.getByRole('button', { name: /^AI model/ }).click()
   await page.getByRole('dialog', { name: 'Choose a model' }).getByRole('radio', { name: /^Paid/ }).click()
   await cost.waitFor()
