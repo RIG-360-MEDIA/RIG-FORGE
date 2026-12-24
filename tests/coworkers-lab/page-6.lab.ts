@@ -14,7 +14,7 @@ import { defineAction } from '../../lib/coworkers/tools'
 import { Office } from '../../lib/coworkers/office'
 import { registerTools } from '../../lib/coworkers/tools-registers'
 import { skip } from '../integration/coworkers/harness'
-import { PageApp, type Reply } from './page-app'
+import { PageApp } from './page-app'
 
 const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
 // The real lists: what a card says about them comes from the program itself.
@@ -164,8 +164,7 @@ test('one row of a list goes for good with all it ever held, and only after the 
 
 test('a coworker begins a list for a project and changes rows of it: the cards say who reads it, and old beside new', { skip, timeout: 400_000 }, async () => {
   const COLUMNS = [{ name: 'Drawing', kind: 'text', key: true }, { name: 'Fee', kind: 'money', key: false }, { name: 'Sent', kind: 'date', key: false }]
-  const OPEN = { use: [['tools.open', { group: 'registers' }]] } satisfies Reply
-  app.play = ({ turn, last }) => (turn === 0 ? OPEN : turn === 1 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : /"made":true/.test(last) ? 'The list is there.' : `It is not there: ${last.slice(0, 300)}`)
+  app.play = ({ turn, last }) => (turn === 0 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : /"made":true/.test(last) ? 'The list is there.' : `It is not there: ${last.slice(0, 300)}`)
   const { page } = await come('asha')
   await app.begin(page, 'Begin a list of drawings for Lake House', 'Documents')
   const card = page.getByRole('region', { name: 'Needs your OK' })
@@ -178,7 +177,7 @@ test('a coworker begins a list for a project and changes rows of it: the cards s
   const [{ id }] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "name" = 'Drawings of the lake'`) as [{ id: string }]
   assert.equal((await app.call({ ctx: page.context() }, 'post', 'registers', { what: 'add', id, columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 250000, '12-02-2027'], ['A-102', 90000, null]], press: 'two-drawings' })).error, null)
 
-  app.play = ({ turn, last }) => (turn === 0 ? OPEN : turn === 1 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : /"changed":1/.test(last) ? 'Both are in.' : `They are not in: ${last.slice(0, 300)}`)
+  app.play = ({ turn, last }) => (turn === 0 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : /"changed":1/.test(last) ? 'Both are in.' : `They are not in: ${last.slice(0, 300)}`)
   await app.begin(page, 'Put the new fees into the list', 'Documents')
   await card.getByText('It is the list "Drawings of the lake".').waitFor()
   await card.getByText('A-101: Fee: "2,50,000" becomes "3,00,000"').waitFor()
