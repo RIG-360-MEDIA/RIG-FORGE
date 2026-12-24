@@ -105,6 +105,7 @@ describe('the addresses', { skip }, () => {
     assert.deepEqual((await ask('boss', 'switches', { on: false, scope: 'person', target: 'ravi' })).data, { stopped: 0 })
     const [s] = ((await ask('ravi', 'switches')).data as { off: Array<{ hash: string; name: string }> }).off
     assert.equal(s!.name, 'ravi')
+    assert.deepEqual(((await ask('asha', 'switches')).data as { off: unknown[] }).off, [], 'a colleague is not told')
     assert.equal((await ask('boss', 'switches', { on: true, scope: 'person', target: 'ravi', hash: s!.hash, check: { stepUpId: 'made-up', assertion: { id: 'x' } } })).error, 'check-failed')
     assert.deepEqual(await t.q(`SELECT "status" FROM "CoworkerJob" WHERE "id" = 'theirs'`), [{ status: 'working' }])
   })

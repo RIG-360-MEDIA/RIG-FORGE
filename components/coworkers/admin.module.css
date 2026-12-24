@@ -44,7 +44,8 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .sent dt { font-size: 13px; color: var(--soft); }
 .sent dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .scroll { max-height: 22rem; overflow: auto; }
-.sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: 8px; margin: 10px 0 0; }
+.sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .sums { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .sums div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 11px 14px 12px; border-radius: 16px; background: var(--bubble); }
 .sums dt { font-size: 13px; color: var(--soft); }
 .sums dd { margin: 0; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }

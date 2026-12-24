@@ -1,13 +1,13 @@
 import { z } from 'zod'
 
 import { isAdmin } from '@/lib/coworkers/staff'
-import { switchesOf, targetsFor, turnOff, turnOn } from '@/lib/coworkers/switches'
+import { switchesFor, targetsFor, turnOff, turnOn } from '@/lib/coworkers/switches'
 import { refused, route } from '@/lib/coworkers/web'
 
 export const dynamic = 'force-dynamic'
 
-/** What is stopped, for everyone. What could be stopped, for admins only. */
-export const GET = route(async (c) => c.db.tx(async (q) => ({ off: await switchesOf(q, c.who.orgId), targets: (await isAdmin(q, c.who)) ? await targetsFor(q, c.who.orgId) : null })))
+/** What is stopped, for everyone, but a colleague's stop only for admins. What could be stopped, for admins only. */
+export const GET = route(async (c) => c.db.tx(async (q) => ({ off: await switchesFor(q, c.who), targets: (await isAdmin(q, c.who)) ? await targetsFor(q, c.who.orgId) : null })))
 
 const scope = z.enum(['all', 'coworker', 'tool', 'person'])
 const target = z.string().min(1).max(100)

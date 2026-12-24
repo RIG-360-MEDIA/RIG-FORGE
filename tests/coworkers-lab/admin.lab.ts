@@ -12,6 +12,7 @@ import JSZip from 'jszip'
 import { Alerts } from '../../lib/coworkers/alerts'
 import { Keeper } from '../../lib/coworkers/keep-run'
 import { Schedules } from '../../lib/coworkers/schedules'
+import { NO_EXTRAS } from '../../lib/coworkers/standing-set'
 import { asha, boss, must, omar, P, ravi, zoya } from '../integration/coworkers/admin-world'
 import { skip } from '../integration/coworkers/harness'
 import { AdminApp } from './admin-app'
@@ -111,7 +112,7 @@ test('keeping: a shorter time first says what goes, a kept job stays, and a talk
 
 test('a person leaves: the plan first, a repeating job goes to a colleague who says yes, and what is private is deleted', { skip, timeout: 300_000 }, async () => {
   const s = new Schedules({ db: app.w.db })
-  must(await s.create(ravi, { kind: 'job', goal: 'Read the tender list', coworkerId: 'w03', modelId: 'qwen', projectId: null, needsComputer: false, rule: { every: 'day', time: '09:00' } }))
+  must(await s.create(ravi, { kind: 'job', goal: 'Read the tender list', coworkerId: 'w03', modelId: 'qwen', projectId: null, needsComputer: false, rule: { every: 'day', time: '09:00' }, extras: { ...NO_EXTRAS, mode: 'watch', quiet: { from: '20:00', to: '07:00' } } }))
   await app.w.put('CoworkerNote', { organizationId: 'firm-a', userId: 'ravi', scope: 'me', projectId: null, kind: 'fact', status: 'kept', replacesId: null, topic: SECRET, text: SECRET, jobId: null })
   const job = await app.w.job(ravi, 0, { status: 'working', title: SECRET, goal: SECRET })
   const { page } = await app.open('boss', '?part=leave')
@@ -129,6 +130,8 @@ test('a person leaves: the plan first, a repeating job goes to a colleague who s
   const her = await app.open('asha')
   const offer = her.page.getByRole('region', { name: 'Offered to you' })
   await offer.getByText('Read the tender list').waitFor()
+  await offer.getByText('It only reads and tells.').waitFor(); await offer.getByText('Not between 20:00 and 07:00.').waitFor()
+  assert.equal(await her.page.getByText('The jobs of Ravi').count(), 0, 'that a colleague was stopped is not her business')
   await app.shot(her.page, '06-offer')
   await offer.getByRole('button', { name: 'Yes, it is mine now' }).click()
   await offer.waitFor({ state: 'detached' })
@@ -246,6 +249,7 @@ test('the company leaves: the files first, then the name typed and the device, a
   await end.click()
   await part.getByText('The name is not written the same way.').waitFor()
   await part.getByLabel(/^Write the name/).fill('Zoya Builders')
+  assert.equal(await part.getByText('The name is not written the same way.').count(), 0, 'corrected, so nothing is wrong any more')
   await app.shot(page, '13-company-files')
   await end.click()
   await part.getByText('Everything of Zoya Builders is deleted.').waitFor({ timeout: 180_000 })

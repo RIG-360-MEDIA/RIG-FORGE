@@ -14,7 +14,7 @@ import { offFor } from '../../../lib/coworkers/mail-look'
 import { ModelDoor } from '../../../lib/coworkers/model-door'
 import type { Person } from '../../../lib/coworkers/passkeys'
 import { Schedules } from '../../../lib/coworkers/schedules'
-import { shownSwitch, stopAllMine, switchesOf, targetsFor, turnOff, turnOn, type SwitchScope } from '../../../lib/coworkers/switches'
+import { shownSwitch, stopAllMine, switchesFor, switchesOf, targetsFor, turnOff, turnOn, type SwitchScope } from '../../../lib/coworkers/switches'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { defineAction, ToolRegistry } from '../../../lib/coworkers/tools'
 import { Watcher } from '../../../lib/coworkers/watcher'
@@ -153,6 +153,8 @@ describe('switches', { skip }, () => {
     must(await off('person', 'asha')); must(await off('tool', 'mail'))
     const list = await w.db.tx((q) => switchesOf(q, 'firm-a'))
     assert.deepEqual(list.map((s) => [s.name, s.by, s.ours]).sort(), [['Asha', 'Boss', true], ['Email', 'Boss', true]])
+    const seenBy = async (who: Person): Promise<string[]> => (await w.db.tx((q) => switchesFor(q, who))).map((s) => s.name).sort()
+    assert.deepEqual([await seenBy(boss), await seenBy(asha), await seenBy(ravi), await seenBy(zoya)], [['Asha', 'Email'], ['Asha', 'Email'], ['Email'], []], 'that Asha was stopped is not for Ravi')
     const [person, tool] = [list.find((s) => s.scope === 'person')!, list.find((s) => s.scope === 'tool')!]
     const on = (who: Person, s: typeof person, c?: { stepUpId: string; assertion: unknown }) => turnOn(w.db, approvals, who, { scope: s.scope, target: s.target, hash: s.hash, check: c }, new Date(w.now()))
     assert.equal(why(await on(boss, person)), 'check-failed')

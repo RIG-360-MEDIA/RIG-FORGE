@@ -70,6 +70,15 @@ describe('a person leaves', { skip }, () => {
     assert.equal(JSON.stringify({ ...p, computers: [], callers: [], signedIn: [], knowsKey: [] }).includes('PRIVATEWORD'), false)
   })
 
+  test('the key of a paid model they typed is named, so that it is changed; that of a colleague or another firm is not', async () => {
+    const own = async (organizationId: string, id: string, setBy: string): Promise<void> => {
+      await w.put('CoworkerModel', { organizationId, id, name: `Model ${id}`, address: 'https://models.example/v1', isPrivate: false, contextTokens: 8000, maxOutput: 1000, inMicros: 1, outMicros: 1, backupId: null, enabled: true })
+      await w.put('CoworkerModelKey', { organizationId, modelId: id, setBy, secret: 'sealed' })
+    }
+    await own('firm-a', 'm1', 'ravi'); await own('firm-a', 'm2', 'asha'); await own('firm-b', 'm3', 'ravi')
+    assert.deepEqual((await plan()).plan.knowsKey, ['Model m1'])
+  })
+
   test('what the admin did not read does not happen', async () => {
     await w.fill(ravi, 'X')
     const { seen } = await plan()

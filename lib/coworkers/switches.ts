@@ -39,7 +39,7 @@ const rowsOf = (q: Query, orgId: string): Promise<Row[]> => q<Row>(
   `SELECT s.*, (SELECT u."name" FROM "User" u WHERE u."id" = s."offBy" AND u."organizationId" = $1) AS "byName",
      CASE WHEN s."scope" = 'person' THEN (SELECT u."name" FROM "User" u WHERE u."id" = s."target" AND u."organizationId" = $1) WHEN s."target" LIKE 'model:%' THEN (SELECT m."name" FROM "CoworkerModel" m WHERE m."organizationId" IN ($1, '*') AND 'model:' || m."id" = s."target" LIMIT 1) END AS "targetName" FROM "CoworkerSwitch" s WHERE s."organizationId" IN ($1, '*') ORDER BY s."scope" = 'all' DESC, s."offAt", s."target"`, orgId)
 
-/** Everyone in the firm may see what is off, and since when. */
+/** Everything that is off, for the machine and for admins. */
 export async function switchesOf(q: Query, orgId: string): Promise<SwitchView[]> {
   const rows = await rowsOf(q, orgId)
   if (rows.length === 0) return []
@@ -48,6 +48,12 @@ export async function switchesOf(q: Query, orgId: string): Promise<SwitchView[]>
     scope: r.scope, target: r.target, at: r.offAt, ours: r.organizationId !== RIG, hash: hashOf(r), by: r.organizationId === RIG ? 'RIG' : r.byName ?? 'An admin',
     name: r.scope === 'all' ? 'All coworkers' : r.scope === 'person' ? r.targetName ?? 'Someone who left' : r.scope === 'tool' ? TOOL_NAMES[r.target] ?? r.targetName ?? r.target : nameOf(r.target),
   }))
+}
+
+/** Everyone may see what is off. That the jobs of a colleague were stopped is between them and the admins. */
+export async function switchesFor(q: Query, who: Person): Promise<SwitchView[]> {
+  const all = await switchesOf(q, who.orgId)
+  return (await isAdmin(q, who)) ? all : all.filter((s) => s.scope !== 'person' || s.target === who.userId)
 }
 
 async function exists(q: Query, orgId: string, scope: SwitchScope, target: string): Promise<boolean> {

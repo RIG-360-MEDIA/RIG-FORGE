@@ -14,7 +14,7 @@ const size = (n: number): string => (n < 1024 * 1024 ? `${Math.max(1, Math.round
 export default function LeaveFirm() {
   const [every, setEvery] = useState(0)
   const { data, error, load } = useLoad<Text<FirmLeaveView>>('leave-firm', every)
-  const { busy, error: failed, run } = useDo(load)
+  const { busy, error: failed, run, calm } = useDo(load)
   const [name, setName] = useState('')
   const [without, setWithout] = useState(false)
   const wanted = data && (data.state === 'exporting' || data.state === 'deleting') ? 4000 : 0
@@ -44,7 +44,7 @@ export default function LeaveFirm() {
                 <p className="text-sm">All talks, files, notes, rules and the record of {data.firm} in coworkers. Nobody can bring it back, not even RIG.</p>
                 {data.holds > 0 && <p className={cn(css.warn, 'text-sm')}>{count(data.holds, 'thing is', 'things are')} kept on purpose. Let that go first, under Keep.</p>}
                 {!allTaken && <label className={css.tick}><input type="checkbox" checked={without} onChange={(e) => setWithout(e.target.checked)} />I do not want the files that are not taken yet</label>}
-                <label className={css.label}>Write the name of your company: {data.firm}<input className={css.field} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label>
+                <label className={css.label}>Write the name of your company: {data.firm}<input className={css.field} autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); calm() }} /></label>
                 <span><button type="submit" className={cn(css.pill, css.danger)} disabled={busy || name.trim() === '' || data.holds > 0 || (!allTaken && !without)}>Delete everything for good</button></span>
               </form>
             ) : <Quiet>Only the head of your company can delete it.</Quiet>}

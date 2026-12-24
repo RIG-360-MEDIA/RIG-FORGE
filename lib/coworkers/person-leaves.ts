@@ -79,7 +79,8 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
     computers: await names(`SELECT "name" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt","id"`),
     callers: await names(`SELECT "name" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`),
     signedIn: await names(`SELECT DISTINCT p."name" FROM "CoworkerPlugin" p JOIN "CoworkerSignIn" s ON s."pluginId" = p."id" AND s."organizationId" = $1 WHERE p."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in') ORDER BY 1`),
-    knowsKey: await names(`SELECT p."name" FROM "CoworkerPlugin" p WHERE p."organizationId" = $1 AND p."createdBy" = $2 AND p."secret" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerSignIn" s WHERE s."pluginId" = p."id" AND s."status" = 'in') ORDER BY 1`),
+    knowsKey: await names(`SELECT p."name" FROM "CoworkerPlugin" p WHERE p."organizationId" = $1 AND p."createdBy" = $2 AND p."secret" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerSignIn" s WHERE s."pluginId" = p."id" AND s."status" = 'in')
+      UNION SELECT m."name" FROM "CoworkerModelKey" k JOIN "CoworkerModel" m ON m."organizationId" = k."organizationId" AND m."id" = k."modelId" WHERE k."organizationId" = $1 AND k."setBy" = $2 ORDER BY 1`),
     repeats: repeats.filter(mayGoOn).map((r) => ({ id: r.id, coworker: nameOf(r.coworkerId), when: anyRuleInWords(anyRule(r.rule)!), page: r.kind === 'page' })), ends: repeats.filter((r) => !mayGoOn(r)).length, mailStarts: n!.mails, reminders: n!.reminders, boards: n!.boards,
     privateNotes: n!.notes, ownCoworkers: n!.mates, held: await onHold(q, orgId, { userId }), stays: { jobs: n!.keptJobs, files: n!.files, sharedNotes: n!.shared },
   }
