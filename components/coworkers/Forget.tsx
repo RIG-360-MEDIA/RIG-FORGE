@@ -13,6 +13,7 @@ const KEPT: Record<NotePlaces['kept'][number]['kind'], (name: string) => string>
   caller: (n) => `The address "${n}" that starts a job`, call: (n) => `A call from "${n}" that still waits for you`, 'ask-first': (n) => `Your rule "ask me first" for ${n}`, word: (n) => `The word "${n}" for the microphone`,
   recording: (n) => `The recording "${n}"`, computer: (n) => `The PC "${n}": the name of a folder on it`, 'mail-rule': (n) => `Your rule for emails from ${n}`, mail: (n) => `An email from ${n} that was held back`,
   answer: (n) => `You wait for an answer from ${n}`, skill: (n) => `Your skill "${n}", or an older version of it`, book: (n) => `The document "${n}" that was learned`, board: (n) => `The board "${n}"`, reminder: (n) => `The reminder "${n}" with a date`,
+  'repeat-file': (n) => `The file "${n}" that goes with a repeating job`, recipe: (n) => `The ready steps "${n}" for a website`, 'sign-in': (n) => `Your sign-in that is kept for ${n}`,
 }
 const many = (n: number, one: string, more: string): string => (n === 1 ? one : `${n} ${more}`)
 

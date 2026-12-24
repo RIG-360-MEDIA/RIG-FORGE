@@ -62,9 +62,15 @@ export const OWN: Readonly<Record<string, { ends: boolean; columns: readonly str
   CoworkerBoard: { ends: true, columns: ['goal', 'doneWhen'] },
   CoworkerBoardCard: { ends: true, columns: ['title', 'task', 'why', 'note'] },
   CoworkerReminder: { ends: true, columns: ['title', 'draft', 'waitPerson', 'waitSubject'] },
-  CoworkerReminderDate: { ends: true, columns: ['what', 'quote'] },
+  CoworkerReminderDate: { ends: true, columns: ['what', 'quote', 'changeQuote'] },
+  CoworkerScheduleFile: { ends: true, columns: ['name'] },
+  CoworkerRecipe: { ends: false, columns: ['site', 'name', 'steps', 'inputs'] },
+  CoworkerSiteSignIn: { ends: false, columns: ['site'] },
   CoworkerMateVersion: { ends: true, columns: ['name', 'does', 'instructions'] },
 }
+
+/** Deleted at once with every forgetting, whatever stands in it. It lives ten minutes at the most in any case. */
+export const AT_ONCE: Readonly<Record<string, readonly string[]>> = { CoworkerDictation: ['spoken', 'tidy'] }
 
 export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<string, readonly string[]>> }> = [
   {
@@ -86,6 +92,14 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
   {
     why: 'a file that goes with a skill: it is not opened to look for words. The skill is shown, and deleting it deletes the file',
     columns: { CoworkerSkillFile: ['bytes'] },
+  },
+  {
+    why: 'a file of a repeating job: it is shown by its name, and by what a run read out of its copy. It is deleted with the job',
+    columns: { CoworkerScheduleFile: ['bytes'] },
+  },
+  {
+    why: 'a sign-in for a website, locked with the key of the installation. It is shown by its website and goes after 30 days',
+    columns: { CoworkerSiteSignIn: ['locked'] },
   },
   {
     why: 'a fixed sentence of the program about a model, with the name of the model in it',
@@ -132,14 +146,14 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
   {
     why: 'one of a few fixed words, a place in a text, a number of a step, or the id of something',
     columns: {
-      CoworkerJob: ['status', 'leaseBy', 'planFirst', 'titleBy', 'without', 'goalParts', 'modelBy', 'modelBefore', 'outcome', 'mode'], CoworkerMessage: ['role', 'news', 'parts'], CoworkerModelCall: ['requestKey', 'status', 'fill'], CoworkerRefused: ['requestKey', 'why'],
+      CoworkerJob: ['status', 'leaseBy', 'planFirst', 'titleBy', 'without', 'goalParts', 'modelBy', 'modelBefore', 'outcome', 'mode', 'engineVersion'], CoworkerWouldHave: ['step', 'rule', 'would'], CoworkerDictation: ['status'], CoworkerRecipe: ['status'], CoworkerScheduleFile: ['type', 'sha256'], CoworkerMessage: ['role', 'news', 'parts'], CoworkerModelCall: ['requestKey', 'status', 'fill'], CoworkerRefused: ['requestKey', 'why'],
       CoworkerAction: ['requestKey', 'tool', 'action', 'risk', 'status', 'approvedBy', 'fit', 'undoes', 'edited', 'insteadOf'], CoworkerCall: ['state', 'why'], CoworkerNews: ['held'], CoworkerLookOver: ['kind', 'target', 'status'], CoworkerReport: ['status'],
-      CoworkerTable: ['file'], CoworkerNote: ['scope', 'kind', 'status', 'acceptedBy', 'writtenBy', 'area', 'endedBy', 'fromApps', 'onlyFor', 'saidIn'], CoworkerNoteUse: ['place', 'why'], CoworkerFile: ['source', 'type', 'sha256', 'whyNoText'],
-      CoworkerCue: ['status'], CoworkerSchedule: ['kind', 'rule', 'status', 'statusReason', 'mode', 'endsOn', 'quietFrom', 'quietTo', 'onlyIf', 'tryUntil', 'byHand'], CoworkerMate: ['tools'], CoworkerOwnRule: ['thing', 'acts', 'placeKind'], CoworkerOpened: ['key', 'said'], CoworkerForgotten: ['scope'], CoworkerSaidNo: ['scope'],
+      CoworkerTable: ['file'], CoworkerNote: ['scope', 'kind', 'status', 'acceptedBy', 'writtenBy', 'area', 'endedBy', 'fromApps', 'onlyFor', 'saidIn'], CoworkerNoteUse: ['place', 'why'], CoworkerFile: ['source', 'type', 'sha256', 'whyNoText', 'scheduleFile'],
+      CoworkerCue: ['status'], CoworkerSchedule: ['kind', 'rule', 'status', 'statusReason', 'mode', 'endsOn', 'quietFrom', 'quietTo', 'onlyIf', 'tryUntil', 'byHand', 'toldWaiting'], CoworkerMate: ['tools'], CoworkerOwnRule: ['thing', 'acts', 'placeKind'], CoworkerOpened: ['key', 'said'], CoworkerForgotten: ['scope'], CoworkerSaidNo: ['scope'],
       CoworkerHabit: ['kind', 'place', 'status', 'drafts'], CoworkerEndedSeen: ['what'], CoworkerMemoryAsk: ['kind', 'notes', 'answer'], CoworkerDraftMark: ['place', 'how'], CoworkerBudget: ['scope', 'target', 'setBy'], CoworkerSwitch: ['scope', 'target', 'offBy'], CoworkerDeadlineSeen: ['step'], CoworkerSound: ['status', 'why', 'lease'],
       CoworkerMailStart: ['status', 'statusReason'], CoworkerMailSeen: ['state', 'why', 'thread'], CoworkerReplyWait: ['state', 'hint'], CoworkerMailNote: ['mark', 'state'], CoworkerMailAnswer: ['state', 'why'], CoworkerPerson: ['mailNotes', 'mailNotesWhy', 'notices'],
       CoworkerSkill: ['scope', 'state'], CoworkerSkillVersion: ['by'], CoworkerSkillFile: ['type', 'sha256', 'by'], CoworkerSkillUse: ['how', 'ended'], CoworkerSkillTrial: ['pairs'], CoworkerBook: ['scope', 'state'], CoworkerBookPart: ['state'],
-      CoworkerOffer: ['kind', 'status'], CoworkerOfferKind: ['kind', 'offWhy'], CoworkerAgain: ['status'], CoworkerBoard: ['state'], CoworkerBoardCard: ['needs', 'notBefore', 'state'], CoworkerReminderDate: ['on', 'time', 'state', 'movedFrom'],
+      CoworkerOffer: ['kind', 'status'], CoworkerOfferKind: ['kind', 'offWhy'], CoworkerAgain: ['status', 'on'], CoworkerBoard: ['state'], CoworkerBoardCard: ['needs', 'notBefore', 'state'], CoworkerReminderDate: ['on', 'time', 'state', 'movedFrom', 'was'],
       CoworkerAlive: ['worker'], CoworkerFinding: ['kind', 'about'], CoworkerHappened: ['key'], CoworkerModelChoice: ['target', 'setBy'], CoworkerModelChange: ['before', 'state', 'requestKey'], CoworkerMoneyAsk: ['scope', 'state', 'answeredBy'], CoworkerMoneyNote: ['scope', 'target', 'period'],
       CoworkerCompare: ['leftModel', 'rightModel', 'leftJob', 'rightJob', 'pick'], CoworkerAside: ['status'], CoworkerMark: ['why'], CoworkerMateVersion: ['tools'],
     },

@@ -5,12 +5,12 @@
  * so then its words go too. Every column that can hold words stands in tests/integration/coworkers/word-columns.ts.
  */
 import type { Query } from './db'
-import { pageTables, wipeMateVersions, wipeNotesOfRepeat, wipeWork, wipeWorkEnded, WORK_KEPT, WORK_OVER, workIn } from './memory-stored-work'
+import { dropFilesOfRepeat, wipeMateVersions, wipeNotesOfRepeat, wipeWork, wipeWorkEnded, WORK_KEPT, WORK_OVER, workIn } from './memory-stored-work'
 import { GONE_ADDRESS, same, wipeAny, wipeText, type Form, type Sum, type Trace } from './memory-trace'
 import { isRecord } from './words'
 
-/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders, a rule for emails, an email that was held back, an answer they wait for, a skill, a document that was learned, a board, a reminder with dates. */
-export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer' | 'skill' | 'book' | 'board' | 'reminder'; id: string; name: string }
+/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders, a rule for emails, an email that was held back, an answer they wait for, a skill, a document that was learned, a board, a reminder with dates, a file of a repeating job, ready steps for a website, a sign-in that is kept. */
+export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer' | 'skill' | 'book' | 'board' | 'reminder' | 'repeat-file' | 'recipe' | 'sign-in'; id: string; name: string }
 export interface Marks { /** What people typed, and what was made of it. */ own: readonly Trace[]; /** What came from outside: one rare word proves nothing there. */ read: readonly Trace[]; sum: Sum }
 type Who = { orgId: string; userId: string }
 
@@ -99,7 +99,7 @@ export interface Letters { /** As they were typed. */ raw: readonly string[]; /*
 export async function storedIn(q: Query, who: Who, l: Letters): Promise<string[]> {
   // The text is made small once, not once for each word: a page can be a million letters.
   const has = (text: string): string => `(SELECT count(*) >= $5::int OR COALESCE(bool_or(w = ANY($4::text[])), false) FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
-  const work = workIn(has, await pageTables(q)).map((s) => `
+  const work = workIn(has).map((s) => `
      UNION ${s}`).join('')
   return (await q<{ id: string }>(
     `SELECT p."jobId" AS id FROM "CoworkerKeptPage" p WHERE p."organizationId" = $1 AND p."userId" = $2 AND ${has(`concat_ws(' ', p."asked", p."address", p."title", p."text", p."links"::text, p."notes"::text)`)}
@@ -153,6 +153,8 @@ async function fresh(q: Query, who: Who, what: Over, now: Date): Promise<string[
 
 /** After something new was forgotten, what had ended before is looked at once more. */
 export async function lookAgainAtEnded(q: Query, who: Who): Promise<void> {
+  // What was just dictated is only a cleaner form of words that stand in the person's box already. Without it they stay as they are.
+  await q(`DELETE FROM "CoworkerDictation" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
   await q(`DELETE FROM "CoworkerEndedSeen" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
 }
 
@@ -177,6 +179,7 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
     // How it looked last and what was still open are only for the next look, and there is none.
     await q(`UPDATE "CoworkerSchedule" SET "goal" = $2, "watch" = $3::jsonb, "state" = NULL, "openParts" = '{}', "lastFault" = $4, "runFault" = $5, "doneWhen" = $6, "notes" = $7 WHERE "id" = $1`, s.id, text(s.goal, all.own), json(form(s.watch, all.own, 'stored')), text(s.lastFault, all.read), text(s.runFault, all.read), text(s.doneWhen, all.own), text(s.notes, all.own))
     await wipeNotesOfRepeat(q, who.orgId, s.id, all)
+    await dropFilesOfRepeat(q, who.orgId, s.id)
   }
   for (const c of await q<{ id: string; name: string; goal: string; fits: unknown; thing: string | null }>(`SELECT "id","name","goal","fits","thing" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'caller', now))) {
     await q(`UPDATE "CoworkerCaller" SET "name" = $2, "goal" = $3, "fits" = $4::jsonb, "thing" = $5 WHERE "id" = $1`, c.id, text(c.name, all.own), text(c.goal, all.own), json(form(c.fits, all.own, 'stored')), text(c.thing, all.own))

@@ -13,7 +13,6 @@ import { subjectOf } from './memory-pick'
 import { jobsSetUpWith } from './memory-setups'
 import { wordsOf } from './memory-sound'
 import { lookAgainAtEnded, REPEATS, stillKept, storedIn, wipeEnded, wordsOfRepeat, type Repeat, type StillKept } from './memory-stored'
-import { pageTables } from './memory-stored-work'
 import type { NoteDb } from './notes'
 import type { Person } from './passkeys'
 import { FINISHED } from './wake'
@@ -183,7 +182,7 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
   const repeats = await q<Repeat>(`SELECT * FROM (${REPEATS}) r WHERE ${ANY_WORD(`concat_ws(' ', r."goal", r."watch"::text, r."state"::text, r."openParts"::text, r."lastFault", r."runFault", r."doneWhen", r."notes"::text)`)} LIMIT 50`, ...mine)
   const others = await q<{ id: string; topic: string; text: string }>(`SELECT "id","topic", concat_ws(E'\n', "text", "useWhen", array_to_string("says", E'\n'), "why") AS "text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old' AND NOT ("kind" = 'skill' AND "status" = 'kept') AND "id" <> $4 AND ${ANY_WORD(`concat_ws(' ', "topic", "text", "useWhen", "says"::text, "why")`)} LIMIT 200`, ...mine, n.id)
   // Also its older texts: one of them can be taken back.
-  const older = (await pageTables(q)).version ? `(SELECT string_agg(concat_ws(E'\\n', v."name", v."does", v."instructions"), E'\\n') FROM "CoworkerMateVersion" v WHERE v."mateId" = m."id")` : 'NULL'
+  const older = `(SELECT string_agg(concat_ws(E'\\n', v."name", v."does", v."instructions"), E'\\n') FROM "CoworkerMateVersion" v WHERE v."mateId" = m."id")`
   const mates = await q<{ name: string; text: string }>(`SELECT * FROM (SELECT m."name", concat_ws(E'\\n', m."name", m."does", m."instructions", m."firstTask", ${older}) AS text FROM "CoworkerMate" m WHERE m."organizationId" = $1 AND m."userId" = $2 AND m."removedAt" IS NULL) c WHERE ${ANY_WORD('c.text')} LIMIT 50`, ...mine)
   const pages = await q<{ address: string; text: string }>(`SELECT "address", concat_ws(E'\n', "now"::text, "before"::text) AS text FROM "CoworkerPage" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "now"::text, "before"::text)`)} LIMIT 50`, ...mine)
   const reminders = await q<{ say: string; text: string }>(`SELECT "say", concat_ws(' ', "say", "phrases"::text) AS text FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "say", "phrases"::text)`)} LIMIT 100`, ...mine)

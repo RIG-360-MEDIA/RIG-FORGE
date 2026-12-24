@@ -11,8 +11,7 @@ import { wipeJobs, wipeWhatEnded } from '../../../lib/coworkers/memory-wipe'
 import { Notes, type NoteDb } from '../../../lib/coworkers/notes'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
-import { PAGE_TABLES } from './page-tables'
-import { NO_WORDS, OWN, WIPED } from './word-columns'
+import { AT_ONCE, NO_WORDS, OWN, WIPED } from './word-columns'
 
 let t: TestDb
 const asha = { orgId: 'firm-a', userId: 'asha' }
@@ -30,7 +29,6 @@ const hasColumn = (table: string, c: string): boolean => columns.get(table)?.som
 before(async () => {
   if (skip) return
   t = await freshDatabase({ withForge: true })
-  for (const s of PAGE_TABLES) await t.q(s)
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now())`)
   for (const id of ['asha', 'ravi']) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,'firm-a',$1,$2,'x','EMPLOYEE'::"Role",false,now())`, id, `${id}@forge.test`)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lake house','ACTIVE','MEDIUM','asha',now())`)
@@ -96,7 +94,7 @@ const at = (found: readonly string[]): string[] => [...new Set(found.map((f) => 
 test('every place in the database that can hold words is on a list that says what forgetting does with it', { skip }, async () => {
   const cols = await t.q<{ n: string }>(`SELECT table_name || '.' || column_name AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'Coworker%' AND (data_type IN ('text','character varying','character','json','jsonb','bytea','xml','USER-DEFINED') OR data_type = 'ARRAY') ORDER BY 1`)
   assert.ok(cols.length > 300, `${cols.length} columns`)
-  const lists: Array<[string, Readonly<Record<string, readonly string[]>>]> = [['WIPED', WIPED], ['OWN', Object.fromEntries(Object.entries(OWN).map(([k, v]) => [k, v.columns]))], ...NO_WORDS.map((x): [string, Readonly<Record<string, readonly string[]>>] => [x.why, x.columns])]
+  const lists: Array<[string, Readonly<Record<string, readonly string[]>>]> = [['WIPED', WIPED], ['AT_ONCE', AT_ONCE], ['OWN', Object.fromEntries(Object.entries(OWN).map(([k, v]) => [k, v.columns]))], ...NO_WORDS.map((x): [string, Readonly<Record<string, readonly string[]>>] => [x.why, x.columns])]
   const listed = lists.flatMap(([, l]) => Object.entries(l).flatMap(([table, cs]) => cs.map((c) => `${table}.${c}`)))
   const byName = (n: string): boolean => /\.(?:id|\w*(?:Id|Hash|hash))$/.test(n)
   assert.deepEqual(cols.map((c) => c.n).filter((n) => !listed.includes(n) && !byName(n)), [], 'new places for words: put each on a list in word-columns.ts, and see to it that forgetting reaches it')
@@ -150,12 +148,13 @@ test('what the person made stays and is shown to them; once they have ended it, 
     CoworkerMate: { tools: [] }, CoworkerSchedule: { kind: 'page', status: 'on', rule: {} }, CoworkerCaller: { secret: 'v1:x', status: 'on' }, CoworkerOwnRule: { acts: ['mail.send'], placeKind: 'folder', place: 'C:\\' },
     CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' }, CoworkerComputer: { kind: 'windows', state: 'open' },
     CoworkerMailStart: { from: 'a@b.example', status: 'on' }, CoworkerReplyWait: { state: 'waiting', address: 'a@b.example' },
-    CoworkerSkill: { scope: 'me', state: 'in-use' }, CoworkerBook: { scope: 'me' }, CoworkerBoard: { state: 'on' },
+    CoworkerSkill: { scope: 'me', state: 'in-use' }, CoworkerBook: { scope: 'me' }, CoworkerBoard: { state: 'on' }, CoworkerRecipe: { status: 'kept', keptAt: iso() }, CoworkerSiteSignIn: { locked: 'v1:x' },
   }
   /** Rows that hang on another one, which holds nothing of it. */
   const UNDER: Record<string, (n: string) => Promise<Record<string, unknown>>> = {
     CoworkerSkillVersion: async (n) => { await put('CoworkerSkill', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', topic: n }); return { skillId: `of-${n}`, no: 1 } },
     CoworkerSkillFile: async (n) => { await put('CoworkerSkill', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', topic: n }); return { skillId: `of-${n}` } },
+    CoworkerScheduleFile: async (n) => { await put('CoworkerSchedule', { id: `of-${n}`, ...who(), kind: 'page', status: 'on', rule: {} }); return { scheduleId: `of-${n}` } },
     CoworkerBookPart: async (n) => { await put('CoworkerBook', { id: `of-${n}`, ...who(), scope: 'me' }); return { bookId: `of-${n}`, no: 1 } },
     CoworkerBoardCard: async (n) => { await put('CoworkerBoard', { id: `of-${n}`, ...who(), state: 'paused' }); return { boardId: `of-${n}`, no: 1 } },
     CoworkerReminder: async (n) => { later.push(n); return {} },
@@ -197,6 +196,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length, kinds('computer').length, kinds('mail-rule').length, kinds('mail'), kinds('answer').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound'), count('CoworkerComputer'), count('CoworkerMailStart'), ['m-held'], count('CoworkerReplyWait') - 1])
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
   assert.deepEqual(['skill', 'book', 'board', 'reminder'].map((k) => kinds(k).length), [['CoworkerSkill', 'CoworkerSkillVersion', 'CoworkerSkillFile'], ['CoworkerBook', 'CoworkerBookPart'], ['CoworkerBoard', 'CoworkerBoardCard'], ['CoworkerReminder', 'CoworkerReminderDate']].map((x) => x.reduce((n, table) => n + count(table), 0)))
+  assert.deepEqual(['repeat-file', 'recipe', 'sign-in'].map((k) => kinds(k).length), ['CoworkerScheduleFile', 'CoworkerRecipe', 'CoworkerSiteSignIn'].map(count))
   assert.ok(p.repeats.some((x) => x.id === 'both'))
 
   assert.equal(await notes().remove(asha, id), true)
@@ -245,6 +245,41 @@ test('what the person made stays and is shown to them; once they have ended it, 
   assert.ok(r.ok)
   assert.equal(await notes().remove(asha, (await notes().list(asha)).find((n) => n.topic === 'Neighbour')!.id), true)
   assert.deepEqual((await findWords(t, /bramblewick/i, ['CoworkerRecord'])), [])
+})
+
+test('cards that were set aside, steps that wait for a yes, files of repeating jobs and what was just dictated', { skip }, async () => {
+  // An answer taken back and a card that was changed leave their old row behind, under another name.
+  for (const [id, key, status] of [['back', 't1c0#back-x', 'done'], ['was', 't1c0#was-x', 'cancelled']] as const) {
+    await job(id)
+    await rowOf('CoworkerAction', id, { requestKey: key, status, tool: 'person', action: 'ask', args: { note: LINE }, result: { answers: [{ answer: LINE }] }, summary: LINE })
+  }
+  await job('browser')
+  const recipe = (id: string, over: Record<string, unknown>): Promise<void> => put('CoworkerRecipe', { id, ...who(), jobId: 'browser', site: 'https://rates.example', name: 'Look up a rate', steps: [{ do: 'type', text: 'Zorvex' }], inputs: [], status: 'suggested', createdAt: iso(clock - 1), ...over })
+  await recipe('suggested', {})
+  await recipe('of a job that is gone', { jobId: 'long-gone' })
+  await recipe('says nothing of it', { steps: [{ do: 'type', text: 'Lime' }] })
+  await recipe('kept', { status: 'kept', keptAt: iso() })
+  await recipe('ravis', { ...who('ravi'), jobId: 'x' })
+  const file = async (id: string, over: Record<string, unknown> = {}): Promise<void> => {
+    await put('CoworkerSchedule', { id: `s-${id}`, ...who(), kind: 'page', status: 'on', rule: {}, ...over })
+    await put('CoworkerScheduleFile', { id, ...who(), scheduleId: `s-${id}`, name: 'rates.xlsx' })
+  }
+  await file('read'); await file('plain'); await file('over', { status: 'ended' }); await file('offered', { status: 'ended', statusReason: 'person-left' })
+  await put('CoworkerHandOver', { id: 'h1', organizationId: 'firm-a', scheduleId: 's-offered', status: 'offered', job: {} })
+  await put('CoworkerFile', { id: 'copy', ...who(), name: 'rates.xlsx', source: 'person', scheduleFile: 'read', text: LINE })
+  for (const u of ['asha', 'ravi']) await put('CoworkerDictation', { id: `d-${u}`, ...who(u), spoken: LINE, tidy: LINE, status: 'done' })
+
+  const id = await note()
+  const p = (await notes().places(asha, id))!
+  assert.deepEqual([p.talks, p.kept.map((k) => `${k.kind} ${k.id}`).sort()], [3, ['recipe kept', 'repeat-file read']])
+  assert.equal(await notes().remove(asha, id), true)
+  await wipeJobs(t.db, now)
+  await wipeWhatEnded(t.db, now)
+  assert.deepEqual(at(await stands()), ['CoworkerDictation.spoken', 'CoworkerDictation.tidy', 'CoworkerFile.text', 'CoworkerRecipe.steps'])
+  const ids = async (table: string): Promise<string[]> => (await t.q<{ id: string }>(`SELECT "id" FROM "${table}" ORDER BY "id"`)).map((x) => x.id)
+  assert.deepEqual(await ids('CoworkerDictation'), ['d-ravi'], 'somebody else’s box is theirs')
+  assert.deepEqual(await ids('CoworkerRecipe'), ['kept', 'ravis', 'says nothing of it'])
+  assert.deepEqual(await ids('CoworkerScheduleFile'), ['offered', 'plain', 'read'], 'nobody can open the file of a job that has ended')
 })
 
 test('a report of a wiped job is thrown away or made again, also for a note of the project', { skip }, async () => {
