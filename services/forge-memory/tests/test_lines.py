@@ -102,4 +102,12 @@ def test_the_same_words_and_the_very_same_figures():
     from forge_memory.read.filled import _same_words
     page = [["Width", "Cor-ridor", "2.40"]]
     assert _same_words([["Width Corridor", "2.40"]], page)
-    assert not _same_words([["Width Corridor", "2.45"]], page) and not _same_words([["Width Corridor", "24"]], page) and not _same_words([["Doors", "2.40"]], page)
+    assert not _same_words([["Width Corridor", "2.40"]], [["Width", "Corridor", "2-40"]]) and not _same_words([["Width Corridor", "2.45"]], page) and not _same_words([["Width Corridor", "24"]], page) and not _same_words([["Doors", "2.40"]], page)
+
+
+def test_a_table_that_would_lose_a_figure_stays_as_it_was():
+    from forge_memory.read.filled import Part, Whole, _parts
+    part = Part(1, 5, "\n| Plot | Front |\n|---|---|\n| 100 | 2 . 50 |\n| 200 | 3 |", ((1, (0.0, 0.0, 1.0, 1.0)),))
+    whole = Whole((part,), [["Plot", "Front"]], [], ())
+    assert 1 in _parts(whole, [["Plot", "Front"]], [["100", "2.50"], ["200", "3"]], "", False)
+    assert _parts(whole, [["Plot", "Front"]], [["100", "2.50"], ["200", "4"]], "", False) == {}

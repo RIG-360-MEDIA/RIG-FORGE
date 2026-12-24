@@ -88,8 +88,11 @@ def only_labels(cells: Sequence[str]) -> bool:
     return not any(said) or (len(said) > 1 and any(tuple(said) == labels[:len(said)] for labels in LABELS))
 
 
-def _same_words(read: Iterable[Sequence[str]], page: Sequence[Sequence[str]]) -> bool:
-    """Every figure and every word that was read stands on the page, and the page has next to nothing more. Words may be cut differently at the end of a line."""
+def _same_words(read: Sequence[Sequence[str]], page: Sequence[Sequence[str]]) -> bool:
+    """Every figure and every word that was read stands on the page, and the page has next to nothing more. Words may be cut differently at the end of a line.
+    Some old Hindi fonts keep 7.5 as "7-5" in the file, so figures are compared with their point."""
+    if _figures(cell for row in read for cell in row) - _figures(cell for row in page for cell in row):
+        return False
     words, there = ({word for word in _words_of(rows) if len(word) > 1 or word.isdigit()} for rows in (read, page))
     lines = "".join("".join(WORD.findall(cell)).lower() + " " for row in page for cell in row)
     missing = {word for word in words - there if any(map(str.isdigit, word)) or word not in lines}
@@ -179,6 +182,11 @@ def _tail(grid: Grid, rows: int) -> Grid:
     return grid.without(set(range(grid.size[0] - rows)))
 
 
+def _figures(bodies: Iterable[str]) -> set[str]:
+    whole = "\n".join(re.sub(r"\bColumn \d+\b", "", body) for body in bodies)
+    return set(re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d) ?\. ?(?=\d)", ".", whole)))
+
+
 def _long_once(rows: Rows) -> Rows:
     """A whole paragraph in a merged cell stands once in a piece; short texts and figures stand in every row."""
     def again(r: int, c: int) -> bool:
@@ -201,7 +209,8 @@ def _parts(whole: Whole, headings: Rows, rows: Rows, above: str, carried: bool) 
         at = end
         if new != part.body and len(new) <= LARGEST:
             out[part.piece] = new
-    return out
+    lost = _figures(part.body for part in whole.parts) - _figures(out.get(part.piece, part.body) for part in whole.parts)
+    return {} if lost else out  # not one figure may go missing: then the table stays as it was
 
 
 def _look(job: tuple[str, list[Part]]) -> tuple[dict[int, str], Counter[str]]:
