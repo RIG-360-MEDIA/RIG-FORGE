@@ -22,7 +22,7 @@ export const ruleLine = (n: { topic: string; text: string }): string => `- ${`${
 export interface NearNote { id: string; topic: string; text: string }
 
 const sameWord = (a: string, b: string): boolean => a === b || sameSound(soundKey(a), soundKey(b)) >= 0.8 || (meaningOf(a) !== null && meaningOf(a) === meaningOf(b))
-const shared = (a: readonly string[], b: readonly string[]): number => a.filter((x) => b.some((y) => sameWord(x, y))).length
+export const shared = (a: readonly string[], b: readonly string[]): number => a.filter((x) => b.some((y) => sameWord(x, y))).length
 
 /** Notes that are about the same thing under another name. */
 export function nearNotes(topic: string, text: string, notes: readonly NearNote[]): NearNote[] {

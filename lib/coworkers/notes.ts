@@ -34,7 +34,7 @@ export type NoteResult = { ok: true; id: string; status: 'kept' | 'proposed' } |
 export interface NoteFound { id: string; scope: Scope; topic: string; text: string; useWhen: string | null; source: string | null; /** When it was said. */ changedAt: Date; fromOutside: boolean; /** The day it stopped being true. */ until: string | null }
 export interface NoteVersion { id: string; text: string; quote: string | null; writtenBy: WrittenBy; from: string; /** The last day it was true. */ until: string | null; state: 'now' | 'ended' | 'corrected' }
 export interface NoteDb {
-  organizationId: string; id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; phrases: string[]; fromApps: string[]; onlyFor: string | null; saidIn: string[]; replacesId?: string | null; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
+  organizationId: string; id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; phrases: string[]; fromApps: string[]; onlyFor: string | null; saidIn: string[]; replacesId?: string | null; says?: string[] | null; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
 
 /** Skills (F24) are kept by the same rules: who sees them, who accepts them, and what is never written down. */
 export type NoteKind = 'fact' | 'skill'
@@ -112,6 +112,14 @@ export class Notes {
   /** A person suggests one; someone who may accept it decides. */
   suggest(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string }): Promise<NoteResult> {
     return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'proposed', fromOutside: false, source: null, jobId: null, writtenBy: 'person' }))
+  }
+
+  /** The same note with other words in it, for a fact that changed. All else about it stays. Without `may` it waits beside the old one. */
+  reword(q: Query, who: Person, n: NoteDb, a: { text: string; useWhen: string | null; outside: boolean; jobId: string | null; may: boolean }): Promise<NoteResult> {
+    return this.put(q, who, {
+      scope: n.scope, projectId: n.projectId, topic: n.topic, text: a.text, useWhen: a.useWhen, status: a.may ? 'kept' : 'proposed', fromOutside: n.fromOutside || a.outside, source: n.source, jobId: a.jobId,
+      writtenBy: a.may ? n.writtenBy ?? 'person' : 'coworker', always: n.always, ends: this.kind === 'fact', phrases: n.phrases, replaces: n.id, fromApps: n.fromApps, onlyFor: n.onlyFor ?? undefined,
+    })
   }
 
   /** A coworker writes one down. */
