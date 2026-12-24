@@ -114,7 +114,7 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   await page.getByRole('button', { name: 'Take over' }).click()
   const mine = page.getByRole('dialog', { name: 'You have the browser' })
   await mine.waitFor()
-  const times = clock(page)
+  const timed = clock(page)
   const before = loadavg()[0]!
   await pressIn(page, 'input[name=user]')
   await page.keyboard.type('asha')
@@ -132,7 +132,7 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   assert.ok(await until(async () => new URL((await inside()).url()).pathname === '/', 20_000), 'signed in')
   const box = (await mine.getByLabel(/^The website\./).boundingBox())!
   for (let i = 0; i < 60; i++) { await page.mouse.move(box.x + 40 + i * 8, box.y + 60 + (i % 9) * 20); await page.waitForTimeout(50) }
-  const took = times.stop()
+  const took = timed.stop()
   const shots = process.env.COWORKERS_SHOTS
   if (shots) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, 'failed-times.txt'), JSON.stringify({ millisecondsPerRequest: took, load: [before, loadavg()[0]], processors: cpus().length }, null, 1)) }
   for (const [what, t] of Object.entries(took)) assert.ok(t.middle < 2000, `${what} takes ${t.middle} ms`)
