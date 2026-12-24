@@ -1,9 +1,11 @@
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
+import type { LineChange } from '@/lib/coworkers/skill-check'
 
 import { api, ApiError, type Choices } from './api'
 import { Plain, Trouble, useLoad } from './bits'
+import Changed from './Changed'
 import css from './coworkers.module.css'
 import Face from './Face'
 import { BUTTONS, KINDS, list, named, type Offer, STARTS, text, yesWords } from './offerWords'
@@ -14,7 +16,6 @@ const SHOWN = 2
 
 /** What the card is about, where the title is not enough. */
 function About({ o }: { o: Offer }) {
-  const changed = list(o, 'changed') as Array<{ was: string | null; now: string | null }>
   const fresh = list(o, 'newAddresses').map(String)
   return (
     <>
@@ -23,7 +24,7 @@ function About({ o }: { o: Offer }) {
       {o.kind === 'skill-change' && text(o, 'skill') && <p className="mt-2 text-[13px] text-[color:var(--soft)]">Skill: <Plain text={text(o, 'skill')} /></p>}
       {o.kind === 'skill-unused' && <ul aria-label="These skills" className="mt-2 list-disc pl-5 text-sm">{list(o, 'skills').map((s, i) => <li key={i}><Plain text={named(s)} /></li>)}</ul>}
       {o.kind === 'repeat' && <p className="mt-2 break-words text-sm"><Plain text={text(o, 'goal')} />{text(o, 'time') && <span className="text-[color:var(--soft)]"> · {text(o, 'time')}</span>}</p>}
-      {o.kind === 'wording' && <ul aria-label="What changes" className="mt-2 flex flex-col gap-1.5 text-sm">{changed.map((c, i) => <li key={i} className="break-words">{c.was !== null && <del className="block text-[color:var(--soft)]"><Plain text={c.was} /></del>}{c.now !== null && <ins className="block no-underline"><Plain text={c.now} /></ins>}</li>)}</ul>}
+      {o.kind === 'wording' && <Changed lines={list(o, 'changed') as LineChange[]} />}
       {fresh.length > 0 && <div className={css.warn}><p className="font-medium">New addresses in it. Check them:</p>{fresh.map((a) => <p key={a} className="break-all"><Plain text={a} /></p>)}</div>}
       {o.fromOutside && <p className="mt-2 text-[13px] text-[color:var(--soft)]">This comes from a website, a file or an email. Read it with care.</p>}
     </>

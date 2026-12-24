@@ -25,6 +25,7 @@ import type { Draft } from './repeatDraft'
 import Repeats from './Repeats'
 import Settings from './Settings'
 import Spoken from './Spoken'
+import SkillBlanks from './SkillBlanks'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
 import Stopped from './Stopped'
@@ -89,6 +90,7 @@ export default function CoworkersDesk() {
   const [hold, setHold] = useState(false)
   const [words, setWords] = useState<{ text: string } | null>(null)
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
+  const [blanks, setBlanks] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
   const [boards, setBoards] = useState(0)
@@ -166,7 +168,7 @@ export default function CoworkersDesk() {
   const needs = waiting.length
   useEffect(() => { document.title = needs > 0 ? `(${needs}) Coworkers` : 'Coworkers' }, [needs])
   const forCards = { hasDevice, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile: setLook }
-  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId: options.model || null, projectId: options.project || null, skillId: skill?.id ?? null, planFirst: options.planFirst, ...(options.strong ? { strongModelId: options.strong } : {}) })).id); setSkill(null); setOptions((o) => ({ ...o, planFirst: false, strong: '' })) })
+  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId: options.model || null, projectId: options.project || null, skillId: skill?.id ?? null, ...(skill && skill.blanks.length > 0 ? { blanks } : {}), planFirst: options.planFirst, ...(options.strong ? { strongModelId: options.strong } : {}) })).id); setSkill(null); setOptions((o) => ({ ...o, planFirst: false, strong: '' })) })
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
@@ -187,7 +189,7 @@ export default function CoworkersDesk() {
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows key={at.id} projects={choices?.projects ?? []} models={choices?.models ?? []} start={at.tab} first={at.id} />}
           {view === 'boards' && choices && <Boards key={at.id} first={at.id} choices={choices} onJob={show} />}
-          {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
+          {view === 'skills' && <Skills jobs={jobs} onJob={show} onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setBlanks({}); setSkill(s) }} />}
           {view === 'needs' && <NeedsYou cards={waiting} first={at.id ?? null} onJob={show} {...forCards} />}
           {view === 'settings' && choices && <Settings key={at.tab} start={at.tab} said={at.said} choices={choices} off={stopped} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
           {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
@@ -195,7 +197,6 @@ export default function CoworkersDesk() {
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
               {forOthers.map((w) => <WaitCard key={w.id} card={w} onJob={show} {...forCards} />)}
-              {choices && !choices.welcome && <Offers projects={choices.projects} nameOf={nameOf} onGo={goTo} />}
               {who && (
                 <div className={cn('flex flex-col items-center gap-3 text-center', css.come)} key={who.id}>
                   <Face id={who.id} size={88} />
@@ -207,6 +208,7 @@ export default function CoworkersDesk() {
                 </div>
               )}
               {choices?.welcome && <Welcome welcome={choices.welcome} onTry={(text) => { setMate(choices.coworkers[0]?.id ?? ''); setIdea({ text }) }} onChanged={loadChoices} />}
+              {choices && !choices.welcome && <Offers projects={choices.projects} nameOf={nameOf} onGo={goTo} />}
               {choices?.models.length === 0 && <p className="text-center text-sm">No AI model is available yet. Ask your admin to turn one on.</p>}
             </div>
           )}
@@ -220,7 +222,8 @@ export default function CoworkersDesk() {
           {!chosen && !view && (
             <>
               {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}
-              <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={hold} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
+              {skill && <SkillBlanks blanks={skill.blanks} values={blanks} onChange={setBlanks} />}
+              <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={hold || (skill?.blanks ?? []).some((b) => !blanks[b]?.trim())} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
                 {(typed) => choices && who && <JobOptions choices={choices} value={options} coworkerId={who.id} typed={typed} skillId={skill?.id} onHold={setHold} onChange={setOptions} />}
               </Composer>
               <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.{choices && <WhenStuck choices={choices} value={options} onChange={setOptions} />}</p>

@@ -20,7 +20,7 @@ export type AddedTool = PluginView
 export type Mate = Omit<MateView, 'tools'> & { tools: string[] }
 export interface Mates { mine: Mate[]; groups: Array<{ id: string; name: string }> }
 export type ShownRow = Sent<ShownView>
-export interface ChosenSkill { id: string; name: string; coworker: string | null }
+export interface ChosenSkill { id: string; name: string; coworker: string | null; /** What the person has to fill in before it can begin. */ blanks: string[] }
 export type Repeat = Omit<Sent<ScheduleView>, 'rule'> & { rule: ScheduleView['rule'] }
 export type Waiting = Sent<WaitingView>
 export type Switch = Sent<SwitchView>
@@ -66,6 +66,14 @@ export async function sendFile(file: File, forget = false): Promise<{ id: string
   if (file.size > 20 * 1024 * 1024) throw new ApiError('too-big', 413)
   const res = await fetch('/api/coworkers/files', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), ...(forget ? { 'x-forget': 'yes' } : {}) }, body: file })
   const json = (await res.json().catch(() => null)) as { data: { id: string; name: string; size: number }; error: string | null } | null
+  if (!res.ok || !json || json.error) throw new ApiError(json?.error ?? 'unreachable', res.status)
+  return json.data
+}
+
+/** Plain bytes to one of our own addresses. */
+export async function sendBytes<T>(path: string, bytes: Blob, name?: string): Promise<T> {
+  const res = await fetch(`/api/coworkers/${path}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream', ...(name === undefined ? {} : { 'x-file-name': encodeURIComponent(name) }) }, body: bytes })
+  const json = (await res.json().catch(() => null)) as { data: T; error: string | null } | null
   if (!res.ok || !json || json.error) throw new ApiError(json?.error ?? 'unreachable', res.status)
   return json.data
 }
