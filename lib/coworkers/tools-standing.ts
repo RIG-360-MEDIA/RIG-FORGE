@@ -25,7 +25,7 @@ const NO_WAKE: Readonly<Record<WakeFault, string>> = {
 
 export function standingTools(db: CoworkerDb, now: () => number = Date.now): ToolDef[] {
   return [{
-    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, remind the person on a day, move or end a reminder, notes for the next run',
+    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, set, move or end a reminder, notes for the next run',
     actions: {
       notes: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ kept: YES }),

@@ -171,6 +171,11 @@ export class Link {
     })
   }
 
+  /** Is this request really from a connected computer? For sound that is only turned into text. */
+  async known(r: SignedRequest): Promise<boolean> {
+    return (await this.signed(r, async () => true)) === true
+  }
+
   /** What the person showed on this computer. They started it there; Forge cannot. */
   async shown(r: SignedRequest, s: ShownIn): Promise<{ kept: boolean } | null> {
     return this.signed(r, async (q, c, now) => ({ kept: (await keepShown(q, { orgId: c.organizationId, userId: c.userId, computerId: c.id }, s, now)) !== null }))

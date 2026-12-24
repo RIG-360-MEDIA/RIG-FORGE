@@ -108,7 +108,8 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerMemoryKey: { person: 'none', talk: 'none', files: KEYS },
   CoworkerPage: { person: 'gone', talk: 'stays', files: PRIVATE, bite: 50 },
   CoworkerShown: { person: 'gone', talk: 'none', files: PRIVATE, bite: 50 },
-  CoworkerRecipe: { person: 'firm', talk: 'stays', files: INSIDE, later },
+  // Ready steps for a website are kept by one person for their own coworkers.
+  CoworkerRecipe: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerSkillFile: { person: 'none', talk: 'none', files: { not: 'It stands with the skill, in the notes of the firm.' }, bite: 20 },
   CoworkerSkillVersion: { person: 'none', talk: 'stays', files: 'rows', only: `EXISTS (SELECT 1 FROM "CoworkerSkill" s WHERE s."id" = x."skillId" AND s."scope" <> 'me')` },
   CoworkerSkillTrial: { person: 'gone', talk: 'none', files: INSIDE },
@@ -128,6 +129,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerComputer: { person: 'step', talk: 'none', files: KEYS },
   CoworkerCheck: { person: 'firm', talk: 'none', files: INSIDE },
   CoworkerSignIn: { person: 'step', talk: 'none', files: KEYS },
+  CoworkerSiteSignIn: { person: 'gone', talk: 'none', files: KEYS },
   CoworkerSignInClient: { person: 'none', talk: 'none', files: KEYS },
   CoworkerPlugin: { person: 'step', talk: 'none', files: 'rows', hides: ['secret', 'secretHeader', 'settings', 'seen', 'older', 'test'] },
   // Rules, money and models of the firm.

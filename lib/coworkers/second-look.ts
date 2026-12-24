@@ -4,6 +4,7 @@
  * sees results, the coworkers' own talk or a helper's brief, so none of them can talk it round. It can only make things
  * stricter: nothing is allowed because of it.
  */
+import { withoutTyped } from './browser-typed'
 import type { Query } from './db'
 import { outgoingText, ReadFigures, unsourced } from './figures'
 import { middle } from './fold'
@@ -154,6 +155,7 @@ function onCard(c: { tool: string; summary: string; words: string | null; result
   return answers.filter(isRecord).map((a) => `Asked ${JSON.stringify(oneLine(String(a.question)).slice(0, 300))} they answered: ${String(a.answer)}`).join('\n')
 }
 
+const TEAM = `WITH RECURSIVE team AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN team t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
 /**
  * Figures and dates in an action that stand in nothing the whole team read and that the person never wrote. Only told on
  * the card: they may be worked out. What a coworker made or wrote itself is not a source.
@@ -162,10 +164,13 @@ export async function nowhereIn(q: Query, orgId: string, rootId: string, args: u
   const text = outgoingText(args)
   if (unsourced(text, new ReadFigures(), true).length === 0) return []
   const read = new ReadFigures()
-  const results = await q<{ result: unknown }>(
-    `WITH RECURSIVE team AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN team t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-     SELECT "result" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM team) AND "status" = 'done' AND "risk" = 'R' AND "tool" NOT IN ('results','team','plan') ORDER BY "finishedAt" DESC LIMIT 300`, orgId, rootId)
-  results.reverse().forEach((r) => read.add(r.result))
+  const results = await q<{ result: unknown; tool: string }>(
+    `${TEAM}
+     SELECT "result", "tool" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM team) AND "status" = 'done' AND "risk" = 'R' AND "tool" NOT IN ('results','team','plan') ORDER BY "finishedAt" DESC LIMIT 300`, orgId, rootId)
+  // What a coworker typed into a page stands on that page afterwards. That is no source.
+  const typed = !results.some((r) => r.tool === 'site') ? [] : await q<{ value: string }>(
+    `${TEAM} SELECT DISTINCT v.value FROM "CoworkerAction" a CROSS JOIN LATERAL jsonb_each_text(a."args"->'values') v WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM team) AND a."tool" = 'site' AND a."action" IN ('type','search') AND a."status" = 'done'`, orgId, rootId)
+  results.reverse().forEach((r) => read.add(r.tool === 'site' ? withoutTyped(r.result, typed.map((t) => t.value)) : r.result))
   const { said } = await wantedOf(q, orgId, rootId, now)
   read.add([...said, ...(await toldFromMemory(q, orgId, rootId)), stamp(now)])
   return unsourced(text, read, true).slice(0, MOST_NOWHERE).map((u) => u.value)
