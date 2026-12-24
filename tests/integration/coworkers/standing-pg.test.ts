@@ -362,12 +362,17 @@ test('"I will look again on Thursday": it comes back in the same talk, with all 
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'person'`, jobId)).length, 0, 'never written down as the person’s words')
 })
 
-test('looking again has limits: a minute to seven days, five open, twenty a day; a stopped job stays stopped', { skip }, async () => {
+test('looking again has limits: a minute to 90 days, five open, twenty a day; a stopped job stays stopped', { skip }, async () => {
   const w = await world((h) => (h.turn === 1 ? [['standing.again', { when: h.goal.slice(5), why: 'look again' }]] : 'ok'))
   const ask = async (when: string): Promise<string | null> => { const { jobId } = await w.job(`when ${when}`); await w.drain(); return (await actions(jobId))[0]!.reason }
   assert.match((await ask('0'))!, /^too-soon/)
-  assert.match((await ask(String(7 * 24 * 60 + 1)))!, /^too-late/)
+  assert.match((await ask('2027-03-22 11:31'))!, /^too-late/)
+  await t.q(`INSERT INTO "CoworkerKeep" ("organizationId","talkDays","stepDays","pictureDays","recordDays","changedBy","changedAt") VALUES ('firm-a',NULL,30,1,1095,'boss',now())`)
+  assert.match((await ask('2027-01-21 12:00'))!, /^talk-is-gone-by-then/, 'this firm keeps the steps for 30 days')
+  await t.q(`DELETE FROM "CoworkerKeep"`)
   assert.match((await ask('next week'))!, /^cannot-read-the-time/)
+  assert.equal(await ask('2027-03-22 11:29'), 'draft', 'nearly 90 days')
+  await t.q(`UPDATE "CoworkerAgain" SET "status" = 'dropped'`)
   for (let i = 0; i < AGAIN_LIMITS.open; i++) assert.equal(await ask('60'), 'draft')
   assert.match((await ask('60'))!, /^five-are-open/)
   const open = await t.db.tx((q) => openAgain(q, asha))

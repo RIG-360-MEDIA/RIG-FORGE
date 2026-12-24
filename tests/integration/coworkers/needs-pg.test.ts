@@ -14,7 +14,7 @@ import { routeWorld, type Routes } from './route-world'
 import { makeWorld } from './world'
 
 let r: Routes
-before(async () => { if (!skip) { r = await routeWorld(); await r.t.prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "GoogleIntegration" ("userId" text PRIMARY KEY, "organizationId" text NOT NULL, "scopes" text NOT NULL)`) } })
+before(async () => { if (!skip) { r = await routeWorld() } })
 after(async () => { if (!skip) await r.close() })
 beforeEach(async () => { if (!skip) for (const x of ['CoworkerAction', 'CoworkerSchedule', 'CoworkerJob', 'CoworkerSwitch', 'CoworkerRight', 'CoworkerPlugin', 'CoworkerComputer', 'GoogleIntegration']) await r.t.q(`DELETE FROM "${x}"`) })
 
@@ -22,7 +22,7 @@ type Missing = ScheduleView['missing']
 const base = { kind: 'job', goal: 'Read my new emails and list the open ones', coworkerId: 'w01', projectId: null, rule: { every: 'day', time: '09:00' }, needsComputer: false }
 const make = (over: object = {}): Promise<{ id: string; missing: Missing }> => r.ok(r.post('asha', 'schedules', { ...base, ...over }))
 const shown = async (): Promise<Array<[string, string, string | null]>> => (await r.ok<{ schedules: ScheduleView[] }>(r.get('asha', 'schedules'))).schedules.flatMap((s) => s.missing.map((m): [string, string, string | null] => [m.need, m.why, m.connect]))
-const google = (scopes: string, u = 'asha', org = 'firm-a'): Promise<unknown> => r.t.q(`INSERT INTO "GoogleIntegration" ("userId","organizationId","scopes") VALUES ($1,$2,$3) ON CONFLICT ("userId") DO UPDATE SET "scopes" = $3`, u, org, scopes)
+const google = (scopes: string, u = 'asha', org = 'firm-a'): Promise<unknown> => r.t.q(`INSERT INTO "GoogleIntegration" ("id","userId","organizationId","email","accessToken","refreshToken","expiresAt","scopes") VALUES ('g-' || $1::text,$1,$2,'x','x','x',now(),$3) ON CONFLICT ("userId") DO UPDATE SET "scopes" = $3`, u, org, scopes)
 const MAIL = 'https://www.googleapis.com/auth/gmail.metadata'
 
 test('what a task needs is read from its words, also in Hindi, and nothing else is', () => {

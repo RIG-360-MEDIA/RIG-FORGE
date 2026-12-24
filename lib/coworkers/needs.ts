@@ -13,7 +13,9 @@ import { plainText } from './say-when'
 type Part = 'mail' | 'calendar' | 'contacts' | 'drive' | 'pc'
 export type Connect = 'google' | 'computer' | 'admin'
 export interface Missing { /** What it needs: `mail`, `calendar`, `contacts`, `drive`, `pc`, or the name of a service the firm added. */ need: string; why: 'not-connected' | 'connect-again' | 'switched-off' | 'closed-for-you'; says: string; /** What the button leads to. */ connect: Connect | null }
-interface Job { kind: string; goal: string; coworkerId: string; needsComputer: boolean }
+interface Job { kind: string; goal: string; coworkerId: string; needsComputer: boolean; /** What starts it. */ onlyIf?: string | null }
+/** Without this it would never start, whoever does the work. */
+const startsBy = (s: { onlyIf?: string | null }): 'calendar' | 'drive' | null => (s.onlyIf === 'event' ? 'calendar' : s.onlyIf === 'drive-file' ? 'drive' : null)
 
 const w = (list: string): RegExp => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${list})(?![\\p{L}\\p{M}\\p{N}])`, 'u')
 const SAYS: ReadonlyArray<readonly [Part, RegExp]> = [
@@ -27,12 +29,12 @@ const NAME: Readonly<Record<Part, string>> = { mail: 'your Google mail', calenda
 /** Without one of these a permission of Google does not reach that part. The same as in lib/google/oauth.ts. */
 const SCOPES: Readonly<Record<Exclude<Part, 'pc'>, readonly string[]>> = { mail: ['gmail.send', 'gmail.metadata', 'gmail.readonly'], calendar: [''], contacts: ['contacts'], drive: ['drive.file', 'drive.metadata.readonly', 'drive.readonly'] }
 
-export function needsOf(s: Pick<Job, 'kind' | 'goal' | 'needsComputer'>): Part[] {
+export function needsOf(s: Pick<Job, 'kind' | 'goal' | 'needsComputer' | 'onlyIf'>): Part[] {
   if (s.kind === 'mail') return ['mail']
   if (s.kind === 'folder') return ['pc']
   if (s.kind !== 'job') return []
   const t = plainText(s.goal)
-  return SAYS.filter(([part, words]) => words.test(t) || (part === 'pc' && s.needsComputer)).map(([part]) => part)
+  return SAYS.filter(([part, words]) => words.test(t) || (part === 'pc' && s.needsComputer) || part === startsBy(s)).map(([part]) => part)
 }
 
 const reaches = (c: Coworker | null, tool: string): boolean => c !== null && (c.asks.length > 0 || c.tools.some((p) => p.split('.')[0] === tool))
@@ -55,7 +57,7 @@ export function missingFor(s: Job, coworker: Coworker | null, is: Connected): Mi
     if (is.off.has('*') || is.off.has(part)) { out.push({ need: part, why: 'switched-off', says: `${cap(NAME[part])}: an admin has turned this off`, connect: 'admin' }); continue }
     if (is.closed.has(part)) { out.push({ need: part, why: 'closed-for-you', says: `${cap(NAME[part])}: an admin has closed this for you`, connect: 'admin' }); continue }
     // Another coworker, or nobody, does this part: that is not a matter of signing in.
-    if (s.kind === 'job' && !reaches(coworker, part)) continue
+    if (s.kind === 'job' && part !== startsBy(s) && !reaches(coworker, part)) continue
     if (part === 'pc') { if (!is.pc) out.push({ need: part, why: 'not-connected', says: 'Your PC is not connected', connect: 'computer' }); continue }
     if (is.scopes === null) continue
     if (is.scopes === undefined) out.push({ need: part, why: 'not-connected', says: `${cap(NAME[part])} is not connected`, connect: 'google' })

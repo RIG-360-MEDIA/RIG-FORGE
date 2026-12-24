@@ -34,15 +34,20 @@ const w = (list: string): RegExp => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${li
 const DONE = w('done|sent|finished|completed|submitted|paid|delivered|shared|handed over|posted|mailed|emailed|called|spoke|met|visited|taken care of|sorted|settled|has come|have come|came|received|got it|answered|replied|(?:ho|kar|bhej|de|mil|aa|nipat|bana|likh) ?(?:gaya|gayi|gaye|diya|di|diye|liya|li|chuka|chuki)|(?:हो|कर|भेज|दे|मिल|आ|निपट|बना|लिख) ?(?:गया|गई|गयी|गए|दिया|दी|दिए|लिया|ली|चुका|चुकी)|पूरा हुआ')
 /** "I will send it when it is done" says that it is not done. */
 const NOT_YET = w("will|i'll|shall|going to|must|should|have to|has to|need to|needs to|to be|when|once|until|yet to|almost|nearly|half|baki|baaki|बाकी|जब")
-const DROP = w("not needed|no longer needed|no longer necessary|not necessary|not required|no need|(?:don't|do not|dont) need|need not|forget (?:it|that|this|about|the)|cancel|cancelled|drop|remove|delete|stop reminding|(?:don't|do not|dont) remind|no reminder|never ?mind|leave it|scrap|skip|(?:zaroorat|zarurat|jarurat|zaroorath) nahi+n?|rehne do|rahne do|chhod do|chod do|hata do|hatao|जरूरत नहीं|जरुरत नहीं|रहने दो|रहने दीजिए|छोड दो|हटा दो|हटा दीजिए|रद्द|कैंसल")
-const KEEP = w("(?:(?:don't|do not|dont|never) (?:(?!need|mind)\\S+ )?|not (?:to )?)(?:cancel|drop|remove|delete|forget|skip|move|change|shift|postpone|scrap)|(?:cancel|delete|hata|badlo|badal|change|move|drop) (?:mat|nahi+n?|na)|mat (?:cancel|hata|badal|karo|karna)\\S*|(?:रद्द|कैंसल) (?:मत|न)|मत (?:हटा|बदल|कर)\\S*")
+export const DROP = w("not needed|no longer needed|no longer necessary|not necessary|not required|no need|(?:don't|do not|dont) need|need not|forget (?:it|that|this|about|the)|cancel|cancelled|drop|remove|delete|stop reminding|(?:don't|do not|dont) remind|no reminder|never ?mind|leave it|scrap|skip|(?:zaroorat|zarurat|jarurat|zaroorath) nahi+n?|rehne do|rahne do|chhod do|chod do|hata do|hatao|जरूरत नहीं|जरुरत नहीं|रहने दो|रहने दीजिए|छोड दो|हटा दो|हटा दीजिए|रद्द|कैंसल")
+export const KEEP = w("(?:(?:don't|do not|dont|never) (?:(?!need|mind)\\S+ )?|not (?:to )?)(?:cancel|drop|remove|delete|forget|skip|move|change|shift|postpone|scrap)|(?:cancel|delete|hata|badlo|badal|change|move|drop) (?:mat|nahi+n?|na)|mat (?:cancel|hata|badal|karo|karna)\\S*|(?:रद्द|कैंसल) (?:मत|न)|मत (?:हटा|बदल|कर)\\S*")
 const ALL = w('all|both|everything|sab|dono|donon|saare|सब|सभी|दोनों|सारे')
 /** "Should I move it?" is no order. "Can you move it?" is one. */
 const ASKS = /\b(?:should|shall|do|did|does|is|was|has|have) (?:i|we|it|that|this)\b/u
 
 interface Said { text: string; at: Date }
 /** What the person said in this talk. The task counts only when they typed it for this job: not that of a repeating job or of one an email began. */
-async function saidIn(q: Query, c: ToolContext, job: { goal: string; createdAt: Date }): Promise<Said[]> {
+/** Everything the person said themselves in this job, or null when this is not the job that is led for them. The task of a job that began by itself is not said now. */
+export async function saidNow(q: Query, c: Pick<ToolContext, 'orgId' | 'userId' | 'jobId'>): Promise<Said[] | null> {
+  const [job] = await q<{ goal: string; createdAt: Date }>(`SELECT "goal","createdAt" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, c.orgId, c.jobId, c.userId)
+  return job ? saidIn(q, c, job) : null
+}
+async function saidIn(q: Query, c: Pick<ToolContext, 'orgId' | 'jobId'>, job: { goal: string; createdAt: Date }): Promise<Said[]> {
   const typed = (await whatStarted(q, c.orgId, [c.jobId])).get(c.jobId) === 'person'
   const said = await q<Said>(`SELECT "text", "createdAt" AS "at" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' ORDER BY "createdAt", "id"`, c.orgId, c.jobId)
   const asked = await q<{ result: unknown; at: Date }>(`SELECT "result", "finishedAt" AS "at" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'person' AND "action" = 'ask' AND "status" = 'done' AND "finishedAt" IS NOT NULL`, c.orgId, c.jobId)

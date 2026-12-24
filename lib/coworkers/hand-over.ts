@@ -30,7 +30,7 @@ export const mayGoOn = (s: { kind: string; rule: unknown }): boolean => ['job', 
 export function limitsInWords(x: Extras | undefined): string[] {
   if (!x) return []
   const mode = { look: 'It only reads, and puts what it finds on cards.', watch: 'It only reads and tells.', prepare: 'It prepares drafts and files. It sends and changes nothing.' }
-  const things = { 'new-file': 'It starts when a new file is in a project.', 'proposal-reply': 'It starts when a proposal is accepted or declined.', question: 'It starts when there is a new question.' }
+  const things = { 'new-file': 'It starts when a new file is in a project.', 'proposal-reply': 'It starts when a proposal is accepted or declined.', question: 'It starts when there is a new question.', event: 'It starts when an event in your calendar is new, moved or cancelled.', 'drive-file': `It starts when a new file is in your Google Drive${x.folder ? `, in the folder "${x.folder}"` : ''}.` }
   return [
     ...(x.onlyIf ? [things[x.onlyIf], ...(x.mode === null || x.mode === 'prepare' ? ['In its first two weeks with you it only writes what it would do.'] : [])] : []), ...(x.mode ? [mode[x.mode]] : []),
     ...(x.doneWhen ? [`It is done when: ${x.doneWhen}`] : []), ...(x.quiet ? [`Not between ${x.quiet.from} and ${x.quiet.to}.`] : []), ...(x.endsOn ? [`Its last day is ${x.endsOn}.`] : []), ...(x.times ? [x.times === 1 ? 'It runs once more.' : `It runs ${x.times} more times.`] : []),

@@ -1,11 +1,13 @@
 /**
  * "I will look again on Thursday": the coworker comes back to the same talk by itself, with all it knows. Between one
- * minute and seven days from now, five open at a time and twenty a day for one person. It gets no new rights by it.
+ * minute and 90 days from now, five open at a time and twenty a day for one person. It gets no new rights by it.
  * And "try again" for a job that failed for our reasons: it goes on where it broke, and nothing that was done is done twice.
  */
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { keepTimes } from './keep'
+import { tell } from './notify'
 import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
@@ -15,12 +17,12 @@ import { asData, stamp } from './words'
 
 const MINUTE = 60_000
 const DAY = 86_400_000
-export const AGAIN_LIMITS = { soonest: MINUTE, latest: 7 * DAY, open: 5, perDay: 20 } as const
+export const AGAIN_LIMITS = { soonest: MINUTE, latest: 90 * DAY, open: 5, perDay: 20 } as const
 const TRY_LATER_MS = 10 * MINUTE
 const MORE_STEPS = 100
 const INDIA = 330 * MINUTE
 
-export type AgainFault = 'too-soon' | 'too-late' | 'cannot-read-the-time' | 'five-are-open' | 'twenty-today' | 'no-such-job'
+export type AgainFault = 'too-soon' | 'too-late' | 'talk-is-gone-by-then' | 'cannot-read-the-time' | 'five-are-open' | 'twenty-today' | 'no-such-job'
 
 /** `2027-01-07 09:00` in Indian time, or minutes from now. */
 export function readWhen(when: string, now: Date): Date | null {
@@ -39,6 +41,7 @@ export async function lookAgain(q: Query, who: Person, jobId: string, when: stri
   const wait = at.getTime() - now.getTime()
   if (wait < AGAIN_LIMITS.soonest) return { ok: false, why: 'too-soon' }
   if (wait > AGAIN_LIMITS.latest) return { ok: false, why: 'too-late' }
+  if (wait > (await keptDays(q, who.orgId)) * DAY) return { ok: false, why: 'talk-is-gone-by-then' }
   await q(`SELECT pg_advisory_xact_lock(7242, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
   const [job] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, jobId, who.userId)
   if (!job) return { ok: false, why: 'no-such-job' }
@@ -49,6 +52,12 @@ export async function lookAgain(q: Query, who: Person, jobId: string, when: stri
   const id = randomUUID()
   await q(`INSERT INTO "CoworkerAgain" ("id","organizationId","userId","jobId","why","at","createdAt") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz)`, id, who.orgId, who.userId, jobId, why, at.toISOString(), now.toISOString())
   return { ok: true, id, at }
+}
+
+/** The firm keeps a talk, and its steps, only so long. A talk without its steps would do everything a second time. */
+export async function keptDays(q: Query, orgId: string): Promise<number> {
+  const t = await keepTimes(q, orgId)
+  return Math.min(t.stepDays, t.talkDays ?? t.stepDays) - 1
 }
 
 export interface AgainView { id: string; jobId: string; goal: string; why: string; at: Date; /** What it waits for until then. null: only for the time. */ on: string | null; project: string | null; /** Whose answer, and about what. */ from: string | null; about: string | null }
@@ -63,9 +72,14 @@ export async function dropAgain(q: Query, who: Person, id: string): Promise<bool
 export type StillHere = (q: Query, orgId: string, userId: string) => Promise<boolean>
 interface Sleeps { organizationId: string; userId: string; jobId: string }
 /** `never`: the person stopped the job, or is gone. `later`: it is still at work, its person has twenty jobs open, or the big stop is on. */
-export async function mayComeBack(q: Query, a: Sleeps, stillHere?: StillHere): Promise<'now' | 'later' | 'never'> {
-  const [job] = await q<{ status: string; coworkerId: string }>(`SELECT "status","coworkerId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
+export async function mayComeBack(q: Query, a: Sleeps, now: Date, stillHere?: StillHere): Promise<'now' | 'later' | 'never'> {
+  const [job] = await q<{ status: string; coworkerId: string; goal: string; stepsGone: boolean }>(`SELECT "status","coworkerId","goal","stepsGoneAt" IS NOT NULL AS "stepsGone" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
   if (!job || job.status === 'stopped' || (stillHere && !(await stillHere(q, a.organizationId, a.userId)))) return 'never'
+  // Its steps are over their time. It is not done a second time, and its person hears of it.
+  if (job.stepsGone) {
+    await tell(q, { orgId: a.organizationId, userId: a.userId }, { title: 'It is time to look again', body: `An old talk wanted to go on, but its steps were over their time and are deleted. Start a new one if you still need it: ${cutText(job.goal, 160)}`, link: `/dashboard/coworkers?job=${a.jobId}` }, now)
+    return 'never'
+  }
   const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[]) LIMIT 20`, a.organizationId, a.userId, OPEN)
   return !FINISHED.includes(job.status) || open.length >= 20 || (await isOff(q, a.organizationId, job.coworkerId, a.userId)) ? 'later' : 'now'
 }
@@ -83,7 +97,7 @@ export async function wakeDue(db: CoworkerDb, now: Date, stillHere?: StillHere):
       const [a] = await q<{ id: string; organizationId: string; userId: string; jobId: string; why: string; at: Date; createdAt: Date }>(`SELECT * FROM "CoworkerAgain" WHERE "status" = 'open' AND "on" IS NULL AND "at" <= $1::timestamptz ORDER BY "at", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
       if (!a) return null
       const end = (status: 'done' | 'dropped') => q(`UPDATE "CoworkerAgain" SET "status" = $2 WHERE "id" = $1`, a.id, status)
-      const may = await mayComeBack(q, a, stillHere)
+      const may = await mayComeBack(q, a, now, stillHere)
       if (may === 'never') { await end('dropped'); return false }
       if (may === 'later') {
         await q(`UPDATE "CoworkerAgain" SET "at" = $2::timestamptz WHERE "id" = $1`, a.id, new Date(now.getTime() + TRY_LATER_MS).toISOString())

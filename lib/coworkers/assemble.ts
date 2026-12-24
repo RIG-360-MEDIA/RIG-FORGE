@@ -23,6 +23,7 @@ import { AskChanged, ModelDoor, type ModelAsk, type ModelCaller } from './model-
 import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
 import { memoryCare } from './memory-care'
+import { alsoPromises } from './promise-find'
 import { forgetById } from './memory-forget'
 import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
@@ -31,6 +32,7 @@ import { Notes } from './notes'
 import { answerAside } from './aside-answer'
 import { suggestAction } from './offer-work'
 import { Offers } from './offers'
+import { GoogleLook } from './google-look'
 import { MailLook } from './mail-look'
 import { MailNotes } from './mail-notes'
 import { MailStarts } from './mail-starts'
@@ -167,6 +169,7 @@ export function assemble(parts: WorkerParts): Crew {
   const mailNotes = new MailNotes({ db, mail: p.google.mail, host: p.forgeHosts[0] ?? '' })
   const replies = new ReplyWatch({ db, mail: p.google.mail })
   const mailRound = new MailLook({ db, parts: [starts, replies, mailNotes], stillHere, mayWork: house.mayWork, onError: p.onError })
+  const googleRound = new GoogleLook({ db, google: p.google, stillHere, mayWork: house.mayWork, onError: p.onError })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const siteSignIns = new SiteSignIns({ db, secret: p.signInSecret ?? '' })
   const recipes = new Recipes({ db })
@@ -193,8 +196,8 @@ export function assemble(parts: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await recipes.tidy() },
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: alsoPromises(memoryCare({ db, notes, ask: secondLook.ask }), { db, ask: secondLook.ask, stillHere }), onError: p.onError,
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await googleRound.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await recipes.tidy() },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })
@@ -210,7 +213,7 @@ export function assemble(parts: WorkerParts): Crew {
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
   // The person looks at the box and waits: nothing slow may stand before it.
   const dictated = new Errands([{ name: 'tidy dictated words', go: () => tidyOne({ db, door, keys, stillHere }) }], p.onError, house.mayWork)
-  const groups = [mailRound, errands, dictated, slow, readers, ear, house, ...workers]
+  const groups = [mailRound, googleRound, errands, dictated, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

@@ -30,6 +30,8 @@ export interface ToolOutcome {
   label?: Label
   /** True when the result holds text written by someone outside the firm. Missing counts as true. */
   outsideText?: boolean
+  /** A person of this firm has read exactly this text and said yes to it as orders for their coworkers (a skill). The fixed rules still clean it; no model is asked which of its lines give orders, for all of them do. */
+  agreed?: true
   /** Addresses a search returned, which may be opened unchanged later. */
   known?: readonly string[]
   /** Files, emails or pages this step listed or opened, and how far. Counted by the program, never shown to the model as such. */

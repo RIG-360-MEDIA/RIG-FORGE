@@ -189,7 +189,7 @@ test('helpers: work side by side, pass on what is private, and cannot be read by
 test('helpers inherit strictness, cannot multiply without end, and forbidden ones are refused', { skip }, async () => {
   const w = await world((h) => {
     if (h.goal === 'forbidden') return h.turn === 1 ? [['team.ask', { coworker: 'forbidden', task: 'x' }]] : /did not work/.test(h.last) ? 'refused' : 'asked'
-    if (h.goal === 'many') return h.turn === 1 ? Array.from({ length: 13 }, (_, i) => ['team.ask', { coworker: 'w04', task: `leaf ${i}` }] as [string, unknown]) : `failed ${(h.all.match(/did not work/g) ?? []).length}`
+    if (h.goal === 'many') return h.turn === 1 ? Array.from({ length: 23 }, (_, i) => ['team.ask', { coworker: 'w04', task: `leaf ${i}` }] as [string, unknown]) : `failed ${(h.all.match(/did not work/g) ?? []).length}`
     if (h.goal.startsWith('leaf')) return 'ok'
     return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'deeper' }]] : /did not work/.test(h.last) ? 'bottom' : 'up'
   })
@@ -200,7 +200,7 @@ test('helpers inherit strictness, cannot multiply without end, and forbidden one
   await w.drain()
   assert.equal((await w.row(deep.jobId)).answer, 'up')
   assert.equal((await w.row(no.jobId)).answer, 'refused')
-  assert.equal((await w.row(many.jobId)).answer, 'failed 10')
+  assert.equal((await w.row(many.jobId)).answer, 'failed 3', 'twenty for one request, the others are told no')
   const kids = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT * FROM "CoworkerJob" WHERE "goal" LIKE 'deeper%'`)
   assert.equal(kids.length, 2, 'a helper of a helper, and no deeper')
   assert.ok(kids.every((k) => k.label === 2 && k.sawOutsideText))

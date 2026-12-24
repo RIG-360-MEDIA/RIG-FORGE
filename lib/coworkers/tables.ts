@@ -51,6 +51,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerNoteUse: { person: 'none', talk: 'with', files: INSIDE },
   CoworkerCueTold: { person: 'none', talk: 'with', files: INSIDE },
   CoworkerJobCard: { person: 'gone', talk: 'with', files: PRIVATE },
+  CoworkerPromiseLook: { person: 'gone', talk: 'with', files: INSIDE },
   CoworkerLearn: { person: 'gone', talk: 'with', files: INSIDE },
   CoworkerModelChange: { person: 'firm', talk: 'with', files: INSIDE },
   CoworkerMoneyAsk: { person: 'gone', talk: 'with', files: 'rows' },
@@ -96,6 +97,9 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerMailSeen: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerMailStart: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerMailLook: { person: 'gone', talk: 'none', files: INSIDE },
+  CoworkerGoogleLook: { person: 'gone', talk: 'none', files: PRIVATE },
+  CoworkerGoogleNews: { person: 'gone', talk: 'none', files: PRIVATE },
+  CoworkerWeekRound: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerBoard: { person: 'gone', talk: 'none', files: 'rows' },
   // What coworkers know.
   CoworkerNote: { person: 'step', talk: 'stays', files: 'rows', only: `"scope" <> 'me'` },

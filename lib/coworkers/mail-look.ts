@@ -82,9 +82,9 @@ export class MailLook {
     await this.cfg.db.tx((q) => q(`UPDATE "CoworkerMailLook" SET "lookAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, new Date(this.now() + ms).toISOString()))
   }
 }
-/** Why Forge may not look at emails for this tool now: turned off for the firm or for this person, or closed for this person. Null: it may. */
-export async function offFor(q: Query, who: Person): Promise<(tool: string) => 'switched-off' | 'closed-for-you' | null> {
+/** Why Forge may not look at emails (or into the calendar, or Drive) for this tool now: turned off for the firm or for this person, or closed for this person. Null: it may. */
+export async function offFor(q: Query, who: Person, base: 'mail' | 'calendar' | 'drive' = 'mail'): Promise<(tool: string) => 'switched-off' | 'closed-for-you' | null> {
   const switches = await q<{ target: string }>(`SELECT CASE "scope" WHEN 'tool' THEN "target" ELSE '*' END AS "target" FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND ("scope" IN ('all','tool') OR ("scope" = 'person' AND "target" = $2))`, who.orgId, who.userId)
   const closed = closedTools(await closedFor(q, who))
-  return (tool) => (switches.some((s) => ['*', 'mail', tool].includes(s.target)) ? 'switched-off' : closed.has('mail') || closed.has(tool) ? 'closed-for-you' : null)
+  return (tool) => (switches.some((s) => ['*', base, tool].includes(s.target)) ? 'switched-off' : closed.has(base) || closed.has(tool) ? 'closed-for-you' : null)
 }
