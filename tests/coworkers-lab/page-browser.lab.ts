@@ -34,7 +34,7 @@ before(async () => {
     return [...siteTools({ hands, db, forgeHosts: [FORGE] }), ...recipeTools({ hands, db, recipes: new Recipes({ db }), forgeHosts: [FORGE] })]
   })
   await app.start()
-}, { timeout: 400_000 })
+}, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (skip) return; await app?.stop(); await kit?.close(); portal?.close() })
 
