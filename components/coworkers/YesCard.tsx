@@ -25,7 +25,7 @@ const named = (v: unknown): { id: string; name: string } | null => {
 }
 
 /** The database keeps the parts in no useful order. People read who, then what about, then the text. */
-const FIRST = ['Website', 'Signed in as', 'Button', 'What is sent', 'Repeating job', 'From now on', 'When', 'New task', 'Task', 'to', 'cc', 'bcc', 'subject', 'title', 'name', 'date', 'start', 'end']
+const FIRST = ['Website', 'Signed in as', 'Button', 'What is sent', 'Repeating job', 'From now on', 'When', 'New task', 'Task', 'Stays as it is', 'to', 'cc', 'bcc', 'subject', 'title', 'name', 'date', 'start', 'end']
 const LAST = ['text', 'body', 'message', 'files', 'Page address', 'Goes to']
 const rank = (k: string): number => (FIRST.includes(k) ? FIRST.indexOf(k) : LAST.includes(k) ? 100 + LAST.indexOf(k) : 50)
 const isEmpty = (v: unknown): boolean => v === null || v === '' || (Array.isArray(v) && v.length === 0)
