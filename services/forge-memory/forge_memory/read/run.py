@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
 import logging
 import multiprocessing as mp
 import os
+import sys
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
+from typing import Any
 
 from ..config import Settings
 from ..db import login
@@ -47,6 +51,8 @@ def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
     if file_hash != found.fingerprint:
         return f"FAILED {found.fingerprint[:10]} the file is not what the collector saved"
     with login(settings, database, "worker", autocommit=True) as con:
+        if not _mine(con, file_hash):
+            return f"skipped {file_hash[:10]} another reader has it open"
         done = con.execute("SELECT 1 FROM reading WHERE hash = %s AND live AND reader = %s AND reader_version = %s",
                            (file_hash, READER, READER_VERSION)).fetchone()
         if done and not again:
@@ -65,12 +71,26 @@ def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
             f"{time.monotonic() - start:.0f}s")
 
 
+def _mine(con: Any, file_hash: str) -> bool:
+    """One paper is read once, also when two queues or two states name it. The claim ends with the connection, so a reader that dies holds nothing."""
+    return con.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (file_hash,)).fetchone()[0]
+
+
+def _give_back() -> None:
+    """After a long paper Python keeps gigabytes it no longer uses. Many waiting readers would fill the computer with nothing."""
+    gc.collect()
+    if sys.platform == "linux":
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+
 def _guarded(job: tuple) -> str:
     try:
         return _read_one(job)
     except Exception as problem:  # one bad paper must not stop the others; the line in the log names it
         log.exception("paper failed")
         return f"FAILED {job[2].fingerprint[:10]} {type(problem).__name__}: {str(problem)[:200]}"
+    finally:
+        _give_back()
 
 
 def main() -> int:
