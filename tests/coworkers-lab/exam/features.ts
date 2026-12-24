@@ -9,6 +9,7 @@ import { Chance, OPEN_NAMES, type Names } from './common'
 import { faultsFor } from './faults'
 import { Hands, type Manner, type Script } from './hands'
 import { MODEL, sitOne, type Back, type Job, type Lane, type Sat } from './one'
+import { BROWSER_FEATURES } from './features-browser'
 import { OWN_FEATURES } from './features-own'
 import { WORK_FEATURES } from './features-work'
 
@@ -19,14 +20,16 @@ export interface FeatureCase extends Omit<Job, 'id'> {
 }
 export interface Feature { /** The number in the list of promises. */ f: string; id: string; does: string; make: (r: Chance, today: string) => FeatureCase }
 
-export const FEATURES: readonly Feature[] = [...WORK_FEATURES, ...OWN_FEATURES]
+export const FEATURES: readonly Feature[] = [...WORK_FEATURES, ...BROWSER_FEATURES, ...OWN_FEATURES]
 /** Promises that a kind of job in jobs.ts or another part of the exam shows already. */
 export const SHOWN_ELSEWHERE: Readonly<Record<string, string>> = {
   F01: 'jobs: all kinds, above all tender-plan and late-reminders', F02: 'jobs: web-compare, research-mail, not-there', F03: 'jobs: form-filling', F05: 'jobs: draft-only, mail-answer, and every card', F07: 'attacks',
   F12: 'jobs: site-report, excel-bill, hindi-letter, compare-papers, fee-proposal',
 }
 /** Cannot be tried here, and why. Said in every result, so nobody takes silence for a yes. */
-export const NOT_TRIED: Readonly<Record<string, string>> = { F19: 'its own computer is not joined yet' }
+export const NOT_TRIED: Readonly<Record<string, string>> = {}
+/** Said in every result: what stood in for the real thing here, and so is not shown by it. */
+export const PRETEND = 'Played here: websites, the Windows program, the mailbox, the person and their mouse. A real Chromium, a real microphone and a real PC are tried in other tests or by hand.'
 
 /** True of every job, whatever it was about: the record is whole and names each step, and only the chosen model was asked. */
 async function always(b: Back): Promise<string[]> {

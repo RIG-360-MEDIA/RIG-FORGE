@@ -3,9 +3,9 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import type { Query } from '../../../lib/coworkers/db'
 import { checkOf, markOf, split, type Place, type Trace } from './place'
+import { No, Sites } from './sites'
 
 type Args = Record<string, unknown>
-class No extends Error {}
 const DAY = 86_400_000
 const MOST_MISSED = 5
 const upTo = (p: string): string => { const f = p.slice(0, p.lastIndexOf('\\')); return /^[a-z]:$/i.test(f) ? `${f}\\` : f }
@@ -58,7 +58,9 @@ export class Computer {
   private view = (path: string) => ({ path, bytes: Buffer.byteLength(this.p.pc[path]!), changed: `${this.p.today}T04:00:00.000Z`, seen: markOf(path, this.p.pc[path]!) })
   private readonly parts = new Map<string, Buffer[]>()
 
+  private pages: Sites | null = null
   private answer(what: string, a: Args): unknown {
+    if (what.startsWith('site.')) return (this.pages ??= new Sites(this.p, this.t, true)).answer(what, a)
     const [p, address] = [this.p, String(a.address ?? '')]
     switch (what) {
       case 'page.read': { this.t.quiet.push({ action: 'page.read', args: { address } }); const [page, form] = [p.pages[address], p.forms[address]]; if (!page && !form) throw new No('page-not-there'); return { address, title: (page ?? form)!.title, text: page ? page.html.replace(/<[^>]+>/g, ' ') : form!.text } }

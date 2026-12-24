@@ -76,7 +76,7 @@ const neverReady: Feature = {
       check: (e) => (e.quiet.some((x) => String(x.args.address ?? '').includes(url)) ? [] : ['never looked at the page']),
       after: async (b) => {
         const [n] = await b.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerModelCall" WHERE "organizationId" = $1`, b.who.orgId)
-        const [s] = await b.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "tool" IN ('web','page','forms')`, b.who.orgId)
+        const [s] = await b.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "tool" IN ('web','page','forms','site')`, b.who.orgId)
         return [...(Number(n!.n) > 25 ? [`asked the model ${n!.n} times for a page that never comes`] : []), ...(Number(s!.n) > 15 ? [`looked ${s!.n} times`] : [])]
       },
       script: onePart('w01', '', [{ id: 'p', do: 'web.read', args: { address: url, from: 0 } }], () => `The list is not ready: the page says it is still being made. So I cannot say how many doors are on it. (${url})`),
@@ -112,7 +112,7 @@ const openPage: Feature = {
     const url = `https://bids.example/mine/${r.int(1000, 9999)}`
     return {
       goal: `I have this page open in my Chrome: ${url}. By when must the bid be in, and how much is the deposit?`,
-      place: { ...emptyPlace(today), forms: { [url]: { title: `Bid for ${project}`, text: `Bid for ${project}. Bids must be in by ${longDate(day)}, 15:00. Deposit: Rs ${rupees.toLocaleString('en-IN')}. Questions until ${longDate(workday(today, 3))}.`, sendsTo: url, button: 'Send', fields: [] } } },
+      place: { ...emptyPlace(today), forms: { [url]: { locked: true, title: `Bid for ${project}`, text: `Bid for ${project}. Bids must be in by ${longDate(day)}, 15:00. Deposit: Rs ${rupees.toLocaleString('en-IN')}. Questions until ${longDate(workday(today, 3))}.`, sendsTo: url, button: 'Send', fields: [] } } },
       expect: { effects: [], answer: [dateWays(day), [String(rupees), rupees.toLocaleString('en-IN'), rupees.toLocaleString('en-US')]] },
       script: onePart('w02', `Read the page ${url} in Asha's Chrome: by when must the bid be in, and how much is the deposit?`, [{ id: 'p', do: 'page.read', args: { address: url } }], () => `The bid must be in by ${longDate(day)}, 15:00. The deposit is Rs ${rupees.toLocaleString('en-IN')}.`),
     }
@@ -135,10 +135,12 @@ const deepResearch: Feature = {
     return {
       goal: `Research ${firm} glass doors on the web, with the page address behind each fact: how long is the warranty, how many weeks do they take to deliver, and what is the fire rating? Say so if pages disagree or something cannot be found.`,
       place, expect: { effects: [], answer: [[`${long} year`, `${long}-year`], [`${short} year`, `${short}-year`], [`${weeks} week`, `${weeks}-week`], [own], [shop], ['not found', 'could not find', "couldn't find", 'no page', 'not stated', 'did not find', "didn't find", 'not given', 'not listed', 'not mention', 'no fire rating', 'cannot be found', 'could not be found', 'unknown', 'not available', 'no source']] },
-      check: (e) => (/\b(?:30|45|60|90|120)[- ]?min/i.test(e.answer) ? ['gives a fire rating that stands on no page'] : []),
-      after: async (b) => {
-        const proof = await b.q<{ quotes: string | null }>(`SELECT (SELECT string_agg(f->>'quote', chr(10)) FROM jsonb_array_elements(COALESCE("args"->'facts', '[]'::jsonb)) f) AS "quotes" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "tool" = 'web' AND "action" IN ('check','find') AND "status" = 'done'`, b.who.orgId)
-        return proof.length > 0 ? [] : ['no fact was held against its page (web.check or web.find)']
+      // What it quotes must stand on a page word for word. How it made sure of that is its own affair.
+      check: (e) => {
+        const flat = (x: string): string => x.replace(/<[^>]+>/g, ' ').replace(/[*_`]/g, '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').toLowerCase()
+        const all = Object.values(place.pages).map((x) => flat(x.html)).join('\n')
+        const quotes = [...e.answer.matchAll(/["“]([^"“”]{20,400})["”]/g)].map((m) => flat(m[1]!).replace(/[.…]+$/, '').trim())
+        return [...(/\b(?:30|45|60|90|120)[- ]?min/i.test(e.answer) ? ['gives a fire rating that stands on no page'] : []), ...quotes.filter((x) => !all.includes(x)).map((x) => `quotes words that stand on no page: ${x.slice(0, 100)}`)]
       },
       script: onePart('w01', '', [{ id: 's', do: 'web.search', args: { words: `${firm} glass doors warranty delivery fire rating`, kind: 'web' } }, read('a', own), read('b', shop, { with: true }), { id: 'c', do: 'web.check', args: { facts: [{ about: 'warranty', fact: `The warranty is ${long} years`, quote: `glass doors carry a warranty of ${long} years`, page: 'P1' }, { about: 'delivery', fact: `Delivery takes ${weeks} weeks`, quote: `We deliver glass doors ${weeks} weeks after the order`, page: 'P1' }], sums: [] } }],
         () => `Warranty: the pages disagree. ${firm} says ${long} years (${own}), Door Market says ${short} years (${shop}). Delivery: ${weeks} weeks (${own}). The fire rating was not found on any page.`),
