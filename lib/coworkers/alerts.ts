@@ -168,11 +168,11 @@ async function settle(q: Query, wrong: readonly Wrong[], now: Date, mine: (k: Al
     const still = wrong.find((w) => w.orgId === a.organizationId && w.kind === a.kind && w.target === a.target)
     if (still) {
       const to = a.toldAt === null && bell ? await personFor(q, a.organizationId) : null
-      if (to) { await ring(q, to, wordsOf(still, false), now); await q(`UPDATE "CoworkerAlert" SET "toldAt" = $2::timestamptz, "toldTo" = $3 WHERE "id" = $1`, a.id, at, to.userId) }
+      if (to) { await ring(q, to, wordsOf(still, false), a.organizationId === SYSTEM, now); await q(`UPDATE "CoworkerAlert" SET "toldAt" = $2::timestamptz, "toldTo" = $3 WHERE "id" = $1`, a.id, at, to.userId) }
     } else if (a.calmSince === null) await q(`UPDATE "CoworkerAlert" SET "calmSince" = $2::timestamptz WHERE "id" = $1`, a.id, at)
     else if (now.getTime() - a.calmSince.getTime() >= LIMITS.calmMs) {
       const to = a.toldAt !== null && bell ? await personFor(q, a.organizationId) : null
-      if (to) await ring(q, to, wordsOf(a, true), now)
+      if (to) await ring(q, to, wordsOf(a, true), a.organizationId === SYSTEM, now)
       await q(`UPDATE "CoworkerAlert" SET "overAt" = $2::timestamptz, "overToldAt" = $3::timestamptz WHERE "id" = $1`, a.id, at, to ? at : null)
     }
   }
@@ -186,8 +186,8 @@ async function personFor(q: Query, orgId: string): Promise<ToldTo | null> {
   const [a] = await q<ToldTo>(`SELECT "organizationId" AS "userOrgId", "id" AS "userId", "name" FROM "User" WHERE "organizationId" = $1 AND "isActive" AND "role"::text IN ('SUPER_ADMIN','ADMIN') ORDER BY "role"::text DESC, "id" LIMIT 1`, orgId)
   return a ?? null
 }
-const ring = (q: Query, to: ToldTo, w: { title: string; body: string }, now: Date): Promise<unknown> =>
-  q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ($1,$2,$3,'ADMIN_MESSAGE'::"NotificationType",$4,$5,'/dashboard/coworkers?admin=alerts',$6::timestamptz AT TIME ZONE 'UTC')`, randomUUID(), to.userOrgId, to.userId, w.title, w.body, now.toISOString())
+const ring = (q: Query, to: ToldTo, w: { title: string; body: string }, system: boolean, now: Date): Promise<unknown> =>
+  q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ($1,$2,$3,'ADMIN_MESSAGE'::"NotificationType",$4,$5,$7,$6::timestamptz AT TIME ZONE 'UTC')`, randomUUID(), to.userOrgId, to.userId, w.title, w.body, now.toISOString(), `/dashboard/coworkers/admin?part=${system ? 'rig' : 'alerts'}`)
 
 async function viewOf(q: Query, orgId: string, peopleOf: string): Promise<AlertsView> {
   const rows = await q<{ kind: AlertKind; n: number; since: Date; overAt: Date | null; name: string | null }>(

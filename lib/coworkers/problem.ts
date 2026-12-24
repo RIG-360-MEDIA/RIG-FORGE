@@ -108,7 +108,7 @@ export class Problems {
         `UPDATE "CoworkerProblem" SET "reply" = NULLIF($2, ''), "status" = $3, "answeredAt" = $4::timestamptz WHERE "id" = $1 AND "status" <> 'closed' RETURNING "organizationId","userId","jobId"`, id, cutText(a.reply.trim(), 2000), a.close ? 'closed' : 'seen', this.now().toISOString())
       if (!p) return false
       if (a.reply.trim() !== '' && (await hasBell(q))) await q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ($1,$2,$3,'ADMIN_MESSAGE'::"NotificationType",'RIG answered your problem report',$4,$5,$6::timestamptz AT TIME ZONE 'UTC')`,
-        randomUUID(), p.organizationId, p.userId, cutText(a.reply.trim(), 140), `/dashboard/coworkers?job=${encodeURIComponent(p.jobId)}`, this.now().toISOString())
+        randomUUID(), p.organizationId, p.userId, cutText(a.reply.trim(), 140), `/dashboard/coworkers/admin?part=help&job=${encodeURIComponent(p.jobId)}`, this.now().toISOString())
       return true
     })
   }

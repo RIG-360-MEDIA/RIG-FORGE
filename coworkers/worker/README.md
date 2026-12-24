@@ -22,6 +22,15 @@ The web app only stores jobs and answers. This separate program carries them out
 
 Several workers may run together: a job is only ever held by one. Give the program a memory limit and no open ports.
 
+## When something is wrong
+
+Every half minute the worker looks whether something is wrong and tells one person by the bell in Forge. It cannot tell anybody that it is dead itself, so the web app does that part. For the web app:
+
+| Name | What |
+|---|---|
+| `COWORKERS_RIG_PEOPLE` | Who may open RIG's own view of all firms: `firm id:person id`, with commas. Their firm must stand in `COWORKERS_ORG_IDS` too. Empty: nobody |
+| `CRON_SECRET` | Forge's own. Something outside calls `POST /api/cron/coworkers-watch` every few minutes with it in the header `x-cron-secret`. Without that call, a silent worker is only noticed when somebody has the Coworkers page open |
+
 ## When an older copy of the database is put back
 
 1. Stop the worker first, then put the copy back, then start the worker again. That is all.

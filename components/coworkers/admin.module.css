@@ -1,0 +1,51 @@
+/* Admin, keeping, leaving and RIG's view. The same colours as the Coworkers page, so it looks the same inside it and alone. */
+.admin {
+  --panel: #fdfdfc; --ink: #141413; --soft: rgba(20, 20, 19, 0.66); --bubble: rgba(20, 20, 19, 0.055); --hover: rgba(20, 20, 19, 0.045); --line: #e6e6e3;
+  --mine: #141413; --mine-ink: #ffffff; --bad: #b3261e; --ring: rgba(20, 20, 19, 0.28); --good: #1c7a4c; --good-ink: #ffffff; --warn: #fdf3dc;
+  background: var(--panel); color: var(--ink); font-size: 15px; line-height: 1.5; letter-spacing: -0.005em;
+}
+:global(.dark) .admin {
+  --panel: #242423; --ink: #f0f0ee; --soft: rgba(255, 255, 255, 0.67); --bubble: rgba(255, 255, 255, 0.075); --hover: rgba(255, 255, 255, 0.06); --line: rgba(255, 255, 255, 0.1);
+  --mine: #ecece8; --mine-ink: #161615; --bad: #ff9a92; --ring: rgba(255, 255, 255, 0.28); --good: #58c98d; --good-ink: #12291d; --warn: rgba(224, 165, 38, 0.15);
+}
+.whole { min-height: calc(100dvh - 56px); padding: 28px 16px 64px; }
+.admin :is(button, select, textarea, input, a, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font-size: 14px; font-weight: 500; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
+.pill:hover:not(:disabled) { background: var(--hover); }
+.pill:active:not(:disabled) { transform: scale(0.97); }
+.pill:disabled { opacity: 0.45; }
+.solid { background: var(--mine); color: var(--mine-ink); border-color: transparent; }
+.solid:hover:not(:disabled) { background: var(--mine); opacity: 0.88; }
+.danger { background: var(--bad); color: var(--panel); border-color: transparent; }
+.danger:hover:not(:disabled) { background: var(--bad); opacity: 0.9; }
+.text { padding: 4px 0; color: var(--soft); text-decoration: underline; text-decoration-color: var(--ring); text-underline-offset: 3px; text-align: left; }
+.text:hover { color: var(--ink); }
+
+.label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; color: var(--soft); }
+.field { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 15px; }
+.field option { background: var(--panel); color: var(--ink); }
+.tick { display: flex; align-items: flex-start; gap: 11px; padding: 8px 0; cursor: pointer; }
+.tick input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--ink); }
+
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.line:last-child { border-bottom: 0; }
+.block { padding: 14px 18px 15px; border-radius: 20px; background: var(--bubble); }
+.warn { padding: 13px 17px; border-radius: 18px; background: var(--warn); }
+.state { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; border: 1.5px solid var(--ring); font-size: 12px; font-weight: 700; line-height: 1; }
+.state[data-state='ready'] { border-color: transparent; background: var(--good); color: var(--good-ink); }
+.state[data-state='missing'] { border-color: transparent; background: var(--bad); color: var(--panel); }
+.fold { display: inline-flex; align-items: center; gap: 5px; border-radius: 8px; color: var(--soft); font-size: 14px; list-style: none; cursor: pointer; }
+.fold::-webkit-details-marker { display: none; }
+.fold svg { transition: transform 0.15s; }
+details[open] > .fold svg { transform: rotate(90deg); }
+
+.sent { display: grid; gap: 9px; margin: 0; font-size: 14px; }
+.sent dt { font-size: 13px; color: var(--soft); }
+.sent dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.scroll { max-height: 22rem; overflow: auto; }
+.sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: 8px; margin: 10px 0 0; }
+.sums div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 11px 14px 12px; border-radius: 16px; background: var(--bubble); }
+.sums dt { font-size: 13px; color: var(--soft); }
+.sums dd { margin: 0; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sums div[data-bad='true'] { background: var(--warn); }

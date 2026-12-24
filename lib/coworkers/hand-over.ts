@@ -11,6 +11,7 @@ import type { Person } from './passkeys'
 import { nameOf } from './people'
 import { appendRecord } from './record'
 import { Schedules, type ScheduleFailure, type ScheduleInput } from './schedules'
+import { hasBell } from './take-away'
 import { ruleInWords, ruleSchema } from './when'
 
 export const OFFER_DAYS = 30
@@ -25,9 +26,11 @@ export async function offer(q: Query, orgId: string, a: { scheduleId: string; to
   if (!s) return
   const [m] = s.coworkerId.startsWith('own-') ? await q<MateInput>(`SELECT "name","does","instructions","tools" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, orgId, s.userId, s.coworkerId) : []
   const job: Offered = { kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, rule: ruleSchema.parse(s.rule), needsComputer: s.needsComputer, mate: m ?? null }
-  await q(
-    `INSERT INTO "CoworkerHandOver" ("id","organizationId","scheduleId","fromUserId","toUserId","byUserId","job","status","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'offered',$8::timestamptz,$9::timestamptz) ON CONFLICT DO NOTHING`,
+  const made = await q(
+    `INSERT INTO "CoworkerHandOver" ("id","organizationId","scheduleId","fromUserId","toUserId","byUserId","job","status","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'offered',$8::timestamptz,$9::timestamptz) ON CONFLICT DO NOTHING RETURNING "id"`,
     randomUUID(), orgId, a.scheduleId, s.userId, a.toUserId, a.byUserId, JSON.stringify(job), now.toISOString(), new Date(now.getTime() + OFFER_DAYS * DAY_MS).toISOString())
+  if (made.length > 0 && (await hasBell(q))) await q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ($1,$2,$3,'ADMIN_MESSAGE'::"NotificationType",'Will you go on with a repeating job?','A colleague left. An admin offers you one of their repeating jobs. Look at it and say yes or no.','/dashboard/coworkers/admin',$4::timestamptz AT TIME ZONE 'UTC')`,
+    randomUUID(), orgId, a.toUserId, now.toISOString())
 }
 
 /** What nobody answered in time is gone. */

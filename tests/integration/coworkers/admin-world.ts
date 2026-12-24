@@ -44,8 +44,8 @@ export interface AdminWorld {
   close: () => Promise<void>
 }
 
-export async function adminWorld(): Promise<AdminWorld> {
-  const t = await freshDatabase()
+/** Forge as small as these parts need it. */
+async function small(t: TestDb): Promise<void> {
   for (const s of FORGE) await t.prisma.$executeRawUnsafe(s)
   for (const [id, org, role] of PEOPLE) await t.q(`INSERT INTO "User" ("id","organizationId","name","role","isActive") VALUES ($1,$2,$3,$4,true)`, id, org, id[0]!.toUpperCase() + id.slice(1), role)
   await t.q(`INSERT INTO "Organization" ("id","name") VALUES ('firm-a','Asha & Sons'), ('firm-b','Zoya Builders')`)
@@ -53,8 +53,14 @@ export async function adminWorld(): Promise<AdminWorld> {
   for (const c of ['"customRoleId" text', '"isOnboarding" boolean NOT NULL DEFAULT false', '"mustChangePassword" boolean NOT NULL DEFAULT false']) await t.prisma.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN ${c}`)
   await t.prisma.$executeRawUnsafe(`CREATE TABLE "CustomRole" ("id" text PRIMARY KEY, "name" text, "isExternal" boolean)`)
   await t.prisma.$executeRawUnsafe(`ALTER TABLE "Project" ADD COLUMN "isActive" boolean NOT NULL DEFAULT true`)
+}
+
+/** `forge`: with all of Forge's own tables, for the browser test. It puts its people in itself. */
+export async function adminWorld(forge?: (t: TestDb) => Promise<void>): Promise<AdminWorld> {
+  const t = await freshDatabase({ withForge: Boolean(forge) })
+  await (forge ?? small)(t)
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,true,true,100000,4000,0,0,true)`)
-  const clock = { ms: Date.parse('2026-12-23T04:00:00Z') }
+  const clock = { ms: forge ? Date.now() : Date.parse('2026-12-23T04:00:00Z') }
   const at = (daysAgo: number): Date => new Date(clock.ms - daysAgo * 86_400_000)
   const columns = await t.q<{ t: string; c: string; type: string; need: boolean; auto: boolean }>(`SELECT table_name::text AS t, column_name::text AS c, udt_name::text AS type, is_nullable = 'NO' AS need, column_default IS NOT NULL AS auto FROM information_schema.columns WHERE table_schema = current_schema() AND table_name LIKE 'Coworker%' ORDER BY ordinal_position`)
   const sql = (type: string): string => (type.startsWith('_') ? `${type.slice(1)}[]` : type)
