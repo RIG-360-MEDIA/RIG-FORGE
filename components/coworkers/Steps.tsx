@@ -66,6 +66,15 @@ function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => vo
   )
 }
 
+/** What a coworker could not take out of a ZIP file. The person should know, so it is never folded away. */
+const LeftInside = ({ left }: { left: ReadonlyArray<{ name: string; why: string }> }) => (
+  <div className="py-1 pl-[15px] text-[13px] text-[color:var(--soft)]">
+    <p>Left inside the ZIP file:</p>
+    <ul aria-label="Left inside the ZIP file">{left.slice(0, 5).map((x, i) => <li key={i} className="break-words"><span className="text-[color:var(--ink)]"><Plain text={x.name} /></span>: <Plain text={x.why} /></li>)}</ul>
+    {left.length > 5 && <p>and {left.length - 5} more</p>}
+  </div>
+)
+
 export type StepItem = { step: Step } | { aside: string; key: string }
 
 /** What went fine folds into one quiet line. What was sent, with its proof, and what did not go as planned always stay in sight. */
@@ -90,6 +99,7 @@ export default function Steps({ items, onAsked, onTell }: { items: readonly Step
       )}
       {sent.length > 0 && <ol aria-label="What was sent" className={cn(fine.length > 0 && 'pt-0.5')}>{sent.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
       {planted.length > 0 && <ol aria-label="Be careful with these" className="pt-0.5">{planted.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
+      {steps.filter((s) => s.seen?.left).map((s) => <LeftInside key={s.id} left={s.seen!.left!} />)}
       {steps.filter((s) => s.seen?.meeting).map((s) => <Meeting key={s.id} step={s.id} onTell={onTell} />)}
       {odd.length > 0 && <ol aria-label="Not done as asked" className={cn(fine.length > 0 && 'pt-0.5')}>{odd.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
     </>

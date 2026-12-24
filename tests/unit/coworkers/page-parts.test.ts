@@ -10,7 +10,7 @@ import { answerParts, withMarks } from '../../../components/coworkers/answerPart
 import { openedBy } from '../../../components/coworkers/links'
 import { costOf } from '../../../components/coworkers/money'
 import { yesWords, type Offer } from '../../../components/coworkers/offerWords'
-import { cardsOf, cardWhy, detailsOf, howFar, isSound, madeBy, ownRuleOf as ownRule, reminderOf, stateOf, tableOf, tasksOf } from '../../../components/coworkers/parts'
+import { cardsOf, cardWhy, detailsOf, howFar, isSound, madeBy, ownRuleOf as ownRule, reminderOf, scannedIn, stateOf, staysOf, tableOf, tasksOf } from '../../../components/coworkers/parts'
 import { changed, draftOf, EMPTY, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft, withChange } from '../../../components/coworkers/repeatDraft'
 import { whyRepeat, whyWatch } from '../../../components/coworkers/repeatWords'
 import { broughtWords, countWords } from '../../../components/coworkers/skillWords'
@@ -113,6 +113,21 @@ test('what a step found: a file read back, a site that said no, orders somebody 
   assert.equal(of('files', 'meeting', { next: null })?.meeting, true)
   assert.equal(of('files', 'meeting', { next: 'read on from 2' }), null, 'half of the notes are not the notes')
   assert.equal(of('files', 'read', { next: null }), null)
+  assert.equal(of('files', 'read', { name: 'a.pdf', scan: false }), null)
+  assert.deepEqual([of('files', 'read', { name: 'a.pdf', scan: true })?.scan, of('files', 'read', { name: 'a.pdf', scan: true })?.words], ['a.pdf', 'read from a scan, so check its figures'])
+  const left = [{ name: 'x.exe', why: 'a program: Forge never opens one' }]
+  assert.deepEqual([of('files', 'unpack', { out: 1, left })?.left, of('files', 'unpack', { out: 1, left })?.words], [left, 'one file taken out, 1 left inside'])
+  assert.deepEqual([of('files', 'unpack', { out: 3, left: [] })?.left, of('files', 'unpack', { out: 3, left: [] })?.words], [undefined, '3 files taken out'])
+})
+test('what could not be forgotten says who keeps it', () => {
+  assert.equal(staysOf({ left: 0, held: 0 }), null)
+  assert.equal(staysOf({ left: 1, held: 1 }), '1 stays for now, because an admin keeps it.')
+  assert.equal(staysOf({ left: 5, held: 3 }), '3 stay for now, because an admin keeps them. 2 stay: only an admin or the lead of the project can take them away.')
+})
+test('a file is marked as scanned by its name, also when a helper read it', () => {
+  const read = (scan?: string) => ({ seen: { made: null, words: null, planted: false, meeting: false, ...(scan ? { scan } : {}) } })
+  const job = { steps: [read(), read('a.pdf')], team: [{ steps: [read('b.jpg')] }] } as unknown as Parameters<typeof scannedIn>[0]
+  assert.deepEqual([...scannedIn(job)], ['a.pdf', 'b.jpg'])
 })
 test('notes of a meeting: what is not said says so, and tasks are made only from what stands there', () => {
   const line = { kind: 'action', what: 'Send the plan', who: ' ', by: 'Friday', words: 'I send the plan by Friday', doubt: null }

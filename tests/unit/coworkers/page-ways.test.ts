@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { askedLines } from '../../../components/coworkers/asked'
 import { openedBy } from '../../../components/coworkers/links'
 import { reminderOf } from '../../../components/coworkers/parts'
-import { EMPTY, extrasOf, ofExtras, ofRule, often, ruleOf, withChange, type Draft } from '../../../components/coworkers/repeatDraft'
+import { changed, EMPTY, extrasOf, ofExtras, ofRule, often, ruleOf, withChange, type Draft } from '../../../components/coworkers/repeatDraft'
 import { whyRepeat } from '../../../components/coworkers/repeatWords'
 import { extrasSchema } from '../../../lib/coworkers/standing-set'
 import { anyRuleSchema, type Rule } from '../../../lib/coworkers/when'
@@ -38,7 +38,21 @@ test('a folder goes along only for files of Google Drive', () => {
   const d = draft({ every: 'happening', onlyIf: 'drive-file', folder: ' Tenders ' })
   assert.deepEqual([extrasOf(d).onlyIf, extrasOf(d).folder], ['drive-file', 'Tenders'])
   assert.ok(extrasSchema.safeParse(extrasOf(d)).success)
+  // Its number at Google goes along once the person has picked it, and comes back into the form.
+  assert.equal(extrasOf(d).folderId, null)
+  const picked = extrasOf({ ...d, folderId: 'abc_1' })
+  assert.deepEqual([picked.folderId, extrasSchema.safeParse(picked).success, ofExtras(picked).folderId], ['abc_1', true, 'abc_1'])
+  assert.equal(extrasOf({ ...d, folder: ' ', folderId: 'abc_1' }).folderId, null, 'no folder, no number')
+  const was = { ...d, folderId: 'abc_1' }
+  assert.deepEqual(changed({ ...was, folder: 'Bids', folderId: '' }, was), { folder: 'Bids', folderId: null }, 'another name never keeps the old number')
   assert.ok(!('folder' in extrasOf({ ...d, onlyIf: 'event' })) && !('folder' in extrasOf({ ...d, every: 'day' })))
+})
+test('invitations from outside count only when the person says so, and only for the calendar', () => {
+  const d = draft({ every: 'happening', onlyIf: 'event' })
+  assert.deepEqual([extrasOf(d).outsideToo, extrasOf({ ...d, outsideToo: true }).outsideToo], [false, true])
+  assert.ok(extrasSchema.safeParse(extrasOf(d)).success)
+  assert.ok(!('outsideToo' in extrasOf({ ...d, outsideToo: true, onlyIf: 'new-file' })))
+  assert.equal(ofExtras({ outsideToo: true }).outsideToo, true)
 })
 test('a job that runs once has no last day and no count, and quiet hours need both ends', () => {
   const x = extrasOf(draft({ every: 'once', endsOn: '2027-04-01', times: '4', quietFrom: '21:00' }))
