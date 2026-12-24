@@ -11,6 +11,7 @@ import { wipeJobs, wipeWhatEnded } from '../../../lib/coworkers/memory-wipe'
 import { Notes, type NoteDb } from '../../../lib/coworkers/notes'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
+import { PAGE_TABLES } from './page-tables'
 import { NO_WORDS, OWN, WIPED } from './word-columns'
 
 let t: TestDb
@@ -29,6 +30,7 @@ const hasColumn = (table: string, c: string): boolean => columns.get(table)?.som
 before(async () => {
   if (skip) return
   t = await freshDatabase({ withForge: true })
+  for (const s of PAGE_TABLES) await t.q(s)
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now())`)
   for (const id of ['asha', 'ravi']) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,'firm-a',$1,$2,'x','EMPLOYEE'::"Role",false,now())`, id, `${id}@forge.test`)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lake house','ACTIVE','MEDIUM','asha',now())`)
@@ -57,7 +59,7 @@ const SPECIAL: Record<string, unknown> = {
   'CoworkerSetup.setup': JSON.stringify({ instructions: LINE, tools: [] }), 'CoworkerKeptPage.asked': 'https://shop.example/zorvex-paint', 'CoworkerKeptPage.address': 'https://shop.example/zorvex-paint',
   'CoworkerKeptPage.links': [{ text: 'Zorvex', address: 'https://shop.example/1' }, { text: 'Doors', address: 'https://shop.example/2' }], 'CoworkerCall.body': JSON.stringify({ note: LINE }), 'CoworkerCall.thing': 'Zorvex',
   'CoworkerTable.columns': ['Zorvex', 'Rate'], 'CoworkerTable.rows': [[1, 'Zorvex', 12], [2, 'Lime', 9]], 'CoworkerCaller.fits': [{ field: 'what', is: 'has', value: 'Zorvex' }], 'CoworkerJobCard.sound': 'zorvex', 'CoworkerCommand.body': JSON.stringify({ text: LINE }),
-  'CoworkerJob.brought': [{ step: 't1c0', text: LINE }], 'CoworkerMate.name': 'Zorvex', 'CoworkerOwnRule.place': 'C:\\Zorvex papers', 'CoworkerWord.word': 'Zorvex',
+  'CoworkerJob.brought': { said: [], limits: [], checks: [{ file: 'a.xlsx', has: LINE }] }, 'CoworkerSkillTrial.chosen': [{ jobId: 'j1', goal: LINE }], 'CoworkerBookPart.points': [LINE, 'dry'], 'CoworkerMate.name': 'Zorvex', 'CoworkerOwnRule.place': 'C:\\Zorvex papers', 'CoworkerWord.word': 'Zorvex',
   'CoworkerMailSeen.from': 'sales@zorvex.example', 'CoworkerMailAnswer.from': 'sales@zorvex.example', 'CoworkerMailStart.from': 'sales@zorvex.example', 'CoworkerReplyWait.address': 'sales@zorvex.example', 'CoworkerReplyWait.name': 'Zorvex',
 }
 const planted = (table: string, c: string): unknown => SPECIAL[`${table}.${c}`] ?? BY_TYPE[columns.get(table)!.find((x) => x.c === c)!.type]
@@ -71,7 +73,11 @@ async function rowOf(table: string, jobId: string, over: Record<string, unknown>
     CoworkerMessage: { role: 'person' }, CoworkerAction: { risk: 'R', status: 'done', args: {}, tool: 'web', action: 'open', requestKey: 't1c0', hash: 'a'.repeat(64) }, CoworkerModelCall: { status: 'done' }, CoworkerLimit: {}, CoworkerRefused: { requestKey: 't1c0', why: 'bad-args' },
     CoworkerMailSeen: { mailId: n, state: 'started' }, CoworkerMailAnswer: { mailId: n, state: 'taken' },
     CoworkerCommand: { status: 'done', actionId: n }, CoworkerJobCard: { endedAt: iso() }, CoworkerKeptPage: { no: 1, asked: 'https://a.example/', address: 'https://a.example/' }, CoworkerLookOver: { kind: 'answer', status: 'done', target: n }, CoworkerReport: { status: 'done' }, CoworkerTable: { columns: [], rows: [], actionId: n, part: 0 },
+    CoworkerOffer: { kind: 'work', source: `s-${n}`, body: {} }, CoworkerMoneyAsk: { scope: 'job' }, CoworkerCompare: { leftJob: n, rightJob: 'other-side', leftModel: 'a', rightModel: 'b' }, CoworkerAside: {}, CoworkerMark: { messageId: `m-${n}`, good: false },
   }
+  if (table === 'CoworkerCompare') await t.q(`INSERT INTO "CoworkerJob" SELECT (jsonb_populate_record(j, '{"id":"other-side","goal":"Do it","checkId":"cmp"}'::jsonb)).* FROM "CoworkerJob" j WHERE j."id" = $1 ON CONFLICT DO NOTHING`, n)
+  if (table === 'CoworkerMark') await put('CoworkerMessage', { id: `m-${n}`, jobId: n, organizationId: 'firm-a', role: 'coworker' })
+  if (table === 'CoworkerScheduleNotes') { await put('CoworkerSchedule', { id: `s-${n}`, ...mine, kind: 'page', status: 'on', rule: {}, notes: over.text ?? '', notesNo: 3 }); return put(table, { organizationId: 'firm-a', scheduleId: `s-${n}`, no: 3, jobId: n, ...over }) }
   if (table === 'CoworkerSetup') { await put(table, { organizationId: 'firm-a', hash: n, ...over }); return put('CoworkerJobSetup', { organizationId: 'firm-a', jobId: n, hash: n }) }
   if (table === 'CoworkerNews') { await put('CoworkerSchedule', { id: `s-${n}`, ...mine, kind: 'page', status: 'on', rule: {} }); return put(table, { id: n, ...mine, scheduleId: `s-${n}`, jobId: n, ...over }) }
   if (table === 'CoworkerCall') { await put('CoworkerCaller', { id: `c-${n}`, ...mine, secret: 'v1:x', status: 'on' }); return put(table, { id: n, ...mine, callerId: `c-${n}`, callId: n, state: 'started', jobId: n, ...over }) }
@@ -103,13 +109,14 @@ const MADE_FROM = ['CoworkerReport.bytes', 'CoworkerJobCard.card', 'CoworkerJobC
 
 test('forgetting finds and wipes each place a job can hold words in, one job for every place', { skip }, async () => {
   const all = Object.entries(WIPED).flatMap(([table, cs]) => cs.map((c) => ({ table, c, name: `${table}.${c}` })))
-  const inJobs = all.filter((x) => x.table !== 'CoworkerHabit')
+  const inJobs = all.filter((x) => !['CoworkerHabit', 'CoworkerSkillTrial'].includes(x.table))
   for (const { table, c, name } of inJobs) {
     await job(name, table === 'CoworkerJob' ? { [c]: planted(table, c) } : MADE_FROM.includes(name) ? { goal: 'Zorvex paint' } : {})
     if (table !== 'CoworkerJob') await rowOf(table, name, { ...(c === 'sound' ? { card: planted(table, 'card') } : {}), [c]: planted(table, c) })
   }
   for (const [i, c] of ['before', 'after', 'same'].entries()) await put('CoworkerHabit', { id: c, ...who(), kind: 'greeting', status: 'seen', place: `p${i}`, [c]: LINE })
   await put('CoworkerHabit', { id: 'stays', ...who(), kind: 'greeting', status: 'seen', place: 'mail', before: 'Dear Sir', after: 'Namaste', same: 'namaste' })
+  await put('CoworkerSkillTrial', { id: 'trial', ...who(), pairs: [], chosen: planted('CoworkerSkillTrial', 'chosen'), at: iso(clock - 1) })
   // Somebody else's, with the same words, and a job that has nothing to do with it.
   await job('ravis', { ...who('ravi'), goal: LINE })
   await put('CoworkerKeptPage', { ...who('ravi'), jobId: 'ravis', no: 1, asked: 'https://a.example/', address: 'https://a.example/', text: LINE })
@@ -117,6 +124,7 @@ test('forgetting finds and wipes each place a job can hold words in, one job for
   await rowOf('CoworkerKeptPage', 'other', { title: 'Paint', text: 'We sell paint. An allergy is rare.' })
   const before = at(await stands())
   assert.deepEqual(all.map((x) => x.name).filter((n) => !before.includes(n)), [], 'the words were put everywhere')
+  assert.ok(before.includes('CoworkerSchedule.notes'), 'and what a run wrote is what the next one would be told')
   const id = await note()
   assert.equal((await notes().places(asha, id))!.talks, inJobs.length, 'each of these jobs is found, and no other')
   assert.equal(await notes().remove(asha, id), true)
@@ -126,12 +134,15 @@ test('forgetting finds and wipes each place a job can hold words in, one job for
   assert.equal((await t.q(`SELECT 1 FROM "CoworkerJob" WHERE "id" = 'ravis' AND "goal" = $1`, LINE)).length, 1)
   assert.deepEqual((await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerHabit"`)).map((h) => h.id), ['stays'])
   // What stood beside it stays, and what other things hang on is whole.
-  for (const [table, c] of inJobs.filter((x) => planted(x.table, x.c) === LINE).map((x) => [x.table, x.c] as const)) assert.equal((await t.q(`SELECT 1 FROM "${table}" WHERE "${c}" LIKE 'The wall is dry. [forgotten]%'`)).length > 0 || (table === 'CoworkerAction' && c === 'proof') || table === 'CoworkerLimit' || (table === 'CoworkerJob' && c === 'title') || table === 'CoworkerSetup', true, `${table}.${c}`)
+  for (const [table, c] of inJobs.filter((x) => planted(x.table, x.c) === LINE).map((x) => [x.table, x.c] as const)) assert.equal((await t.q(`SELECT 1 FROM "${table}" WHERE "${c}" LIKE 'The wall is dry. [forgotten]%'`)).length > 0 || (table === 'CoworkerAction' && c === 'proof') || table === 'CoworkerLimit' || (table === 'CoworkerJob' && c === 'title') || (table === 'CoworkerOffer' && c === 'source') || table === 'CoworkerSetup', true, `${table}.${c}`)
   const page = async (n: string) => (await t.q<{ no: number; asked: string; address: string; askedHash: string; links: unknown[] }>(`SELECT * FROM "CoworkerKeptPage" WHERE "jobId" = $1`, `CoworkerKeptPage.${n}`))[0]!
   for (const n of ['asked', 'address']) assert.deepEqual([(await page(n)).no, (await page(n)).asked, (await page(n)).address, (await page(n)).askedHash], [1, 'https://example.invalid/forgotten', 'https://example.invalid/forgotten', 'gone-1'], 'the row keeps its number')
   assert.deepEqual((await page('links')).links, [{ text: 'Doors', address: 'https://shop.example/2' }])
   assert.deepEqual((await t.q<{ thing: string | null }>(`SELECT "thing" FROM "CoworkerCall" WHERE "id" = 'CoworkerCall.thing'`)), [{ thing: null }])
   assert.deepEqual((await t.q<{ rows: unknown }>(`SELECT "rows" FROM "CoworkerTable" WHERE "id" = 'CoworkerTable.rows'`))[0]!.rows, [[1, '[forgotten]', 12], [2, 'Lime', 9]])
+  // A card with a hole in it cannot be taken any more, and two forgotten ones are not the same thing.
+  assert.deepEqual(await t.q(`SELECT "source", "status", "endedAt" IS NOT NULL AS over FROM "CoworkerOffer" WHERE "id" = 'CoworkerOffer.source'`), [{ source: 'gone:CoworkerOffer.source', status: 'gone', over: true }])
+  assert.deepEqual((await t.q<{ chosen: unknown }>(`SELECT "chosen" FROM "CoworkerSkillTrial"`))[0]!.chosen, [{ jobId: 'j1', goal: 'The wall is dry. [forgotten]' }])
 })
 
 test('what the person made stays and is shown to them; once they have ended it, its words go too', { skip }, async () => {
@@ -139,13 +150,33 @@ test('what the person made stays and is shown to them; once they have ended it, 
     CoworkerMate: { tools: [] }, CoworkerSchedule: { kind: 'page', status: 'on', rule: {} }, CoworkerCaller: { secret: 'v1:x', status: 'on' }, CoworkerOwnRule: { acts: ['mail.send'], placeKind: 'folder', place: 'C:\\' },
     CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' }, CoworkerComputer: { kind: 'windows', state: 'open' },
     CoworkerMailStart: { from: 'a@b.example', status: 'on' }, CoworkerReplyWait: { state: 'waiting', address: 'a@b.example' },
+    CoworkerSkill: { scope: 'me', state: 'in-use' }, CoworkerBook: { scope: 'me' }, CoworkerBoard: { state: 'on' },
   }
+  /** Rows that hang on another one, which holds nothing of it. */
+  const UNDER: Record<string, (n: string) => Promise<Record<string, unknown>>> = {
+    CoworkerSkillVersion: async (n) => { await put('CoworkerSkill', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', topic: n }); return { skillId: `of-${n}`, no: 1 } },
+    CoworkerSkillFile: async (n) => { await put('CoworkerSkill', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', topic: n }); return { skillId: `of-${n}` } },
+    CoworkerBookPart: async (n) => { await put('CoworkerBook', { id: `of-${n}`, ...who(), scope: 'me' }); return { bookId: `of-${n}`, no: 1 } },
+    CoworkerBoardCard: async (n) => { await put('CoworkerBoard', { id: `of-${n}`, ...who(), state: 'paused' }); return { boardId: `of-${n}`, no: 1 } },
+    CoworkerReminder: async (n) => { later.push(n); return {} },
+    CoworkerReminderDate: async (n) => { await put('CoworkerReminder', { id: `of-${n}`, ...who() }); return { reminderId: `of-${n}`, state: 'told' } },
+    CoworkerMateVersion: async (n) => { await put('CoworkerMate', { id: `own-of-${n}`, ...who(), tools: [] }); return { mateId: `own-of-${n}`, no: 1, tools: [] } },
+  }
+  const later: string[] = []
   const places = Object.entries(OWN).flatMap(([table, x]) => x.columns.map((c) => ({ table, c, ends: x.ends })))
   await job('made-it')
   for (const [i, { table, c }] of places.entries()) {
     const ids = Object.fromEntries(Object.entries({ id: `${table === 'CoworkerMate' ? 'own-' : ''}${table}.${c}`, jobId: 'made-it', addressHash: `h${i}`, thing: `t${i}`, topic: `t${i}`, publicKey: `k${i}` }).filter(([k]) => hasColumn(table, k)))
-    await put(table, { ...ids, ...who(), ...FIT[table], [c]: planted(table, c) })
+    const under = (await UNDER[table]?.(`${table}.${c}`)) ?? {}
+    await put(table, Object.fromEntries(Object.entries({ ...ids, ...who(), ...FIT[table], ...under, [c]: planted(table, c) }).filter(([k]) => hasColumn(table, k))))
   }
+  for (const n of later) await put('CoworkerReminderDate', { id: `d-${n}`, reminderId: n, ...who() })
+  // What the person wrote in the notes themselves, and what a run wrote after it.
+  await put('CoworkerSchedule', { id: 'both', ...who(), kind: 'page', status: 'on', rule: {}, goal: 'Look at the prices', notes: LINE, notesNo: 2 })
+  await put('CoworkerScheduleNotes', { organizationId: 'firm-a', scheduleId: 'both', no: 1, text: LINE, at: iso(NOW - 5000) })
+  await put('CoworkerScheduleNotes', { organizationId: 'firm-a', scheduleId: 'both', no: 2, jobId: 'made-it', text: LINE, at: iso(NOW - 5000) })
+  // A skill of the firm is the admin's.
+  await put('CoworkerSkill', { id: 'firms', organizationId: 'firm-a', userId: '', scope: 'firm', state: 'in-use', topic: 'zorvex' })
   await put('CoworkerCaller', { id: 'c1', ...who(), name: 'Tender site', secret: 'v1:x', status: 'on' })
   const call = (id: string, state: string, ms: number, over: Record<string, unknown> = {}): Promise<void> => put('CoworkerCall', { id, ...who(), callerId: 'c1', callId: id, state, body: LINE, at: iso(ms), ...over })
   for (const [id, state] of [['held', 'held'], ['waits', 'waits'], ['left', 'left-out']] as const) await call(id, state, NOW - 5000)
@@ -161,10 +192,12 @@ test('what the person made stays and is shown to them; once they have ended it, 
   const id = await note()
   const p = (await notes().places(asha, id))!
   const count = (table: string): number => places.filter((x) => x.table === table).length
-  assert.deepEqual([p.coworkers.length, p.repeats.length, p.otherNotes.length, p.files.length, p.pages.length, p.reminders.length], [count('CoworkerMate'), count('CoworkerSchedule'), count('CoworkerNote'), count('CoworkerFile'), count('CoworkerPage'), count('CoworkerCue')])
+  assert.deepEqual([p.coworkers.length, p.repeats.length, p.otherNotes.length, p.files.length, p.pages.length, p.reminders.length], [count('CoworkerMate') + count('CoworkerMateVersion'), count('CoworkerSchedule') + 1, count('CoworkerNote'), count('CoworkerFile'), count('CoworkerPage'), count('CoworkerCue')])
   const kinds = (k: string): string[] => p.kept.filter((x) => x.kind === k).map((x) => x.id).sort()
   assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length, kinds('computer').length, kinds('mail-rule').length, kinds('mail'), kinds('answer').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound'), count('CoworkerComputer'), count('CoworkerMailStart'), ['m-held'], count('CoworkerReplyWait') - 1])
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
+  assert.deepEqual(['skill', 'book', 'board', 'reminder'].map((k) => kinds(k).length), [['CoworkerSkill', 'CoworkerSkillVersion', 'CoworkerSkillFile'], ['CoworkerBook', 'CoworkerBookPart'], ['CoworkerBoard', 'CoworkerBoardCard'], ['CoworkerReminder', 'CoworkerReminderDate']].map((x) => x.reduce((n, table) => n + count(table), 0)))
+  assert.ok(p.repeats.some((x) => x.id === 'both'))
 
   assert.equal(await notes().remove(asha, id), true)
   const still = await stands()
@@ -175,6 +208,9 @@ test('what the person made stays and is shown to them; once they have ended it, 
   assert.deepEqual(still.filter((f) => /^(CoworkerNews|Notification)\./.test(f)), [], 'what a watch told, and its bell')
   assert.match((await t.q<{ line: string }>(`SELECT "line" FROM "CoworkerNews"`))[0]!.line, /The wall is dry\. \[forgotten\]/)
 
+  // What a run wrote for the next one is wiped at once. What the person wrote there stays until they change it.
+  assert.deepEqual(await t.q(`SELECT s."notes" AS now, n."no", n."text" FROM "CoworkerSchedule" s JOIN "CoworkerScheduleNotes" n ON n."scheduleId" = s."id" WHERE s."id" = 'both' ORDER BY n."no"`), [{ now: 'The wall is dry. [forgotten]', no: 1, text: LINE }, { now: 'The wall is dry. [forgotten]', no: 2, text: 'The wall is dry. [forgotten]' }])
+
   // They take their own things away. A repeating job is still at its last run, which writes to its row.
   await job('last-run', { status: 'working', scheduleId: 'CoworkerSchedule.goal' })
   await t.q(`UPDATE "CoworkerMate" SET "removedAt" = $1::timestamptz`, iso())
@@ -183,6 +219,8 @@ test('what the person made stays and is shown to them; once they have ended it, 
   await t.q(`UPDATE "CoworkerMailSeen" SET "state" = 'put-away'`)
   await mail('m-new', 'put-away', clock + 60_000)
   await t.q(`UPDATE "CoworkerSchedule" SET "status" = 'ended'`)
+  await t.q(`UPDATE "CoworkerBoard" SET "state" = CASE WHEN "state" = 'on' THEN 'done' ELSE 'stopped' END`)
+  await t.q(`UPDATE "CoworkerReminderDate" SET "state" = CASE WHEN "state" = 'open' THEN 'dropped' ELSE 'done' END`)
   await t.q(`UPDATE "CoworkerCaller" SET "status" = 'ended'`)
   await t.q(`UPDATE "CoworkerOwnRule" SET "endedAt" = $1::timestamptz`, iso())
   await t.q(`UPDATE "CoworkerCall" SET "state" = 'dropped' WHERE "id" IN ('held','waits')`)
@@ -196,7 +234,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   assert.deepEqual((await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerCaller" WHERE "name" ~* 'zorvex'`)).map((x) => x.id), ['c2'], 'somebody else’s stays theirs')
   await t.q(`UPDATE "CoworkerJob" SET "status" = 'done' WHERE "id" = 'last-run'`)
   await wipeWhatEnded(t.db, now)
-  assert.equal((await stands()).filter((f) => f.startsWith('CoworkerSchedule.')).length, 0)
+  assert.equal((await stands()).filter((f) => f.startsWith('CoworkerSchedule')).length, 0)
   // Looked at once: a second go finds nothing to do.
   const seen = await t.q(`SELECT * FROM "CoworkerEndedSeen" ORDER BY "what", "rowId"`)
   await wipeWhatEnded(t.db, () => clock + 1000)
@@ -284,7 +322,7 @@ test('one job that cannot be wiped does not keep the others waiting, and the fau
 })
 
 test('the checker’s own small jobs are no work of the person: no card, no line in the project, nothing learned', { skip }, async () => {
-  await put('CoworkerModel', { organizationId: '*', id: 'qwen', isPrivate: true, enabled: true, marks: [], contextTokens: 60_000, maxOutput: 4000 })
+  await put('CoworkerModel', { organizationId: '*', id: 'qwen', isPrivate: true, enabled: true, marks: ['chat', 'tools'], contextTokens: 60_000, maxOutput: 4000 })
   const old = { projectId: 'p1', createdAt: iso(NOW - 3_600_000), updatedAt: iso(NOW - 3_600_000) }
   await job('check', { ...old, checkId: 'l1', goal: 'Look over finished work' })
   await job('called', { ...old, goal: 'Read the call. This job was started by a call.' })

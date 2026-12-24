@@ -289,7 +289,8 @@ export class Runner {
   private async remembered(job: Job): Promise<string> {
     const text = await this.cfg.db.tx(async (q) => {
       const [j] = await q<{ remembered: string | null; own: boolean | null }>(
-        `SELECT j."remembered", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
+        // Two models that are compared get the same question and nothing else.
+        `SELECT j."remembered", j."checkId" IS NULL AND (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
       if (!j || j.remembered !== null) return j?.remembered ?? ''
       const { text: found, outside, label } = j.own ? await atStart(q, job, new Date(this.now())) : { text: '', outside: false, label: 0 }
       await q(`UPDATE "CoworkerJob" SET "remembered" = $3, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, found, label, outside)

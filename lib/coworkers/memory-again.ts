@@ -30,7 +30,7 @@ const together = (phrase: string, text: string): boolean => heard([phrase], text
 /** Before the coworker's next turn, with the job locked. Says nothing for a job on a model outside. */
 export async function lookAgain(q: Query, orgId: string, jobId: string, now: Date): Promise<void> {
   const [job] = await q<StartingJob & { memoryAt: Date | null; createdAt: Date; own: boolean | null; had: number }>(
-    `SELECT j.*, (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own,
+    `SELECT j.*, (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AND j."checkId" IS NULL AS own,
        (SELECT count(*)::int FROM "CoworkerNoteUse" u WHERE u."organizationId" = $1 AND u."jobId" = j."id" AND u."why" = 'read') AS had FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2`, orgId, jobId)
   if (!job?.own || job.had >= MOST_IN_JOB) return
   const read = await q<{ args: unknown; result: unknown; at: Date }>(

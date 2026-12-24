@@ -82,7 +82,7 @@ export async function atMessage(q: Query, who: Person, jobId: string, messageId:
   // "Ok", "theek hai", "thanks", "continue": nothing to look for (HE36).
   if (saysNothing(text) && !asksAboutPast(text)) return
   const [job] = await q<StartingJob & { own: boolean | null; remembered: string | null }>(
-    `SELECT j.*, (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 AND j."userId" = $3 AND j."parentJobId" IS NULL`, who.orgId, jobId, who.userId)
+    `SELECT j.*, (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 AND j."userId" = $3 AND j."parentJobId" IS NULL`, who.orgId, jobId, who.userId)
   if (!job?.own) return
   const notes = await chooseForMessage(q, job, text, now)
   const more = await about(q, who, job, text, now)

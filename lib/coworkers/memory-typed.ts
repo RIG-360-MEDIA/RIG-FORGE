@@ -43,11 +43,14 @@ export function split(text: string, parts: readonly Part[] | null): { typed: str
   return { typed: said(typed), pasted: said(pasted) }
 }
 
+/** The first words of a job that something else began: a card, a board, a try-out. They are kept as one part that nobody typed. For the row `j` of a job. */
+export const NOT_TYPED = `COALESCE(jsonb_array_length(j."goalParts") = 1 AND j."goalParts"->0->>'how' = 'link' AND (j."goalParts"->0->>'from')::int = 0 AND (j."goalParts"->0->>'to')::int >= length(j."goal"), false)`
+
 export interface Said { id: string; at: Date; typed: string[]; pasted: string[] }
 /** What the person said in this job: the first message and all later ones, oldest first. */
 export async function saidIn(q: Query, orgId: string, userId: string, jobId: string): Promise<Said[]> {
   const rows = await q<{ id: string; text: string; at: Date; parts: Part[] | null }>(
-    `SELECT "id", "goal" AS text, "createdAt" AS at, "goalParts" AS parts, 0::bigint AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL
+    `SELECT "id", "goal" AS text, "createdAt" AS at, "goalParts" AS parts, 0::bigint AS n FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL AND NOT ${NOT_TYPED}
      UNION ALL SELECT m."id", m."text", m."createdAt", m."parts", m."seq" FROM "CoworkerMessage" m JOIN "CoworkerJob" j ON j."id" = m."jobId" AND j."organizationId" = m."organizationId" WHERE m."organizationId" = $1 AND m."jobId" = $2 AND j."userId" = $3 AND j."parentJobId" IS NULL AND m."role" = 'person' ORDER BY n`, orgId, jobId, userId)
   return rows.map((r) => ({ id: r.id, at: r.at, ...split(r.text, r.parts) }))
 }

@@ -5,11 +5,12 @@
  * so then its words go too. Every column that can hold words stands in tests/integration/coworkers/word-columns.ts.
  */
 import type { Query } from './db'
+import { pageTables, wipeMateVersions, wipeNotesOfRepeat, wipeWork, wipeWorkEnded, WORK_KEPT, WORK_OVER, workIn } from './memory-stored-work'
 import { GONE_ADDRESS, same, wipeAny, wipeText, type Form, type Sum, type Trace } from './memory-trace'
 import { isRecord } from './words'
 
-/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders, a rule for emails, an email that was held back, an answer they wait for. */
-export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer'; id: string; name: string }
+/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders, a rule for emails, an email that was held back, an answer they wait for, a skill, a document that was learned, a board, a reminder with dates. */
+export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer' | 'skill' | 'book' | 'board' | 'reminder'; id: string; name: string }
 export interface Marks { /** What people typed, and what was made of it. */ own: readonly Trace[]; /** What came from outside: one rare word proves nothing there. */ read: readonly Trace[]; sum: Sum }
 type Who = { orgId: string; userId: string }
 
@@ -20,12 +21,13 @@ const wiper = (sum: Sum) => ({
 const json = (v: unknown): string | null => (v === null || v === undefined ? null : JSON.stringify(v))
 
 /** Everything of one job that has ended. */
-export async function wipeStored(q: Query, orgId: string, jobId: string, m: Marks): Promise<void> {
+export async function wipeStored(q: Query, orgId: string, jobId: string, m: Marks, now: Date): Promise<void> {
   // A report is made of all the rest. One that is ready goes, and one that is being made is made again.
   await q(`DELETE FROM "CoworkerReport" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" IN ('done','failed')`, orgId, jobId)
   await q(`UPDATE "CoworkerReport" SET "status" = 'asked', "bytes" = NULL WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'running'`, orgId, jobId)
   if (m.own.length === 0) return
   await wipePages(q, orgId, jobId, m)
+  await wipeWork(q, orgId, jobId, m, now)
   const { text, form } = wiper(m.sum)
   for (const n of await q<{ id: string; body: unknown; line: string }>(`SELECT "id","body","line" FROM "CoworkerNews" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) await wipeNews(q, n, m)
   for (const c of await q<{ id: string; body: string | null; thing: string | null }>(`SELECT "id","body","thing" FROM "CoworkerCall" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) await wipeCall(q, c, m)
@@ -97,6 +99,8 @@ export interface Letters { /** As they were typed. */ raw: readonly string[]; /*
 export async function storedIn(q: Query, who: Who, l: Letters): Promise<string[]> {
   // The text is made small once, not once for each word: a page can be a million letters.
   const has = (text: string): string => `(SELECT count(*) >= $5::int OR COALESCE(bool_or(w = ANY($4::text[])), false) FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
+  const work = workIn(has, await pageTables(q)).map((s) => `
+     UNION ${s}`).join('')
   return (await q<{ id: string }>(
     `SELECT p."jobId" AS id FROM "CoworkerKeptPage" p WHERE p."organizationId" = $1 AND p."userId" = $2 AND ${has(`concat_ws(' ', p."asked", p."address", p."title", p."text", p."links"::text, p."notes"::text)`)}
      UNION SELECT n."jobId" FROM "CoworkerNews" n WHERE n."organizationId" = $1 AND n."userId" = $2 AND n."jobId" IS NOT NULL AND ${has(`concat_ws(' ', n."body"::text, n."line")`)}
@@ -106,7 +110,7 @@ export async function storedIn(q: Query, who: Who, l: Letters): Promise<string[]
      UNION SELECT e."jobId" FROM "CoworkerMailAnswer" e WHERE e."organizationId" = $1 AND e."userId" = $2 AND ${has('e."from"')}
      UNION SELECT m."jobId" FROM "CoworkerMessage" m JOIN "CoworkerJob" j ON j."id" = m."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE m."organizationId" = $1 AND ${has(`concat_ws(' ', m."extra", m."drops"::text, m."aloud")`)}
      UNION SELECT q."jobId" FROM "CoworkerLimit" q JOIN "CoworkerJob" j ON j."id" = q."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE q."organizationId" = $1 AND ${has('q."quote"')}
-     UNION SELECT t."jobId" FROM "CoworkerTable" t JOIN "CoworkerJob" j ON j."id" = t."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE t."organizationId" = $1 AND ${has(`concat_ws(' ', t."name", t."columns"::text, t."rows"::text, t."notes"::text)`)}`, who.orgId, who.userId, l.raw, l.telling, l.need)).map((r) => r.id)
+     UNION SELECT t."jobId" FROM "CoworkerTable" t JOIN "CoworkerJob" j ON j."id" = t."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE t."organizationId" = $1 AND ${has(`concat_ws(' ', t."name", t."columns"::text, t."rows"::text, t."notes"::text)`)}${work}`, who.orgId, who.userId, l.raw, l.telling, l.need)).map((r) => r.id)
 }
 
 /** What stays because it is the person's own to keep or to end. */
@@ -121,7 +125,8 @@ export async function stillKept(q: Query, who: Who, raw: readonly string[], hold
      UNION ALL SELECT 'computer', "id", "name", jsonb_build_array("name", "about") FROM "CoworkerComputer" WHERE ${mine} AND "removedAt" IS NULL
      UNION ALL SELECT 'mail-rule', "id", "from", jsonb_build_array("from", "words", "goal") FROM "CoworkerMailStart" WHERE ${mine}
      UNION ALL SELECT 'mail', "mailId", "from", jsonb_build_array("from", "subject") FROM "CoworkerMailSeen" WHERE ${mine} AND "state" = 'held' AND "jobId" IS NULL
-     UNION ALL SELECT 'answer', "id", "name", jsonb_build_array("name", "address", "about", "quote") FROM "CoworkerReplyWait" WHERE ${mine} AND "state" = 'waiting'`, who.orgId, who.userId)
+     UNION ALL SELECT 'answer', "id", "name", jsonb_build_array("name", "address", "about", "quote") FROM "CoworkerReplyWait" WHERE ${mine} AND "state" = 'waiting'${WORK_KEPT.map((s) => `
+     UNION ALL ${s}`).join('')}`, who.orgId, who.userId, raw)
   const near = (v: unknown): boolean => { const t = JSON.stringify(v).toLowerCase(); return raw.some((w) => t.includes(w)) }
   return rows.filter((r) => near(r.all) && holds(r.all)).map(({ kind, id, name }) => ({ kind, id, name }))
 }
@@ -136,6 +141,7 @@ const OVER = {
   computer: `SELECT "id" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NOT NULL`,
   mail: `SELECT "userId" || ':' || "mailId" AS "id" FROM "CoworkerMailSeen" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'put-away' AND "jobId" IS NULL`,
   answer: `SELECT "id" FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" <> 'waiting'`,
+  ...WORK_OVER,
 } as const
 type Over = keyof typeof OVER
 const OVERS = Object.keys(OVER) as Over[]
@@ -164,10 +170,12 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
     const had = [c.name, c.does, c.instructions, c.firstTask]
     const next = had.map((v) => text(v, all.own))
     if (!same(had, next)) await q(`UPDATE "CoworkerMate" SET "name" = $2, "does" = $3, "instructions" = $4, "firstTask" = $5 WHERE "id" = $1`, c.id, ...next)
+    await wipeMateVersions(q, who.orgId, c.id, all)
   }
-  for (const s of await q<{ id: string; goal: string; watch: unknown; lastFault: string | null; runFault: string | null }>(`SELECT "id","goal","watch","lastFault","runFault" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'repeat', now))) {
+  for (const s of await q<{ id: string; goal: string; watch: unknown; lastFault: string | null; runFault: string | null; doneWhen: string | null; notes: string }>(`SELECT "id","goal","watch","lastFault","runFault","doneWhen","notes" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'repeat', now))) {
     // How it looked last and what was still open are only for the next look, and there is none.
-    await q(`UPDATE "CoworkerSchedule" SET "goal" = $2, "watch" = $3::jsonb, "state" = NULL, "openParts" = '{}', "lastFault" = $4, "runFault" = $5 WHERE "id" = $1`, s.id, text(s.goal, all.own), json(form(s.watch, all.own, 'stored')), text(s.lastFault, all.read), text(s.runFault, all.read))
+    await q(`UPDATE "CoworkerSchedule" SET "goal" = $2, "watch" = $3::jsonb, "state" = NULL, "openParts" = '{}', "lastFault" = $4, "runFault" = $5, "doneWhen" = $6, "notes" = $7 WHERE "id" = $1`, s.id, text(s.goal, all.own), json(form(s.watch, all.own, 'stored')), text(s.lastFault, all.read), text(s.runFault, all.read), text(s.doneWhen, all.own), text(s.notes, all.own))
+    await wipeNotesOfRepeat(q, who.orgId, s.id, all)
   }
   for (const c of await q<{ id: string; name: string; goal: string; fits: unknown; thing: string | null }>(`SELECT "id","name","goal","fits","thing" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'caller', now))) {
     await q(`UPDATE "CoworkerCaller" SET "name" = $2, "goal" = $3, "fits" = $4::jsonb, "thing" = $5 WHERE "id" = $1`, c.id, text(c.name, all.own), text(c.goal, all.own), json(form(c.fits, all.own, 'stored')), text(c.thing, all.own))
@@ -181,6 +189,7 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
   for (const w of await q<{ id: string; name: string; address: string; about: string; quote: string; sentence: string | null; cameAt: Date | null }>(`SELECT "id","name","address","about","quote","sentence","cameAt" FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'answer', now))) {
     await q(`UPDATE "CoworkerReplyWait" SET "name" = $2, "address" = $3, "about" = $4, "quote" = $5, "sentence" = $6 WHERE "id" = $1`, w.id, text(w.name, all.own), text(w.address, all.own), text(w.about, all.own)!.slice(0, 200), text(w.quote, all.own), text(w.sentence, marks(w.cameAt).read))
   }
+  await wipeWorkEnded(q, who, marks, { boards: await fresh(q, who, 'board', now), reminders: await fresh(q, who, 'reminder', now) }, now)
   for (const n of await q<{ id: string; body: unknown; line: string; at: Date }>(`SELECT "id","body","line","at" FROM "CoworkerNews" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL`, who.orgId, who.userId)) await wipeNews(q, n, marks(n.at))
   // The bell of a watch shows the first lines of what was new. That table is Forge's own.
   const [bell] = await q<{ there: boolean }>(`SELECT to_regclass('"Notification"') IS NOT NULL AS there`)
@@ -190,6 +199,10 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
   }
 }
 
-export interface Repeat { id: string; goal: string; watch: unknown; state: unknown; openParts: unknown; lastFault: string | null; runFault: string | null }
+export interface Repeat { id: string; goal: string; watch: unknown; state: unknown; openParts: unknown; lastFault: string | null; runFault: string | null; doneWhen: string | null; /** What the person wrote there themselves. What a run wrote is wiped, not shown. */ notes: unknown }
+const HANDED = `EXISTS (SELECT 1 FROM "CoworkerScheduleNotes" n WHERE n."scheduleId" = s."id" AND n."no" = s."notesNo" AND n."jobId" IS NOT NULL)`
+/** $1 the firm, $2 the person. */
+export const REPEATS = `SELECT s."id", s."goal", s."watch", s."state", s."openParts", s."lastFault", s."runFault", s."doneWhen", jsonb_build_array(CASE WHEN ${HANDED} THEN NULL ELSE s."notes" END, (SELECT jsonb_agg(n."text") FROM "CoworkerScheduleNotes" n WHERE n."scheduleId" = s."id" AND n."jobId" IS NULL)) AS "notes"
+  FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."userId" = $2 AND s."status" <> 'ended'`
 /** What a repeating job or a watch does, how it looked last, what is still open and why it did not work. For the list of what stays. */
-export const wordsOfRepeat = (s: Repeat): unknown => [s.goal, s.watch, s.state, s.openParts, s.lastFault, s.runFault]
+export const wordsOfRepeat = (s: Repeat): unknown => [s.goal, s.watch, s.state, s.openParts, s.lastFault, s.runFault, s.doneWhen, s.notes]
