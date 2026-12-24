@@ -71,3 +71,13 @@ def test_the_state_is_written_as_the_library_writes_it():
 def test_a_card_with_a_gap_is_refused():
     with pytest.raises(ValueError, match="leaves out"):
         card_of({k: v for k, v in ROW.items() if k != "stage"}, {})
+
+
+@pytest.mark.parametrize(("said", "place", "told"), [
+    ("Development authority areas", "", True), ("improvement trust and town planning areas", "", True), ("Other municipal corporations", "", True), ("village panchayats", "", True),
+    ("Northtown", "Northtown", False), ("Northtown region", "Northtown", True), ("Northtown Metropolitan Region", "Northtown", True), ("Northtown planning area", "Northtown", True), ("Northtown old planning area", "Northtown", True),
+    ("Northtown Urban Development Authority area", "Northtown", True), ("National Capital Region", "National Capital Region", False), ("", "", False)])
+def test_a_kind_of_area_is_no_town_and_the_land_around_a_town_belongs_to_it(said, place, told):
+    row = {"id": "a", "law": "Building Rules, 2020", "place": said, "role": "main", "stage": "final", "dated": "2020-01-02", "replaces": [], "replaced_by": "", "sure": True}
+    card = card_of(row, {1: "text"})
+    assert card.place == place and any(note["words"] == f"This rule is made for: {said}." for note in card.notes) is told

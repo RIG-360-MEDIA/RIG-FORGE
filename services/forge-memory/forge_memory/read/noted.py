@@ -26,6 +26,14 @@ YEAR = re.compile(r"\b(1[89]\d\d|20\d\d)\b")
 # A kind of area is no town: the rule is one of the state, and the reader is told where it counts.
 KIND_OF_AREA = re.compile(r"\b(?:areas?|municipalities|corporations|councils|panchayats|estates|colonies|lands?|layouts?|towns|townships|regions|parks)\b", re.I)
 ONE_AREA = re.compile(r"(?:Development|Improvement|Metropolitan|Planning|Municipal|Kolkata|Greater|Bengaluru|Master Plan|Region\b)", re.I)
+# Made only of such words, a name means no one place, whatever stands in it: "Development authority areas" are all over the state.
+GENERAL = frozenset(("a an and all any certain for in of or other outside over than the to under up with within near development authority authorities improvement trust trusts municipal municipality municipalities "
+                     "corporation corporations council councils panchayat panchayats gram village villages abadi rural urban town towns city cities planning planned plan plans master local special "
+                     "notified controlled regulated scheduled licensed residential commercial industrial agricultural housing colony colonies area areas zone zones region regions land lands layout layouts "
+                     "township townships satellite estate estates park parks hill hills hilly coastal crz island river bank banks lake catchment transit corridor corridors heritage forest state class "
+                     "b c d population lakh non listed new bodies without above ten people schemes scheme").split())
+# The land around a town that is planned with it: who asks about the town must find these rules, and is told for which area they are made.
+AROUND = re.compile(r"^(?!National|State\b)(?P<town>\S.*?)(?<!Corporation)\s+(?:(?:Metropolitan|Urban|Industrial|Airport|Municipal|Master Plan|Extended|Old)\s+)*(?:Development (?:Authority\s+)?|Planning\s+)?(?:Region|Area)$", re.I)
 CLAUSE = re.compile(
     r"(?:sub-?\s*)?(?P<what>rules?|regulations?|clauses?|bye-?\s*laws?|para(?:graph)?s?|appendix|annexure|schedule|chapter|sections?|नियम|विनियम|खण्ड|खंड|उपविधि|धारा|कलम)"
     r"\s*(?:no\.?|nos\.?|number|क्रमांक|क्र\.?)?\s*[-–:]?\s*(?P<number>\d{1,3}(?:[.\-]\d{1,3})*(?:\s*\([0-9a-zA-Z]{1,5}\)){0,3}|(?-i:[A-Z]{1,2})(?:-?\d{1,2})?(?![\w]))", re.I)
@@ -79,18 +87,27 @@ def clauses_in(texts: Mapping[int, str], law: str) -> tuple[dict[str, Any], ...]
     return tuple(seen.values())  # none: the library then takes it that the change may touch any clause
 
 
+def no_one_place(name: str) -> bool:
+    """A kind of area, and not the name of a town or a region."""
+    words = re.findall(r"[^\W\d_]+", name.lower())
+    if words and all(word in GENERAL for word in words):
+        return True
+    return bool(KIND_OF_AREA.search(name)) and not ONE_AREA.search(name)
+
+
 def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = "", warnings: Sequence[str] = ()) -> Card:
     missing = NEEDED - set(row)
     if missing:
         raise ValueError(f"{row.get('id', '?')}: the card leaves out {', '.join(sorted(missing))}")
     place, last = row["place"].strip(), max(texts, default=1)
-    kind_of_area = bool(KIND_OF_AREA.search(place)) and not ONE_AREA.search(place)
+    kind_of_area = no_one_place(place)
+    around = None if kind_of_area else AROUND.match(place)
     notes = [{"kind": "replaced", "words": row["replaced_by"]}] if row["replaced_by"] else [{"kind": "maybe_replaced", "words": newer}] if newer else []
     no_day = row["role"] == "consolidated" and not (row["dated"] or row.get("text_upto"))
-    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []), *([f"This rule is made for: {place}."] if kind_of_area else []),
+    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []), *([f"This rule is made for: {place}."] if kind_of_area or around else []),
             *([f"This paper also holds: {'; '.join(row['also_holds'])}."] if row.get("also_holds") else [])]
     title = row["law"] if row["role"] in ("main", "consolidated") else f"{row['law']}: {row['role']}" + (f" of {row['dated']}" if row["dated"] else "")
-    return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else place, row.get("number") or None,
+    return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else around["town"] if around else place, row.get("number") or None,
                 _day(row["dated"]), None, _day(row.get("text_upto")),
                 ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},),
                 tuple({"name": name, "page": 1, "words": f"the note says that it replaces {name}"} for name in row["replaces"]),
