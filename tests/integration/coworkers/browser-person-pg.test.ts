@@ -2,14 +2,16 @@
 // browser program and Chromium.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { rmSync } from 'node:fs'
 import { after, afterEach, before, test } from 'node:test'
 
+import { startBrowserProgram } from '../../../coworkers/browser/server'
 import { Recipes } from '../../../lib/coworkers/browser-recipes'
 import { SIGN_IN_DAYS, SiteSignIns } from '../../../lib/coworkers/browser-signins'
 import { BrowserView } from '../../../lib/coworkers/browser-view'
 import { OUTSIDE, startKit, until, type Kit } from '../../coworkers-lab/browser-kit'
 import { PASSWORD, startPortal, type Portal } from '../../coworkers-lab/browser-portal'
-import { closeAll, signInsFor, whyOf, worker as newWorker } from './browser-world'
+import { closeAll, FORM, signInsFor, whyOf, worker as newWorker } from './browser-world'
 import { freshDatabase, setup, skip, type TestDb } from './harness'
 
 let t: TestDb
@@ -144,6 +146,44 @@ test('"please take over": the coworker waits, the person says done without givin
   await v.hands(who, w.job.jobId, { line, do: 'take' })
   assert.ok(await until(async () => (await v.look(who, w.job.jobId, line))!.hands === 'person', 40_000))
   assert.match(whyOf(await w.ask('look', { page: w.now().page })), /person-is-using-it/)
+})
+
+test('the browser program goes away and comes back: the page is told so, nothing is sent, the question can still be answered', { skip, timeout: 180_000 }, async () => {
+  const names = (h: string): string[] | null => (h === 'tender.localhost' ? [OUTSIDE] : null)
+  const own = await startKit(names)
+  const port = own.program.port
+  const w = await newWorker(t, own, portal)
+  const who = { orgId: w.job.orgId, userId: w.job.userId }
+  const v = new BrowserView({ db: t.db, door: own.web, signIns: signInsFor(t) })
+  let back: Awaited<ReturnType<typeof startBrowserProgram>> | null = null
+  try {
+    portal.setPage('/away', FORM); portal.changes.length = 0
+    await w.open('/away'); await w.type({ Firm: 'Rao & Sons' })
+    const asked = await w.send('Hand in')
+    const { line } = (await v.begin(who, w.job.jobId, 'drive'))!
+    await signInsFor(t).keep(who, 'tender.localhost', signIn)
+    await own.program.stop()
+    const asks: Array<() => Promise<unknown>> = [
+      () => v.state(who, w.job.jobId), () => v.begin(who, w.job.jobId, 'watch'), () => v.look(who, w.job.jobId, line),
+      () => v.hands(who, w.job.jobId, { line, do: 'take' }), () => v.hands(who, w.job.jobId, { line, do: 'give' }),
+    ]
+    for (const ask of asks) await assert.rejects(ask(), /own-browser-away/)
+    assert.equal((await w.s.records(who.orgId)).some((r) => /^browser-/.test((r as unknown as { event: string }).event)), false, 'nobody is written down as having taken over')
+    assert.deepEqual(await v.removeSignIn(who, 'tender.localhost'), { site: 'tender.localhost', browserClosed: false })
+    // The person says yes just then: it was not sent, and that is what is told; never "not sure".
+    const late = await w.yes(asked)
+    assert.ok(['failed', 'refused'].includes(late.status), JSON.stringify(late))
+    const step = await w.ask('open', { address: at('/away') })
+    assert.deepEqual([step.status, whyOf(step)], ['failed', 'own-browser-away'])
+    await w.help()
+    // Back again, at the same place. The page and what was typed are gone, and it says so.
+    back = await startBrowserProgram({ ...own.settings, port }, { resolve: async (h) => names(h) ?? [], allowAddress: (ip) => ip === OUTSIDE })
+    assert.deepEqual(await v.state(who, w.job.jobId), { open: false })
+    await assert.rejects(v.look(who, w.job.jobId, line), /line-ended/)
+    assert.match(whyOf(await w.ask('look', { page: w.now().page })), /no-page-open|page-was-closed/)
+    assert.doesNotMatch((await w.open('/away')).text, /Rao & Sons/)
+    assert.equal(portal.changes.length, 0)
+  } finally { await back?.stop(); await own.program.stop().catch(() => {}); rmSync(own.folder, { recursive: true, force: true, maxRetries: 5 }) }
 })
 
 test('ready steps: suggested from what was done, asleep until the person keeps them, then run with other words', { skip, timeout: 240_000 }, async () => {

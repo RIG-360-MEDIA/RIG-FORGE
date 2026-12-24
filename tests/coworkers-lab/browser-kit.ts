@@ -1,7 +1,7 @@
 /** What every test of the coworker's own browser needs: pretend sites, a pretend inside, the real program and signed requests to it. */
 import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import dgram from 'node:dgram'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
 import type { AddressInfo } from 'node:net'
@@ -42,12 +42,22 @@ export async function startInside(port = 0): Promise<Inside> {
   return { port: (tcp.address() as AddressInfo).port, call: udp.address().port, hits: () => hits, reset: () => { hits = 0 }, close: () => { tcp.close(); udp.close(); answer.closeAllConnections() } }
 }
 
+/** A run that was ended by force leaves its browser folders behind, and the next one clears them. The name holds the number of the program that made it. */
+function clearLeftovers(base: string): void {
+  for (const f of readdirSync(base)) {
+    const pid = Number(/^own-browser-(\d+)-/.exec(f)?.[1] ?? 0)
+    if (pid === 0 || pid === process.pid) continue
+    try { process.kill(pid, 0) } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ESRCH') rmSync(path.join(base, f), { recursive: true, force: true }) }
+  }
+}
+
 export interface Kit { program: BrowserProgram; settings: BrowserSettings; door: BrowserDoor; web: BrowserDoor; keys: { worker: string; web: string }; folder: string; run: (who: BrowserWho, what: string, args: unknown, hasEffect?: boolean, id?: string) => Promise<BrowserOutcome>; close: () => Promise<void> }
 /** `names`: which pretend names lead to which address. */
 export async function startKit(names: (host: string) => string[] | null, o: { settings?: Record<string, unknown>; deps?: BrowserDeps } = {}): Promise<Kit> {
   const base = process.env.COWORKERS_LAB_DIR ?? os.tmpdir()
   mkdirSync(base, { recursive: true })
-  const folder = mkdtempSync(path.join(base, 'own-browser-'))
+  clearLeftovers(base)
+  const folder = mkdtempSync(path.join(base, `own-browser-${process.pid}-`))
   const [worker, web] = [pair(), pair()]
   const read = checkSettings({ port: 0, workerKey: worker.pub, webKey: web.pub, forgeHosts: [FORGE], folder, sandbox: process.env.COWORKERS_LAB_SANDBOX === '1', ...o.settings })
   if (!read.ok) throw new Error(read.problems.join('; '))
