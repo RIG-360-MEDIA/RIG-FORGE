@@ -27,7 +27,8 @@ import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
 import { withOpenParts } from './turns'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
-import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
+import { setAsideLate } from './aside'
+import { CAN_GO_ON, FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { standsFor, standStill, tellNear, type Stands } from './stand-still'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
@@ -83,7 +84,10 @@ class Leaving extends Error {}
 const WATCH_MS = 2_000
 /** When the model is away: after half a minute, then a little later each time, for one day. */
 const AWAY_STEPS_MS = [30_000, 60_000, 120_000, 300_000, 600_000]
-const AWAY_FOR_MS = 24 * 60 * 60_000
+/** A long weekend is no reason to lose the work. The person hears of it after an hour, and then once a day. */
+const AWAY_FOR_MS = 5 * 24 * 60 * 60_000
+const TELL_AWAY_MS = 60 * 60_000
+const AWAY_SAID = 'The AI model is not answering at the moment. Your work is kept, and it goes on by itself when the model is back. If you do not want to wait, choose another model.'
 /** By its hours it is off. It may still come on early, so it is looked for now and then. */
 const OFF_LOOK_MS = 30 * 60_000
 
@@ -340,7 +344,8 @@ export class Runner {
         mine.organizationId, mine.id, ready ? 'queued' : 'waiting', asksLead ? 'needs-answer' : r.state === 'waiting' ? 'needs-a-yes' : 'waiting-for-helper', new Date(this.now()).toISOString(),
       )
       if (!ready && asksLead && mine.parentJobId) return wakeLead(q, mine.organizationId, mine.parentJobId, new Date(this.now()))
-      if (!ready && r.state === 'waiting') await this.cfg.notify?.(q, await rootOf(q, mine), 'needs-a-yes', new Date(this.now()))
+      // What was set aside was rung for already.
+      if (!ready && r.state === 'waiting' && !r.beside) await this.cfg.notify?.(q, await rootOf(q, mine), 'needs-a-yes', new Date(this.now()))
     })
   }
 
@@ -352,7 +357,8 @@ export class Runner {
     const since = again ? job.awaySince! : now
     const off = job.modelId ? await this.cfg.door.off(job.organizationId, job.modelId) : null
     if (off) await this.tellOff(q, job, offNow(off.name, off.hours), now)
-    if (!off && now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
+    if (!off && now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for five days. Choose another model, or write here to try again.', null)
+    if (!off && now.getTime() - since.getTime() >= TELL_AWAY_MS) await this.tellOff(q, job, AWAY_SAID, now, 24)
     const tries = again ? job.awayTries : 0
     await q(
       `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = 'waiting-for-model', "leaseBy" = NULL, "leaseUntil" = NULL, "awaySince" = $3::timestamptz, "awayTries" = $4::int, "idleRuns" = GREATEST(0, "idleRuns" - 1), "notBefore" = $5::timestamptz, "updatedAt" = $6::timestamptz
@@ -362,8 +368,8 @@ export class Runner {
   }
 
   /** Once for each time it is off, however many helpers wait for it. */
-  private async tellOff(q: Query, job: Job, text: string, now: Date): Promise<void> {
-    const [told] = await q(`${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = (SELECT "id" FROM root) AND "role" = 'note' AND "text" = $3 AND "createdAt" > $4::timestamptz LIMIT 1`, job.organizationId, job.id, text, new Date(now.getTime() - 12 * 60 * 60_000).toISOString())
+  private async tellOff(q: Query, job: Job, text: string, now: Date, everyHours = 12): Promise<void> {
+    const [told] = await q(`${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = (SELECT "id" FROM root) AND "role" = 'note' AND "text" = $3 AND "createdAt" > $4::timestamptz LIMIT 1`, job.organizationId, job.id, text, new Date(now.getTime() - everyHours * 60 * 60_000).toISOString())
     if (!told) await tellPerson(q, job, text, now)
   }
 
@@ -395,10 +401,11 @@ export class Runner {
 
   /** Wakes jobs whose wake-up call was lost, e.g. a crash between the yes and the wake. */
   async wakeLost(orgId: string): Promise<number> {
+    await this.cfg.db.tx((q) => setAsideLate(q, orgId, new Date(this.now())))
     return this.cfg.db.tx(async (q) => {
       const rows = await q(
         `UPDATE "CoworkerJob" j SET "status" = 'queued' WHERE j."organizationId" = $1 AND j."status" = 'waiting' AND (
-           (j."statusReason" IN ('needs-a-yes','needs-answer') AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."undoes" IS NULL AND a."status" IN ('waiting','approved','running')))
+           (j."statusReason" IN ('needs-a-yes','needs-answer') AND ${CAN_GO_ON('$1', 'j."id"')})
            OR (j."statusReason" = 'waiting-for-helper' AND (NOT EXISTS (SELECT 1 FROM "CoworkerJob" c WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND NOT c."status" = ANY($2::text[]))
              OR EXISTS (SELECT 1 FROM "CoworkerJob" c JOIN "CoworkerAction" x ON x."organizationId" = $1 AND x."jobId" = c."id" AND x."tool" = 'team' AND x."action" = 'question' AND x."status" = 'waiting' WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND c."status" = 'waiting')
              OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'person' AND m."turn" IS NULL))))

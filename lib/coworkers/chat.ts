@@ -16,7 +16,8 @@ import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
 import { wakeStanding } from './stand-still'
 import { typedWords } from './typed-words'
-import { FINISHED, wake, wakeLead } from './wake'
+import { setAside, tellAside } from './aside'
+import { FINISHED, wake, wakeLead, UNREAD } from './wake'
 
 export const MAX_MESSAGE = 8000
 const MAX_MESSAGES = 200
@@ -68,6 +69,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     // After the helpers: one of them holds its own job while it waits for the record.
     await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
     await closeQuestions(q, who, [jobId, ...team], now)
+    if (!reopened) await setAside(q, who.orgId, [jobId, ...team], now)
     if (still) await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "status" = 'paused'`, who.orgId, team, now.toISOString())
     if (team.length > 0) await wakeLead(q, who.orgId, jobId, now)
     return { ok: true, reopened }
@@ -113,7 +115,7 @@ async function giveSteps(q: Query, orgId: string, leadId: string, helperId: stri
   if (x?.more) await q(`UPDATE "CoworkerJob" SET "maxSteps" = "maxSteps" - $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, leadId, x.more)
 }
 
-/** Someone who writes instead of picking an answer has answered: the coworker reads the message and goes on. A yes card stays open. */
+/** Someone who writes instead of picking an answer has answered: the coworker reads the message and goes on. A yes card stays open, set aside. */
 async function closeQuestions(q: Query, who: Person, jobIds: readonly string[], now: Date): Promise<void> {
   const closed = await q<{ id: string; jobId: string; summary: string; hash: string }>(
     `UPDATE "CoworkerAction" SET "status" = 'done', "result" = $3::jsonb, "finishedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "tool" = 'person' AND "status" = 'waiting'
@@ -133,7 +135,7 @@ export async function addMessage(q: Query, orgId: string, jobId: string, role: '
 }
 
 export async function unread(q: Query, orgId: string, jobId: string): Promise<boolean> {
-  return (await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL LIMIT 1`, orgId, jobId)).length > 0
+  return (await q<{ is: boolean }>(`SELECT ${UNREAD('$1', '$2')} AS "is"`, orgId, jobId))[0]?.is ?? false
 }
 
 /**
@@ -145,12 +147,13 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     const [job] = await q<{ heard: number }>(`SELECT "heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, orgId, jobId)
     if (!job) return []
     if (place > job.heard) {
+      await tellAside(q, orgId, jobId, now)
       const fresh = await unread(q, orgId, jobId)
       if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, place)
       if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL`, orgId, jobId, place)
       if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; aloud: string | null; news: { step: string | null; state: 'done' | 'failed'; undone?: boolean; again?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "aloud" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; aloud: string | null; news: { step: string | null; state: 'done' | 'failed' | 'unsure'; undone?: boolean; again?: boolean; aside?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "aloud" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
     // It had stopped in the middle of its turn. What it said then stands right after this place, and was written first.
     const [mine] = rows.length > 0 && place % 2 === 1 ? await q<{ text: string }>(
