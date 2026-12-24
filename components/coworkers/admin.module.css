@@ -24,6 +24,8 @@
 
 .label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; color: var(--soft); }
 .field { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 15px; }
+/* The browser's own grey is too faint to read on this ground. */
+.admin ::placeholder { color: var(--soft); opacity: 1; }
 .field option { background: var(--panel); color: var(--ink); }
 .tick { display: flex; align-items: flex-start; gap: 11px; padding: 8px 0; cursor: pointer; }
 .tick input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--ink); }

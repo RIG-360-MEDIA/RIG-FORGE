@@ -263,7 +263,7 @@ test('the company leaves: the files first, then the name typed and the device, a
   assert.ok(P)
 })
 
-test('programs: an admin adds one and takes it away, a refused one says why, and everyone may read the list', { skip, timeout: 300_000 }, async () => {
+test('programs: an admin adds one and takes it away, a refused one says why, and the part is not there for anybody else', { skip, timeout: 300_000 }, async () => {
   // The test about everything a firm keeps has filled every table with a line.
   await app.w.q(`DELETE FROM "CoworkerProgram"`)
   const { page } = await app.open('boss', '?part=programs')
@@ -277,8 +277,10 @@ test('programs: an admin adds one and takes it away, a refused one says why, and
   await list.getByText('Plan Maker').waitFor()
   await app.shot(page, '15-programs')
   const other = await app.open('asha', '?part=programs')
-  await says(other.page, 'Plan Maker')
-  assert.equal(await other.page.getByRole('button', { name: 'Take away' }).count(), 0)
+  // Who asks for it by its address gets the first part that is theirs.
+  await says(other.page, 'Stopped now')
+  assert.equal(await other.page.getByRole('button', { name: 'Programs', exact: true }).count(), 0)
+  assert.equal(await other.page.getByText('Plan Maker').count(), 0)
   await list.getByRole('button', { name: 'Take away' }).click(); await page.getByRole('button', { name: 'Take it away' }).click()
   await list.waitFor({ state: 'detached' })
   assert.equal(await app.w.count('CoworkerProgram', 'firm-a'), 0)
