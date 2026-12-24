@@ -128,6 +128,8 @@ export class PageApp {
     const hash = await bcrypt.hash(this.password, 4)
     for (const [id, org, role] of PEOPLE) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","updatedAt") VALUES ($1,$2,$3,$4,$5,$6::"Role",now())`, id, org, id[0]!.toUpperCase() + id.slice(1), `${id}@forge.test`, hash, role)
     await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('lake','firm-a','Lake House','ACTIVE','MEDIUM','asha',now())`)
+    // Forge always puts who leads a project among its members too.
+    await t.q(`INSERT INTO "ProjectMember" ("id","organizationId","userId","projectId") VALUES ('lake-asha','firm-a','asha','lake')`)
     await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true),('*','paid','Paid','q','https://x',false,60000,4000,3000000,15000000,'{tools}',true)`)
     const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
     const registry = new ToolRegistry([...this.tools(), ...this.more, ...this.toolsOn(t.db), ...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf), planTool(t.db), personTool()])

@@ -76,7 +76,9 @@ export function useLoad<T>(path: string): Loaded<T> {
   return { data, busy, error, load, act }
 }
 
-export const Trouble = ({ words }: { words: string | null }) => (words ? <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{words}</p> : null)
+/** Once, when it appears: words below the edge of the screen are words nobody reads. */
+const intoView = (e: HTMLElement | null): void => e?.scrollIntoView({ block: 'nearest' })
+export const Trouble = ({ words }: { words: string | null }) => (words ? <p ref={intoView} role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{words}</p> : null)
 /** A small press inside a line. `sure`: a question first, for what cannot be brought back. */
 export const Small = ({ onClick, off, sure, label, children }: { onClick: () => void; off?: boolean; sure?: string; label?: string; children: string }) => (
   <button type="button" className={css.text} disabled={off} aria-label={label} onClick={() => { if (!sure || window.confirm(sure)) onClick() }}>{children}</button>
