@@ -56,3 +56,9 @@ test('one line for one email, and long texts are cut', () => {
   assert.equal(line('Can we meet on Tuesday at 11? Or on Tuesday at 11:15?').length, 1)
   assert.ok(line(`Can we meet on Tuesday at 11 ${'about the plan and '.repeat(15)}more?`)[0]!.length < 420)
 })
+
+test('an old email that says today means a time that is over', () => {
+  const said = mail('Can we meet today at 5 pm?')
+  assert.equal(timesNamed(said, NOW, INDIA).length, 1)
+  assert.deepEqual(timesNamed(said, NOW + 9 * 3_600_000, INDIA), [])
+})
