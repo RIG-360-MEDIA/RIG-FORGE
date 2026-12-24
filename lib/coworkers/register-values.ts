@@ -101,7 +101,7 @@ export function shown(kind: Kind, v: Cell): Cell {
 }
 
 /** Two spellings of one key are one key: no difference between big and small letters, spaces, kinds of dash, or Hindi and other digits. */
-export const plainKey = (v: Cell): string => (v === null ? '' : digits(noHidden(String(v))).toLowerCase().replace(/[\u200b-\u200d\ufeff\u00ad\s]/g, '').replace(/[\p{Pd}\u2212]/gu, '-'))
+export const plainKey = (v: Cell): string => (v === null ? '' : digits(noHidden(String(v))).toLowerCase().replace(/[\u200c\u200d\s]/g, '').replace(/[\p{Pd}\u2212]/gu, '-'))
 export const keyOf = (columns: readonly Column[], cells: readonly Cell[]): string => JSON.stringify(columns.flatMap((c, k) => (c.key ? [plainKey(cells[k] ?? null)] : [])))
 /** The key as it is written, for people. */
 export const keyWords = (columns: readonly Column[], cells: readonly Cell[]): string => columns.flatMap((c, k) => (c.key && (cells[k] ?? null) !== null ? [String(shown(c.kind, cells[k]!))] : [])).join(', ').slice(0, 200)
