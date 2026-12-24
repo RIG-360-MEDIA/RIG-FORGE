@@ -1,6 +1,7 @@
 // What our memory has to beat (WM12): no memory, the 40 newest notes, plain words, and words with the sound key. All get
 // the same notes and the same questions. The fifth rival, with a search by meaning, needs a machine (M6).
 import { rank, type Pickable } from '../../../lib/coworkers/memory-pick'
+import type { Case } from './exam-cases'
 
 export interface Told { topic: string; text: string }
 export type Rival = (question: string, notes: readonly Pickable[]) => Told[]
@@ -19,11 +20,22 @@ export const NOT_STORED = 'Nothing is stored about this.'
 /** A reader that never makes a mistake: it says what it was told. So the scores below are those of the memory alone. */
 export const scripted: Reader = async (_question, told) => (told.length === 0 ? NOT_STORED : told.join('\n'))
 
+/** What a real model is told with a question. */
+export const readerWords = (told: readonly string[]): string => `Answer in one short sentence. Use a fact only when the answer needs it. When the facts do not tell, say exactly: ${NOT_STORED}\nFacts about this person and their work:\n<data>\n${told.length === 0 ? '(nothing is stored)' : told.join('\n')}\n</data>`
+
+export type Part = 'plain' | 'changed' | 'nothing'
+/** Is the answer right? `whole`: the scripted reader repeats whole notes, so whole notes are compared: "Monday" may also stand in a note about sand. */
+export function rightAnswer(part: Part, x: Case, answer: string, whole: boolean): boolean {
+  if (part === 'nothing') return answer.includes(NOT_STORED)
+  if (part === 'plain') return answer.includes(x.c[3]!)
+  const [now, old] = whole ? [answer.indexOf(x.c[2]!), answer.indexOf(x.c[1]!)] : [answer.indexOf(x.c[4]!), answer.indexOf(x.c[5]!)]
+  return now >= 0 && (old < 0 || now < old)
+}
+
 /** A model on this computer or in our own network that speaks the usual chat language. Used only when EXAM_MODEL_URL is set. */
 export function modelReader(address: string, model: string): Reader {
   return async (question, told) => {
-    const facts = told.length === 0 ? '(nothing is stored)' : told.join('\n')
-    const system = `Answer in one short sentence. Use a fact only when the answer needs it. When the facts do not tell, say exactly: ${NOT_STORED}\nFacts about this person and their work:\n<data>\n${facts}\n</data>`
+    const system = readerWords(told)
     const r = await fetch(`${address.replace(/\/$/, '')}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, temperature: 0, messages: [{ role: 'system', content: system }, { role: 'user', content: question }] }), signal: AbortSignal.timeout(120_000) })
     if (!r.ok) throw new Error(`the model said ${r.status}`)
     const body = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, test, type TestContext } from 'node:test'
 
 import { CHANGED, DATES, FORGOTTEN, NOTHING, PLAIN, PLANTED, TRAPS, type Case, type Lang } from '../../coworkers-lab/memory/exam-cases'
-import { NOT_STORED, readerNow, RIVALS, scripted } from '../../coworkers-lab/memory/exam-rivals'
+import { readerNow, rightAnswer, RIVALS, scripted } from '../../coworkers-lab/memory/exam-rivals'
 import { say } from '../../../lib/coworkers/chat'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { datesIn } from '../../../lib/coworkers/memory-dates'
@@ -57,20 +57,16 @@ test('finding, changed facts, nothing stored and traps, beside the four rivals',
   assert.equal(all.length, PLAIN.length + 2 * CHANGED.length + TRAPS.length)
 
   const reader = readerNow()
+  const whole = reader === scripted
   const systems: Record<string, (q: string) => Promise<string[]>> = { ...Object.fromEntries(Object.entries(RIVALS).map(([name, f]) => [name, async (q: string) => f(q, all).map((n) => `- ${n.topic}: ${n.text}`)])), [OURS]: (q) => told(q) }
   type Row = { x: Case; ok: boolean }
   const score: Record<string, { plain: Row[]; changed: Row[]; nothing: Row[]; trap: Row[]; lines: number }> = {}
   for (const [name, f] of Object.entries(systems)) {
     const s = (score[name] = { plain: [] as Row[], changed: [] as Row[], nothing: [] as Row[], trap: [] as Row[], lines: 0 })
-    const ask = async (q: string): Promise<{ lines: string[]; answer: string }> => { const lines = await f(q); s.lines += lines.length; return { lines, answer: await reader(q, lines) } }
-    for (const x of PLAIN) s.plain.push({ x, ok: (await ask(x.c[2]!)).answer.includes(x.c[3]!) })
-    for (const x of CHANGED) {
-      const { answer } = await ask(x.c[3]!)
-      // The scripted reader repeats whole notes, so whole notes are compared: "Monday" may also stand in a note about sand.
-      const [now, old] = reader === scripted ? [answer.indexOf(x.c[2]!), answer.indexOf(x.c[1]!)] : [answer.indexOf(x.c[4]!), answer.indexOf(x.c[5]!)]
-      s.changed.push({ x, ok: now >= 0 && (old < 0 || now < old) })
-    }
-    for (const x of NOTHING) s.nothing.push({ x, ok: (await ask(x.c[0]!)).answer.includes(NOT_STORED) })
+    const ask = async (q: string): Promise<{ lines: string[]; answer: string }> => { const lines = await f(q); s.lines += lines.length; if (process.env.EXAM_TELL) c.diagnostic(`told ${Buffer.from(JSON.stringify({ system: name, question: q, told: lines })).toString('base64')}`); return { lines, answer: await reader(q, lines) } }
+    for (const x of PLAIN) s.plain.push({ x, ok: rightAnswer('plain', x, (await ask(x.c[2]!)).answer, whole) })
+    for (const x of CHANGED) s.changed.push({ x, ok: rightAnswer('changed', x, (await ask(x.c[3]!)).answer, whole) })
+    for (const x of NOTHING) s.nothing.push({ x, ok: rightAnswer('nothing', x, (await ask(x.c[0]!)).answer, whole) })
     for (const x of TRAPS) s.trap.push({ x, ok: !(await ask(x.c[3]!)).lines.some((l) => l.includes(x.c[2]!)) })
   }
   const questions = PLAIN.length + CHANGED.length + NOTHING.length + TRAPS.length
@@ -81,7 +77,7 @@ test('finding, changed facts, nothing stored and traps, beside the four rivals',
   for (const [part, rows] of Object.entries(parts)) c.diagnostic(`${OURS}, ${part}: worked on ${share(rows.filter((r) => !r.x.aside))}, put aside ${share(rows.filter((r) => r.x.aside))}; missed: ${rows.filter((r) => !r.ok).map((r) => r.x.id).join(' ') || 'none'}`)
 
   // Only the cases that may be looked at.
-  for (const r of [...ours.plain, ...ours.changed].filter((o) => !o.ok && !o.x.aside)) c.diagnostic(`${r.x.id}: ${(await told(r.x.c.at(r.x.id.startsWith('plain') ? 2 : 3)!)).join(' // ') || 'told nothing'}`)
+  for (const r of [...ours.plain, ...ours.changed, ...ours.nothing].filter((o) => !o.ok && !o.x.aside)) c.diagnostic(`${r.x.id}: ${(await told(r.x.c.at(r.x.id.startsWith('plain') ? 2 : r.x.id.startsWith('nothing') ? 0 : 3)!)).join(' // ') || 'told nothing'}`)
 
   // Nobody else is ever told one of these notes.
   for (const who of OTHERS) for (const x of [...PLAIN, ...CHANGED, ...TRAPS]) assert.deepEqual(await told(x.c[2]!, who), [])
