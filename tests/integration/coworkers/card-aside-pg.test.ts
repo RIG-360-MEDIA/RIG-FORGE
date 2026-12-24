@@ -33,10 +33,12 @@ async function world(script: (h: Turn) => Out) {
   const s = await setup(t)
   const now = () => s.clock.ms
   const asked: Turn[] = []
+  /** Steps whose question was no longer the same when the job was read again from the start. */
+  const changed: string[] = []
   const registry = new ToolRegistry([...fakeTools(s.world).filter((x) => x.id !== 'person').map(toPeople), personTool({ withdraw: withdrawAction(t.db, now) })])
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, stillHere: async () => true })
   const door = new ModelDoor({
-    db: t.db, keys, now,
+    db: t.db, keys, now, onDrift: (_job, step) => { changed.push(step) },
     call: async (_m, ask) => {
       const seen = ask.messages.filter((m) => !isNote(m))
       const h: Turn = { said: seen.filter((m) => m.role === 'user').map((m) => m.text), turn: seen.filter((m) => m.role === 'assistant').length + 1, last: seen.at(-1)!.text, results: seen.filter((m) => m.role === 'tool').map((m) => m.text) }
@@ -59,7 +61,7 @@ async function world(script: (h: Turn) => Out) {
   const sent = () => s.world.effects.filter((e) => e.tool === 'mail.send').map((e) => (e as unknown as { args?: { text?: string }; text?: string }).args?.text ?? JSON.stringify(e))
   const carryOut = async (id: string) => { await gate.executeApproved(who.orgId, id); await runner.wakeAfterAnswer(who.orgId, id) }
   const yes = async (id: string) => { const r = await s.yes(who.orgId, 'asha', [id]); if (r.ok) await carryOut(id); return r }
-  return { s, runner, gate, who, id: j.jobId, drain, tell, view, sent, yes, asked }
+  return { s, runner, gate, who, id: j.jobId, drain, tell, view, sent, yes, asked, changed }
 }
 const count = (xs: readonly string[], re: RegExp): number => xs.filter((x) => re.test(x)).length
 
@@ -137,6 +139,34 @@ test('a no with words to a card that was set aside reaches the coworker, and not
   await w.drain()
   assert.match(w.asked.at(-1)!.said.at(-1)!, /The person said no to [^]*They wrote: "too short"/)
   assert.deepEqual([(await w.view()).status, w.sent().length], ['done', 0])
+})
+
+test('a no to a card that was set aside does not leave the job as one that could not finish', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['mail.send', MAIL]] : h.said.some((x) => /said no to/.test(x)) ? [['job.finish', { state: 'stuck', notDone: 'The mail: you said no to it', answer: 'The mail was not sent.' }]] : 'It waits for your yes.'))
+  await w.drain()
+  await w.tell('hm')
+  await w.drain()
+  const [card] = (await w.view()).waiting
+  assert.equal((await w.s.approvals.reject(w.who.orgId, 'asha', card!.id)).ok, true)
+  await w.runner.wakeAfterAnswer(w.who.orgId, card!.id)
+  await w.drain()
+  assert.match(w.asked.at(-1)!.said.at(-1)!, /The person said no to /)
+  assert.deepEqual([(await w.view()).status, w.sent().length], ['done', 0])
+})
+
+test('a yes or a no to a card that was set aside changes nothing of what the coworker was told before', { skip }, async () => {
+  for (const answer of ['yes', 'no'] as const) {
+    const w = await world((h) => (h.turn === 1 ? [['mail.send', MAIL]] : `end ${h.said.length}`))
+    await w.drain()
+    await w.tell('hm')
+    await w.drain()
+    const [card] = (await w.view()).waiting
+    if (answer === 'yes') await w.yes(card!.id)
+    else { assert.equal((await w.s.approvals.reject(w.who.orgId, 'asha', card!.id)).ok, true); await w.runner.wakeAfterAnswer(w.who.orgId, card!.id) }
+    await w.drain()
+    assert.equal((await w.view()).status, 'done')
+    assert.deepEqual(w.changed, [], answer)
+  }
 })
 
 test('Stop closes a card that was set aside: a yes after it sends nothing', { skip }, async () => {

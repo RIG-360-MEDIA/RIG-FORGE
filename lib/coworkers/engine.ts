@@ -22,7 +22,7 @@ import { beforeRepeats, likelyName, parseArgs, shapeArgs, shortSchema, tidyReply
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
 import { wrongScript } from './script'
 import { holdsCutNote } from './short-details'
-import { type Kind, kindOf, kindOfEnd, type Line as NeedsLine, neededFor, readNeeds, WAY_OUT } from './step-needs'
+import { type Kind, kindOf, kindOfEnd, type Line as NeedsLine, neededFor, readNeeds, toThePerson, WAY_OUT } from './step-needs'
 import { OPEN_TOOL, ToolShelf, type Shelf } from './tool-shelf'
 import type { Risk } from './tools'
 import { ProgressWatch, readsText, type Stuck } from './watch'
@@ -43,7 +43,7 @@ export interface EngineTool {
   title?: string
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; /** What the coworker had said when it stopped here, before they wrote. */ mine?: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed' | 'unsure'; /** The person took it back. */ undone?: boolean; /** They put it back again after that. */ again?: boolean; aside?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; /** What the coworker had said when it stopped here, before they wrote. */ mine?: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed' | 'unsure'; /** The person took it back. */ undone?: boolean; /** They put it back again after that. */ again?: boolean; aside?: boolean; /** The person said no to its card. */ no?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 /** How a coworker was set up from this place of its talk on: a tool was connected, or Forge was updated, while the job was there. */
 export interface LaterSetup { from: number; instructions: string; tools: readonly EngineTool[]; shelf?: Shelf; lacks?: Readonly<Record<string, Lack>> }
@@ -53,6 +53,8 @@ export interface EngineInput {
   later?: readonly LaterSetup[]
   /** What the person asked, or the brief of the coworker that asked for help. */
   goal: string
+  /** Whom the job is for, as the coworker was told it. */
+  personName?: string
   /** What Forge adds to it: ways of working, what is remembered, the files. */
   more?: string
   /** The firm's own rules, fixed when the job began. Repeated after each result. */
@@ -506,7 +508,7 @@ class Run {
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
-      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : s.news!.again ? { ...x, state: 'done', why: null } : s.news!.aside ? { ...x, state: s.news!.state, why: null } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
+      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : s.news!.again ? { ...x, state: 'done', why: null } : s.news!.aside ? { ...x, state: s.news!.state, why: s.news!.no ? 'rejected' : null } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
       if (s.news) continue
       // "Go on" asks for nothing new: what was done for the last wish still counts.
       if (s.files?.length || !onlyGoOn(s.text)) [this.since, this.wish] = [this.steps.length, s.text]
@@ -592,6 +594,12 @@ class Run {
     return null
   }
 
+  /** All that is not done is what the person said no to. Then the job is over as they wished, and nothing is stuck. */
+  private onlyRefused(words: string): boolean {
+    const open = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName && s.why !== 'rejected'))
+    return open.some((s) => s.why === 'rejected') && open.every((s) => REFUSED.has(s.why ?? '')) && !words.includes('?')
+  }
+
   /** The model says it is finished, by the call made for that. */
   private async finished(turn: number, text: string, call: Call, thought?: string): Promise<EngineResult | null> {
     const args = parseArgs(call.args)
@@ -600,7 +608,7 @@ class Run {
     // A coworker that was asked for values may give just those: they are its answer.
     for (const [line, step] of proofIn(said.proof)) this.proof.set(line, step)
     const notDone = typeof said.notDone === 'string' ? said.notDone.trim().slice(0, 1000) : ''
-    const giveUp = said.state === 'stuck' ? 'stuck' as const : said.state === 'not-mine' && this.input.from === 'coworker' ? 'not-mine' as const : null
+    const giveUp = said.state === 'stuck' && !this.onlyRefused(`${notDone}\n${typeof said.answer === 'string' ? said.answer : ''}\n${text}`) ? 'stuck' as const : said.state === 'not-mine' && this.input.from === 'coworker' ? 'not-mine' as const : null
     // Some write the answer beside the call, some in it, and beside one in the call stands at most a remark ("all right,
     // closing now"), unless it is far longer: then the call holds only a summary.
     const [given, beside] = [typeof said.answer === 'string' ? said.answer.trim() : '', [...this.pieces, text].join('').trim()]
@@ -722,9 +730,12 @@ class Run {
   /** The same words over the same record get the same verdict: an answer that is only written again costs no new question. */
   private readonly lookedAt = new Map<string, DoorAnswer>()
 
+  /** A line of the plan, with the name of the person of this job read as "the person". */
+  private theirs = (line: string): string => toThePerson(line, this.input.personName ?? '', this.asked)
+
   /** The lines of "finished when", each with the step that shows it. "The mail was sent" is shown by a send and by nothing else; planning and looking up a method show nothing. */
   private ends = (): Array<{ line: number; what: string; kind: Kind | null; step: string | null }> => (this.plan?.finishedWhen ?? []).map((what, i) => {
-    const [line, kind, named] = [i + 1, kindOfEnd(what), this.proof.get(i + 1) ?? '']
+    const [line, kind, named] = [i + 1, kindOfEnd(this.theirs(what)), this.proof.get(i + 1) ?? '']
     const shows = this.steps.some((s) => s.state === 'done' && !/^(?:plan|skills)\./.test(s.gateName) && s.step.split(' to ').includes(named) && (kind === null || kind.holds(s)))
     return { line, what, kind, step: shows ? named : null }
   })
@@ -934,12 +945,13 @@ class Run {
 
   /** Null when the record shows a step of the kind `what` needs, besides those the `others` already stand for. */
   private notShown(step: NeedsLine, others: readonly NeedsLine[]): string | null {
-    const kind = kindOf(step.what, step.needs)
+    const read = (l: NeedsLine): NeedsLine => ({ ...l, what: this.theirs(l.what) })
+    const kind = kindOf(read(step).what, step.needs)
     if (!kind) return null
     const shows = [...this.steps, ...this.now].filter((s) => s.state === 'done' && kind.holds(s))
     // One without known addresses may have reached any number of people.
-    if (shows.some((s) => !s.to?.length) || reached(shows) >= neededFor(step, others, kind)) return null
-    return NOT_SHOWN(step.what, shows.length > 0 ? 'fewer such steps than you have marked' : kind.none) + WAY_OUT(step.what)
+    if (shows.some((s) => !s.to?.length) || reached(shows) >= neededFor(read(step), others.map(read), kind)) return null
+    return NOT_SHOWN(step.what, shows.length > 0 ? 'fewer such steps than you have marked' : kind.none) + WAY_OUT(read(step).what)
   }
 
   /** Null when nothing it knows comes near. */
@@ -1055,7 +1067,7 @@ class Run {
         this.steps.push(did)
         if (answer.status === 'refused' && answer.why === 'does-not-fit' && ++this.unfit % 2 === 0) this.strong = true
         if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick'); if (action === 'set' && (this.plan?.steps.length ?? 0) > LONG_PLAN) this.strong = true } return null }
-        return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done')
+        return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done', undefined, answer.status === 'done' && isRecord(answer.result) && typeof answer.result.sameAs === 'string')
       },
     }
   }
@@ -1216,6 +1228,8 @@ async function together<T>(work: ReadonlyArray<Promise<T>>): Promise<T[]> {
   return all.map((x) => { if (x.status === 'rejected') throw x.reason; return x.value })
 }
 
+/** What a person's own no looks like in the steps. */
+const REFUSED: ReadonlySet<string> = new Set(['rejected', 'said-no', 'no-web-now'])
 const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team|standing)\./.test(s.gateName)
 /** The person reads the answer while a card is open: it must not sound finished. */
 const waitsLine = (n: number): string | null => (n === 0 ? null : n === 1 ? 'One thing still waits for your yes. It is not done yet.' : `${n} things still wait for your yes. They are not done yet.`)

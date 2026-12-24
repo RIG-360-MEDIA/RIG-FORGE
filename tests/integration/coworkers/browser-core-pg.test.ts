@@ -177,6 +177,21 @@ test('a page with an order for AI programs: the coworker never reads it, and the
   assert.deepEqual((await w.open('/rates')).newSince, { step: 't1c0', lines: ['New today: gravel, Rs 71'] })
 })
 
+test('a page that never changes: from the third time in a row the coworker is told to stop waiting, and a list one comes back to is no such page', { skip, timeout: 120_000 }, async () => {
+  const w = await worker()
+  const rows = Array.from({ length: 12 }, (_, i) => `<p>Line ${i} of the notice about the list of doors</p>`).join('')
+  portal.setPage('/making', `<h1>The list is being made</h1><p>Look again in a moment.</p>${rows}`)
+  portal.setPage('/other', `<h1>Another page</h1>${rows.replace(/doors/g, 'windows')}`)
+  const stop = /come back unchanged/
+  await w.open('/making')
+  const told: boolean[] = []
+  for (let i = 0; i < 4; i++) told.push(stop.test((await w.open('/making')).text))
+  assert.deepEqual(told, [false, false, true, true])
+  portal.setPage('/other', `<h1>Another page, new</h1>${rows.replace(/doors/g, 'gates')}`)
+  await w.open('/other')
+  assert.doesNotMatch((await w.open('/making')).text, stop, 'something else was read in between')
+})
+
 test('a site that failed three times in a row is left alone, and a page of it that works starts the count again', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
   const at = (code: number): string => `http://tender.localhost:${portal.port}/fault?code=${code}`

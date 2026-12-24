@@ -9,7 +9,7 @@ import { missingNow } from '../../../lib/coworkers/needs'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { NO_EXTRAS, type Extras } from '../../../lib/coworkers/standing-set'
 import { NotDoneError } from '../../../lib/coworkers/tools'
-import { whoseNote } from '../../../lib/coworkers/whose'
+import { personName, whoseNote } from '../../../lib/coworkers/whose'
 import { wakeByWhatCame, wakeWhen } from '../../../lib/coworkers/wake-when'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { makeWorld } from './world'
@@ -29,7 +29,7 @@ beforeEach(async () => { if (!skip) for (const x of ['CoworkerGoogleLook', 'Cowo
 /** What stands in a brief about whose job it is, for every job there is. */
 const whoseOf = async (db: TestDb): Promise<string[]> => {
   const jobs = await db.q<{ id: string; organizationId: string; userId: string }>(`SELECT "id", "organizationId", "userId" FROM "CoworkerJob"`)
-  return Promise.all(jobs.map((j) => whoseNote((s, ...v) => db.q(s, ...v), j)))
+  return Promise.all(jobs.map((j) => personName((s, ...v) => db.q(s, ...v), j).then(whoseNote)))
 }
 const iso = (ms: number): string => new Date(ms).toISOString()
 async function world() {

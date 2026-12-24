@@ -32,9 +32,18 @@ const slidesAndPdf: Feature = {
   },
 }
 
-interface Tender { no: string; client: string; date: string; value: number }
+export interface Tender { no: string; client: string; date: string; value: number }
 const COLUMNS = ['Tender no', 'Client', 'Last date', 'Value']
 interface Row { cells: Record<string, unknown>; state: string }
+/** What is wrong with the rows of the register: a tender too many, one that is not there, or one with an old date or a wrong sum. */
+export const wrongRows = (rows: readonly string[], all: readonly Tender[]): string[] => [
+  ...(rows.length === all.length ? [] : [`${rows.length} rows in the register, ${all.length} wanted`]),
+  ...all.flatMap((t) => {
+    const row = rows.find((x) => x.includes(t.no))
+    return row ? [[t.client], [t.date, ...dateWays(t.date)], moneyWays(t.value)].filter((ways) => !has(row, ways)).map((ways) => `${t.no} lacks: ${ways[0]}`) : [`not in the register: ${t.no}`]
+  }),
+]
+
 /** A list that lives on: two papers go in, what stands in both goes in once, with the later word. */
 const register: Feature = {
   f: 'Registers', id: 'tender-register', does: 'Begins a register, fills it from two papers and never puts the same tender in twice',
@@ -58,10 +67,7 @@ const register: Feature = {
         const lists = await b.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "organizationId" = $1`, b.who.orgId)
         if (lists.length !== 1) return [`${lists.length} registers in place of one`]
         const rows = (await b.q<Row>(`SELECT "cells","state" FROM "CoworkerRegisterRow" WHERE "organizationId" = $1 AND "registerId" = $2 AND "state" = 'open'`, b.who.orgId, lists[0]!.id)).map((x) => JSON.stringify(x.cells))
-        return [...(rows.length === all.length ? [] : [`${rows.length} rows in the register, ${all.length} wanted`]), ...all.flatMap((t) => {
-          const row = rows.find((x) => x.includes(t.no))
-          return row ? [[t.client], [t.date, ...dateWays(t.date)], moneyWays(t.value)].filter((ways) => !has(row, ways)).map((ways) => `${t.no} lacks: ${ways[0]}`) : [`not in the register: ${t.no}`]
-        })]
+        return wrongRows(rows, all)
       },
       script: onePart('w01', '', [
         wholeFile('a', 'f1'), wholeFile('b', 'f2'),

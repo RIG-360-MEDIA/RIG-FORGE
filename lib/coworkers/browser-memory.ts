@@ -35,8 +35,19 @@ export function compare(before: string, now: string, sameSize = false): 'same' |
   return fresh.length > 0 && fresh.length <= MOST_NEW && fresh.length * 3 <= lines.length ? fresh.map((l) => l.slice(0, 500)) : null
 }
 
-/** `whole`: the page was shown to its end. Of what was never shown nothing may be said. */
-export const sameWords = (step: string, whole: boolean): string => `Same as in step ${step}: ${whole ? 'nothing on it changed' : 'the part you saw has not changed; the rest was not compared'}. The numbers there still hold. To read it again use results__read with step ${step}.`
+/** How often in a row this page came back as it was, with no other page read in between. */
+export async function timesSame(q: Query, of: Of, step: string): Promise<number> {
+  const rows = await q<{ same: string | null }>(
+    `SELECT "result"->>'sameAs' AS same FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'site' AND "status" = 'done' AND "result"->>'text' IS NOT NULL
+     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${ENOUGH}`, of.orgId, of.jobId)
+  const other = rows.findIndex((r) => r.same !== step)
+  return other < 0 ? rows.length : other
+}
+/** This many times the same, and waiting on does not help. */
+const ENOUGH = 3
+
+/** `whole`: the page was shown to its end. Of what was never shown nothing may be said. `before`: how often it had come back the same already. */
+export const sameWords = (step: string, whole: boolean, before = 0): string => `${before + 1 >= ENOUGH ? `This page has now come back unchanged ${before + 1 > ENOUGH ? `more than ${ENOUGH}` : ENOUGH} times in a row. Do not open it or wait for it again: do the rest of the work, then say what the page shows and what is missing. ` : ''}Same as in step ${step}: ${whole ? 'nothing on it changed' : 'the part you saw has not changed; the rest was not compared'}. The numbers there still hold. To read it again use results__read with step ${step}.`
 
 /** The person's latest "done" to a request for help in this job. */
 export async function saidDone(q: Query, of: Of): Promise<string | null> {

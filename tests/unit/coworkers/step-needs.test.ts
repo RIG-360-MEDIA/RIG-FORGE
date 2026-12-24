@@ -5,7 +5,7 @@ import test from 'node:test'
 
 import type { CoworkerDb } from '@/lib/coworkers/db'
 import { planAfter, planArgs, planTool } from '@/lib/coworkers/plan'
-import { kindOf, kindOfEnd, neededFor, receiversIn, WAY_OUT } from '@/lib/coworkers/step-needs'
+import { kindOf, kindOfEnd, neededFor, receiversIn, toThePerson, WAY_OUT } from '@/lib/coworkers/step-needs'
 import { ToolRegistry, toolsForModel } from '@/lib/coworkers/tools'
 
 const does = (s: string, needs?: Parameters<typeof kindOf>[1]): string | undefined => kindOf(s, needs)?.does
@@ -39,6 +39,18 @@ test('the plan says what a step needs; the words only step in where they plainly
   // Asked for more than the words do: the coworker is told how to put it right.
   assert.match(WAY_OUT('Compare the offers'), /needs: "nothing"/)
   assert.equal(WAY_OUT('Send the letter to Ravi'), '')
+})
+
+test('telling the person of the job something is no send, whatever name they have; telling anybody else is', () => {
+  const of = (line: string, name = 'Asha Rao', said: string[] = ['Open the portal for me']): string | undefined => does(toThePerson(line, name, said), 'nothing')
+  for (const s of ['Tell Asha the page is open so she signs in herself in that browser', 'Inform Asha Rao that it is done', 'Let Asha know', 'Tell the person what is open', 'Asha has the list']) assert.equal(of(s), undefined, s)
+  assert.equal(of('Tell Asha that it is ready', 'Ar. Asha Rao'), undefined)
+  assert.equal(kindOfEnd(toThePerson('Asha has the summary', 'Asha Rao', [])), null)
+  // By mail it is a send, also to them.
+  for (const s of ['Email Asha the table', 'Tell Asha by email that it is ready', 'Send Asha the summary', 'Tell Ravi that the page is open', 'Tell Asha Menon that it is ready', 'Tell Asha the time and email Ravi']) assert.equal(of(s), 'sends something', s)
+  // They named an Asha themselves: that is somebody else.
+  assert.equal(of('Tell Asha that it is ready', 'Asha Rao', ['tell asha in accounts that it is ready']), 'sends something')
+  for (const n of ['', 'Ravi Shah', '(', 'A']) assert.equal(of('Tell Asha that it is ready', n), 'sends something', n)
 })
 
 test('two steps to the same person can be one mail, to two people they cannot', () => {

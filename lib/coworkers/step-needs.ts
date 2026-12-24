@@ -54,11 +54,16 @@ const BOOKS = new RegExp(W`^(?:(?:book|schedule|re-?schedule|reserve|postpone|bl
 /** "Letter to the client: send", "The bid: upload on the portal". */
 const AFTER_COLON = /[:–—] *(?=(?:send|e-?mail|mail|submit|upload|forward|share|post|publish|book|schedule|cancel|delete|bhej|भेज)\b)/iu
 
+/** Telling the person of the job something needs no send: the answer, a question or a request for help says it. */
+const TO_THEM = /^(?:tell|inform|notify|let|remind|write to|get back to) (?:the person|you|me)(?![\p{L}\p{M}'’])/iu
+const BY_POST = /\b(?:by|through|via|over|on|in an?) (?:e-?mail|mail|message|whats-?app|sms|letter)\b/i
+
 type Order = 'send' | 'book' | 'delete' | 'cancel' | null
 /** What one part of a line orders, or says to be so. */
 function orderIn(line: string): Order {
   const part = withNames(line)
   if (part === '' || ONLY_READY.test(part) || READS.test(part)) return null
+  if (TO_THEM.test(part)) return BY_POST.test(part) ? 'send' : null
   if (SENDS.test(part) || MAY_SEND.some((t) => t.test(part)) || WAS_SENT.test(part) || HAS_IT.test(part) || HAS_IT_HINDI.test(part) || HINDI_SEND.test(part)) return 'send'
   if (DELETES.test(part) || HINDI_DELETE.test(part)) return 'delete'
   if (CANCELS.test(part) || HINDI_CANCEL.test(part)) return 'cancel'
@@ -96,6 +101,22 @@ export function receiversIn(line: string): string[] {
   const marked = withNames(line)
   const first = FIRST.exec(marked)
   return [...new Set([...(first ? [first[1] ?? first[2]!] : []), ...[...marked.matchAll(NAMED)].map((m) => m[1] ?? m[2]!)].map((n) => n.toLowerCase().replace(/§/g, '').replace(/^the /, '').replace(/[.,]+$/, '').replace(/s$/, '')))]
+}
+
+const TITLE = /^(?:mr|mrs|ms|dr|ar|er|prof|shri|smt)\.? +/i
+const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/**
+ * The coworker knows the name of the person the job is for, and writes "Tell Asha" where it means them. Somebody else with
+ * the same first name stays who they are: one with another surname, or any that the person named themselves (`said`).
+ */
+export function toThePerson(line: string, name: string, said: readonly string[]): string {
+  const full = name.replace(TITLE, '').trim(), first = full.split(/\s+/)[0] ?? ''
+  if (first.length < 2) return line
+  const word = (w: string, more = ''): RegExp => new RegExp(W`(?<![\p{L}\p{M}])${literal(w)}(?![\p{L}\p{M}])${more}`, 'gu')
+  const lower = word(first.toLowerCase())
+  if (said.some((t) => t.toLowerCase().search(lower) >= 0)) return line
+  const plain = line.normalize('NFC').replace(word(full), 'the person')
+  return plain.replace(word(first, W`(?! \p{Lu})`), 'the person')
 }
 
 export interface Line { what: string; needs?: Needs }

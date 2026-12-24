@@ -2,7 +2,7 @@
 import { z } from 'zod'
 
 import { inside, named, type BrowserHands, type Where } from './browser-hands'
-import { compare, sameWords, saidDone, seenBefore } from './browser-memory'
+import { compare, sameWords, saidDone, seenBefore, timesSame } from './browser-memory'
 import { NOTHING_CHANGED, STOPPED } from './browser-steps'
 import { faultNote } from './browser-words'
 import type { CoworkerDb } from './db'
@@ -87,7 +87,7 @@ export class SiteAnswers {
     return {
       result: {
         ...more, page: s.page ? named(where, s.page) : null, address: s.address, title: s.title, kind,
-        ...(before && news === 'same' ? { sameAs: before.step, text: sameWords(before.step, s.next === null) } : { ...(before && news ? { newSince: { step: before.step, lines: news } } : {}), text }),
+        ...(before && news === 'same' ? { sameAs: before.step, text: sameWords(before.step, s.next === null, await this.p.db.tx((q) => timesSame(q, ctx, before.step))) } : { ...(before && news ? { newSince: { step: before.step, lines: news } } : {}), text }),
         next: s.next, size: s.size, notes, ...(files.length > 0 ? { files } : {}),
       },
       label: where === 'own' && !personal ? 'public' : 'private', outsideText: true, known: [...s.links, ...(s.address ? [s.address] : [])],

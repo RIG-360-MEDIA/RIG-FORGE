@@ -71,7 +71,7 @@ export async function tellAside(q: Query, orgId: string, jobId: string, now: Dat
   for (const a of [...ended].sort((x, y) => (x.requestKey < y.requestKey ? -1 : 1))) {
     const said = asideWords(a)
     await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,$6::jsonb)`,
-      randomUUID(), orgId, jobId, said.text, now.toISOString(), JSON.stringify({ step: a.requestKey, state: said.state, aside: true }))
+      randomUUID(), orgId, jobId, said.text, now.toISOString(), JSON.stringify({ step: a.requestKey, state: said.state, aside: true, ...(a.status === 'rejected' && said.state === 'failed' ? { no: true } : {}) }))
   }
 }
 

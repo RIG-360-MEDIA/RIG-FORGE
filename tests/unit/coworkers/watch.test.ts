@@ -51,3 +51,15 @@ test('opening tools is no step of the work: many in one message do not end a job
   for (let i = 0; i < 6; i++) { used.opened('web', i); used.note('web__read', `${i}`, `page ${i}`, true) }
   assert.equal(used.verdict(), null, 'used in between: no circle')
 })
+
+test('a page that says itself that it did not change is nothing new, whatever number it has now', () => {
+  const go = (known: boolean): string[] => {
+    const w = new ProgressWatch(), told: string[] = []
+    for (let i = 0; i < 8; i++) { const hint = w.note('site__look', `{"page":${i}}`, `page ${i}: same as in step t1c0`, true, undefined, known); if (hint) told.push(hint) }
+    return [...told.slice(0, 1), String(w.verdict())]
+  }
+  const [hint, end] = go(true)
+  assert.match(hint!, /brought nothing new/)
+  assert.equal(end, 'no-progress')
+  assert.deepEqual(go(false), ['null'])
+})

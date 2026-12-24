@@ -121,6 +121,16 @@ test('a step that sends is not done because it is ticked: there must be such a s
   await w.run()
 })
 
+test('"Tell Asha" in the plan of a job of Asha is ticked without a send; in a job of Ravi it is not', async () => {
+  const run = async (personName: string): Promise<string> => {
+    const w = new World((a) => (a.n === 1 ? [['plan.set', { steps: [{ what: 'Tell Asha the page is open so she signs in herself', needs: 'nothing' }] }]] : a.n === 2 ? [['plan.tick', { step: 1, state: 'done' }]] : { text: 'The page is open.', calls: [FIN] }), undefined, { personName })
+    await w.end()
+    return texts(w.asks[2]!)
+  }
+  assert.doesNotMatch(await run('Asha Rao'), /Not marked as done/)
+  assert.match(await run('Ravi Shah'), /Not marked as done: "Tell Asha the page is open/)
+})
+
 test('a new plan that says a send is done already is not taken either, until there is one', async () => {
   const said = (state: string) => ({ steps: [{ what: 'Read the tender', state: 'done' }, { what: 'Send the summary to Ravi', state }] })
   const w = new World((a) => (a.n === 1 ? [['plan.set', said('done')]] : a.n === 2 ? [['mail.send', { to: ['ravi@x.in'] }], ['plan.set', said('done')]] : { text: 'Ravi has it.', calls: [FIN] }))
