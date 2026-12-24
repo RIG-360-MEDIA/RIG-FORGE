@@ -20,9 +20,9 @@ export function isClash(e: unknown): boolean {
 }
 
 /** `onClash` hears of each one: it should be rare, and many of them mean that somebody locks in another order. */
-export function prismaCoworkerDb(prisma: Pick<PrismaClient, '$transaction' | '$queryRawUnsafe'>, o: { onClash?: (e: unknown) => void } = {}): CoworkerDb {
+export function prismaCoworkerDb(prisma: Pick<PrismaClient, '$transaction'> & Partial<Pick<PrismaClient, '$queryRawUnsafe'>>, o: { onClash?: (e: unknown) => void } = {}): CoworkerDb {
   return {
-    ask: <T>(sql: string, ...params: unknown[]) => prisma.$queryRawUnsafe<T[]>(sql, ...params),
+    ...(prisma.$queryRawUnsafe ? { ask: <T>(sql: string, ...params: unknown[]) => prisma.$queryRawUnsafe!<T[]>(sql, ...params) } : {}),
     tx: async (fn) => {
       for (let again = 0; ; again++) {
         try {
