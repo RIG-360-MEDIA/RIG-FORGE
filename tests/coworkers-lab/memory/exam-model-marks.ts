@@ -26,7 +26,7 @@ const ours = sat.filter((s) => s.system === 'our memory')
 for (const id of new Set(ours.filter((s) => s.ok !== true).map((s) => s.id))) {
   const [x, all] = [cases.get(id)!, ours.filter((s) => s.id === id)]
   const [wrong, still] = [all.filter((s) => s.ok !== true), all.filter((s) => !fair(s))]
-  const cause = all[0]!.part === 'trap' ? 'the memory handed over a note it should not' : !all[0]!.handed ? 'the memory did not choose rightly' : still.length === 0 ? 'right, only in other letters' : still.every((s) => s.answer.includes(NOT_STORED)) ? 'the note was there, the model said nothing is stored' : 'the note was there, the model said it in words that must be read by a person'
+  const cause = all[0]!.part === 'trap' ? 'the memory handed over a note it should not' : !all[0]!.handed ? 'the memory did not choose rightly' : still.length === 0 ? all[0]!.part === 'nothing' ? 'right, only without its full stop' : 'right, only in other letters' : still.every((s) => s.answer.includes(NOT_STORED)) ? 'the note was there, the model said nothing is stored' : 'the note was there, the model said it in words that must be read by a person'
   say(`${id}${x.aside ? ' (put aside)' : ''}: wrong ${wrong.length} of ${all.length}, in any letters ${still.length}. ${cause}`)
   if (!x.aside) { say(`  ${x.c.join(' | ')}`); for (const s of new Set(wrong.map((w) => w.answer.replace(/\s+/g, ' ').slice(0, 300)))) say(`  → ${s}`) }
 }

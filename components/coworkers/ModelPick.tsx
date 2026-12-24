@@ -15,7 +15,7 @@ type Model = Sent<PickModel>
 type View = Sent<Picker>
 /** '' is the usual one, 'auto' lets Forge choose. */
 export type Picked = string
-interface NewJob { coworkerId: string; goal: string; files: boolean; skillId?: string; value: Picked; onPick: (id: Picked) => void; /** True while the person has not yet said yes to a costly job. */ onHold?: (hold: boolean) => void }
+interface NewJob { coworkerId: string; goal: string; files: boolean; skillId?: string; value: Picked; onPick: (id: Picked) => void; /** True while the person has not yet said yes to a costly job. */ onHold?: (hold: boolean) => void; /** True while the cost stands there and the person has said yes to it. */ onAgreed?: (yes: boolean) => void; /** Goes up when the server asked for that yes: look again and show the cost. */ asked?: number }
 interface Running { jobId: string; /** Something of the job changed. */ onChanged: () => void }
 
 const good = (m: Model): string => {
@@ -82,7 +82,7 @@ const Opener = ({ name, where, onOpen, busy }: { name: string; where: string; on
 const whereOf = (m: Model | undefined): string => (!m ? 'none chosen' : m.inside ? 'in our office' : 'outside company')
 
 /** For a new job. What is typed decides which models may read it, so it is asked again when the words change. */
-export default function ModelPick({ coworkerId, goal, files, skillId, value, onPick, onHold }: NewJob) {
+export default function ModelPick({ coworkerId, goal, files, skillId, value, onPick, onHold, onAgreed, asked = 0 }: NewJob) {
   const [view, setView] = useState<View | null>(null)
   const [open, setOpen] = useState(false)
   const [yes, setYes] = useState('')
@@ -90,12 +90,19 @@ export default function ModelPick({ coworkerId, goal, files, skillId, value, onP
     let over = false
     const t = setTimeout(() => { api<View>('models/pick', { coworkerId, goal: goal.slice(0, 8000), files, ...(skillId ? { skillId } : {}) }).then((v) => { if (!over) setView(v) }, () => {}) }, 350)
     return () => { over = true; clearTimeout(t) }
-  }, [coworkerId, goal, files, skillId])
+  }, [coworkerId, goal, files, skillId, asked])
   const id = value === '' ? view?.now?.modelId : value === 'auto' ? view?.auto?.modelId : value
   const m = view?.models.find((x) => x.id === id)
-  const big = m?.estimate?.big && !m.no ? m.estimate : null
-  const hold = big !== null && yes !== `${m!.id} ${big.words}`
+  // One that may not do this job is replaced by the usual one, and that one may cost more.
+  const works = m?.no && !m.inside ? view?.models.find((x) => x.id === view.now?.modelId) : m
+  const big = works?.estimate?.big && !works.no ? works.estimate : null
+  const hold = big !== null && yes !== `${works!.id} ${big.words}`
   useEffect(() => { onHold?.(hold) }, [hold, onHold])
+  const agreed = big !== null && !hold
+  // A yes belongs to this one job, so it ends with this list.
+  useEffect(() => { onAgreed?.(agreed); return () => onAgreed?.(false) }, [agreed, onAgreed])
+  const cost = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (asked > 0 && hold) cost.current?.scrollIntoView({ block: 'nearest' }) }, [asked, hold])
   if (!view) return null
   const other = view.auto && view.auto.modelId !== id ? view.auto : null
   const swap = other && <button type="button" className={cn(css.pill, 'self-start')} onClick={() => onPick('auto')}>Take {other.name} instead</button>
@@ -106,9 +113,9 @@ export default function ModelPick({ coworkerId, goal, files, skillId, value, onP
       {m?.no && <div role="status" className={cn(own.note, 'basis-full')}><span>{m.name} cannot do this job. {m.no.words}</span>{swap}</div>}
       {m && !m.no && m.offNow && <div role="status" className={cn(own.note, 'basis-full')}><span>{m.name}: {m.hours}. The job waits until then.</span>{swap}</div>}
       {big && (
-        <div role="group" aria-label="What it costs" className={cn(own.note, 'basis-full')}>
-          <span>{big.words}</span>
-          <label className={own.tickBox}><input type="checkbox" checked={!hold} onChange={(e) => setYes(e.target.checked ? `${m!.id} ${big.words}` : '')} /><span>Yes, it may cost that much</span></label>
+        <div ref={cost} role="group" aria-label="What it costs" className={cn(own.note, 'basis-full')}>
+          <span>{works !== m && `${works!.name} does it instead. `}{big.words}</span>
+          <label className={own.tickBox}><input type="checkbox" checked={!hold} onChange={(e) => setYes(e.target.checked ? `${works!.id} ${big.words}` : '')} /><span>Yes, it may cost that much</span></label>
         </div>
       )}
     </>

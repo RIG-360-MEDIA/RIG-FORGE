@@ -141,6 +141,47 @@ test('a coworker changes a repeating job: the card shows the new time as a sente
   assert.deepEqual(app.problems, [])
 })
 
+test('a costly model: the server asks for the yes even when the page did not know the cost yet, and nothing typed is lost', { skip, timeout: 400_000 }, async () => {
+  app.play = () => 'Cement got dearer.'
+  await app.t.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") VALUES ('firm-a','firm','*',5000000000)`)
+  const page = await come('asha')
+  await app.open(page)
+  await page.getByRole('button', { name: /^AI model/ }).click()
+  await page.getByRole('dialog', { name: 'Choose a model' }).getByRole('radio', { name: /^Paid/ }).click()
+  const cost = page.getByRole('group', { name: 'What it costs' })
+  await cost.waitFor()
+  // As if the page had not heard of the cost: its answer is on the way, and the button is not grey.
+  await page.route('**/api/coworkers/models/pick', async (r) => { const a = await r.fetch(); const b = await a.json(); for (const m of b.data.models) m.estimate = null; await r.fulfill({ response: a, json: b }) })
+  const goal = page.getByLabel('What should get done?')
+  await goal.fill('Sum up the news on cement')
+  await cost.waitFor({ state: 'detached' })
+  await page.unroute('**/api/coworkers/models/pick')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await page.getByText(/^Nothing was started\. Say yes to the cost first, then press again: /).waitFor()
+  await cost.waitFor()
+  assert.equal(await goal.inputValue(), 'Sum up the news on cement')
+  assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerJob" WHERE "goal" LIKE 'Sum up the news%'`)).length, 0)
+  await app.shot(page, '138-cost-first')
+  await cost.getByText('Yes, it may cost that much').click()
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await page.getByLabel('Conversation').getByText('Cement got dearer.').waitFor()
+
+  // A repeating job with the same model: the same question, and one press when it was answered.
+  await go(page, '?watch=1')
+  await page.getByRole('button', { name: /New repeating job/ }).click()
+  await page.getByLabel('What should get done?').fill('Sum up the news on steel')
+  await page.getByRole('button', { name: /^AI model/ }).click()
+  await page.getByRole('dialog', { name: 'Choose a model' }).getByRole('radio', { name: /^Paid/ }).click()
+  await cost.waitFor()
+  await page.locator('button:disabled', { hasText: /^Save$/ }).waitFor()
+  await cost.getByText('Yes, it may cost that much').click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Saved. You can let it run once now').waitFor()
+  assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerSchedule" WHERE "goal" = 'Sum up the news on steel' AND "modelId" = 'paid'`)).length, 1)
+  await app.t.q(`DELETE FROM "CoworkerBudget"`)
+  assert.deepEqual(app.problems, [])
+})
+
 test('a press that comes too late: the card is gone, and the reason stays until the next press', { skip, timeout: 400_000 }, async () => {
   app.play = ({ turn }) => (turn === 0 ? { use: [['schedules.change', { schedule: { id: 's1', goal: 'Look for tenders' }, goal: null, rule: { every: 'day', time: '09:00' }, said: ['make it 9 am'] }]] } : 'Then not.')
   const page = await come('asha')

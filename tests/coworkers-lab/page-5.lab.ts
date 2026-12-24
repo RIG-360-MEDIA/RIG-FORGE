@@ -36,7 +36,10 @@ test('the menu of a talk: report a problem, keep it on purpose, delete it; each 
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Report a problem' }).waitFor({ state: 'detached' })
   assert.equal(await more.evaluate((b) => b === document.activeElement), true)
-  await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter')
+  // The first line of the menu is "Go on when something comes", the second is this one.
+  await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Report a problem')
+  await page.keyboard.press('Enter')
   await page.getByRole('heading', { name: 'Settings' }).waitFor()
   await page.waitForFunction((v) => [...document.querySelectorAll('select')].some((s) => s.value === v), id)
   await app.shot(page, '91-report-problem')
@@ -88,9 +91,11 @@ test('the guide leads to places of this page, and one person can be stopped: onl
   await go(page, '?open=setup')
   await page.getByText(/still missing|Everything is ready/).first().waitFor()
   await app.shot(page, '94-setup')
+  // The words of the choices count as the words of the label, so it is found by how the label begins.
+  const pick = (label: string) => page.locator('label').filter({ hasText: new RegExp(`^${label}`) }).locator('select').first()
   await page.getByRole('group', { name: 'Which part' }).getByRole('button', { name: 'Stop', exact: true }).click()
-  await page.getByLabel('What', { exact: true }).selectOption({ label: 'The jobs of one person' })
-  await page.getByLabel('Which', { exact: true }).selectOption({ label: 'Ravi' })
+  await pick('What').selectOption({ label: 'The jobs of one person' })
+  await pick('Which').selectOption({ label: 'Ravi' })
   await page.getByRole('button', { name: 'Stop it', exact: true }).click()
   await page.getByRole('button', { name: 'Stop it now' }).click()
   await page.getByRole('status').filter({ hasText: 'Stopped for now: the jobs of Ravi.' }).waitFor()
@@ -118,6 +123,17 @@ test('when no worker is there the page says so, and stops saying it when one is 
   await app.t.q(`UPDATE "CoworkerAlive" SET "at" = now() + interval '1 day'`)
   await app.open(page)
   assert.equal(await page.getByText('Work is standing still').count(), 0)
+  // One look at the server that fails is no news. Several in a row are, and the words go away with the next good one.
+  let bad = 1
+  const looks = '**/api/coworkers/jobs'
+  await page.route(looks, (r) => (bad-- > 0 ? r.fulfill({ status: 500, json: { data: null, error: 'Something went wrong.' } }) : r.continue()))
+  await page.waitForResponse((r) => r.url().endsWith('/api/coworkers/jobs') && r.status() === 500)
+  assert.equal(await page.getByRole('main').getByRole('alert').count(), 0)
+  await page.waitForResponse((r) => r.url().endsWith('/api/coworkers/jobs') && r.status() === 200)
+  bad = 3
+  await page.getByText('Forge does not answer right now. This page keeps trying.').waitFor()
+  await page.getByText('Forge does not answer right now.').waitFor({ state: 'detached' })
+  await page.unroute(looks)
   assert.deepEqual(app.problems, [])
 })
 

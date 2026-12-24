@@ -34,7 +34,8 @@ export default function Compare() {
   const { busy, error, go } = useDo()
   const load = useCallback(() => api<{ mine: View[] }>('models/compare').then((r) => setBefore(r.mine), () => {}), [])
   useEffect(() => { void load() }, [load])
-  useEffect(() => { api<{ models: Array<{ id: string; name: string }> }>('models/usual').then((r) => { setModels(r.models); setLeft(r.models[0]?.id ?? ''); setRight(r.models[1]?.id ?? '') }, () => setModels([])) }, [])
+  // An answer that comes twice must not put back what the person has chosen meanwhile.
+  useEffect(() => { let over = false; api<{ models: Array<{ id: string; name: string }> }>('models/usual').then((r) => { if (over) return; setModels(r.models); setLeft(r.models[0]?.id ?? ''); setRight(r.models[1]?.id ?? '') }, () => { if (!over) setModels([]) }); return () => { over = true } }, [])
   const id = now?.id
   const runs = now !== null && (now.left.state === 'working' || now.right.state === 'working')
   const look = useCallback(async (x: string) => setNow(await api<View>(`models/compare?id=${encodeURIComponent(x)}`)), [])

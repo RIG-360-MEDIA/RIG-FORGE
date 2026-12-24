@@ -38,6 +38,15 @@ test('finished when: without a step it is sent back once with the open lines, th
   assert.ok(!/Not proved[^]*Ravi has the summary/.test(answer))
 })
 
+test('finished when: what a coworker wrote for itself is not told to the person as if something were untrue', async () => {
+  const own = { steps: [{ what: 'Read the tender' }], finishedWhen: ['No email sent.', 'Final answer has field/value/source table.', 'No invented project details.', 'Nothing is booked'] }
+  const run = async (finishedWhen: string[]): Promise<string> => done(await new World((a) => (a.n === 1 ? [['plan.set', { ...own, finishedWhen }]] : a.n === 2 ? [['web.read', { id: 'notice' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It closes on Friday.', calls: [fin()] })).end())
+  assert.doesNotMatch(await run(own.finishedWhen), /Not proved/)
+  const mixed = await run(['No email sent.', 'No later change to the closing date', 'The deposit is Rs 40,000 on the notice'])
+  assert.match(mixed, /Not proved by anything it did: No later change to the closing date; The deposit is Rs 40,000 on the notice\./)
+  assert.doesNotMatch(mixed, /No email sent/)
+})
+
 test('finished when: a job that only read is sent back too, once', async () => {
   const only = { steps: [{ what: 'Read the tender' }], finishedWhen: ['The closing date is checked on the notice'] }
   const w = new World((a) => (a.n === 1 ? [['plan.set', only]] : a.n === 2 ? [['web.read', { id: 'notice' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It closes on Friday.', calls: [fin()] }))

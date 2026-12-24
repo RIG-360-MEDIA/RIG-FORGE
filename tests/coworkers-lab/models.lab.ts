@@ -156,10 +156,10 @@ test('choosing for a new job: private words make outside models grey with the re
   await box.getByRole('radio', { name: /^Grand/ }).click()
   const cost = page.getByRole('group', { name: 'What it costs' })
   await cost.waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isDisabled(), true)
+  await page.locator('button:disabled', { hasText: /^Start$/ }).waitFor({ timeout: 5000 })
   await app.shot(page, '10-costs')
   await cost.getByText('Yes, it may cost that much').click()
-  assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isDisabled(), false)
+  await page.locator('button:enabled', { hasText: /^Start$/ }).waitFor({ timeout: 5000 })
   // Now it is about money of the firm: private.
   await goal.fill('Is the fee of 12 lakh too much?')
   await page.getByText('Grand cannot do this job.').waitFor()

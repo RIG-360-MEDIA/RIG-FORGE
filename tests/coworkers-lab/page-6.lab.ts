@@ -8,11 +8,13 @@ import { after, afterEach, before, test } from 'node:test'
 import type { BrowserContext, Page } from '@playwright/test'
 import { z } from 'zod'
 
+import { beforeSending } from '../../lib/coworkers/before-mail'
+import type { GoogleDoor } from '../../lib/coworkers/google'
 import { defineAction } from '../../lib/coworkers/tools'
 import { Office } from '../../lib/coworkers/office'
 import { registerTools } from '../../lib/coworkers/tools-registers'
 import { skip } from '../integration/coworkers/harness'
-import { PageApp } from './page-app'
+import { PageApp, type Reply } from './page-app'
 
 const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
 // The real lists: what a card says about them comes from the program itself.
@@ -53,7 +55,8 @@ test('a note is written, changes, shows what was true on a day, and is forgotten
   await forget.getByRole('listitem').first().waitFor()
   await app.shot(page, '101-forget', { at: forget })
   await forget.getByRole('button', { name: 'Forget it' }).click()
-  await page.getByText('A. Example, Architect').waitFor({ state: 'detached' })
+  // It stands in three places. Each of them has to go.
+  await page.waitForFunction(() => !document.body.innerText.includes('A. Example, Architect'))
   assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerNote" WHERE "status" = 'kept'`)).length, 0)
   for (const fold of ['Say something when it comes up', 'How my drafts go out', 'Learn from older letters']) await page.getByText(fold, { exact: true }).click()
   await app.shot(page, '102-memory-rest', { at: page.getByText('Learn from older letters', { exact: true }) })
@@ -161,7 +164,8 @@ test('one row of a list goes for good with all it ever held, and only after the 
 
 test('a coworker begins a list for a project and changes rows of it: the cards say who reads it, and old beside new', { skip, timeout: 400_000 }, async () => {
   const COLUMNS = [{ name: 'Drawing', kind: 'text', key: true }, { name: 'Fee', kind: 'money', key: false }, { name: 'Sent', kind: 'date', key: false }]
-  app.play = ({ turn }) => (turn === 0 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : 'The list is there.')
+  const OPEN = { use: [['tools.open', { group: 'registers' }]] } satisfies Reply
+  app.play = ({ turn, last }) => (turn === 0 ? OPEN : turn === 1 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : /"made":true/.test(last) ? 'The list is there.' : `It is not there: ${last.slice(0, 300)}`)
   const { page } = await come('asha')
   await app.begin(page, 'Begin a list of drawings for Lake House', 'Documents')
   const card = page.getByRole('region', { name: 'Needs your OK' })
@@ -174,7 +178,7 @@ test('a coworker begins a list for a project and changes rows of it: the cards s
   const [{ id }] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "name" = 'Drawings of the lake'`) as [{ id: string }]
   assert.equal((await app.call({ ctx: page.context() }, 'post', 'registers', { what: 'add', id, columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 250000, '12-02-2027'], ['A-102', 90000, null]], press: 'two-drawings' })).error, null)
 
-  app.play = ({ turn }) => (turn === 0 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : 'Both are in.')
+  app.play = ({ turn, last }) => (turn === 0 ? OPEN : turn === 1 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : /"changed":1/.test(last) ? 'Both are in.' : `They are not in: ${last.slice(0, 300)}`)
   await app.begin(page, 'Put the new fees into the list', 'Documents')
   await card.getByText('It is the list "Drawings of the lake".').waitFor()
   await card.getByText('A-101: Fee: "2,50,000" becomes "3,00,000"').waitFor()
@@ -188,6 +192,29 @@ test('a coworker begins a list for a project and changes rows of it: the cards s
   await list.getByRole('cell', { name: '3,00,000' }).waitFor()
   await list.getByRole('cell', { name: '12-02-2027' }).waitFor()
   await list.getByRole('cell', { name: 'A-103' }).waitFor()
+  assert.deepEqual(app.problems, [])
+})
+
+test('a second email to the same person in one job: the card says loudly what already went out', { skip, timeout: 400_000 }, async () => {
+  // The real look before a card, with a mailbox that knows this address from before.
+  const google = { mail: { me: async () => 'asha@forge.test', sent: async () => ({ messages: [{ to: 'meera@build.example', cc: '' }] }) }, contacts: { search: async () => ({ contacts: [{ name: 'Meera', email: 'meera@build.example' }] }) } } as unknown as GoogleDoor
+  app.beforeMail = (a, c) => beforeSending(google, app.t.db, c, a, null)
+  const letter = (text: string) => ({ to: ['meera@build.example'], cc: [], subject: 'Slab thickness', text, files: [] })
+  app.play = ({ turn }) => (turn < 2 ? { use: [['mail.send', letter(turn === 0 ? 'Please send the slab thickness by Friday.' : 'Could you send us the thickness of the slab by Friday?')]] } : 'Both went out.')
+  const { page } = await come('asha')
+  await app.begin(page, 'Ask meera@build.example for the slab thickness', 'Email and calendar')
+  const card = page.getByRole('region', { name: 'Needs your OK' })
+  await card.getByText('Please send the slab thickness by Friday.').waitFor()
+  assert.equal(await card.getByText(/This is one more/).count(), 0)
+  await card.getByRole('button', { name: 'Add this device' }).click()
+  await card.getByRole('button', { name: 'Send it' }).click()
+  await card.getByText('Could you send us the thickness of the slab by Friday?').waitFor()
+  await card.getByRole('alert', { name: 'Check this first' }).getByText(/^This job has already sent an email to meera@build\.example: "Slab thickness", .*This is one more\.$/).waitFor()
+  await app.shot(page, '108-one-more-email', { at: card })
+  await card.getByRole('button', { name: "Don't", exact: true }).click()
+  await page.getByLabel('Conversation').getByText('Both went out.').waitFor()
+  assert.equal(app.sent.length, 1)
+  app.beforeMail = null
   assert.deepEqual(app.problems, [])
 })
 

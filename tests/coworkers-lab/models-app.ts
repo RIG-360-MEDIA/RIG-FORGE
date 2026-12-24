@@ -96,12 +96,14 @@ export class ModelsApp {
     this.play = (m) => `Written by ${m}.`
   }
 
+  private bad = 0
   /** What the page and the database said, when something fails. Then every window is closed. */
   async afterEach(error: unknown): Promise<void> {
     if (error && this.shots) {
-      for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${i}.png`) }).catch(() => {})
+      this.bad++
+      for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${this.bad}-${i}.png`) }).catch(() => {})
       const rows = await this.t.q(`SELECT "goal","coworkerId","modelId","status","statusReason","answer" FROM "CoworkerJob" ORDER BY "createdAt"`)
-      writeFileSync(path.join(this.shots, 'failed.txt'), JSON.stringify({ rows, problems: this.problems, errors: this.whole?.errors }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
+      writeFileSync(path.join(this.shots, `failed-${this.bad}.txt`), JSON.stringify({ rows, problems: this.problems, errors: this.whole?.errors }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
     }
     await Promise.all(this.browser.contexts().map((c) => c.close()))
   }
