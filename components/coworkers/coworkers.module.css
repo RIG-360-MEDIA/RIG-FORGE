@@ -86,6 +86,8 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; color: var(--soft); }
 .field { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 15px; }
 .field::placeholder { color: var(--faint); }
+/* As wide as its words. */
+.field.fit { width: auto; flex: none; }
 .field[readonly] { background: var(--hover); }
 .field option { background: var(--panel); color: var(--ink); }
 .day { min-width: 50px; padding: 0 12px; }
@@ -201,6 +203,18 @@ select.chip option { background: var(--panel); color: var(--ink); }
 .table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .table td { min-width: 5rem; max-width: 24rem; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
 .table tr:first-child td { font-weight: 600; }
+/* A list that stays: as wide as the page, and a press anywhere on a row opens it. */
+.rows { container-type: inline-size; overflow-x: auto; margin-top: 14px; }
+.list { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.list th, .list td { position: relative; min-width: 5rem; max-width: 26rem; padding: 11px 10px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.list th { padding-block: 6px; font-size: 13px; font-weight: 500; color: var(--soft); white-space: nowrap; border-bottom: 1px solid var(--line); }
+.list th button:hover, .list th[aria-sort] { color: var(--ink); }
+.list .right { text-align: right; white-space: nowrap; }
+.list .line { cursor: pointer; border-bottom: 1px solid var(--line); transition: background 0.15s; }
+.list .line:hover, .list .line[data-open='true'] { background: var(--hover); }
+.list .line:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 10px; }
+.list .inside { position: static; max-width: none; padding: 0; }
+.inside > div { position: sticky; left: 0; width: 100cqw; padding: 12px 2px 18px; }
 
 .sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 8px; margin-top: 12px; }
 .sums div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 13px 16px 14px; border-radius: 18px; background: var(--bubble); }

@@ -77,6 +77,7 @@ test('a list that lives on: made, filled, searched, sorted, a row changed and cl
   await form.getByRole('button', { name: 'Make it' }).click()
   const list = page.getByRole('region', { name: 'Tenders 2027' })
   await list.getByText('No rows yet.').waitFor()
+  await app.shot(page, '104-empty-list')
   for (const [a, b, c] of [['School at the lake', '250000', '31-03-2027'], ['Hospital wing', '1,20,000', '12-02-2027'], ['Bus stand', '', '']] as const) {
     await list.getByRole('button', { name: 'New row' }).click()
     const row = list.getByRole('form', { name: 'New row' })
@@ -94,8 +95,9 @@ test('a list that lives on: made, filled, searched, sorted, a row changed and cl
   await row.getByRole('button', { name: 'Change' }).click()
   await list.getByRole('form', { name: 'Row 1' }).getByLabel('Fee').fill('3,00,000')
   await list.getByRole('form', { name: 'Row 1' }).getByRole('button', { name: 'Save' }).click()
+  await list.getByRole('form', { name: 'Row 1' }).waitFor({ state: 'detached' })
   await list.getByRole('cell', { name: '3,00,000' }).waitFor()
-  await list.getByRole('button', { name: 'Open row 1' }).click()
+  await list.getByRole('cell', { name: '3,00,000' }).click()
   await row.getByText(/^Changed by/).waitFor()
   await app.shot(page, '106-a-row', { at: row })
   await row.getByRole('button', { name: 'Close this row' }).click()
@@ -103,6 +105,21 @@ test('a list that lives on: made, filled, searched, sorted, a row changed and cl
   await list.getByRole('button', { name: 'All lists' }).click()
   await page.getByText('2 open, 1 closed').waitFor()
   await app.shot(page, '107-lists')
+
+  const { data } = await app.call({ ctx: page.context() }, 'get', 'registers')
+  const { id } = (data.registers as Array<{ id: string }>)[0]!
+  const rows = Array.from({ length: 200 }, (_, i) => [`Tender ${i + 1}: ${['a school', 'a clinic with 30 beds', 'a bus stand', 'homes for 400 families by the river'][i % 4]}`, 50_000 + i * 12_500, `${String((i % 28) + 1).padStart(2, '0')}-0${(i % 9) + 1}-2027`])
+  assert.equal((await app.call({ ctx: page.context() }, 'post', 'registers', { what: 'add', id, columns: ['Tender', 'Fee', 'Closes'], rows, press: 'two-hundred-rows' })).error, null)
+  await go(page, `?register=${id}`)
+  await list.getByText('202 rows').waitFor()
+  await app.shot(page, '107-two-hundred-rows')
+  // By keys alone: the button of a row is there, and it opens the same.
+  await list.getByRole('button', { name: 'Open row 5', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await list.getByRole('group', { name: 'Row 5' }).getByText(/^Put in by/).waitFor()
+  await app.shot(page, '107-row-between', { at: list.getByRole('group', { name: 'Row 5' }) })
+  await list.getByRole('button', { name: 'Next' }).click()
+  await list.getByText('2 of 5').waitFor()
   assert.deepEqual(app.problems, [])
 })
 
