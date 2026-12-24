@@ -178,3 +178,12 @@ test('the words people say for a skill stay when only its steps are changed', { 
   const { versions } = await r.ok<{ versions: Array<{ inUse: boolean; says: string[] }> }>(r.get('asha', `shelf?skill=${encodeURIComponent(row.skillId)}`))
   assert.deepEqual(versions.map((v) => v.says), [['send out the drawings'], ['send out the drawings']])
 })
+
+test('a skill of one person takes no words from a colleague who keeps one with the same name', { skip }, async () => {
+  const skill = { scope: 'me', name: 'Close a job', useWhen: 'A job is over', steps: '1. File the papers.' }
+  await r.ok(r.post('ravi', 'skills', { ...skill, says: ['words only Ravi uses'] }))
+  await r.ok(r.post('asha', 'skills', skill))
+  const row = (await r.ok<{ shelf: Array<{ skillId: string; name: string }> }>(r.get('asha', 'shelf'))).shelf.find((s) => s.name === skill.name)!
+  const { versions } = await r.ok<{ versions: Array<{ says: string[] }> }>(r.get('asha', `shelf?skill=${encodeURIComponent(row.skillId)}`))
+  assert.deepEqual(versions.map((v) => v.says), [[]])
+})
