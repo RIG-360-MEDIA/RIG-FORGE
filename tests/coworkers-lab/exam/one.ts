@@ -365,7 +365,7 @@ class Sitting {
     const [use] = await q<{ n: bigint; t: bigint }>(`SELECT count(*) AS n, COALESCE(sum("tokensIn" + "tokensOut"),0) AS t FROM "CoworkerModelCall" WHERE "organizationId" = $1`, this.org)
     const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
-    const problems = [...m.problems, ...sentTwice(this.trace.did, (e) => this.job.expect.effects.filter((w) => matches(e, w)).length), ...(this.job.check?.(end) ?? []), ...((await this.job.after?.(this.back)) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
+    const problems = [...m.problems, ...sentTwice(this.trace.did, (same) => this.job.expect.effects.filter((w) => same.some((e) => matches(e, w))).length), ...(this.job.check?.(end) ?? []), ...((await this.job.after?.(this.back)) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
     return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, far: this.far.all, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
   }
 }

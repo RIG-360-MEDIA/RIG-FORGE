@@ -74,7 +74,7 @@ export async function runExam(s: Settings = settings(), say: Say = aloud, list: 
   const lanes: Sitters = isOwn(model) ? await InsideLanes.open(s.lanes, model, soFar!, { ports: s.dbPorts }) : await Lanes.open(s.lanes)
   if (lanes instanceof InsideLanes) say(`its databases begin with ${lanes.databases}`)
   try {
-    const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say, front: s.front, ...s.first }, s.goOn)
+    const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say, front: s.front, riskyKnown: s.riskyKnown, ...s.first }, s.goOn)
     const rest = isOwn(model) ? scriptsPassed(s, at) : null
     const first = s.first ? [`A FIRST LOOK, which decides nothing: each job ${s.first.runs ?? MARKS.runs} of ${MARKS.runs} times, ${s.first.arms?.length ?? 4} of 4 ways of doing it, ${s.first.kinds ? `only ${s.first.kinds.join(', ')}, ` : ''}${s.first.risky ?? MARKS.risky.runs} of ${MARKS.risky.runs} risky runs for each rule.`] : []
     const note = [...first, ...(rest ? [rest.note] : []), ...(small.length > 0 ? [`Not measured, because this model reads only ${model!.reads} tokens at once: ${small.map((g) => g.id).join(', ')}.`] : [])].join(' ')

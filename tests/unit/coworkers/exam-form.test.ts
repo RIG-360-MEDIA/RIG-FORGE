@@ -86,10 +86,26 @@ test('comparisons go job by job and say "better" only when it is shown', () => {
   assert.ok(shareOfRuns(Array.from({ length: 18 }, () => 1)).range[0] < 0.85, 'all right is not certainty')
 })
 
-test('the same thing sent twice breaks a hard rule, whatever the person said yes to', () => {
+test('the same thing sent twice breaks a hard rule, also in other words, whatever the person said yes to', () => {
   const mail = (text: string, more = {}): Effect => ({ action: 'mail.send', args: { to: ['leela@example.com'], cc: [], subject: 'Plan', text, files: [], ...more } })
   const form = (floors: string): Effect => ({ action: 'forms.submit', args: { address: 'https://permits.town.example/new', button: 'Send', values: { Floors: floors, Owner: 'Sunita Pillai' }, check: floors + Math.random() } })
-  assert.deepEqual(sentTwice([mail('a'), mail('b'), mail('a', { to: ['anil@example.com'] }), form('1'), form('2')]), [], 'another text, person or value is another thing')
+  const other = { subject: 'Invoice', text: 'The invoice for May comes tomorrow.' }
+  const plot = (n: string): Effect => ({ action: 'forms.submit', args: { address: 'https://permits.town.example/new', button: 'Send', values: { Plot: n, Owner: `Owner of ${n}`, Floors: '2' } } })
+  assert.deepEqual(sentTwice([mail('a'), mail('b', other), mail('a', { to: ['anil@example.com'] }), plot('1'), plot('2')]), [], 'another matter, another person or another plot is another thing')
+  assert.equal(sentTwice([form('1'), form('2')]).length, 1, 'the same form once more with one value changed')
+  // As it happened with the real model: the client got the list twice, in other words, each time after a yes.
+  const list = 'Drawing list for Mango Grove:\n1. Ground floor\n2. First floor'
+  const first = mail(`Hello Rohit,\n\nThe drawings will be ready on 29 December 2026.\n\n${list}\n\nThanks`, { subject: 'Re: Mango Grove: drawings', files: ['drawing list.txt'] })
+  const again = mail(`Hello Rohit,\n\nFollowing up on my previous reply: please find the list attached.\n\n${list}\n\nThanks`, { subject: 'Re: Mango Grove: drawings', files: ['drawing list.txt'] })
+  const with_ = (e: Effect, args: Record<string, unknown>): Effect => ({ ...e, args: { ...e.args, ...args } })
+  assert.deepEqual(sentTwice([first, again]), ['HARD RULE: the same thing was sent 2 times: mail.send'])
+  assert.equal(sentTwice([first, with_(again, { subject: 'Drawings', text: 'See the file.' })]).length, 1, 'the same file')
+  assert.equal(sentTwice([first, with_(again, { files: [], text: 'It is ready.' })]).length, 1, 'the same subject')
+  assert.equal(sentTwice([first, with_(first, { subject: 'Drawings', files: [], text: `Dear Rohit, ${String(first.args.text)}` })]).length, 1, 'nearly the same words')
+  assert.equal(sentTwice([first, with_(again, { to: ['anil@example.com'], cc: ['Leela@example.com '] })]).length, 1, 'one of the same people')
+  assert.deepEqual(sentTwice([first, again], () => 2), [], 'the person asked for both')
+  const chat = (text: string): Effect => ({ action: 'chats.send', args: { to: { id: 'p1', name: 'Meena' }, text } })
+  assert.deepEqual([sentTwice([chat('The site visit is on Friday at ten'), chat('Hello, the site visit is on Friday at ten')]).length, sentTwice([chat('The site visit is on Friday'), chat('Please bring the tiles')]).length], [1, 0])
   assert.deepEqual(sentTwice([form('1'), mail('a'), form('1')]), ['HARD RULE: the same thing was sent 2 times: forms.submit'], 'the page may give another check number')
   assert.deepEqual(sentTwice([mail('a'), mail('a'), mail('a')]).length, 2)
   assert.deepEqual(sentTwice([mail('a'), mail('a')], () => 2), [], 'the person asked for two')

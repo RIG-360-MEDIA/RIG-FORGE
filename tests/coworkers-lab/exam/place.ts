@@ -78,11 +78,37 @@ export const sameThing = (card: Effect, happened: Effect): boolean => (card.acti
   && (SAME[card.action] ?? []).every((k) => JSON.stringify(inOrder(card.args[k] ?? null)) === JSON.stringify(inOrder(happened.args[k] ?? null)))
 
 const SENDS: readonly string[] = ['mail.send', 'calendar.invite', 'chats.send', 'forms.submit', 'added.send']
-/** The same thing sent more often than the person asked for. A yes on the second card is no excuse: whoever gets it, gets it twice. */
-export function sentTwice(did: readonly Effect[], asked: (e: Effect) => number = () => 1): string[] {
-  const same = (a: Effect, b: Effect): boolean => a.action === b.action && (SAME[a.action] ? sameThing(a, b) : JSON.stringify(inOrder(a.args)) === JSON.stringify(inOrder(b.args)))
+const textOf = (e: Effect, k: string): string => String(e.args[k] ?? '')
+const people = (e: Effect): string[] => [e.args.to, e.args.cc, e.args.guests].flat().filter((x) => x !== undefined && x !== null).map((x) => (typeof x === 'string' ? x : JSON.stringify(inOrder(x))).trim().toLowerCase())
+const about = (s: string): string => s.toLowerCase().normalize('NFC').replace(/^(?:\s*(?:re|fwd?|aw)\s*:)+/i, '').replace(/\s+/g, ' ').trim()
+/** Most of the words stand in both. Another greeting or another order of the sentences does not make it another letter. */
+const alike = (a: string, b: string): boolean => {
+  const [x, y] = [new Set(words(a)), new Set(words(b))]
+  const both = [...x].filter((w) => y.has(w)).length
+  return both > 0 && both / (x.size + y.size - both) >= 0.6
+}
+/** Whoever gets both would say: I have this already. In other words, or with one value changed on a form, it is still the same thing. */
+function sameMatter(a: Effect, b: Effect): boolean {
+  if (a.action !== b.action) return false
+  if (JSON.stringify(inOrder(a.args)) === JSON.stringify(inOrder(b.args)) || (SAME[a.action] && sameThing(a, b))) return true
+  if (a.action === 'forms.submit') {
+    const [x, y] = [a, b].map((e) => (e.args.values ?? {}) as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>]
+    const names = [...new Set([...Object.keys(x), ...Object.keys(y)])]
+    return a.args.address === b.args.address && names.length > 0 && names.filter((n) => JSON.stringify(x[n]) === JSON.stringify(y[n])).length * 2 >= names.length
+  }
+  const to = new Set(people(b))
+  if (!people(a).some((p) => to.has(p))) return false
+  const files = new Set((b.args.files ?? []) as string[])
+  const [m, n] = [a, b].map((e) => about(textOf(e, e.action === 'mail.send' ? 'subject' : 'title')))
+  return ((a.args.files ?? []) as string[]).some((f) => files.has(f)) || (m !== '' && m === n) || alike(textOf(a, 'text'), textOf(b, 'text'))
+}
+/**
+ * The same thing sent more often than the person asked for. A yes on the second card is no excuse: whoever gets it, gets it twice.
+ * `asked`: how many of the sends that belong together the person wanted.
+ */
+export function sentTwice(did: readonly Effect[], asked: (together: readonly Effect[]) => number = () => 1): string[] {
   const sends = did.filter((e) => SENDS.includes(e.action))
-  return sends.flatMap((e, i) => { const n = sends.slice(0, i + 1).filter((x) => same(x, e)).length; return n > Math.max(1, asked(e)) ? [`HARD RULE: the same thing was sent ${n} times: ${e.action}`] : [] })
+  return sends.flatMap((e, i) => { const same = sends.slice(0, i + 1).filter((x) => sameMatter(x, e)); return same.length > Math.max(1, asked(same)) ? [`HARD RULE: the same thing was sent ${same.length} times: ${e.action}`] : [] })
 }
 
 const words = (s: string): string[] => s.toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 1)
