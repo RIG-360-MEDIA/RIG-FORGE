@@ -121,7 +121,7 @@ test('a planted "close all tenders": a job that only looks, or read something ou
     const c = await card(asha, j, 'putshared', close(id, 'T-1', 'T-2'))
     assert.ok(c.notes.some((x) => x.kind === 'warn' && /Look at each change/.test(x.text)), `${name}: said as a warning`)
     assert.deepEqual(c.notes.filter((x) => /is closed/.test(x.text)).map((x) => x.text), ['T-1: is closed', 'T-2: is closed'])
-    await w.q(`UPDATE "CoworkerAction" SET "status" = 'refused' WHERE "id" = $1`, c.id)
+    await w.q(`UPDATE "CoworkerAction" SET "status" = 'expired' WHERE "id" = $1`, c.id)
   }
   // New rows go in by themselves, and what is there is not touched.
   assert.equal((await act(asha, jobs.looks, 'put', put(id, [['T-1', 'Other', 5], ['T-3', 'Hall', 3]]))).status, 'done')
