@@ -14,6 +14,7 @@ import { asksFirst } from './asks-first'
 import { JOB_FAMILY, lockAbove } from './job-family'
 import { isClosed } from './rights'
 import { standsStill } from './browser-memory'
+import { helpedAlready } from './helped'
 import { goesToTheirs, ownFirst } from './own-first'
 import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
@@ -359,7 +360,7 @@ export class Gate {
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
     const toWhom = whomHashes(def, args)
-    const first = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
+    const first = (await nobodyWatches(q, job, req, def)) ?? ((await helpedAlready(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'person-did-this' as const } : null) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
