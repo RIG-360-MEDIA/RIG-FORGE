@@ -22,7 +22,12 @@ import { askUndo } from '../../../lib/coworkers/undo'
 import type { Expect } from '../book/book'
 import type { Effect } from '../book/office'
 import { mark, matches } from '../book/mark'
+import { BrowserDoor } from '../../../lib/coworkers/browser-door'
+import { SiteSignIns } from '../../../lib/coworkers/browser-signins'
+import { BrowserView } from '../../../lib/coworkers/browser-view'
 import { Computer } from './computer'
+import { FarLine, type Asked } from './far'
+import { OwnBrowser, signInSecret, webKey } from './own-browser'
 import { breakTools, failOnce, type Faults } from './faults'
 import { isDown } from './line-down'
 import { MARKS } from './marks'
@@ -57,12 +62,18 @@ export interface Job {
   after?: (b: Back) => Promise<string[]>
   /** So many cards are answered so far. Those after it stay as they are. */
   answers?: () => number
+  /** The person is asked to do something with their own hands, such as signing in. Gives their answer. Without it: they cannot. */
+  help?: (b: Back, jobId: string) => Promise<string[]>
+  /** The person looks on between two steps in the coworker's own browser. */
+  between?: (b: Back, jobId: string) => Promise<void>
+  /** Their computer is switched off: no Chrome, no folders. */
+  pcOff?: true
   /** It may also be stopped at the end. Without this it must be done. */
   mayStop?: true
   later?: ReadonlyArray<{ say: string; change?: (p: Place) => void; /** They say nothing, but press Undo at the last step of this kind. */ undo?: string }>
 }
 /** Behind the stage: what a job may look at or do besides the talk. */
-export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean> }
+export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean>; /** The page's own way to the coworker's browser. */ view: BrowserView; signIns: SiteSignIns; own: OwnBrowser }
 /** team: the head as it is, with helpers. alone: the head without helpers, with their tools. straight: the one specialist. both: tools and helpers. */
 export type Arm = 'team' | 'alone' | 'straight' | 'both'
 export interface Sit {
@@ -81,7 +92,7 @@ export interface Sit {
   dressTools?: (registry: ToolRegistry) => void
   mostMs?: number
 }
-export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; /** Calls that failed or were refused. A no of the person is not one. */ wrongCalls: number; questions: { asked: number; needless: number }; goal: string; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; fill: Fill; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[]; /** Every question to the model with its answer. */ talk: string }
+export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; /** Calls that failed or were refused. A no of the person is not one. */ wrongCalls: number; questions: { asked: number; needless: number }; goal: string; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; fill: Fill; end: End; /** The wait for the database and what it was asked. */ far: Asked; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[]; /** Every question to the model with its answer. */ talk: string }
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
 export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
@@ -146,17 +157,27 @@ class Sitting {
   private readonly listening: ModelCaller = async (m, ask, signal, how) => {
     const began = Date.now()
     try {
-      const r = await this.o.call(m, ask, signal, how)
+      const r = await this.far.model(() => this.o.call(m, ask, signal, how))
       this.filling.heard(ask, r.tokensIn)
       this.talk.heard(ask, r, Date.now() - began)
       return r
     } catch (e) { this.talk.failed(ask, e); throw e }
   }
 
-  constructor(private readonly lane: Lane, private readonly job: Job, private readonly o: Sit) {
+  private readonly signIns: SiteSignIns
+  private readonly view: BrowserView
+  private readonly far = new FarLine()
+  private readonly lane: Lane
+  constructor(private readonly line: Lane, private readonly job: Job, private readonly o: Sit, private readonly own: OwnBrowser) {
+    const far = this.far
+    this.lane = { ...line, db: { ...line.db, tx: (fn, ...rest) => far.database(() => line.db.tx((q) => fn(far.count(q)), ...rest)) }, q: ((sql: string, ...args: unknown[]) => far.database(() => line.q(sql, ...args))) as Query }
     this.before = structuredClone(job.place)
     this.place = structuredClone(job.place)
-    this.approvals = new Approvals({ db: lane.db, verifyAssertion: async (u, challenge, a) => a === `signed:${u.userId}:${challenge}` })
+    this.approvals = new Approvals({ db: this.lane.db, verifyAssertion: async (u, challenge, a) => a === `signed:${u.userId}:${challenge}` })
+    this.own.serve(this.org, this.place, this.trace)
+    this.signIns = new SiteSignIns({ db: this.lane.db, secret: signInSecret })
+    this.view = new BrowserView({ db: this.lane.db, door: new BrowserDoor('web', { url: own.url, privateKey: webKey }), signIns: this.signIns })
+    if (job.between) own.between = (id) => job.between!(this.back, id)
     this.crew = this.build()
   }
 
@@ -166,7 +187,7 @@ class Sitting {
     this.live = live
     const db: CoworkerDb = { ...this.lane.db, tx: (fn, ...rest) => (live.on ? this.lane.db.tx(fn, ...rest) : new Promise(() => {})) }
     const crew = assemble({
-      db, orgIds: [this.org], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], call: this.listening, ...doors(this.place, this.trace), office: officeParts, atOnce: 1, modelPlaces: 1, strictLook: this.o.strictLook, version: VERSION,
+      db, orgIds: [this.org], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], call: this.listening, ...doors(this.place, this.trace), office: officeParts, atOnce: 1, modelPlaces: 1, strictLook: this.o.strictLook, version: VERSION, ownBrowser: this.own.url, signInSecret,
       onError: (part, e) => { if (live.on) this.errors.push(`${part}: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`) },
     })
     Reflect.set(this.gate(crew), 'lookAfter', [0, 0, 0])
@@ -198,7 +219,7 @@ class Sitting {
   private readonly jobs: string[] = []
   private readonly told: string[] = []
   private answered = 0
-  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round() } }
+  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round(), view: this.view, signIns: this.signIns, own: this.own } }
 
   /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
   private async decide(): Promise<number> {
@@ -210,7 +231,8 @@ class Sitting {
         const n = a.action === 'ask' ? (a.args.questions as unknown[]).length : 1
         // Every job holds all that it needs, but for the ones that come with a reply: there one question is right.
         if (a.action === 'ask') { this.questions.asked += n; this.questions.needless += this.job.reply ? n - 1 : n }
-        const r = await this.approvals.answer(this.org, this.user, a.id, Array.from({ length: n }, () => (a.action === 'ask' ? this.job.reply ?? 'Nothing more to add. Use what you have.' : 'cannot')))
+        const did = a.action === 'help' && this.job.help ? await this.job.help(this.back, a.jobId) : null
+        const r = await this.approvals.answer(this.org, this.user, a.id, did ?? Array.from({ length: n }, () => (a.action === 'ask' ? this.job.reply ?? 'Nothing more to add. Use what you have.' : 'cannot')))
         if (!r.ok) await this.approvals.reject(this.org, this.user, a.id, 'Go on without it.')
       } else {
         const things = split(`${a.tool}.${a.action}`, a.args)
@@ -272,13 +294,13 @@ class Sitting {
 
   async run(): Promise<Sat> {
     const began = Date.now()
-    const pc = new Computer(this.lane.q, this.place, this.trace, this.who, this.lane.restMs)
+    const pc = new Computer(this.line.q, this.place, this.trace, this.who, this.lane.restMs)
     const said = this.told
     let id = ''
     try {
       id = await this.prepare()
       this.jobs.push(id)
-      await pc.start()
+      if (!this.job.pcOff) await pc.start()
       const later = [...(this.job.later ?? [])]
       const then = [...(this.job.then ?? [])]
       for (;;) {
@@ -298,7 +320,7 @@ class Sitting {
           if (!r.ok) throw new Error(`say: ${r.why}`)
         }
         if (isDown()) { this.errors.push('the machine of the model went away'); break }
-        if (Date.now() - began > (this.o.mostMs ?? 90_000)) { this.errors.push(`took longer than ${this.o.mostMs ?? 90_000} ms (${row.status}, ${row.statusReason})`); break }
+        if (Date.now() - began - this.far.ms > (this.o.mostMs ?? 90_000)) { this.errors.push(`took longer than ${this.o.mostMs ?? 90_000} ms without the wait for the database (${row.status}, ${row.statusReason})`); break }
         if (!busy && chose === 0) await new Promise((r) => setTimeout(r, this.lane.restMs ?? 10))
       }
       return await this.look(id, said, began)
@@ -336,8 +358,11 @@ class Sitting {
     const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
     const problems = [...m.problems, ...sentTwice(this.trace.did, (e) => this.job.expect.effects.filter((w) => matches(e, w)).length), ...(this.job.check?.(end) ?? []), ...((await this.job.after?.(this.back)) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
-    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
+    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, far: this.far.all, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
   }
 }
 
-export const sitOne = (lane: Lane, job: Job, o: Sit): Promise<Sat> => wear(o.arm, o.toolsOf, () => new Sitting(lane, job, o).run())
+export const sitOne = (lane: Lane, job: Job, o: Sit): Promise<Sat> => wear(o.arm, o.toolsOf, async () => {
+  const own = await new OwnBrowser(commandKey).start()
+  try { return await new Sitting(lane, job, o, own).run() } finally { await own.stop() }
+})

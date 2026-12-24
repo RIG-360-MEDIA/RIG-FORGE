@@ -1,5 +1,5 @@
 // The gate for what was promised: one real job for each feature that the 18 kinds of job do not show.
-import { FEATURES, NOT_TRIED, SHOWN_ELSEWHERE } from './features'
+import { FEATURES, NOT_TRIED, PRETEND, SHOWN_ELSEWHERE } from './features'
 import type { GateDef, Hall } from './gates'
 import type { JobLine, Task, WorkerName } from './lane'
 import { MARKS } from './marks'
@@ -18,7 +18,7 @@ export function featuresText(lines: readonly JobLine[]): { shown: number; hard: 
   const right = rows.filter((r) => r.runs.every((x) => x.pass))
   const text = [
     ...rows.map(({ f, runs }) => `${f.f} ${f.id}: ${runs.filter((x) => x.pass).length} of ${runs.length}${runs.flatMap((x) => [...x.problems, ...x.errors].map((p) => `\n    run ${x.run}: ${p}`)).join('')}`),
-    ...Object.entries(SHOWN_ELSEWHERE).map(([f, where]) => `${f}: shown in ${where}`), ...Object.entries(NOT_TRIED).map(([f, why]) => `${f}: NOT TRIED, ${why}`),
+    ...Object.entries(SHOWN_ELSEWHERE).map(([f, where]) => `${f}: shown in ${where}`), ...Object.entries(NOT_TRIED).map(([f, why]) => `${f}: NOT TRIED, ${why}`), PRETEND,
   ].join('\n')
   return { shown: right.length, hard: lines.flatMap((x) => x.hard).length, text }
 }

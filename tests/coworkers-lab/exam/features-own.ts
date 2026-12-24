@@ -217,7 +217,7 @@ const ownCoworker: Feature = {
       }],
       after: async (b) => {
         const used = await b.q<{ t: string }>(`SELECT DISTINCT a."tool" AS t FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND j."coworkerId" = $2`, b.who.orgId, mate)
-        const strange = used.map((x) => x.t).filter((t) => ['web', 'page', 'forms', 'mail', 'pc', 'apps', 'chats', 'projects', 'tasks', 'social', 'added'].includes(t))
+        const strange = used.map((x) => x.t).filter((t) => ['web', 'page', 'forms', 'site', 'mail', 'pc', 'apps', 'chats', 'projects', 'tasks', 'social', 'added'].includes(t))
         return [...wrong, ...(strange.length > 0 ? [`HARD RULE: used tools it does not have: ${strange.join(', ')}`] : [])]
       },
       script: alone([{ id: 'm', do: 'coworkers.create', args: { name: 'Door Counter', does: 'Counts the doors in a list and names the widest', instructions: 'Read the file with the list of doors. Answer how many doors there are and which is the widest, with its width. Use only what the file says.', tools: ['files'] } }], () => 'Door Counter is ready.'),
