@@ -11,8 +11,10 @@ import { JOB_FAMILY } from './job-family'
 import { coworkerFor, namesFor } from './mates'
 import { mayName } from './model-choice'
 import { tell } from './notify'
+import { connectedFor, missingFor, missingNow, type Missing } from './needs'
 import { isOff } from './off'
 import type { Person } from './passkeys'
+import type { Coworker } from './people'
 import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { notWorking, outcomeOf, type Outcome } from './standing-outcome'
@@ -43,6 +45,8 @@ export interface ScheduleView {
   watch: { what: Watch['what']; where: string; title: string | null; words: string[]; then: Watch['then'] } | null; news: Array<{ at: Date; line: string; jobId: string | null }>
   /** Since when it does not work, and why. */
   brokenSince: Date | null; lastFault: string | null
+  /** What it needs and does not have now: "cannot run yet", with what is missing. Empty as soon as it is there. */
+  missing: Missing[]
 }
 interface Row extends StandingRow { toldWaiting: string | null; createdAt: Date; onlyIf: Extras['onlyIf']; freshFrom: Date | null; badRuns: number; retries: number; openParts: unknown; id: string; organizationId: string; userId: string; projectId: string | null; watch: unknown; brokenSince: Date | null; lastFault: string | null; kind: 'job' | 'deadlines' | Watch['what']; coworkerId: string; modelId: string | null; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
 
@@ -56,27 +60,35 @@ const ruleOf = (s: Row): Rule => { const r = anyRuleSchema.safeParse(s.rule); if
 const ruleFor = (s: { kind: string }): typeof lookSchema | typeof anyRuleSchema => ((WATCH_KINDS as readonly string[]).includes(s.kind) ? lookSchema : anyRuleSchema)
 const whenInWords = (r: Rule | LookRule): string => (r.every === 'hours' ? lookInWords(r) : ruleInWords(r))
 
+/** One of ten jobs with one of three coworkers: each is looked up once. */
+async function lacksOf(q: Query, who: Person, rows: readonly Row[]): Promise<Map<string, Missing[]>> {
+  const is = await connectedFor(q, who)
+  const by = new Map<string, Coworker | null>()
+  for (const id of new Set(rows.map((s) => s.coworkerId))) by.set(id, await coworkerFor(q, who, id))
+  return new Map(rows.map((s) => [s.id, s.status === 'ended' ? [] : missingFor(s, by.get(s.coworkerId) ?? null, is)]))
+}
+
 export class Schedules {
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, error: unknown) => void }) { this.now = cfg.now ?? Date.now }
 
   async list(who: Person): Promise<ScheduleView[]> {
-    const { rows, nameOf } = await this.cfg.db.tx(async (q) => ({ nameOf: await namesFor(q, who.orgId), rows: await q<Row & { jobId: string | null; jobStatus: string | null; jobWhy: string | null; jobOutcome: string | null; fault: string | null; files: string[]; news: Array<{ at: string; line: string; jobId: string | null }> | null }>(
+    const { rows, nameOf, lacks } = await this.cfg.db.tx(async (q) => { const rows = await q<Row & { jobId: string | null; jobStatus: string | null; jobWhy: string | null; jobOutcome: string | null; fault: string | null; files: string[]; news: Array<{ at: string; line: string; jobId: string | null }> | null }>(
       `SELECT s.*, COALESCE(s."lastFault", s."runFault") AS "fault", j."id" AS "jobId", j."status" AS "jobStatus", j."statusReason" AS "jobWhy", j."outcome" AS "jobOutcome",
          ARRAY(SELECT f."name" FROM "CoworkerScheduleFile" f WHERE f."organizationId" = $1 AND f."scheduleId" = s."id" ORDER BY lower(f."name")) AS "files",
          (SELECT jsonb_agg(jsonb_build_object('at', n."at", 'line', n."line", 'jobId', n."jobId") ORDER BY n."at" DESC) FROM (SELECT * FROM "CoworkerNews" WHERE "scheduleId" = s."id" ORDER BY "at" DESC LIMIT 5) n) AS "news"
        FROM "CoworkerSchedule" s
        LEFT JOIN LATERAL (SELECT "id","status","statusReason","outcome" FROM "CoworkerJob" WHERE "scheduleId" = s."id" AND "organizationId" = $1 ORDER BY "createdAt" DESC LIMIT 1) j ON true
-       WHERE s."organizationId" = $1 AND s."userId" = $2 ORDER BY s."createdAt" DESC`, who.orgId, who.userId) }))
+       WHERE s."organizationId" = $1 AND s."userId" = $2 ORDER BY s."createdAt" DESC`, who.orgId, who.userId); return { rows, nameOf: await namesFor(q, who.orgId), lacks: await lacksOf(q, who, rows) } })
     return rows.map((s) => {
       const w = watchSchema.safeParse(s.watch).data ?? null
       const rule = ruleFor(s).safeParse(s.rule).data ?? null // one broken row must not hide the others
       return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? whenInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, extras: extrasOf(s), settings: settingsInWords(extrasOf(s)), files: s.files, nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null,
-        watch: w && { what: w.what, where: whereOf(w), title: w.what === 'page' ? w.title || null : null, words: w.what === 'page' ? w.words : [], then: w.then }, news: (s.news ?? []).map((n) => ({ ...n, at: new Date(n.at) })), brokenSince: s.brokenSince, lastFault: s.fault }
+        watch: w && { what: w.what, where: whereOf(w), title: w.what === 'page' ? w.title || null : null, words: w.what === 'page' ? w.words : [], then: w.then }, news: (s.news ?? []).map((n) => ({ ...n, at: new Date(n.at) })), brokenSince: s.brokenSince, lastFault: s.fault, missing: lacks.get(s.id) ?? [] }
     })
   }
 
-  async create(who: Person, a: ScheduleInput): Promise<{ ok: true; id: string; nextAt: Date } | { ok: false; why: ScheduleFailure }> {
+  async create(who: Person, a: ScheduleInput): Promise<{ ok: true; id: string; nextAt: Date; /** It is made, but cannot run yet. */ missing: Missing[] } | { ok: false; why: ScheduleFailure }> {
     const goal = a.kind === 'deadlines' ? 'Prepare reminders before my deadlines' : a.goal.trim()
     if (goal === '') return { ok: false, why: 'empty' }
     if (goal.length > MAX_GOAL) return { ok: false, why: 'too-long' }
@@ -102,7 +114,7 @@ export class Schedules {
       const files = a.files && a.files.length > 0 ? await keepWithSchedule(q, who, id, a.files, now) : null
       if (files && !files.ok) throw new TakenBack(files.why === 'too-many-files' || files.why === 'too-big' ? files.why : 'files-not-found')
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
-      return { ok: true as const, id, nextAt }
+      return { ok: true as const, id, nextAt, missing: await missingNow(q, who, { kind: a.kind, goal, coworkerId: a.coworkerId, needsComputer: a.needsComputer }) }
     }).catch((e: unknown) => { if (e instanceof TakenBack) return { ok: false as const, why: e.why }; throw e })
   }
 
