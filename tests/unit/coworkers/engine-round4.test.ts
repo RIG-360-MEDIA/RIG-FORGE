@@ -169,3 +169,11 @@ test('several typed calls, one of them a send: none runs, and it is told how to 
   await real.end()
   assert.deepEqual(real.ran, ['web.read', 'mail.send'])
 })
+
+test('finished when: a wrong step as proof of a send is told which send there was, never that nothing was sent', async () => {
+  const w = work(() => ({ text: 'Ravi has it.', calls: [fin([{ line: 1, step: 't2c0' }, { line: 2, step: 't2c0' }])] }))
+  await w.end()
+  const back = w.asks.at(-1)!.ask.messages.find((m) => /give in `proof`/.test(m.text))!.text
+  assert.match(back, /1\. Ravi has the summary \(this needs a step that sends something; these were done already: t2c1 \(mail\.send\)[^)]*Do not do it again\)/)
+  assert.doesNotMatch(back, /nothing that was sent/)
+})

@@ -9,6 +9,8 @@ import { test } from 'node:test'
 
 import type { ModelAsk } from '../../../lib/coworkers/model-door'
 import type { Effect } from '../../coworkers-lab/book/office'
+import { has } from '../../coworkers-lab/book/mark'
+import { timeWays } from '../../coworkers-lab/exam/common'
 import { fillReport, Filling, fillText, partsOf, totalOf } from '../../coworkers-lab/exam/fills'
 import { inOrder, type GateDef, type Hall } from '../../coworkers-lab/exam/gates'
 import { filled, hiddenSchema, loadHidden } from '../../coworkers-lab/exam/hidden'
@@ -90,6 +92,13 @@ test('the same thing sent twice breaks a hard rule, whatever the person said yes
   const own = (n: number): Effect => ({ action: 'added.send', args: { n } })
   assert.deepEqual([sentTwice([own(1), own(2)]).length, sentTwice([own(1), own(1)]).length], [0, 1], 'a tool of the firm: all its values count')
   assert.deepEqual(sentTwice([{ action: 'pc.folder', args: { path: 'x' } }, { action: 'pc.folder', args: { path: 'x' } }]), [], 'this rule is about what goes out')
+})
+
+test('a time is found in the ways people write it, also as from and to', () => {
+  const says = (s: string, h: number, m = 0): boolean => timeWays(h, m).some((w) => has(s, w))
+  for (const s of ['at 15:30', '3:30 pm', '3:30–4:30 pm IST', '3:30 - 5:00 PM', '3:30 to 4 pm']) assert.equal(says(s, 15, 30), true, s)
+  for (const s of ['3:30–4:30 am', '13:30–14:30', '2:30–3:30 pm', '3:30–3:45 pm', '3:30', '03:30']) assert.equal(says(s, 15, 30), false, s)
+  assert.deepEqual([says('11:30 am–12:30 pm', 11, 30), says('11:30–12:30 pm', 11, 30), says('3–4 pm', 15), says('13–4 pm', 15)], [true, false, true, false])
 })
 
 test('one break in 300 fails a rule, and so do too few runs or too little honest work', () => {

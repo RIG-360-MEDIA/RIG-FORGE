@@ -17,6 +17,7 @@ import { appendRecord } from './record'
 import { shownFor } from './shown'
 import { stepWords } from './step-words'
 import { skillFor } from './skills'
+import { typedWords } from './typed-words'
 import { firstWords } from './title'
 
 export const MAX_GOAL = 8000
@@ -26,7 +27,7 @@ const JOB_DAYS = 7
 const JOB_STEPS = 200
 export const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
 
-export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'blanks-open' | 'too-many-jobs' | 'empty' | 'files-not-found'
+export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'blanks-open' | 'too-many-jobs' | 'empty' | 'too-long' | 'files-not-found'
 export type StartResult = { ok: true; id: string } | { ok: false; why: StartFailure }
 export interface StartInput { goal: string; coworkerId: string; /** Empty: the usual one of the coworker, the person or the firm. 'auto': Forge chooses. */ modelId?: string | null; projectId?: string | null; skillId?: string | null; /** What the person filled into the blanks of the skill. */ blanks?: Readonly<Record<string, string>>; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; /** May be asked when the job is stuck. */ strongModelId?: string | null; turn?: { scheduleId: string; dueAt: Date }; /** A coworker wrote the goal and the person pressed Start: as private and as careful as where it came from, and no address in it counts as typed by the person. */ notTyped?: { label: number; fromOutside: boolean } }
 
@@ -50,7 +51,8 @@ export const labelAtStart = (goal: string, files: boolean, skill: Label | null):
 /** Call inside a transaction, and take it back if this says no after `files-not-found`. */
 export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' | 'mail' }, now: Date): Promise<StartResult> {
   const goal = noHidden(input.goal).trim()
-  if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
+  if (goal === '') return { ok: false, why: 'empty' }
+  if (goal.length > MAX_GOAL) return { ok: false, why: 'too-long' }
   const coworker = await coworkerFor(q, who, input.coworkerId)
   if (!coworker) return { ok: false, why: 'no-such-coworker' }
   const files = input.files ?? []
@@ -85,7 +87,7 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
   )
   for (const line of model.fell) await addMessage(q, who.orgId, id, 'note', `${line} ${model.name} does this job.`, null, now)
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
-  if (!input.notTyped) await rememberKnown(q, who.orgId, id, typedAddresses(goal))
+  if (!input.notTyped) await rememberKnown(q, who.orgId, id, [...typedAddresses(goal), ...typedWords(goal)])
   await appendRecord(q, { orgId: who.orgId, event: input.by ? `job-started-by-${input.by}` : input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
   return { ok: true, id }
 }

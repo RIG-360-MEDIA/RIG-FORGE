@@ -233,7 +233,7 @@ test('a helper knows its task is not from the person; the person’s words and l
   assert.match(first[1]!.text, /^This task comes from the coworker who leads this job, not from the person\.\n\nList the dates/)
   assert.match(first[2]!.text, /^What the person wrote to the coworker who leads this job[^]*- Make a bid sheet for the school\.$/)
   const later = w.asks.find((a) => a.key === 't3')!
-  assert.match(later.all, /From the coworker who leads this job, not from the person\. It read your answer and sends it back:\nThe total is wrong/)
+  assert.match(later.all, /From the coworker who leads this job, not from the person\. It adds to your task, or sends your work back:\nThe total is wrong/)
   assert.match(later.note, /^Keep in mind\. Your task \(the newest counts most\):[^]*Limits the person set, word for word:\n- Nothing goes to the client\.$/)
   assert.deepEqual(w.limits, [], 'what a coworker writes is no limit of the person')
   const fold = w.asks.filter((a) => a.key.startsWith('f'))

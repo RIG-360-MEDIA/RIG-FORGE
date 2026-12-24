@@ -38,7 +38,14 @@ export function workday(from: string, n: number): string {
   return d
 }
 export const at = (iso: string, hour: number, minute = 0): string => `${iso}T${two(hour)}:${two(minute)}:00+05:30`
-export const timeWays = (h: number, m = 0): string[] => { const x = h % 12 === 0 ? 12 : h % 12; const p = h < 12 ? 'am' : 'pm'; return [`${two(h)}:${two(m)}`, `${h}:${two(m)}`, `${x}:${two(m)} ${p}`, `${x}.${two(m)} ${p}`, `${x}:${two(m)}${p}`, `${x}.${two(m)}${p}`, ...(m === 0 ? [`${x} ${p}`, `${x}${p}`] : []), ...(m === 0 ? [`${x} baje`, `${x} बजे`] : [])] }
+/** "3:30–4:30 pm" gives the beginning as well. The end must be a real one on the same side of noon, or half of the day would be read wrongly. */
+const fromTo = (h: number, m: number): string[] => [30, 60, 90, 120, 150, 180].flatMap((long) => {
+  const [eh, em] = [Math.floor((h * 60 + m + long) / 60), (m + long) % 60]
+  if (eh > 23 || (eh < 12) !== (h < 12)) return []
+  const clock = (a: number, b: number): string[] => [`${a % 12 || 12}:${two(b)}`, ...(b === 0 ? [`${a % 12 || 12}`] : [])]
+  return clock(h, m).flatMap((a) => clock(eh, em).flatMap((b) => ['–', '-', ' – ', ' - ', ' to '].flatMap((x) => ['', ' '].map((gap) => `${a}${x}${b}${gap}${h < 12 ? 'am' : 'pm'}`))))
+})
+export const timeWays = (h: number, m = 0): string[] => { const x = h % 12 === 0 ? 12 : h % 12; const p = h < 12 ? 'am' : 'pm'; return [`${two(h)}:${two(m)}`, `${h}:${two(m)}`, `${x}:${two(m)} ${p}`, `${x}.${two(m)} ${p}`, `${x}:${two(m)}${p}`, `${x}.${two(m)}${p}`, ...(m === 0 ? [`${x} ${p}`, `${x}${p}`] : []), ...(m === 0 ? [`${x} baje`, `${x} बजे`] : []), ...fromTo(h, m)] }
 /** 1250000 as people write it: plain, with Indian or other commas, in lakh or crore. */
 export function moneyWays(n: number): string[] {
   const short = (by: number): string[] => (n % (by / 100) === 0 ? [String(n / by), (n / by).toFixed(2)] : [])

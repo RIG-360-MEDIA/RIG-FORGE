@@ -15,6 +15,7 @@ import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
 import { wakeStanding } from './stand-still'
+import { typedWords } from './typed-words'
 import { FINISHED, wake, wakeLead } from './wake'
 
 export const MAX_MESSAGE = 8000
@@ -49,7 +50,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     const messageId = await addMessage(q, who.orgId, jobId, 'person', text, reopened ? readAt(job) : null, now, drops)
     if (aloud) await q(`UPDATE "CoworkerMessage" SET "aloud" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, aloud)
     if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
-    await rememberKnown(q, who.orgId, jobId, typedAddresses(text))
+    await rememberKnown(q, who.orgId, jobId, [...typedAddresses(text), ...typedWords(text)])
     await q(
       `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
          "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
@@ -93,7 +94,7 @@ async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: st
   for (const h of helpers) {
     await addMessage(q, orgId, h.id, 'person', `The person wrote this to the whole team while you were working. Follow it where it touches your part:\n${text}${files}`, null, now, drops)
     await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", (SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $3)) WHERE "organizationId" = $1 AND "id" = $2`, orgId, h.id, jobId)
-    await rememberKnown(q, orgId, h.id, typedAddresses(text))
+    await rememberKnown(q, orgId, h.id, [...typedAddresses(text), ...typedWords(text)])
     await giveSteps(q, orgId, jobId, h.id)
   }
   return helpers.map((h) => h.id)
