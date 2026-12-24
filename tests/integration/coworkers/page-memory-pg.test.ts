@@ -27,7 +27,12 @@ test('a note is corrected or has changed: the one leaves nothing true behind, th
   const { versions } = await r.ok<{ versions: Array<{ text: string; state: string }> }>(r.post('asha', 'notes/look', { id: moved, what: 'history' }))
   assert.equal(versions.find((v) => v.text === 'At one')?.state, 'corrected')
   assert.notEqual(versions.find((v) => v.text === 'At two')?.state, 'corrected')
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
+  assert.equal((await r.ok<{ version: { text: string } }>(r.post('asha', 'notes/look', { id: moved, what: 'day', day: today }))).version.text, 'At three')
+  assert.equal((await r.ok<{ version: unknown }>(r.post('asha', 'notes/look', { id: moved, what: 'day', day: '2001-01-01' }))).version, null)
+  await r.no(r.post('asha', 'notes/look', { id: moved, what: 'day', day: 'then' }), 400)
   for (const u of OTHERS) {
+    await r.no(r.post(u, 'notes/look', { id: moved, what: 'day', day: today }), 404)
     await r.no(r.post(u, 'notes/look', { id: moved, what: 'history' }), 404)
     assert.equal((await r.post(u, 'notes', { scope: 'me', projectId: null, topic: 'Lunch', text: 'Never', replaces: moved })).status, 409, u)
   }
