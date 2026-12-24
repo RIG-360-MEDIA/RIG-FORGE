@@ -47,7 +47,7 @@ interface Kind {
 }
 const KINDS: Record<OwnName, Kind> = {
   // It takes 8 at once from everybody together.
-  dgx: { find: (env) => dgxModel(dgxLines(env)), most: 6, lanes: 12, hours: NIGHT, off: 'is off at this time of day. It is on', silent: 'Is its connector window open on this computer?' },
+  dgx: { find: (env) => dgxModel(dgxLines(env)), most: 6, lanes: 24, hours: NIGHT, off: 'is off at this time of day. It is on', silent: 'Is its connector window open on this computer?' },
   // Only for the hours in which the DGX is off, and one thing at a time: other work needs it.
   qwen: { find: qwenModel, most: 1, lanes: 3, hours: { from: NIGHT.to, to: NIGHT.from }, off: 'is not ours at this time of day. We may ask it', silent: 'Is the tunnel to its computer open? Its port belongs to other work and may have changed. Then wait, and look for no other way in.' },
 }

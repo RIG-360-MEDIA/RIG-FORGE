@@ -38,7 +38,7 @@ test('the setting dgx gives the row of the core, with at most twelve jobs and si
   assert.throws(() => realModel('dgx', { ...ENV, DGX_API_KEY: '' }), /not set: DGX_API_KEY/)
   assert.throws(() => realModel('dgx', { ...ENV, DGX_BASE_URL: 'https://ai.example/v1' }), /must be on this computer/)
   const s = settings(ENV)
-  assert.deepEqual([s.worker, s.workerName, s.lanes, s.model!.own!.most], ['model', 'muse-glimmer-1.5-30b', 12, 6])
+  assert.deepEqual([s.worker, s.workerName, s.lanes, s.model!.own!.most], ['model', 'muse-glimmer-1.5-30b', 24, 6])
   assert.throws(() => settings({ ...ENV, COWORKERS_EXAM_LANES: '13' }), /at most 12 jobs at once/)
   assert.ok(!JSON.stringify({ ...s, model: { ...s.model } }).includes('pretend-key-5511'))
 })
