@@ -5,6 +5,7 @@ import './plain-ok'
 import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
 import type { Page } from '@playwright/test'
+import JSZip from 'jszip'
 import { z } from 'zod'
 
 import { defineAction } from '../../lib/coworkers/tools'
@@ -65,19 +66,56 @@ test('an answer that is late: one press writes a reminder, and then the list lea
   assert.deepEqual(app.problems, [])
 })
 
-test('a new file in one folder of Google Drive starts a job, and says that Google is not joined yet', { skip, timeout: 400_000 }, async () => {
+test('a new file in one folder of Google Drive starts a job: whose folder it is stands there, and no real Google is asked', { skip, timeout: 400_000 }, async () => {
   const page = await come('asha')
-  await go(page, '?watch=1')
-  await page.getByRole('button', { name: /New repeating job/ }).click()
-  await page.getByLabel('What should get done?').fill('Read the new tender papers')
-  await page.getByLabel('How often').selectOption('happening')
+  const form = async () => { await go(page, '?watch=1'); await page.getByRole('button', { name: /New repeating job/ }).click(); await page.getByLabel('What should get done?').fill('Read the new tender papers'); await page.getByLabel('How often').selectOption('happening') }
+  await form()
   await page.getByLabel('What must come in').selectOption('drive-file')
-  await page.getByLabel(/^Only this folder/).fill('Tenders')
-  await app.shot(page, '132-drive-starts-it', { at: page.getByLabel(/^Only this folder/) })
+  const folder = page.getByLabel(/^Only this folder/)
+  await folder.fill('Tenders'); await folder.blur()
+  await page.getByText('Your Google Drive is not connected.', { exact: false }).first().waitFor()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.getByText(/in the folder "Tenders"/).first().waitFor()
-  assert.deepEqual(await app.t.q(`SELECT "onlyIf","driveFolder" FROM "CoworkerSchedule"`), [{ onlyIf: 'drive-file', driveFolder: 'Tenders' }])
-  await app.shot(page, '133-drive-in-the-list')
+  await page.getByText('Your Google Drive is not connected.', { exact: false }).nth(1).waitFor()
+  assert.deepEqual(await app.t.q(`SELECT "id" FROM "CoworkerSchedule"`), [], 'a folder nobody could look up is not kept')
+  // From here on Google's answer is played at the edge of the page.
+  await page.route('**/api/coworkers/schedules/folders?*', (r) => r.fulfill({ json: { error: null, data: { folders: [
+    { id: 'mine_1', name: 'Tenders', owner: 'asha@forge.test', mine: true, whose: 'you' }, { id: 'ravi_1', name: 'Tenders', owner: 'ravi@forge.test', mine: false, whose: 'firm' }, { id: 'odd_1', name: 'Tenders', owner: 'someone@elsewhere.example', mine: false, whose: 'outside' }] } } }))
+  let kept: unknown = null
+  await page.route('**/api/coworkers/schedules', (r) => { if (r.request().method() !== 'POST') return r.continue(); kept = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { data: null, error: 'which-folder' } }) })
+  await folder.fill('Tender'); await folder.fill('Tenders'); await folder.blur()
+  const which = page.getByRole('group', { name: 'Which folder?' })
+  await which.getByRole('button', { name: /^Of someone@elsewhere.example/ }).click()
+  await page.getByText(/who is not of your company\. Whoever may put files there can start this job/).waitFor()
+  await app.shot(page, '132-drive-starts-it', { at: which })
+  await which.getByRole('button', { name: 'Yours' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText(/more than one folder with this name/).waitFor()
+  assert.deepEqual((({ folder: f, folderId }) => [f, folderId])((kept as unknown as { extras: { folder: string; folderId: string } }).extras), ['Tenders', 'mine_1'])
+  await page.unroute('**/api/coworkers/schedules')
+  // The calendar: people from outside only with a tick.
+  await form()
+  await page.getByLabel('What must come in').selectOption('event')
+  await page.getByRole('switch', { name: /^Also invitations from people outside/ }).check()
+  await app.shot(page, '133-calendar-starts-it', { at: page.getByRole('switch', { name: /^Also invitations/ }) })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Read the new tender papers').first().waitFor()
+  assert.deepEqual(await app.t.q(`SELECT "onlyIf","outsideToo" FROM "CoworkerSchedule"`), [{ onlyIf: 'event', outsideToo: true }])
+  assert.deepEqual(app.problems, [])
+})
+
+test('a scanned paper and a ZIP file: the mark stands at the file, and what was left inside is told', { skip, timeout: 400_000 }, async () => {
+  const zip = new JSZip()
+  zip.file('offer.txt', 'Fee 1200'); zip.file('setup.exe', 'MZ')
+  app.play = ({ turn }) => (turn === 0 ? { use: [['files.read', { file: 'f1', from: 0 }], ['files.unpack', { file: 'f2', only: null }]] } : 'The fee is 1200. Please check it, it comes from a scan.')
+  const page = await come('asha')
+  await app.open(page)
+  await page.getByLabel('Files to attach').setInputFiles([{ name: 'paper.txt', mimeType: 'text/plain', buffer: Buffer.from('(read from a scan: a figure or a name may be wrong)\nFee 1200') }, { name: 'papers.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) }])
+  await page.getByText('papers.zip').first().waitFor()
+  await page.getByLabel('What should get done?').fill('What is the fee?')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await page.getByText('Read from a scan, check figures').waitFor()
+  await page.getByRole('list', { name: 'Left inside the ZIP file' }).getByText('setup.exe').waitFor()
+  await app.shot(page, '136-scan-and-zip')
   assert.deepEqual(app.problems, [])
 })
 
@@ -98,6 +136,7 @@ test('a coworker changes a repeating job: the card shows the new time as a sente
   const form = page.getByRole('form', { name: 'Go on when something comes' })
   await form.getByLabel('What must come').selectOption('event')
   assert.equal(await form.locator('label', { hasText: /^Project/ }).count(), 0)
+  await form.getByRole('switch', { name: /^Also invitations from people outside/ }).waitFor()
   await app.shot(page, '135-go-on-calendar')
   assert.deepEqual(app.problems, [])
 })

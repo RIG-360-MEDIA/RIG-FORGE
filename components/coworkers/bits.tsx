@@ -50,7 +50,7 @@ export function useAct(onDone: () => void): { busy: boolean; error: string | nul
   return { busy, error, act }
 }
 
-const wordsOf = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong. Nothing was changed.')
+export const wordsOf = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong. Nothing was changed.')
 export interface Loaded<T> { data: T | null; busy: boolean; error: string | null; load: () => Promise<void>; /** Does one thing, then loads again. True when it worked. */ act: (fn: () => Promise<unknown>) => Promise<boolean> }
 /** One list from the server, and what is done with it. Its problem stays readable after it was loaded again. */
 export function useLoad<T>(path: string): Loaded<T> {

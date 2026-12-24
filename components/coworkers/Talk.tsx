@@ -18,7 +18,7 @@ import Learned from './Learned'
 import LiveView from './LiveView'
 import { type Look, LookLine, useLooks } from './Looks'
 import MadeFile from './MadeFile'
-import { madeBy } from './parts'
+import { madeBy, scannedIn } from './parts'
 import Now from './Now'
 import OnComputers from './OnComputers'
 import { PlanBlock } from './Plan'
@@ -75,12 +75,13 @@ const timeOf = (at: string): string => new Date(at).toLocaleString('en-IN', { we
 /** `last`: the newest answer. Thumbs stand there, and where the person already gave one. */
 function Said({ part, job, open, last, looks, onWords, onFile, onTakeBack, onChanged }: { part: Extract<Part, { kind: 'said' }>; job: Job; open: boolean; last: boolean; looks: readonly Look[]; onWords: (text: string) => void; onFile: (f: JobFile) => void; onTakeBack: (id: string) => void; onChanged: () => void }) {
   const { message: m, files } = part
+  const scans = useMemo(() => scannedIn(job), [job])
   const answer = useMemo(() => (m.role === 'coworker' ? answerParts(m.text) : null), [m.role, m.text])
   const mark = job.marks.find((x) => x.messageId === m.id) ?? null
   if (m.role === 'note') return <p role="status" className="text-center text-[13px] text-[color:var(--soft)]">{m.text}</p>
   return (
     <div className={css.come}>
-      {files.length > 0 && <div className="mb-1 flex flex-wrap justify-end gap-1">{files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
+      {files.length > 0 && <div className="mb-1 flex flex-wrap justify-end gap-1">{files.map((f) => <FileCard key={f.id} file={f} scan={scans.has(f.name)} onOpen={onFile} />)}</div>}
       {m.by && <p className="pb-1 pl-[15px] text-xs text-[color:var(--faint)]" aria-hidden="true">{m.by.name}</p>}
       <p className={cn(css.bubble, m.role === 'person' && css.mine)}><span className="sr-only">{m.role === 'person' ? 'You: ' : `${m.by?.name ?? job.coworker}: `}</span>{answer ? <AnswerText id={m.id} parts={answer} /> : m.text}</p>
       {answer && <UnderAnswer id={m.id} parts={answer} />}

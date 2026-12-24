@@ -99,7 +99,10 @@ export default function CoworkersDesk() {
   const [wake, setWake] = useState<string | null>(null)
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [blanks, setBlanks] = useState<Record<string, string>>({})
+  /** Why the last press did not work. It stays until the next press: a look at the server must not wipe it. */
   const [error, setError] = useState<string | null>(null)
+  /** Why the page could not look at the server. The next good look ends it. */
+  const [lost, setLost] = useState<string | null>(null)
   const [off, setOff] = useState(false)
   const [boards, setBoards] = useState(0)
   /** Counts what was sent to be written down, so its line shows at once. */
@@ -118,11 +121,11 @@ export default function CoworkersDesk() {
       setWaiting(all.waiting)
       setStopped(all.off)
       setJob(one)
-      setError(null)
+      setLost(null)
     } catch (e) {
       if (mine !== latest.current) return
       if (e instanceof ApiError && e.status === 404 && !chosen) setOff(true)
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setLost(e instanceof Error ? e.message : 'Something went wrong.')
     }
   }, [chosen])
   const loadChoices = useCallback(() => {
@@ -160,10 +163,10 @@ export default function CoworkersDesk() {
   const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
     let failed: string | null = null
     quickUntil.current = Date.now() + QUICK_FOR_MS
+    setError(null)
     await fn().catch((e: unknown) => { failed = e instanceof Error ? e.message : 'Something went wrong.' })
-    await refresh()
-    // After the refresh, which clears old errors: this one must stay readable.
     if (failed) setError(failed)
+    await refresh()
     return failed === null
   }
   /** Where a card or a link leads. */
@@ -229,7 +232,7 @@ export default function CoworkersDesk() {
           )}
         </div>
         <footer className="mx-auto w-full max-w-[60rem] px-4 pb-3 pt-1 md:px-5">
-          {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
+          {(error ?? lost) && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error ?? lost}</p>}
           {job && wake === job.id && <WakeWhen jobId={job.id} projects={choices?.projects ?? []} isAdmin={choices?.isAdmin ?? false} onClose={() => setWake(null)} />}
           {job && open && <Limits job={job} onChanged={forCards.onDone} />}
           {job && open && job.reason && <div className="pb-2 empty:hidden"><StandsStill key={job.reason} jobId={job.id} reason={job.reason} onChanged={forCards.onDone} /></div>}

@@ -342,6 +342,8 @@ test('settings: notices, usage, the record, a rule tried first; an admin stops e
   await asha.page.getByLabel('What should get done?').fill('Try anyway')
   await asha.page.getByRole('button', { name: 'Send message' }).click()
   await asha.page.getByText('An admin has stopped this coworker for now.').waitFor()
+  await asha.page.waitForTimeout(5000)
+  assert.equal(await asha.page.getByText('An admin has stopped this coworker for now.').count(), 1, 'the reason stays while the page keeps looking at the server')
   assert.equal(await asha.page.getByLabel('What should get done?').inputValue(), 'Try anyway', 'the words are not lost')
   await asha.page.getByRole('button', { name: 'Settings', exact: true }).click()
   await asha.page.getByRole('button', { name: 'Stop, keep, help' }).click()

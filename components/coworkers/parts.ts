@@ -1,4 +1,5 @@
 /** Small rules of the page that need no picture, so they can be tested by themselves. */
+import type { forgetLessons } from '@/lib/coworkers/memory-lessons'
 import type { MeetingNotes } from '@/lib/coworkers/meeting-notes'
 import type { Recording } from '@/lib/coworkers/recordings'
 import { whyNot } from '@/lib/coworkers/why-not'
@@ -28,6 +29,17 @@ export function madeBy(job: Pick<Job, 'steps' | 'team' | 'files'>): Map<string, 
     if (i >= 0) out.set(f.id, steps.splice(i, 1)[0]!)
   }
   return out
+}
+
+/** Names of the files with pages that were read from a picture. */
+export const scannedIn = (job: Pick<Job, 'steps' | 'team'>): ReadonlySet<string> => new Set([...job.steps, ...job.team.flatMap((h) => h.steps)].flatMap((s) => s.seen?.scan ?? []))
+
+export type Forgot = Pick<Awaited<ReturnType<typeof forgetLessons>>, 'left' | 'held'>
+/** What could not be forgotten, and who can. Null: all of it is gone. */
+export function staysOf({ left, held }: Forgot): string | null {
+  const stay = (n: number): string => `${n} ${n === 1 ? 'stays' : 'stay'}`
+  const others = left - held
+  return [held > 0 && `${stay(held)} for now, because an admin keeps ${held === 1 ? 'it' : 'them'}.`, others > 0 && `${stay(others)}: only an admin or the lead of the project can take ${others === 1 ? 'it' : 'them'} away.`].filter(Boolean).join(' ') || null
 }
 
 export const tasksOf = (lines: MeetingNotes['lines']): string => `Make tasks of these actions:\n${lines.map((l) => `- ${l.what} (who: ${l.who ?? 'not said'}, by: ${l.by ?? 'not said'})`).join('\n')}`
