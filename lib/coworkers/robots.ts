@@ -4,7 +4,8 @@ export const MOST_RULES = 200_000
 
 export interface SiteRules { rules: Array<{ allow: boolean; path: string }>; /** Seconds between two requests, when the site names them. */ delay: number }
 
-export function readRules(text: string): SiteRules {
+/** `name`: the program the rules are read for. */
+export function readRules(text: string, name: string = OURS): SiteRules {
   const groups: Array<{ names: string[]; rules: SiteRules['rules']; delay: number }> = []
   let open = false // several names in a row share one group
   for (const raw of text.slice(0, MOST_RULES).split(/\r\n|\r|\n/)) {
@@ -22,7 +23,7 @@ export function readRules(text: string): SiteRules {
     if (key === 'allow' || key === 'disallow') { open = false; if (value !== '') g.rules.push({ allow: key === 'allow', path: value }) }
     if (key === 'crawl-delay') { open = false; const n = Number(value); if (Number.isFinite(n) && n > 0) g.delay = Math.max(g.delay, n) }
   }
-  const mine = groups.filter((g) => g.names.some((n) => n !== '*' && n !== '' && OURS.startsWith(n)))
+  const mine = groups.filter((g) => g.names.some((n) => n !== '*' && n !== '' && name.startsWith(n)))
   const use = mine.length > 0 ? mine : groups.filter((g) => g.names.includes('*'))
   return { rules: use.flatMap((g) => g.rules), delay: Math.max(0, ...use.map((g) => g.delay)) }
 }

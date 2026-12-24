@@ -46,6 +46,27 @@ test('one sentence fills the form', () => {
   for (const [said, want] of cases) assert.deepEqual(part(readForm(said, NOW)), want, said)
 })
 
+test('every third month, a weekday or a working day of the month, a day of the year', () => {
+  const at9 = { every: 'month', time: '09:00' }
+  const cases: Array<[string, unknown[]]> = [
+    ['Every 3 months on the 5th at 9 am check the insurance', ['check the insurance', { ...at9, date: 5, months: 3, from: '2027-01-05' }, []]],
+    ['Every quarter on the 31st at 9 am write the tax list', ['write the tax list', { ...at9, date: 31, months: 3, from: '2026-12-31' }, []]],
+    ['Every 3 months starting 10 February at 9 am look at the lift contract', ['look at the lift contract', { ...at9, date: 10, months: 3, from: '2027-02-10' }, []]],
+    ['Every year on 1 April at 9 am renew the licence', ['renew the licence', { ...at9, date: 1, months: 12, from: '2027-04-01' }, []]],
+    ['On the last working day of every month at 9 am collect the time sheets', ['collect the time sheets', { ...at9, nth: 'last', day: 'working' }, []]],
+    ['On the second Tuesday of every month at 9 am write the site report', ['write the site report', { ...at9, nth: 2, day: 2 }, []]],
+    ['Every last Friday of the month at 9 am send me the open bills', ['send me the open bills', { ...at9, nth: 'last', day: 5 }, []]],
+    ['At the end of every month at 9 am count the drawings', ['count the drawings', { ...at9, date: 31 }, []]],
+    ['har mahine ke pehle somvaar subah 9 baje bill ki list bana do', ['bill ki list bana do', { ...at9, nth: 1, day: 1 }, []]],
+    ['har mahine ke aakhri kaam ke din subah 9 baje time sheet dekho', ['time sheet dekho', { ...at9, nth: 'last', day: 'working' }, []]],
+    ['हर महीने के आख़िरी शुक्रवार सुबह 9 बजे बिल देखो', ['बिल देखो', { ...at9, nth: 'last', day: 5 }, []]],
+    ['हर तीन महीने 5 तारीख सुबह ९ बजे बीमा देखो', ['बीमा देखो', { ...at9, date: 5, months: 3, from: '2027-01-05' }, []]],
+    ['har saal 1 april subah 9 baje licence renew karo', ['licence renew karo', { ...at9, date: 1, months: 12, from: '2027-04-01' }, []]],
+  ]
+  for (const [said, want] of cases) assert.deepEqual(part(readForm(said, NOW)), want, said)
+  for (const [said, missing] of [['Every quarter at 9 am write the tax list', ['date']], ['Every year at 9 am renew the licence', ['date']], ['Every year on the 5th at 9 am renew the licence', ['date']], ['On the second Tuesday at 9 am call the site office', ['date']]] as const) assert.deepEqual([readForm(said, NOW).rule, readForm(said, NOW).missing], [null, [...missing]], said)
+})
+
 test('what is missing is marked and never guessed', () => {
   const cases: Array<[string, string[], Partial<FormDraft>]> = [
     ['Every Monday look for new tenders', ['time'], { days: [1], time: null }], ['Look for new tenders at 9 am', ['when'], { time: '09:00' }], ['Every week at 9 am look for new tenders', ['days'], { every: 'week' }],

@@ -105,7 +105,7 @@ function pieces(ls: readonly Line[]): Line[][] {
 /** null: there is nothing to read, or it is too long to learn at once. */
 export function splitDocument(text: string): Split | 'nothing-to-read' | 'too-long' {
   const { lines, pages, real } = linesOf(text)
-  if (lines.filter((l) => /[\p{L}\p{N}]/u.test(l.text) && !/^\(no text on this page/.test(l.text)).length < 3) return 'nothing-to-read'
+  if (lines.filter((l) => /[\p{L}\p{N}]/u.test(l.text) && !/^\((?:no text on this page|most of this page is|read from a scan|a drawing made of lines|the picture of this page|an empty page|a picture without words)/.test(l.text)).length < 3) return 'nothing-to-read'
   const at = heads(lines)
   const often = repeated(lines)
   // The line at the top of every page goes with the chapter that begins under it, or the one before would reach a page too far.

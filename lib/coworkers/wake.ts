@@ -1,11 +1,20 @@
 /** Putting a waiting job back in the line. A job waits for one reason at a time, and is only woken for that one. */
+import { ASIDE_NEWS } from './card-aside'
 import type { Query } from './db'
 
 export const FINISHED: readonly string[] = ['done', 'stopped', 'failed']
 
-/** Nothing the coworker asked for is still with the person or being carried out. An "Undo" is between the person and the change. */
+/** Something it was not told yet. `org` and `job` as SQL. */
+export const UNREAD = (org: string, job: string): string => `(EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = ${org} AND m."jobId" = ${job} AND m."role" IN ('person','asks','news') AND m."turn" IS NULL) OR ${ASIDE_NEWS(org, job)})`
+
+/**
+ * Nothing the coworker asked for holds it up. An "Undo" is between the person and the change. Cards that were set aside
+ * hold up only its end: then it goes on when there is something new to read.
+ */
+export const CAN_GO_ON = (org: string, job: string): string => `(NOT EXISTS (SELECT 1 FROM "CoworkerAction" h WHERE h."organizationId" = ${org} AND h."jobId" = ${job} AND h."undoes" IS NULL AND h."asideAt" IS NULL AND h."status" IN ('waiting','approved','running'))
+  AND (NOT EXISTS (SELECT 1 FROM "CoworkerAction" h WHERE h."organizationId" = ${org} AND h."jobId" = ${job} AND h."undoes" IS NULL AND h."status" IN ('waiting','approved','running')) OR ${UNREAD(org, job)}))`
 export async function nothingWaits(q: Query, orgId: string, jobId: string): Promise<boolean> {
-  return (await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "undoes" IS NULL AND "status" IN ('waiting','approved','running') LIMIT 1`, orgId, jobId)).length === 0
+  return (await q<{ go: boolean }>(`SELECT ${CAN_GO_ON('$1', '$2')} AS "go"`, orgId, jobId))[0]?.go ?? false
 }
 
 const OPEN_QUESTION = `EXISTS (SELECT 1 FROM "CoworkerAction" x WHERE x."organizationId" = c."organizationId" AND x."jobId" = c."id" AND x."tool" = 'team' AND x."action" = 'question' AND x."status" = 'waiting')`

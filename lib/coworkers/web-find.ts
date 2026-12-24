@@ -14,6 +14,7 @@ import type { PageOpener } from './open-page'
 import { wasSeen } from './page-kind'
 import { KINDS, objectsIn, readFor, type AskReader, type Question } from './reader'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
+import { copyDay } from './web-copies'
 import { asData, isRecord } from './words'
 
 export const MOST_ROUNDS = 3
@@ -27,7 +28,8 @@ const MOST_WORDS = 200
 
 export interface Hit { address: string; title: string; about: string }
 export interface FindConfig { db: CoworkerDb; kept: KeptPages; opener: PageOpener; ask: AskReader; search: (words: string, signal: AbortSignal) => Promise<Hit[]>; readMs?: number }
-interface FoundAnswer { n: number; answer: string; quote: string; page: string }
+/** `copyOf`: the page did not open, and this stands in a copy of that day. */
+interface FoundAnswer { n: number; answer: string; quote: string; page: string; copyOf?: string }
 interface Open { n: number; ask: string; tried: string[]; next: string }
 /** `searches`: how often it has searched. `later`: pages that came up and could not be read in time. */
 interface Round { round: number; searches: number; found: FoundAnswer[]; open: Open[]; seen: string[]; later: string[]; newPages: number; finished: boolean }
@@ -55,7 +57,7 @@ async function before(db: CoworkerDb, c: ToolContext, key: string): Promise<Roun
 /** Several of these at once would each take the model's line for long. */
 export function findAction(o: FindConfig): ActionDef<never> {
   return defineAction({
-    returns: all({ round: N, finished: YES, found: list({ n: N, answer: T, quote: T, page: T }), open: list({ n: N, ask: T, tried: z.array(T), next: T }), differ: list({ n: N, say: z.array(T) }) }),
+    returns: all({ round: N, finished: YES, found: list({ n: N, answer: T, quote: T, page: T, copyOf: T.optional() }), open: list({ n: N, ask: T, tried: z.array(T), next: T }), differ: list({ n: N, say: z.array(T) }) }),
     asksModel: true, risk: 'R', describe: 'Find the answers to several questions. Each call is one round of searching and reading by the program. Call it again with the same questions until "finished" is true. What stays in "open" was not found: say so.',
     args: z.strictObject({ questions: z.array(question).min(1).max(PER_PAGE) }),
     summary: (a) => `Look for the answers to ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} questions`}`,
@@ -122,19 +124,19 @@ async function readAll(o: FindConfig, ctx: ToolContext, mine: ReadonlyArray<Ques
     }
     seen.add(address)
     if (page) opened += 1
-    for (const [k, r] of (got ?? []).entries()) if (r.answer !== null && r.quote !== null) found.push({ n: mine[k]!.n, answer: r.answer, quote: r.quote, page: page!.page })
+    for (const [k, r] of (got ?? []).entries()) if (r.answer !== null && r.quote !== null) found.push({ n: mine[k]!.n, answer: r.answer, quote: r.quote, page: page!.page, ...(page!.copyOf ? { copyOf: page!.copyOf } : {}) })
   }
   return { found, later: [], opened }
 }
 
 /** The copy this job has already, or the page itself. `same`: it says word for word what another page said, so it is no second source. */
-async function copyOf(o: FindConfig, ctx: ToolContext, address: string, name: string | undefined): Promise<{ page: string; text: string; same: boolean } | null> {
+async function copyOf(o: FindConfig, ctx: ToolContext, address: string, name: string | undefined): Promise<{ page: string; text: string; same: boolean; copyOf: string | null } | null> {
   const had = name ? await o.kept.find(ctx, name) : null
-  if (had) return { page: had.page, text: had.text, same: false }
+  if (had) return { page: had.page, text: had.text, same: false, copyOf: copyDay(had.title) }
   const p = await o.opener(address, ctx.signal).catch((e: unknown) => { if (e instanceof NotDoneError) return null; throw e })
   if (!p || !wasSeen(p.kind) || p.text.trim() === '') return null
   const kept = await o.kept.keep(ctx, address, p)
-  return kept && { page: kept.page, text: p.text, same: kept.same !== null }
+  return kept && { page: kept.page, text: p.text, same: kept.same !== null, copyOf: copyDay(p.title) }
 }
 
 /** In turns, so that each question gets a page; official pages first. */

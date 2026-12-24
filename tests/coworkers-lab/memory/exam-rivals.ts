@@ -1,0 +1,33 @@
+// What our memory has to beat (WM12): no memory, the 40 newest notes, plain words, and words with the sound key. All get
+// the same notes and the same questions. The fifth rival, with a search by meaning, needs a machine (M6).
+import { rank, type Pickable } from '../../../lib/coworkers/memory-pick'
+
+export interface Told { topic: string; text: string }
+export type Rival = (question: string, notes: readonly Pickable[]) => Told[]
+const FIVE = 5
+
+export const RIVALS: Readonly<Record<string, Rival>> = {
+  'no memory': () => [],
+  '40 newest': (_q, notes) => [...notes].sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime()).slice(0, 40),
+  'plain words': (q, notes) => rank(q, notes, { sound: false, trade: false }).slice(0, FIVE).map((r) => r.note),
+  'words + sound': (q, notes) => rank(q, notes, { trade: false }).slice(0, FIVE).map((r) => r.note),
+}
+
+/** Reads what it is told and answers. Scripted here; a real model takes its place when an address is given. */
+export type Reader = (question: string, told: readonly string[]) => Promise<string>
+export const NOT_STORED = 'Nothing is stored about this.'
+/** A reader that never makes a mistake: it says what it was told. So the scores below are those of the memory alone. */
+export const scripted: Reader = async (_question, told) => (told.length === 0 ? NOT_STORED : told.join('\n'))
+
+/** A model on this computer or in our own network that speaks the usual chat language. Used only when EXAM_MODEL_URL is set. */
+export function modelReader(address: string, model: string): Reader {
+  return async (question, told) => {
+    const facts = told.length === 0 ? '(nothing is stored)' : told.join('\n')
+    const system = `Answer in one short sentence. Use a fact only when the answer needs it. When the facts do not tell, say exactly: ${NOT_STORED}\nFacts about this person and their work:\n<data>\n${facts}\n</data>`
+    const r = await fetch(`${address.replace(/\/$/, '')}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, temperature: 0, messages: [{ role: 'system', content: system }, { role: 'user', content: question }] }), signal: AbortSignal.timeout(120_000) })
+    if (!r.ok) throw new Error(`the model said ${r.status}`)
+    const body = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> }
+    return body.choices?.[0]?.message?.content ?? ''
+  }
+}
+export const readerNow = (): Reader => (process.env.EXAM_MODEL_URL ? modelReader(process.env.EXAM_MODEL_URL, process.env.EXAM_MODEL ?? 'qwen') : scripted)

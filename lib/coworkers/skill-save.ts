@@ -20,7 +20,7 @@ interface JobRow { id: string; goal: string; standing: { kind?: string; jobId?: 
 /** null: it may go to the person. Else what the coworker should do first. */
 export async function repairFirst(q: Query, who: Person & { jobId: string }, a: SkillInput): Promise<string | null> {
   const fault = blankFault(`${a.name}\n${a.useWhen}\n${a.steps}`)
-  if (fault) return fault === 'broken-blank' ? 'broken-blank: a blank is a short name in curly brackets, such as {client}; use such brackets for nothing else' : `too-many-blanks: at most ${MAX_BLANKS}`
+  if (fault) return fault === 'broken-blank' ? 'broken-blank: a blank is a short name in curly brackets, such as {client}. It may say what belongs there (text, date, number, amount or choices) and what is usual: {last day: date}, {tone: formal | friendly = formal}. Describe each only once, and use such brackets for nothing else' : `too-many-blanks: at most ${MAX_BLANKS}`
   const [job] = await q<JobRow>(`SELECT "id","goal","standing" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, who.jobId, who.userId)
   if (!job) return 'not-found'
   const refused = await q<{ name: string | null }>(`SELECT "body"->>'name' AS "name" FROM "CoworkerOffer" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" IN ('skill','skill-change') AND "status" = 'no' AND "body" ? 'name' ORDER BY "createdAt" DESC LIMIT 200`, who.orgId, who.userId)

@@ -71,7 +71,7 @@ test('adding up is exact, leaves total rows out, and names what is no figure', (
   const big = T(['Item', 'From', 'Amount'], ...rows, ['Grand total', null, 1000])
   const r = addUp(big, ['Amount'], [], 'From')
   assert.deepEqual([r.rows, r.sums[0]!.sum, r.sums[0]!.shown, r.sums[0]!.counted, r.totalRowsLeftOut], [10_000, 1000, '1,000', 10_000, [10_002]])
-  assert.deepEqual(r.groups, [{ group: 'Asha Traders', rows: 3334, sums: [{ column: 'Amount', sum: 333.4, shown: '333.40' }] }, { group: 'Bose & Co', rows: 6666, sums: [{ column: 'Amount', sum: 666.6, shown: '666.60' }] }])
+  assert.deepEqual(r.groups, [{ group: 'Asha Traders', rows: 3334, sums: [{ column: 'Amount', sum: 333.4, shown: '333.40', average: 0.1, least: 0.1, most: 0.1 }] }, { group: 'Bose & Co', rows: 6666, sums: [{ column: 'Amount', sum: 666.6, shown: '666.60', average: 0.1, least: 0.1, most: 0.1 }] }])
   const odd = T(['Item', 'Amount (₹)'], ['A', '₹ 1,00,000'], ['B', 'as per actual'], ['C', '4.5 lakh'], ['D', null], ['E', '(5,000)'])
   const s = addUp(odd, ['amount'], [], null).sums[0]!
   assert.deepEqual([s.sum, s.shown, s.counted, s.notFigures], [545000, '5,45,000', 3, [{ row: 3, text: 'as per actual' }]])

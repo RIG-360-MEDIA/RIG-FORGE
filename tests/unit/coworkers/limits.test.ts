@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { copiedRun } from '@/lib/coworkers/quotes'
+import { asWritten, copiedRun } from '@/lib/coworkers/quotes'
 import { limitsIn, quotedLimits, sentences, tidy, withMore } from '@/lib/coworkers/limits'
 
 // [message, what must be kept word for word]
@@ -77,4 +77,12 @@ test('eight words in a row that stand in a page are a copy, unless the person wr
   const began = Date.now()
   assert.equal(copiedRun('word1 word2 word3 word4 word5 word6 word7 word9 '.repeat(100), [huge], []), null)
   assert.ok(Date.now() - began < 5000)
+})
+
+test('a copied piece is quoted with its capitals and signs, in Hindi too; what cannot be found again is not quoted', () => {
+  const task = 'Fill the form for Project "Lotus Court", owner Farhan Qazi, plot area 12.5 now'
+  const run = copiedRun(task, ['PROJECT lotus court owner farhan qazi plot area 12.5'], [])
+  assert.equal(asWritten(task, run!), 'Project "Lotus Court", owner Farhan Qazi, plot area')
+  assert.equal(asWritten('यह निविदा है, आख़िरी तारीख़ पाँच मई।', copiedRun('यह निविदा है, आख़िरी तारीख़ पाँच मई।', ['यह निविदा है आख़िरी तारीख़ पाँच मई'], [], 5)!), 'यह निविदा है, आख़िरी तारीख़')
+  assert.equal(asWritten('nothing of it', 'a b c'), null)
 })

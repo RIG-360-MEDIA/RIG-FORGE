@@ -231,6 +231,11 @@ describe('a firm leaves', { skip }, () => {
     must(await begin()); await pack(); must(await confirm({ withoutFiles: true }))
     assert.equal(await deleter.runOne(), false)
     assert.deepEqual([(await view()).state, (await view()).stuck], ['deleting', 'CoworkerNewThing'])
+    // Another firm that said yes later does not wait behind it.
+    await w.q(`INSERT INTO "CoworkerLeaving" ("id","organizationId","kind","byUserId","status","askedAt","confirmedBy","confirmedAt","counts","place") SELECT 'later','firm-later','firm',"byUserId",'deleting',"askedAt","confirmedBy","confirmedAt" + interval '1 hour','{}',"place" FROM "CoworkerLeaving" WHERE "organizationId" = 'firm-a'`)
+    assert.equal(await deleter.runOne(), true)
+    assert.equal(await w.count('CoworkerFirmGone', 'firm-later'), 1)
+    assert.equal((await view()).state, 'deleting')
     await w.q(`DELETE FROM "CoworkerNewThing" WHERE "organizationId" = 'firm-a'`)
     assert.equal(await deleter.runOne(), true)
     assert.equal((await view()).state, 'gone')

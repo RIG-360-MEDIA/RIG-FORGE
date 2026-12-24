@@ -35,6 +35,8 @@ export interface WorldOptions {
   /** Instead of the script: what the model service itself does. */
   service?: (n: number, signal: AbortSignal) => Promise<void>
   contextTokens?: number; watchMs?: number
+  /** The firm's reader is at work: a job waits for it when something must be right. */
+  checks?: boolean
   /** Which model was asked what, also with a picture. */
   saw?: (model: string, ask: ModelAsk) => void
   /** What the bell of the person rings for. */
@@ -48,6 +50,8 @@ export interface WorldOptions {
   /** Shows only these at the start; the rest is opened. The script gets what it sees as `tools`. */
   first?: readonly string[]
   hasMore?: (to: string, from: string) => boolean
+  /** Where the coworker's text comes from, when it can change between two runs. */
+  textOf?: (id: string, who: { orgId: string; userId: string }, jobId: string) => Promise<string>
   /** Instead of the script: a real client, with a pretend service behind it. */
   call?: ModelCaller
   /** Changes the words of a tool, as an update of Forge would. */
@@ -102,8 +106,8 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
              VALUES ('*','qwen','q','q','http://x',true,$1::int,4000,0,0,'{tools}',true)`, o.contextTokens ?? 1_000_000)
   const extra = more.flatMap((d) => Object.keys(d.actions).map((a) => `${d.id}.${a}`))
   const real = toolsForModel(registry, [...TOOLS.filter((x) => !o.without?.includes(x.split('.')[0]!)), ...extra])
-  const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real.filter((x) => o.has?.(x.gateName) ?? true), ...(o.first ? { shelf: { first: o.first, about: {} } } : {}) })
-  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name, onError: (_job, e) => { faults.push(String((e as Error)?.stack ?? e)) }, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
+  const coworker = async (orgId: string, id: string, userId: string, jobId: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}${o.textOf ? ` ${await o.textOf(id, { orgId, userId }, jobId)}` : ''}`, tools: real.filter((x) => o.has?.(x.gateName) ?? true), ...(o.first ? { shelf: { first: o.first, about: {} } } : {}) })
+  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, checks: o.checks, name, onError: (_job, e) => { faults.push(String((e as Error)?.stack ?? e)) }, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
   const main = runner()
   const job = async (goal = 'do it', over: Parameters<typeof s.job>[0] = {}) => {
     const j = await s.job({ status: 'queued', ...over })

@@ -35,7 +35,7 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   assert.deepEqual([withBrowser.settings.browserUrl, withBrowser.settings.signInSecret.length], ['https://browser.test:9000', 32])
   const wrong: Array<[string, string]> = [
     ['DATABASE_URL', ''], ['COWORKERS_ORG_IDS', ' , '], ['COWORKERS_FORGE_HOSTS', ''], ['COWORKERS_TICKET_KEY', `k1:${Buffer.from('short-secret').toString('base64')}`], ['COWORKERS_TICKET_KEYS_OLD', 'bad'],
-    ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
+    ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_SEARCH_URL_2', 'file:///secret'], ['COWORKERS_SEARCH_URL_2', 'https://me:pass@search.example/'], ['COWORKERS_COPIES_URL', 'http://copies.example'], ['COWORKERS_COPIES_URL', 'https://copies.example/web/'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
     // The list of what was deleted: without its own folder a restore would bring deleted things back.
     ['COWORKERS_BOOK_DIR', ''], ['COWORKERS_BOOK_DIR', 'book/here'],
     ['COWORKERS_BROWSER_URL', 'browser.test:9000'], ['COWORKERS_BROWSER_URL', 'https://someone@browser.test'], ['COWORKERS_BROWSER_URL', 'https://browser.test/path'],

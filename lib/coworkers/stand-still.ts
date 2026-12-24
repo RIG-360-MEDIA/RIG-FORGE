@@ -21,18 +21,25 @@ export const NEEDS_MODEL = 'needs-other-model'
 /** Another model could go on where this one may not. An identity document no model may read. */
 const OTHER: readonly string[] = ['model-not-available', 'switched-off', 'not-for-you', 'private-content', 'work-content-not-allowed', 'not-tested-for-tools', 'not-tested-for-browser', 'not-tested-for-desktop'] satisfies ModelNo[]
 
-export type Stands = { why: 'money'; scope: Scope | 'none' } | { why: 'model'; no: ModelNo }
+export type Stands = { why: 'money'; scope: Scope | 'none' } | { why: 'model'; no: ModelNo } | { why: 'limit'; limit: 'money' | 'time' }
 /** What the door said, when the job can wait for a person instead of ending. */
 export function standsFor(said: DoorAnswer): Stands | null {
   if (said.ok) return null
   if (said.why === 'money-limit') return { why: 'money', scope: said.scope ?? 'none' }
+  if (said.why === 'run-limit') return { why: 'limit', limit: said.limit ?? 'time' }
   return OTHER.includes(said.why) && !said.all ? { why: 'model', no: said.why as ModelNo } : null
+}
+
+/** A run that nobody watches does not wait for more money or time: it ends, and the next one comes at its time. */
+export async function limitWords(q: Query, job: Pick<Job, 'id' | 'organizationId'>, limit: 'money' | 'time'): Promise<string> {
+  const [r] = await q<{ micros: bigint | null; minutes: number | null }>(`${JOB_FAMILY} SELECT "mostMicros" AS "micros", "mostMinutes" AS "minutes" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM root)`, job.organizationId, job.id)
+  return `This run ended early: you allow each run at most ${limit === 'money' ? rupees(r?.micros ?? 0) : `${r?.minutes ?? 0} minutes of work`}. What it did until then stands here. Write to it when it should go on.`
 }
 
 interface Job { id: string; organizationId: string; userId: string; coworkerId: string; modelId: string | null; label: number }
 
 /** The job is locked. Says what is wrong and what the person can do, once. */
-export async function standStill(q: Query, job: Job, s: Stands, now: Date): Promise<void> {
+export async function standStill(q: Query, job: Job, s: Exclude<Stands, { why: 'limit' }>, now: Date): Promise<void> {
   await q(`UPDATE "CoworkerJob" SET "status" = 'waiting', "statusReason" = $3, "leaseBy" = NULL, "leaseUntil" = NULL, "idleRuns" = GREATEST(0, "idleRuns" - 1), "updatedAt" = $4::timestamptz, "stands" = $5::jsonb WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, s.why === 'money' ? NEEDS_MONEY : NEEDS_MODEL, now.toISOString(), JSON.stringify(s))
   const [name, other] = [await nameOf(q, job), await otherModel(q, job, now)]
   const text = s.why === 'money' ? await moneyWords(q, job, s.scope, other, now) : modelWords(name, s.no, other)
@@ -67,6 +74,8 @@ async function moneyWords(q: Query, job: Job, scope: Scope | 'none', other: { na
 /** Most of a limit is used: said once for each limit and month, to the person whose job it is. Of the firm's money only admins read how much. */
 export async function tellNear(q: Query, job: Pick<Job, 'id' | 'organizationId'>, near: readonly Purse[], now: Date): Promise<void> {
   for (const p of near) {
+    // The person said themself how much one run may cost, and reads it when the run ends for it.
+    if (p.own) continue
     const fresh = await q(`INSERT INTO "CoworkerMoneyNote" ("organizationId","scope","target","period","limitMicros","at") VALUES ($1,$2,$3,$4,$5::bigint,$6::timestamptz) ON CONFLICT DO NOTHING RETURNING 1 AS x`,
       job.organizationId, p.scope, p.target, p.scope === 'job' ? 'job' : monthOf(now).toISOString().slice(0, 7), p.limit, now.toISOString())
     if (fresh.length === 0) continue
