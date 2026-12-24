@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from ..read.ask import Model, NoAnswer
+from ..read.places import names_no_place
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first
@@ -309,9 +310,12 @@ class Answerer:
             return self._read_once(question, said, tongue, hits, (), repair=True)[:3]
 
         names = [name for place in (asked.place, *(place for _, place in asked.places)) if place for name in (place.name, place.not_held, place.state)] + [name for name, _ in asked.places]
-        verdict, parts, detail, used = newest(once, ask.question, asked.said, language, self._general_first(asked, ask, language, read))
+        def look_for(more: Ask) -> Found:
+            return self._rules(asked.seal, more, asked.village)[1]
+
+        verdict, parts, detail, used = newest(once, look_for, ask, asked.said, language, self._general_first(asked, ask, language, read))
         read = (verdict, no_places(parts, names), detail, used)
-        read = special_first(once, lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read)
+        read = special_first(once, look_for, ask, asked.said, language, read)
         return self._with_meanings(asked, ask, language, read)
 
     def _stopped(self, asked: _Asked, place: Place | None, question: str, parts: Sequence[Part]) -> NotThere | None:
@@ -433,7 +437,7 @@ class Answerer:
         """The one place to look in first, and every place the question names. With several named places there is no first one."""
         named, moved_to = {}, []
         told = [(one["name"].strip(), one["state"].strip()) for one in understood["places"]]
-        told = [(name, state) for name, state in told if name and self._really_named(name, question, understood["english"])]
+        told = [(name, state) for name, state in told if name and not names_no_place(name) and self._really_named(name, question, understood["english"])]
         if not told and self.said_places:
             told = [(name, "") for name in self.said_places(f"{question} . {understood['english']}" if HINDI.search(question) else question)]
         for name, state in told:

@@ -71,7 +71,8 @@ def test_a_town_is_no_special_case():
     model = Careful(OLD_SAID, looks={"At least 3 m": {"case_left": "Lakeside town"}})
     finder = StandFinder([hit(1)])
     got = reply(finder, model, here=TOWN)
-    assert got.status == "answered" and len(finder.asked) == 1 and not any("general rule" in line for line in got.warnings)
+    assert not any("Lakeside" in ask.question for ask in finder.asked)
+    assert got.status == "answered" and not any("general rule" in line for line in got.warnings)
 
 
 def test_a_change_that_nobody_looked_at_is_told_once_with_all_its_pages():
@@ -126,3 +127,44 @@ def test_a_change_that_can_not_be_shown_is_told_to_the_reader():
     page = put(hit(1, "a basement is 3 metres deep"), unseen_change=True)
     lines = Answerer._about([Part("3 metres", "3 metres deep", page)], [page], "en")
     assert any("a later paper changes the rule" in line for line in lines)
+
+
+def test_the_kind_of_a_place_is_no_place():
+    from forge_memory.read.places import ALSO_CALLED, names_no_place
+
+    assert all(map(names_no_place, ("development authority", "Our village gram panchayat", "municipal area")))
+    assert not any(map(names_no_place, ("Lucknow Development Authority", "Yanam", "नगर")))
+    assert ALSO_CALLED["yanam"] == "Puducherry"
+
+
+def test_a_change_without_a_clause_number_is_found_by_its_words():
+    from datetime import date
+
+    from test_answer import hit
+
+    from forge_memory.answer.careful import newest
+    from forge_memory.answer.check import Part
+    from forge_memory.search.found import Ask, Found
+
+    old = hit(1, "Baby Feeding Room facility shall be provided in Shopping Malls and Public Buildings where more than 15 women are employed.", clause=None)
+    new = hit(2, "Baby Feeding Room facility shall be provided in Shopping Malls and Public Buildings where more than 50 women are employed.",
+              file="later", code="change", dated=date(2025, 1, 9))
+    older = hit(3, new.body.replace("50", "10"), file="before", code="change", dated=date(2015, 1, 9))
+    other = hit(4, "The width of a staircase shall be 1 m.", file="other", code="change", dated=date(2026, 1, 9))
+    seen = []
+
+    def read_once(question, said, language, hits):
+        seen.append([one.piece for one in hits])
+        return "answers", [Part("more than 50 women", new.body, new)], ""
+
+    read = ("answers", [Part("more than 15 women", old.body, old)], "", [old])
+    _, parts, _, _ = newest(read_once, lambda ask: Found([other, older, new, old], ()), Ask("how many women", 1), "", "en", read)
+    assert seen == [[1, 2]] and [part.text for part in parts] == ["more than 50 women"]
+
+
+def test_letters_of_a_broken_font_are_seen():
+    from forge_memory.search.find import garbled
+
+    assert garbled('भवन इन,B,4";B #  "5-,- () U N (  "    -d" #" ;< B    " <भवन के पूरा होने #$*g घ B f-g + सुिवधा ;b + #')
+    assert not garbled("| Plot size | Setback |\n|---|---|\n| 200 - 300 | 1.0 |\n| 300 - 500 | 1.5 | ........................ for all roads")
+    assert not garbled("36 मीटर से ऊपर और 48 मीटर तक की ऊँचाई वाली इमारत के लिए चारों ओर न्यूनतम 10 मीटर खुली जगह छोड़नी होगी।")

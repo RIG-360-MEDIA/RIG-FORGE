@@ -13,7 +13,8 @@ from ..search.found import Ask, Found, Hit
 from .check import Part, quoted
 from .place import Place
 
-FEW, MOST_CHANGES, MOST_PARTS = 8, 3, 3
+FEW, MOST_CHANGES, MOST_PARTS = 8, 4, 3
+SENTENCE, SAME = 5, 0.6  # words a rule must have to be looked for by its words, and how many of them must come back
 SHOWN = 2500  # letters of one passage on where a paper counts
 # Kinds of areas that rules often leave out, or that have rules of their own.
 AREA = re.compile(
@@ -21,7 +22,7 @@ AREA = re.compile(
     r"army|military|forest|notified area|nagar pan?chayat|nagar palika|municipal(?:ity| council| committee| corporation)|heritage|coastal|crz|abadi|lal dora|township|"
     r"development authority|improvement trust|housing board|capital region)\b|छावनी|गाँव|गांव|ग्राम|पंचायत|औद्योगिक|नगर ?पालिका|नगर ?निगम|वन क्षेत्र|हवाई अड्ड", re.I)
 AFTER = ("{question}\nSource 1 is the older text; it says: {text}\nThe other sources are later papers that change it. Give the rule as it counts after these changes. "
-         "Take it from the later paper if that changes this very point; if it changes something else, take it from source 1.")
+         "Take it from the later paper if that changes this very point. If the later paper omits this rule or table and puts nothing in its place, say that it no longer counts and which paper omitted it, without the old figure. If the later paper changes something else, take it from source 1.")
 COVERS_FORM: dict[str, Any] = {
     "type": "object", "additionalProperties": False, "required": ["area", "says", "words", "source", "covers"], "properties": {
         "area": {"type": "string", "maxLength": 100}, "says": {"type": "string", "maxLength": 300}, "words": {"type": "string", "maxLength": 300},
@@ -47,13 +48,38 @@ class NotThere:
     words: str
 
 
-def newest(read_once: ReadOnce, question: str, said: str, language: str, read: Read) -> Read:
+def _words(text: str) -> set[str]:
+    return {word for word in re.findall(r"[^\W\d_]{4,}", text.lower())}
+
+
+def likeness(point: str, text: str) -> float:
+    """How many of the words of a rule stand in another text, whatever the figures are."""
+    words = _words(point)
+    return len(words & _words(text)) / len(words) if words else 0.0
+
+
+def same_words_later(look_for: LookFor, ask: Ask, part: Part) -> list[Hit]:
+    """Passages of later papers that say the same sentence again, perhaps with another figure. This finds a change even where
+    no clause number leads to it: a rule is often printed twice, and only one of the two is named in the change."""
+    if part.source.origin != "law" or part.source.code != "latest" or len(_words(part.words)) < SENTENCE:
+        return []
+    found = look_for(replace(ask, question=part.words, also=())).hits
+    later = [hit for hit in found if hit.code == "change" and hit.file != part.source.file and hit.place == part.source.place
+             and (hit.dated is None or part.source.dated is None or hit.dated > part.source.dated)]
+    return sorted((hit for hit in later if likeness(part.words, hit.body) >= SAME), key=lambda hit: -likeness(part.words, hit.body))
+
+
+def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language: str, read: Read) -> Read:
     """A point from a clause that a later paper changes is read again together with that paper, unless it comes from there already."""
+    question = ask.question
     verdict, parts, detail, hits = read
     by_piece, used = {hit.piece: hit for hit in hits}, {part.source.piece for part in parts}
     out: list[Part] = []
     for n, part in enumerate(parts):
-        changes = [by_piece[c] for c in part.source.changes if c in by_piece and c not in used][:MOST_CHANGES] if n < MOST_PARTS else []
+        linked = [by_piece[c] for c in part.source.changes if c in by_piece and c not in used]
+        linked.sort(key=lambda hit: -likeness(f"{part.source.heading} {part.words} {question}", f"{hit.heading} {hit.body}"))
+        again_said = [hit for hit in same_words_later(look_for, ask, part) if hit.piece not in used] if n < MOST_PARTS else []
+        changes = list({hit.piece: hit for hit in [*again_said[:MOST_CHANGES], *linked]}.values())[:MOST_CHANGES] if n < MOST_PARTS else []
         again = read_once(AFTER.format(question=question, text=part.text), said, language, [part.source, *changes])[1] if changes else []
         out += again if any(new.source.piece != part.source.piece for new in again) else [replace(part, change_seen=bool(again))]
     return verdict, list({(part.text, part.source.piece): part for part in out}.values()), detail, hits

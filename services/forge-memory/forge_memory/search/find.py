@@ -24,6 +24,8 @@ LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|na
 SAME_TEXT = 90  # out of 100
 MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
+NUMBERED = re.compile(r"(?:\btable|\bannexure|\bschedule|तालिका|सारणी|अनुसूची)[\s.:–—-]*[0-9IVX]", re.I)
+SIGNS = re.compile(r"[#$*+;<>=\"^~`{}\\@]")
 CHANGES = 3  # passages of a later paper that a changed clause brings along
 
 
@@ -84,6 +86,12 @@ def _best_changes(changes: Sequence[int], opened: Mapping[int, Hit], rank: Mappi
     return tuple(c for c in changes if c in keep)
 
 
+def garbled(text: str) -> bool:
+    """Letters of a broken font: signs stand where words should be. Such a passage helps nobody and pushes a good one out."""
+    letters = re.sub(r"[\s|]|-{2,}|\.{2,}|_{2,}", "", text)
+    return len(letters) >= 60 and len(SIGNS.findall(letters)) > 0.08 * len(letters)
+
+
 def _any(key: str, values: Sequence[object]) -> m.FieldCondition:
     return m.FieldCondition(key=key, match=m.MatchAny(any=list(values)))
 
@@ -115,7 +123,7 @@ class Finder:
         for other in ask.also:
             ids = join_lists(ids, self._search(other, limits), keep_first=ask.how_many, at_most=OPEN_AT_MOST)
         opened = self.open(seal, ids[:OPEN_AT_MOST], ask, day)
-        pool = once([opened[i] for i in ids if i in opened])
+        pool = once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])
         chosen = self._choose(ask, pool)
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
@@ -167,7 +175,11 @@ class Finder:
             "place_id, coalesce(of_place, ''), not_in "
             "FROM open_rules(%s, %s, %s, %s)", (seal, list(ids), ask.place, day)).fetchall()
         hits = [Hit(*row[:15], place=row[15], of_place=row[16], not_in=row[17]) for row in rows]
-        return {hit.piece: hit for hit in hits if hit.code in USABLE and not (ask.strict and hit.only_in)}
+        kept = {hit.piece: hit for hit in hits if hit.code in USABLE and not (ask.strict and hit.only_in)}
+        tables = [piece for piece, hit in kept.items() if hit.kind == "table" and not NUMBERED.search(f"{hit.heading} {hit.body[:120]}")]
+        for piece, caption in self.con.execute("SELECT piece_id, caption FROM captions(%s, %s)", (seal, tables)) if tables else ():
+            kept[piece] = replace(kept[piece], heading=f"{kept[piece].heading} > {caption}".strip(" >"))
+        return kept
 
     def _choose(self, ask: Ask, pool: list[Hit]) -> list[Hit]:
         first = pool[:ask.how_many]
@@ -181,7 +193,7 @@ class Finder:
     def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
         """A clause never comes without the later paper that changes it.
         rank: how well a passage fits the question. With it a clause brings the best passages of the change, and always one of every page."""
-        mains = [hit.piece for hit in hits if hit.code == "latest" and hit.clause]
+        mains = [hit.piece for hit in hits if hit.code == "latest"]
         if not mains:
             return hits
         links: dict[int, list[int]] = {}

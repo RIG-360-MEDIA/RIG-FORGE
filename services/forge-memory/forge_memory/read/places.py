@@ -25,9 +25,18 @@ ALSO_CALLED = {
     "andaman & nicobar": "Andaman and Nicobar Islands", "andaman & nicobar islands": "Andaman and Nicobar Islands",
     **dict.fromkeys(("dadra and nagar haveli", "dadra & nagar haveli", "daman and diu", "daman & diu", "daman", "diu", "silvassa", "dnh", "dnhdd"),
                     "Dadra and Nagar Haveli and Daman and Diu"),
+    **dict.fromkeys(("yanam", "mahe", "karaikal"), "Puducherry"),  # its parts that lie inside other states
 }
 SAID_IN = "list of states and union territories, Government of India"
 TOWN_WORDS = re.compile(r"\b(?:municipal|corporation|council|committee|city|town|area|areas|limits|within|the|of|nagar\s+nigam|nagar\s+parishad)\b", re.I)
+
+KIND_WORDS = frozenset("""a an and any area authority board body city corporation council development district gram local master metropolitan municipal municipality nagar
+    office our my outside in inside of panchayat parishad plan planning region regional rural state the this town township under urban village within""".split())
+
+
+def names_no_place(name: str) -> bool:
+    """ "development authority" or "our gram panchayat" says what kind of place it is, not which one."""
+    return all(word in KIND_WORDS for word in re.findall(r"[^\W_]+", name.lower()))
 
 
 def add_states(con: psycopg.Connection) -> dict[str, int]:

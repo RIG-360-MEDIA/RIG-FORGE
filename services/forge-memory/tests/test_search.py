@@ -6,6 +6,7 @@ import hashlib
 import itertools
 import os
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -223,6 +224,35 @@ def test_a_change_the_reader_may_not_open_is_never_dropped_in_silence(world):
     outside, inside = ({hit.file: hit for hit in world.finder.find(seal, ask).hits} for seal in (world.seal(), office))
     assert set(outside) == {rule} and outside[rule].unseen_change, "the reader must hear that a change exists"
     assert set(inside) == {rule, change} and inside[rule].changes and not inside[rule].unseen_change
+
+
+def test_a_passage_without_its_own_number_and_a_table_without_its_name_keep_their_link(world):
+    lib, state = world.lib, world.lib.place("Lost number state")
+    rule = "paperwithlostnumbers"
+    with lib.login("loader") as con:
+        con.execute("INSERT INTO original (hash, place, media) VALUES (%s, 'x', 'pdf')", (rule,))
+        item = con.execute("INSERT INTO item (type_id, title) VALUES ('rules.paper', %s) RETURNING id", (rule,)).fetchone()[0]
+        con.execute("SELECT source_access(%s, %s)", (item, ["group:everyone"]))
+        con.execute("INSERT INTO item_version (item_id, hash) VALUES (%s, %s)", (item, rule))
+    with lib.login("worker") as con, con.transaction():
+        reading = con.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file) VALUES (%s, 'r', '1', 1) RETURNING id", (rule,)).fetchone()[0]
+        con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, 1, 'text')", (reading,))
+        table = 0
+        for seq, kind, body, key in ((1, "clause", "1. A cinema hall needs a big plot.", "1"), (2, "clause", "TABLE – 13\nMinimum Size of Plots", None),
+                                     (3, "table", "| Use | Size |\n| Cinema hall | 2000 |", None)):
+            table = con.execute("INSERT INTO piece (reading_id, seq, kind, body, clause_key) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                                (reading, seq, kind, body, key)).fetchone()[0]
+            con.execute("INSERT INTO piece_place (piece_id, page) VALUES (%s, 1)", (table,))
+        con.execute("SELECT use_reading(%s)", (reading,))
+    lib.sort(rule, part(state, "lost rules", "main", "2024-01-01", 1))
+    change = world.rule(state, "lost rules", "change", "2025-01-01", "In rule 1 table 13 shall be omitted", touches=[{"clause": "1", "action": "delete", "page": 1}])
+    with admin(lib.settings, lib.database) as con:
+        added = con.execute("SELECT p.id FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s", (change,)).fetchone()[0]
+    ask = Ask("cinema hall size", place=state)
+    opened = world.finder.open(world.seal(), [table], ask, date.today())
+    assert opened[table].clause is None and "TABLE – 13" in opened[table].heading
+    linked = world.finder.with_changes(world.seal(), list(opened.values()), ask, date.today())
+    assert linked[0].changes == (added,)
 
 
 # ---- looking through a paper keeps the same rules as a search
