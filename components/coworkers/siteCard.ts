@@ -1,13 +1,6 @@
 import { recordOf, wordsOf } from './asked'
 
 const NOBODY = 'We could not see which account is signed in'
-/** Rows for a register, without the mark by which the program knows how they stood. */
-export function rowsShown(details: unknown): Record<string, unknown> | null {
-  if (typeof details !== 'object' || details === null) return null
-  const { stand: _s, ...shown } = details as Record<string, unknown>
-  return shown
-}
-
 /**
  * The card of a button on a website, in the order a person checks it: where, as whom, which button, then every value and
  * file. `page`, `n` and `hidden` are only for the program. Null when the page was not read: then all of it is shown raw.
