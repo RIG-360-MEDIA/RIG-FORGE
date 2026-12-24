@@ -48,6 +48,7 @@ describe('an older copy is put back', { skip }, () => {
     await w.put('CoworkerSchedule', { ...plan, id: 's1', rule: { every: 'day', time: '09:00' }, nextAt: w.at(1) }); await w.put('CoworkerSchedule', { ...plan, id: 's2', rule: { every: 'once', on: '2026-12-22', time: '09:00' }, nextAt: w.at(1) })
     await w.put('CoworkerRigAccess', { organizationId: 'firm-a', jobId: done, byUserId: 'boss', at: w.at(0), until: w.at(-1), endedAt: null })
     const theirs = await w.job(omar, 0, { status: 'working', answer: null })
+    await w.q(`UPDATE "CoworkerJob" SET "heldForCheck" = now() WHERE "id" = $1`, open)
     await w.put('CoworkerCaller', { id: 'shop', organizationId: 'firm-a', userId: 'asha', status: 'on', secret: 'v1:x', projectId: null, fits: [] })
     for (const state of ['waits', 'started', 'dropped']) await w.put('CoworkerCall', { id: state, organizationId: 'firm-a', userId: 'asha', callerId: 'shop', callId: state, state, why: null, jobId: null, tryAt: state === 'waits' ? w.at(0) : null })
     await house.start()
@@ -71,6 +72,7 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal((await statusOf(`done-S-${open}`))?.status, 'done')
     assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "lookAt" IS NOT NULL AND "status" = 'unsure'`)).length, 2, 'it is looked at whether they were sent')
     assert.deepEqual([await jobOf(open), await jobOf(helper), await jobOf(theirs), (await jobOf(done))?.status], [...Array(3).fill({ status: 'paused', statusReason: 'restored' }), 'done'])
+    assert.deepEqual(await w.q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "heldForCheck" IS NOT NULL`), [], 'what must be right is read again before the job is done')
     assert.deepEqual((await w.q<{ status: string }>(`SELECT "status" FROM "CoworkerCommand" ORDER BY "id"`)).map((c) => c.status), ['cancelled', 'unsure', 'done', 'unsure'])
     assert.deepEqual([await w.count('CoworkerComputer', 'firm-a', '"removedAt" IS NULL'), await w.count('CoworkerStepUp', 'firm-a'), await w.count('CoworkerPairing', 'firm-a'), await w.count('CoworkerRigAccess', 'firm-a', '"endedAt" IS NULL')], [0, 0, 0, 0])
     assert.deepEqual(await w.q(`SELECT "id","state","why","tryAt" FROM "CoworkerCall" ORDER BY "id"`), [{ id: 'dropped', state: 'dropped', why: null, tryAt: null }, { id: 'started', state: 'started', why: null, tryAt: null }, { id: 'waits', state: 'held', why: 'restored', tryAt: null }], 'a call that waited may have started its job already: the person looks')
@@ -119,8 +121,12 @@ describe('an older copy is put back', { skip }, () => {
     const board = (id: string, state: string, userId: string) => w.put('CoworkerBoard', { ...mine, userId, id, goal: 'Bid', doneWhen: null, projectId: null, state, fromJobId: null, createdAt: w.at(1), endedAt: null })
     await board('b1', 'on', 'asha'); await board('b2', 'on', 'asha'); await board('b3', 'paused', 'ravi')
     const job = await w.job(asha, 1)
-    const again = (id: string, at: Date) => w.put('CoworkerAgain', { ...mine, id, jobId: job, why: 'Is there an answer?', at, status: 'open', createdAt: w.at(1) })
+    const again = (id: string, at: Date) => w.put('CoworkerAgain', { ...mine, id, jobId: job, why: 'Is there an answer?', at, status: 'open', createdAt: w.at(1), on: null, projectId: null, waitId: null, freshFrom: null })
     await again('g1', w.at(0)); await again('g2', w.at(-3))
+    // Two that go on when something comes: a file in Forge is counted from now, an answer by email may have been used already.
+    await w.put('CoworkerAgain', { ...mine, id: 'g3', jobId: job, why: 'Compare', at: w.at(-3), status: 'open', createdAt: w.at(1), on: 'new-file', projectId: null, waitId: null, freshFrom: null, byPerson: true })
+    await w.put('CoworkerReplyWait', { ...mine, id: 'gone', jobId: job, name: 'Ravi', address: 'ravi@example.com', about: 'the plan', quote: 'when Ravi answers', until: null, state: 'waiting', since: w.at(1), lateAt: null })
+    await w.put('CoworkerAgain', { ...mine, id: 'g4', jobId: job, why: 'Answer', at: w.at(-3), status: 'open', createdAt: w.at(1), on: 'mail', projectId: null, waitId: 'gone', freshFrom: null, byPerson: true })
     await house.start(); await house.beat()
     const putBack = await w.copy()
     for (let i = 0; i < 3; i++) { w.clock.ms += 31_000; await house.beat() }
@@ -133,7 +139,10 @@ describe('an older copy is put back', { skip }, () => {
     assert.deepEqual([s2!.status, s2!.nextAt], ['ended', null], 'its last day has come')
     assert.deepEqual(await w.q(`SELECT "id","state" FROM "CoworkerBoard" ORDER BY "id"`), ['b1', 'b2', 'b3'].map((id) => ({ id, state: 'paused' })))
     assert.deepEqual(await w.q(`SELECT "userId" FROM "Notification" WHERE "title" = 'Your work board is paused'`), [{ userId: 'asha' }], 'once, and only who had one going')
-    assert.deepEqual(await w.q(`SELECT "id","status" FROM "CoworkerAgain" ORDER BY "id"`), [{ id: 'g1', status: 'dropped' }, { id: 'g2', status: 'open' }])
+    assert.deepEqual(await w.q(`SELECT "id","status" FROM "CoworkerAgain" ORDER BY "id"`), [{ id: 'g1', status: 'dropped' }, { id: 'g2', status: 'open' }, { id: 'g3', status: 'open' }, { id: 'g4', status: 'dropped' }])
+    const [g3] = await w.q<{ freshFrom: Date | null }>(`SELECT "freshFrom" FROM "CoworkerAgain" WHERE "id" = 'g3'`)
+    assert.ok(g3!.freshFrom!.getTime() > w.now() - 60_000, 'a file from before wakes no talk')
+    assert.deepEqual(await w.q(`SELECT "userId" FROM "Notification" WHERE "title" = 'A talk no longer waits for an email'`), [{ userId: 'asha' }])
   })
 
   test('no standing work begins while it is put right', async () => {

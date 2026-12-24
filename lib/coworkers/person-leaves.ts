@@ -14,6 +14,7 @@ import { dropLink } from './link'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
+import { dropLeftFiles } from './schedule-files'
 import { endSignIns } from './sign-in'
 import { isAdmin, staffOf } from './staff'
 import { stopTree } from './stop'
@@ -185,6 +186,7 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
   await q(`UPDATE "CoworkerBoard" SET "state" = 'stopped', "endedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "state" NOT IN ('done','stopped')`, ...mine, at)
   await q(`UPDATE "CoworkerBook" SET "state" = 'stuck', "why" = $3 WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'reading'`, ...mine, LEFT_WORDS)
   await q(`UPDATE "CoworkerHandOver" SET "status" = 'over', "job" = NULL, "answeredAt" = $3::timestamptz WHERE "organizationId" = $1 AND "toUserId" = $2 AND "status" = 'offered'`, ...mine, at)
+  await dropLeftFiles(q, orgId)
 
   await q(`INSERT INTO "CoworkerLeaving" ("id","organizationId","kind","userId","byUserId","status","askedAt") VALUES ($1,$2,'person',$3,$4,'doing',$5::timestamptz) ON CONFLICT DO NOTHING`, randomUUID(), orgId, userId, o.by, at)
   // Known by the book at once: a restore a minute later must not bring any of it back.

@@ -291,3 +291,18 @@ test('every new way in asks for a login and for Forge’s own page', { skip }, a
   }
   for (const at of ['shelf/bring', 'shelf/file?skill=x']) { await r.no(r.post(null, at, Buffer.from('x')), 401); await r.no(r.post('asha', at, Buffer.from('x'), { origin: 'https://evil.example' }), 403) }
 })
+
+test('blanks with a kind: the form gets them, usual values fill themselves, a wrong one is named and starts nothing', { skip }, async () => {
+  const id0 = await write('asha', 'Write to {client} until {last day: date}, {tone: formal | friendly = formal}.')
+  const { skillId } = (await shelf('asha'))!
+  const one = await r.ok<{ fields: Array<{ name: string; kind: string; choices: string[]; value: string | null }>; blanks: string[] }>(r.get('asha', `shelf?skill=${skillId}`))
+  assert.deepEqual(one.blanks, ['client', 'last day', 'tone'])
+  assert.deepEqual(one.fields.map((f) => [f.kind, f.choices, f.value]), [['text', [], null], ['date', [], null], ['choice', ['formal', 'friendly'], 'formal']])
+  const start = (blanks: object) => r.post('asha', 'jobs', { goal: 'Write it', coworkerId: 'w03', skillId: id0, blanks })
+  const no = await r.no(start({ client: 'Verma', 'last day': 'soon' }), 409)
+  assert.match(no.error ?? '', /^blank-does-not-fit: last day$/)
+  await r.no(start({ 'last day': '31 December 2026' }), 409)
+  const { id } = await r.ok<{ id: string }>(start({ client: 'श्री वर्मा', 'last day': '31 December 2026' }))
+  const [j] = await r.t.q<{ method: string }>(`SELECT "method" FROM "CoworkerJob" WHERE "id" = $1`, id)
+  assert.match(j!.method, /Write to श्री वर्मा until 31 December 2026, formal\./)
+})

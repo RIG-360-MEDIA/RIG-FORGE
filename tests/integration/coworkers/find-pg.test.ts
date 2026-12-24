@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test'
 
 import { z } from 'zod'
 
+import { withSources } from '../../../lib/coworkers/kept'
 import type { ModelAsk, ModelReply } from '../../../lib/coworkers/model-door'
 import { READ_RULES } from '../../../lib/coworkers/reader'
 import { defineAction } from '../../../lib/coworkers/tools'
@@ -296,4 +297,26 @@ test('no time left after the last search: what came up is still read before it s
   const { c, count } = slowly(() => 600, (n) => (n === 1 ? [hit('/code')] : n === 2 ? [] : [hit('/people'), hit('/rules')]))
   const rounds = await all(c, [questions[2]], await c.start(asha, 'x'))
   assert.deepEqual([rounds.map((r) => r.finished), rounds.at(-1)!.found.map((f) => f.answer), count.searches], [[false, false, false, true], ['3 m'], 3])
+})
+
+test('an answer out of a copy says so and from which day, in the answer, in the page that is read, and in the list of sources', { skip }, async () => {
+  build()
+  const page = 'https://town.example/rules'
+  const copy = `https://copies.example/web/20260303101500id_/${page}`
+  const fetcher: Site['fetcher'] = async (a, o) => {
+    if (a === page) return { url: a, status: 403, headers: {}, body: Buffer.from('') }
+    if (a === 'https://town.example/robots.txt') return { url: a, status: 404, headers: {}, body: Buffer.from('') }
+    if (a === `https://copies.example/web/2id_/${page}`) return { ...(await site.fetcher(site.at('/rules'), o)), url: copy }
+    throw new Error(`asked for ${a}`)
+  }
+  const c = crew({ t, site: { ...site, fetcher } as Site, now: () => now, say: reader({}), copiesUrl: 'https://copies.example', found: () => [{ title: 'Rules', address: page, about: '', date: null }] })
+  const job = await c.start(asha, 'x')
+  const r = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] }))
+  assert.deepEqual(r.found.map((f) => [f.answer, (f as { copyOf?: string }).copyOf]), [['3 m', '3 March 2026']])
+  const again = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] }))
+  assert.equal((again.found[0] as { copyOf?: string }).copyOf, '3 March 2026')
+  const read = (await c.act(asha, job, 'web.read', { address: page })) as { result: { notes: string[] } }
+  assert.match(read.result.notes.join('\n'), /It is a copy of 3 March 2026/)
+  const text = await t.db.tx((q) => withSources(q, asha.orgId, job, 'The setback is 3 m [P1].'))
+  assert.match(text, /Copy of 3 March 2026: [^\n]*copies\.example/)
 })

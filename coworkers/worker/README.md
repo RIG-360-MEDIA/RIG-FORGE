@@ -15,6 +15,8 @@ The web app only stores jobs and answers. This separate program carries them out
 | `COWORKERS_COMMAND_KEY` | Its public half, the same value the web app has. Given here it is checked |
 | `COWORKERS_BROWSER_URL` | The coworkers' own browser program (see `coworkers/browser/README.md`). Without it, only the person's own Chrome can be used |
 | `COWORKERS_SEARCH_URL` | Our own SearXNG search service. Without it, web search says it is not set up |
+| `COWORKERS_SEARCH_URL_2` | A second search service of the same kind. It is asked when the first does not work |
+| `COWORKERS_COPIES_URL` | A service that keeps old pages, such as `https://web.archive.org`. When a page refuses us or its site is down, its last copy is read and always called a copy with its date. Not behind a sign-in, and not where the site says no. The address of the page goes to that service. Leave it empty for no copies |
 | `COWORKERS_SPEECH_URL`, `COWORKERS_SPEECH_KEY` | Our own speech program (`coworkers/speech/serve.py`), the same values the web app has. The worker writes long recordings down with it. Without it they wait |
 | `COWORKERS_KEY_<NAME>` | The key of an outside model whose stored key name is `<name>` |
 | `COWORKERS_BOOK_DIR` | Full path to a folder **outside the database**, for the list of what was deleted. Make it once; without it the worker does not start |

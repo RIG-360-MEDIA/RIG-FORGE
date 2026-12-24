@@ -1,5 +1,5 @@
 // The person's Chrome and Windows PC, played by a small loop: it answers the real commands from the real queue.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 import type { Query } from '../../../lib/coworkers/db'
 import { checkOf, markOf, split, type Place, type Trace } from './place'
@@ -71,6 +71,7 @@ export class Computer {
         this.did('forms.submit', a)
         return { sent: true, text: 'Thank you. We have your form.' }
       }
+      case 'apps.list': case 'apps.open': case 'apps.look': case 'apps.type': case 'apps.click': case 'apps.press': return this.program(what, a)
       case 'pc.list': {
         if (a.folder === null) return { folders: p.folders.filter((f) => !p.folders.some((g) => g !== f && f.startsWith(`${g}\\`))), files: [], more: false }
         const folder = String(a.folder).replace(/\\$/, '')
@@ -85,6 +86,27 @@ export class Computer {
       case 'pc.move': case 'pc.copy': case 'pc.bin': return this.many(what, a.files as Array<{ from: string; to: string; path: string; seen: string }>)
       default: throw new No('not-known')
     }
+  }
+
+  /** Its window number is its place in the list. What `seen` stands for changes with every box that changes, as on a real PC. */
+  private program(what: string, a: Args): unknown {
+    const all = this.p.programs ?? []
+    if (what === 'apps.list') return { programs: all.map((x) => x.program), windows: all.map((x, i) => ({ program: x.program, window: i + 1, title: x.title })) }
+    const x = what === 'apps.open' ? all.find((y) => y.program === a.program) : all[Number(a.window) - 1]
+    if (!x) throw new No('not-found')
+    if (what === 'apps.open') return { started: 1 }
+    const seen = createHash('sha256').update(JSON.stringify([x.title, x.boxes, x.kept.length])).digest('hex')
+    const row = (key: string, role: string, name: string, value: string | null, press: string | null): object => ({ key, role, name, id: key, value, enabled: true, press, fileBox: false, content: role === 'text' })
+    if (what === 'apps.look') return { program: x.program, title: x.title, seen, filled: { ...x.boxes }, items: [...Object.entries(x.boxes).map(([n, v], i) => row(`b${i}`, 'edit', n, v, null)), row('go', 'button', x.button, null, 'yes'), row('n', 'text', `${x.kept.length} kept`, null, null)] }
+    if (a.seen !== seen) throw new No('changed-meanwhile')
+    if (what === 'apps.type') { if (x.boxes[String(a.field)] === undefined) throw new No('not-found'); x.boxes[String(a.field)] = String(a.text); return { typed: true } }
+    if (a.control !== x.button) throw new No('not-found')
+    // This button does something, so it is never pressed without the yes.
+    if (what === 'apps.click') throw new No('needs-a-yes')
+    this.did('apps.press', a)
+    x.kept.push({ ...x.boxes })
+    for (const k of Object.keys(x.boxes)) x.boxes[k] = ''
+    return { pressed: x.button }
   }
 
   private many(what: 'pc.move' | 'pc.copy' | 'pc.bin', files: Array<{ from: string; to: string; path: string; seen: string }>): unknown {

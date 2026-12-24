@@ -63,7 +63,10 @@ export function ownModel(name: OwnName, env: Env = process.env, o: { againMs?: r
   const key = m.keyRef === DGX_KEY ? dgxLines(env).DGX_API_KEY!.trim() : null
   if (key) keepSecret(key)
   const talk = openAiStyleCaller({ keyFor: async (ref) => (ref === DGX_KEY ? key : null), againMs: o.againMs, now: o.now })
-  const inLine = places(kind.most)
+  // Two runs beside each other share what we may take: each is told its part. It can only be made smaller.
+  const part = Number(env.COWORKERS_EXAM_PLACES ?? kind.most)
+  if (!Number.isInteger(part) || part < 1 || part > kind.most) throw new WrongSetting(`COWORKERS_EXAM_PLACES: a number from 1 to ${kind.most}`)
+  const inLine = places(part)
   /** By the clock alone. A machine that stays on at the end of our hours would never tell us to stop. */
   const closed = (): string | null => (o.anyTime || opensAt(kind.hours, new Date((o.now ?? Date.now)())) === null ? null : `${m.name} ${kind.off} from ${clockWords(kind.hours.from)} to ${clockWords(kind.hours.to)}.`)
   const call: ModelCaller = (row, ask, signal, how) => inLine(signal, async () => {
@@ -88,5 +91,5 @@ export function ownModel(name: OwnName, env: Env = process.env, o: { againMs?: r
     if (!ids.includes(m.remoteModel)) throw new WrongSetting(`there is no model ${m.remoteModel} on this machine. There are: ${ids.join(', ').slice(0, 200) || 'none'}`)
     return { on: true }
   }
-  return { name: m.remoteModel, settings: m.settings, call, reads: m.contextTokens, writes: m.maxOutput, own: { state, most: kind.most, lanes: kind.lanes } }
+  return { name: m.remoteModel, settings: m.settings, call, reads: m.contextTokens, writes: m.maxOutput, own: { state, most: part, lanes: kind.lanes } }
 }

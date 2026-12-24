@@ -2,6 +2,7 @@
 import { z } from 'zod'
 
 import type { Query } from './db'
+import { isDeadline } from './promise-words'
 import { makeReminder, REMINDER_LIMITS, type ReminderFault } from './reminders'
 import { proveDate, stands, type ProofFault, type Source } from './say-proof'
 import { NotDoneError, type ToolContext } from './tools'
@@ -36,7 +37,7 @@ export async function remindFrom(q: Query, a: Args, c: ToolContext, now: Date): 
     const from = d.from === null ? spoken : read.filter((r) => r.requestKey === d.from).map((r) => ({ text: words(r.result), at: r.at, spoken: false }))
     const p = proveDate(d, from)
     if (!p.ok) throw new NotDoneError(`"${d.what}" on ${d.on}: ${SAY[p.why]}`)
-    return { on: d.on, time: p.time, what: d.what, daysBefore: d.daysBefore, quote: d.quote }
+    return { on: d.on, time: p.time, what: d.what, daysBefore: d.daysBefore, quote: d.quote, due: p.timeSaid && isDeadline(d.quote) }
   })
   if (a.waitFor && !a.dates.some((d) => stands(a.waitFor!.person, d.quote) && stands(a.waitFor!.subject, d.quote))) throw new NotDoneError('the words you quote must name the person and the thing that is awaited')
   const r = await makeReminder(q, c, { title: a.title, dates, draft: a.draft, jobId: c.jobId, waitFor: a.waitFor, label: job.label, fromOutside: job.sawOutsideText }, now)

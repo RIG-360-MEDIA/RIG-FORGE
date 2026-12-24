@@ -10,6 +10,7 @@ import { chainOf } from '../../../lib/coworkers/job-report'
 import { Keep } from '../../../lib/coworkers/keep'
 import { LEFT_WORDS, Leavers, type LeavePlan } from '../../../lib/coworkers/person-leaves'
 import { PersonWipe } from '../../../lib/coworkers/person-wipe'
+import { putScheduleFile, scheduleFileBytes, scheduleFiles } from '../../../lib/coworkers/schedule-files'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { NO_EXTRAS, type Extras } from '../../../lib/coworkers/standing-set'
 import { TABLES } from '../../../lib/coworkers/tables'
@@ -308,6 +309,41 @@ describe('a person leaves', { skip }, () => {
       const row = async (id: string) => (await w.q(`SELECT "mode","doneWhen","endsOn","quietFrom","quietTo","timesLeft","onlyIf","tryUntil" FROM "CoworkerSchedule" WHERE "id" = $1`, id))[0]
       assert.deepEqual(await row(must(await hands.accept(asha, of(false).id)).scheduleId), { mode: 'watch', doneWhen: 'every new tender is named', endsOn: '2027-03-01', quietFrom: '20:00', quietTo: '07:00', timesLeft: 5, onlyIf: null, tryUntil: null })
       assert.deepEqual(await row(must(await hands.accept(asha, of(true).id)).scheduleId), { mode: null, doneWhen: null, endsOn: null, quietFrom: null, quietTo: null, timesLeft: null, onlyIf: 'new-file', tryUntil: '2027-01-05' }, 'the two weeks of only writing begin anew with the colleague')
+    })
+
+    test('the most a run may cost and how long it may work go along, and so do its files; the leaver’s own copy of them goes', async () => {
+      const make = async (goal: string, mostRupees: number | null, mostMinutes: number | null) => must(await new Schedules({ db: w.db, now: w.now }).create(ravi, { kind: 'job', goal, coworkerId: 'w03', modelId: 'qwen', projectId: null, rule: { every: 'day', time: '09:00' }, needsComputer: false, extras: { ...NO_EXTRAS, mostRupees, mostMinutes } }))
+      const give = (id: string, name: string) => w.db.tx((q) => putScheduleFile(q, ravi, id, name, Buffer.from(`words of ${name}`), new Date(w.now())))
+      const [a, b, c] = [await make('Fill the list', 12.5, 20), await make('Second', null, 1), await make('Third', null, null)]
+      must(await give(a.id, 'plan.txt')); must(await give(a.id, 'List.txt')); must(await give(b.id, 'b.txt')); must(await give(c.id, 'nobody gets it.txt'))
+      const stands = async (): Promise<string[]> => (await w.q<{ x: string }>(`SELECT "userId" || ' ' || "name" AS x FROM "CoworkerScheduleFile" ORDER BY "userId", lower("name")`)).map((f) => f.x)
+      await leave({ handTo: { [a.id]: 'asha', [b.id]: 'asha' } })
+      assert.deepEqual(await stands(), ['ravi b.txt', 'ravi List.txt', 'ravi plan.txt'], 'a job that nobody gets has no files any more')
+      const of = async (goal: string) => (await hands.forMe(asha)).find((o) => o.goal === goal)!
+      assert.deepEqual((await of('Fill the list')).limits, ['Each run costs at most ₹12.50.', 'Each run works at most 20 minutes.', 'These files go with every run: List.txt, plan.txt.'])
+      assert.deepEqual((await of('Second')).limits, ['Each run works at most one minute.', 'These files go with every run: b.txt.'])
+      const r = must(await hands.accept(asha, (await of('Fill the list')).id))
+      const [s] = await w.q<{ m: string; n: number }>(`SELECT "mostMicros"::text AS m, "mostMinutes" AS n FROM "CoworkerSchedule" WHERE "id" = $1`, r.scheduleId)
+      assert.deepEqual([s!.m, s!.n], ['12500000', 20])
+      const files = await w.db.tx((q) => scheduleFiles(q, asha, r.scheduleId))
+      assert.deepEqual(files.map((f) => f.name), ['List.txt', 'plan.txt'])
+      assert.equal((await w.db.tx((q) => scheduleFileBytes(q, asha, files[1]!.id)))!.bytes.toString(), 'words of plan.txt')
+      must(await hands.refuse(asha, (await of('Second')).id))
+      assert.deepEqual(await stands(), ['asha List.txt', 'asha plan.txt'])
+    })
+
+    test('nothing of the leaver may be deleted now: the files stay, the colleague has their own copy, and later they go', async () => {
+      const s = must(await repeats())
+      must(await w.db.tx((q) => putScheduleFile(q, ravi, s.id, 'plan.txt', Buffer.from('plan'), new Date(w.now()))))
+      await w.put('CoworkerHold', { organizationId: 'firm-a', scope: 'person', target: 'ravi', why: 'A court asked', byUserId: 'boss', at: w.at(0), endedAt: null })
+      await leave({ handTo: { [s.id]: 'asha' } })
+      must(await hands.accept(asha, (await hands.forMe(asha))[0]!.id))
+      const whose = async (): Promise<string[]> => (await w.q<{ u: string }>(`SELECT "userId" AS u FROM "CoworkerScheduleFile" ORDER BY 1`)).map((x) => x.u)
+      assert.deepEqual(await whose(), ['asha', 'ravi'])
+      await w.q(`UPDATE "CoworkerHold" SET "endedAt" = $1::timestamptz`, w.at(0).toISOString())
+      const { Keeper } = await import('../../../lib/coworkers/keep-run')
+      await new Keeper({ db: w.db, now: w.now }).firm('firm-a')
+      assert.deepEqual(await whose(), ['asha'])
     })
 
     test('with a coworker they had made: the colleague reads its instructions and gets a copy', async () => {

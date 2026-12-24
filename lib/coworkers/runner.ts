@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
+import { HELD_AT_MOST_MS, holdForReader, mustBeRead } from './check-things'
 import { addMessage, begunIn, hear, keepLimits, unread, wentOn } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
@@ -30,7 +31,7 @@ import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { setAsideLate } from './card-aside'
 import { CAN_GO_ON, FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
-import { standsFor, standStill, tellNear, type Stands } from './stand-still'
+import { limitWords, standsFor, standStill, tellNear, type Stands } from './stand-still'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { firstWords, needsTitle, readTitle, titleAsk, TITLE_KEY } from './title'
 import { tellPerson } from './undo'
@@ -66,11 +67,13 @@ export interface RunnerConfig {
   notify?: (q: Query, job: Pick<Job, 'id' | 'organizationId' | 'userId' | 'coworkerId' | 'goal' | 'scheduleId' | 'createdAt'>, what: 'done' | 'failed' | 'needs-a-yes' | 'stands-still', now: Date) => Promise<void>
   /** How often a running job is looked at for the person's Stop. */
   watchMs?: number
+  /** The firm's reader is at work here (look-over.ts): a job waits for it before it is done, when something must be right. */
+  checks?: boolean
   /** One look by a fresh reader at finished work (see fresh-look.ts). Needs the tool review.look. */
   review?: boolean
 }
 
-type Job = JobRow & { ownPlan: boolean; mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { ownPlan: boolean; heldForCheck: Date | null; checkId: string | null; mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 /** Runs in a row that brought nothing: no step, no answer of the model, no message. A talk of months has many runs, and each of them brings something. */
@@ -323,6 +326,7 @@ export class Runner {
         return
       }
       if (r.state === 'later' && stands) {
+        if (stands.why === 'limit') return this.end(q, mine, 'stopped', await limitWords(q, mine, stands.limit), null)
         await standStill(q, mine, stands, new Date(this.now()))
         return this.cfg.notify?.(q, await rootOf(q, mine), 'stands-still', new Date(this.now()))
       }
@@ -333,6 +337,7 @@ export class Runner {
         const sourced = mine.parentJobId ? own : await withSources(q, mine.organizationId, mine.id, own)
         const answer = mine.parentJobId ? sourced : await withOpenParts(q, mine, sourced, at)
         await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, at)
+        if (r.state === 'done' && this.cfg.checks && !mine.parentJobId && !mine.checkId && mine.heldForCheck === null && (await mustBeRead(q, mine.organizationId, mine.id))) return holdForReader(q, mine.organizationId, mine.id, at)
         if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, at, answer, answer !== sourced)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         await q(`UPDATE "CoworkerJob" SET "shownBy" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, r.state === 'done' && r.shownBy ? JSON.stringify(r.shownBy) : null)
@@ -380,7 +385,7 @@ export class Runner {
     const now = new Date(this.now())
     await lockTree(q, job.organizationId, job.id)
     await q(
-      `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "answer" = $5, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $6::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
+      `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "answer" = $5, "heldForCheck" = NULL, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $6::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
       job.organizationId, job.id, status, reason, answer, now.toISOString(),
     )
     // It can end while helpers are still at work, when the person wrote in between: they end with it.
@@ -409,11 +414,12 @@ export class Runner {
       const rows = await q(
         `UPDATE "CoworkerJob" j SET "status" = 'queued' WHERE j."organizationId" = $1 AND j."status" = 'waiting' AND (
            (j."statusReason" IN ('needs-a-yes','needs-answer') AND ${CAN_GO_ON('$1', 'j."id"')})
+           OR (j."statusReason" = 'being-checked' AND j."heldForCheck" < $3::timestamptz)
            OR (j."statusReason" = 'waiting-for-helper' AND (NOT EXISTS (SELECT 1 FROM "CoworkerJob" c WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND NOT c."status" = ANY($2::text[]))
              OR EXISTS (SELECT 1 FROM "CoworkerJob" c JOIN "CoworkerAction" x ON x."organizationId" = $1 AND x."jobId" = c."id" AND x."tool" = 'team' AND x."action" = 'question' AND x."status" = 'waiting' WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND c."status" = 'waiting')
              OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'person' AND m."turn" IS NULL))))
          RETURNING j."id"`,
-        orgId, FINISHED,
+        orgId, FINISHED, new Date(this.now() - HELD_AT_MOST_MS).toISOString(),
       )
       return rows.length
     })

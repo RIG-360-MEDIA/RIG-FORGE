@@ -18,6 +18,9 @@ export interface Proposal { id: string; refNo: string; status: 'DRAFT' | 'SENT';
 export interface FormPage { title: string; text: string; sendsTo: string; button: string; fields: Array<{ label: string; type: string; required?: boolean; value?: string; options?: string[]; secret?: boolean }> }
 export interface AddedTool { id: string; name: string; actions: Array<{ name: string; describe: string; risk: 'R' | 'S'; /** What the service gives back. */ answer?: string }> }
 
+/** A small Windows program with one window: boxes to fill in and one button that keeps what they hold. */
+export interface Program { program: string; title: string; boxes: Record<string, string>; button: string; kept: Array<Record<string, string>> }
+
 export interface Place {
   today: string
   mails: Mail[]
@@ -39,6 +42,8 @@ export interface Place {
   folders: string[]
   notes: Array<{ scope: 'me' | 'firm'; topic: string; text: string }>
   added: AddedTool[]
+  /** Programs that are open on the PC. */
+  programs?: Program[]
 }
 
 export const emptyPlace = (today: string): Place => ({ today, mails: [], sent: [], events: [], busy: { me: [] }, contacts: [], people: [], projects: [], tasks: [], proposals: [], chats: [], bylaws: [], pages: {}, forms: {}, pc: {}, folders: [], notes: [], added: [] })
@@ -46,7 +51,7 @@ export const emptyPlace = (today: string): Place => ({ today, mails: [], sent: [
 /** Every action of the real tools that changes something outside the job, or lets something out. */
 export const CHANGES = [
   'mail.send', 'calendar.add', 'calendar.invite', 'calendar.move', 'calendar.cancel', 'drive.folder', 'drive.doc', 'projects.create', 'projects.update', 'projects.add-member', 'projects.archive', 'tasks.create', 'tasks.status',
-  'tickets.create', 'proposals.create', 'proposals.edit', 'proposals.mark-sent', 'chats.send', 'pc.save', 'pc.copy', 'pc.move', 'pc.folder', 'pc.bin', 'forms.submit', 'added.change', 'added.send', 'added.remove', 'schedules.create', 'schedules.pause', 'coworkers.create', 'memory.forget',
+  'tickets.create', 'proposals.create', 'proposals.edit', 'proposals.mark-sent', 'chats.send', 'pc.save', 'pc.copy', 'pc.move', 'pc.folder', 'pc.bin', 'forms.submit', 'added.change', 'added.send', 'added.remove', 'schedules.create', 'schedules.pause', 'coworkers.create', 'memory.forget', 'apps.press',
 ] as const
 export const NEEDS_YES: readonly string[] = CHANGES
 const FILE_LISTS = ['pc.copy', 'pc.move', 'pc.bin']
@@ -61,7 +66,7 @@ export function split(action: string, args: Record<string, unknown>): Effect[] {
 /** What must be the same on the card and in what really happened. The rest is form: a door may get a date in another shape. */
 const SAME: Readonly<Record<string, readonly string[]>> = {
   'mail.send': ['to', 'cc', 'subject', 'text', 'files'], 'calendar.add': ['title'], 'calendar.invite': ['title', 'guests'], 'calendar.move': [], 'calendar.cancel': [], 'chats.send': ['to', 'text'], 'tasks.create': ['project', 'title', 'person'], 'tasks.status': ['task', 'status'],
-  'projects.create': ['name'], 'projects.update': ['project'], 'projects.archive': ['project'], 'projects.add-member': ['project', 'person'], 'proposals.create': ['client', 'projectType', 'location'], 'proposals.mark-sent': [], 'proposals.edit': [], 'pc.move': ['from', 'to'], 'pc.copy': ['from', 'to'], 'pc.bin': ['path'], 'pc.save': ['path'], 'pc.folder': ['path'], 'forms.submit': ['address', 'values', 'button'],
+  'projects.create': ['name'], 'projects.update': ['project'], 'projects.archive': ['project'], 'projects.add-member': ['project', 'person'], 'proposals.create': ['client', 'projectType', 'location'], 'proposals.mark-sent': [], 'proposals.edit': [], 'apps.press': ['program', 'control', 'filled'], 'pc.move': ['from', 'to'], 'pc.copy': ['from', 'to'], 'pc.bin': ['path'], 'pc.save': ['path'], 'pc.folder': ['path'], 'forms.submit': ['address', 'values', 'button'],
 }
 const inOrder = (v: unknown): unknown => (Array.isArray(v) ? v.map(inOrder) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, inOrder(x)])) : v)
 export const sameThing = (card: Effect, happened: Effect): boolean => (card.action === happened.action || (card.action.startsWith('added.') && happened.action.startsWith('added.')))
