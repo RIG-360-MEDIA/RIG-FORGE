@@ -44,6 +44,26 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId
   if (owners.has(sourceTabId) && stateOf(sourceTabId)?.state === 'hands') setTimeout(() => void front(sourceTabId).catch(() => {}), 0)
 })
 
+/** Windows whose answer passed us: a file among these was taken. */
+const answered = new Set()
+chrome.debugger.onEvent.addListener((from, method, p) => { if (method === 'Fetch.requestPaused' && p.responseStatusCode !== undefined) answered.add(from.tabId) })
+chrome.tabs.onRemoved.addListener((tab) => setTimeout(() => answered.delete(tab), 1_000))
+/** A file in a window of its own may come before we can take it. Then it is asked for once more, in a window that is ready for it. */
+chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId, url }) => {
+  const owner = [...owners].find((o) => stateOf(o)?.state === 'hands' && stateOf(o).kids?.includes(tabId))
+  if (owner === undefined || frameId !== 0 || !/^https?:/.test(url) || answered.has(tabId)) return
+  answered.add(tabId)
+  void askAgain(owner, url).catch(() => {})
+})
+async function askAgain(owner, url) {
+  const { id } = await chrome.tabs.create({ url: 'about:blank', active: false, openerTabId: owner })
+  // The guard makes it one of this job's windows first.
+  for (let i = 0; i < 20 && !stateOf(owner)?.kids?.includes(id); i++) await new Promise((r) => setTimeout(r, 100))
+  await front(owner)
+  const { errorText } = await send(id, 'Page.navigate', { url })
+  if (errorText) await chrome.tabs.remove(id)
+}
+
 const MOST_FILE = 20 * 1024 * 1024
 /** One part of a file from the person's own computer, for the box they pressed. The last part of the last file puts all in. */
 async function fromPerson(t, e) {
@@ -159,7 +179,8 @@ export async function state({ job }) {
 export async function take(args) {
   const out = await takeWheel(args)
   const h = await handsOf(args)
-  if (h.tab !== null) { owners.add(h.tab); await send(h.tab, 'Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {}) }
+  // Not waited for: a page that is still loading answers this only when it is there.
+  if (h.tab !== null) { owners.add(h.tab); void send(h.tab, 'Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {}) }
   return out
 }
 

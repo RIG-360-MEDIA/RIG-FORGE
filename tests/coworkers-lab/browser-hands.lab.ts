@@ -289,7 +289,7 @@ test('while the person drives: a file from their own computer goes into the box 
   await input([{ kind: 'file', name: 'receipt.txt', type: 'text/plain', part: 0, parts: 2, data: data.subarray(0, 9).toString('base64') }])
   await input([{ kind: 'file', name: 'receipt.txt', type: 'text/plain', part: 1, parts: 2, data: data.subarray(9).toString('base64') }])
   assert.ok(await until(async () => (await p.locator('#now').innerText()) === `receipt.txt:${data.length}`, 8_000), await p.locator('#now').innerText())
-  assert.equal((await j.look(l)).wantsFile, undefined)
+  assert.ok(await until(async () => (await j.look(l)).wantsFile === undefined, 5_000), 'the box is served')
   await j.click(l, '#here')
   assert.ok(await until(async () => ((await j.look(l)).got)?.length === 1, 10_000), 'the file is told to the person')
   await j.click(l, '#apart')
