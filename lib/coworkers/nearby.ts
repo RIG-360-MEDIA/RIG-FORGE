@@ -36,6 +36,15 @@ export function nearest<T>(word: string, all: readonly T[], names: (t: T) => rea
     .map(({ it, score }) => ({ it, score }))
 }
 
+const SURELY = 0.85
+/** A tool Forge has and this coworker has not, when that is surely what was meant: nearer than any of its own. */
+export function notYours(name: string, own: readonly string[], others: readonly string[]): string | null {
+  const [other] = nearest(name.slice(0, 100), others, (n) => [n], 1)
+  if (!other || other.score < SURELY) return null
+  const [mine] = nearest(name.slice(0, 100), own, (n) => [n], 1)
+  return mine && mine.score >= other.score ? null : other.it
+}
+
 /** What to say about a tool name that does not exist: the one it must have meant, two when both fit, or nothing. */
 export function meantTool(name: string, tools: ReadonlyArray<{ name: string; takes: string }>): string | null {
   const [first, second] = nearest(name.slice(0, 100), tools, (t) => [t.name, t.name.split('__').at(-1)!], 2)

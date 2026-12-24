@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
+import { ASKED_VALUE, askedOnce, askedValue, mustBe, wrongKinds } from './asked-values'
 import { addMessage, readAt } from './chat'
 import { peopleIn } from './claims'
 import { Coverage, type Cover, type Thing } from './coverage'
@@ -40,6 +41,7 @@ const MAX_DEPTH = 2
 const MAX_HELPER_STEPS = 30
 const MAX_AGAIN = 2
 const MAX_AGAIN_STEPS = 15
+const MAX_MORE = 2
 const SHOWN_STEPS = 12
 const MOST_HANDED = 30_000
 /** This much of each message of the person goes with every brief, so nobody works blind. */
@@ -48,7 +50,7 @@ const PERSON_MESSAGES = 4
 /** Enough to hold every page a job can have read lately, and quick to look through. */
 const MOST_OUTSIDE = 5_000_000
 
-type FullJob = JobRow & { heard: number; goal: string; brought: Brought | null; parentJobId: string | null; modelId: string | null; modelBy: string | null; strongModelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; again: number; createdAt: Date }
+type FullJob = JobRow & { heard: number; goal: string; brought: Brought | null; parentJobId: string | null; modelId: string | null; modelBy: string | null; strongModelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; give: string[] | null; again: number; createdAt: Date }
 
 const line = (max: number) => z.string().trim().min(1).max(max)
 const askArgs = z.strictObject({
@@ -60,7 +62,7 @@ const askArgs = z.strictObject({
   files: z.array(line(60)).max(20).optional().describe('Files of this job it must use, such as f1'),
   doneWhen: z.array(line(300)).max(6).optional().describe('How both of you will see that it is right'),
   checks: z.array(RIGHT_WHEN).max(10).optional().describe('Points the program counts in the files it makes, before it may finish. Say in the task what each file must be called, and use that name here'),
-  give: z.array(z.string().trim().regex(/^[\p{L}\p{N} _-]{1,40}$/u)).max(12).optional().describe('Names of values you want back one by one, such as price, days, guarantee'),
+  give: z.array(ASKED_VALUE).max(12).optional().describe('Values you want back one by one: a name and what it must be (number, date, yes/no or text), such as "price: number", "last date: date", "site visit needed: yes/no"'),
 })
 const againArgs = z.strictObject({ coworker: line(100).describe('The one who did it before'), change: line(4000).describe('What is wrong or missing, and what to do about it') })
 
@@ -88,6 +90,13 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
         describe: 'Send a coworker’s finished work back once more with what to change. It still knows what it did and read.',
         summary: (a) => `Ask ${nameOf(a.coworker)} again: ${a.change}`,
         run: async (a, ctx) => ({ result: { jobId: await db.tx((q) => sendBack(q, a, ctx, now)) }, label: 'public', outsideText: false }),
+      }),
+      more: defineAction({
+        returns: all({ steps: z.number() }),
+        // Asked by the program, never by the model: see drawSteps in engine.ts.
+        risk: 'D', args: z.strictObject({}),
+        summary: () => 'Go on a little longer, with steps of the job it helps',
+        run: async (_a, ctx) => ({ result: { steps: await db.tx((q) => drawMore(q, ctx, now)) }, label: 'public', outsideText: false }),
       }),
       collect: defineAction({
         returns: all({ coworker: T, finished: YES, answer: T, read: z.array(T) }),
@@ -142,7 +151,7 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
   await q(
     `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","strongModelId","createdAt","updatedAt","deadlineAt","give","brought","modelBy","modelWhy")
      VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12,$13::timestamptz,$13::timestamptz,$14::timestamptz,$15::text[],$16::jsonb,$17,$18)`,
-    id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, model.id, parent.strongModelId ?? null, at.toISOString(), parent.deadlineAt.toISOString(), [...new Set(a.give ?? [])],
+    id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, model.id, parent.strongModelId ?? null, at.toISOString(), parent.deadlineAt.toISOString(), askedOnce(a.give ?? []),
     JSON.stringify({ ...(await fromPerson(q, parent)), files: await wantedFiles(q, parent, a.files ?? []), ...(a.checks?.length ? { checks: a.checks } : {}) }), model.by, model.why,
   )
   const root = (await rootJob(q, ctx.orgId, parent.id)) ?? parent.id
@@ -184,6 +193,22 @@ async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext
   return child.id
 }
 
+/** A helper that still finds things near its last step. The job that asked is locked before the helper, as everywhere. */
+async function drawMore(q: Query, ctx: ToolContext, now: () => number): Promise<number> {
+  const [mine] = await q<{ parentJobId: string | null }>(`SELECT "parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, ctx.jobId)
+  if (!mine?.parentJobId) throw new NotDoneError('only a helper can take more steps')
+  const parent = (await lockJob(q, ctx.orgId, mine.parentJobId)) as FullJob | null
+  const child = (await lockJob(q, ctx.orgId, ctx.jobId)) as FullJob | null
+  if (!parent || !child || FINISHED.includes(parent.status) || FINISHED.includes(child.status)) throw new NotDoneError('this job has ended')
+  const [drawn] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'team' AND "action" = 'more' AND "status" = 'done'`, ctx.orgId, ctx.jobId)
+  if (Number(drawn?.n ?? 0) >= MAX_MORE) throw new NotDoneError('it got more steps often enough')
+  const steps = await takeSteps(q, parent, MAX_AGAIN_STEPS)
+  const at = new Date(now())
+  await q(`UPDATE "CoworkerJob" SET "maxSteps" = "maxSteps" + $3::int, "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, ctx.jobId, steps, at.toISOString())
+  await appendRecord(q, { orgId: ctx.orgId, event: 'helper-more-steps', jobId: ctx.jobId, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${steps} more steps` }, at)
+  return steps
+}
+
 /** A helper's steps come out of the job's own, so helpers never add to what a job may do. */
 async function takeSteps(q: Query, parent: FullJob, most: number): Promise<number> {
   const steps = Math.min(most, Math.floor((parent.maxSteps - parent.steps) / 2))
@@ -213,7 +238,7 @@ async function brief(q: Query, a: z.infer<typeof askArgs>, parent: FullJob): Pro
     ...(a.doneWhen?.length ? [`It is right when:\n${a.doneWhen.map((d) => `- ${d}`).join('\n')}`] : []),
     // Headings and figures may come from a tender paper, so they stay information here too.
     ...(a.checks?.length ? [`The program counts this in your files before you can finish (use these file names):\n${asData(a.checks.map(pointInWords))}`] : []),
-    ...(a.give?.length ? [`When you finish, give these one by one as well: ${a.give.join(', ')}.`] : []),
+    ...(a.give?.length ? [`When you finish, give these one by one as well: ${askedOnce(a.give).map(askedValue).map(({ name, kind }) => (kind === 'text' ? name : `${name} (${mustBe(kind)})`)).join('; ')}.`] : []),
     'This is one part of a bigger job. Do only this part.',
   ].join('\n\n')
 }
@@ -289,6 +314,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
   const files = await q<{ id: string; no: number; name: string }>(
     `SELECT f."id", f."no", f."name" FROM "CoworkerFile" f JOIN "CoworkerAction" a ON a."organizationId" = f."organizationId" AND a."id" = f."actionId" WHERE f."organizationId" = $1 AND a."jobId" = $2 ORDER BY f."no" LIMIT 50`, child.organizationId, child.id)
   const assumed = await assumedBy(q, child.organizationId, child.id)
+  const notAsAsked = wrongKinds(child.give ?? [], child.fields ?? {})
   // Long things it read can be read by the leader too, without asking or doing them again.
   const read = await q<{ requestKey: string; summary: string }>(
     `SELECT "requestKey","summary" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" IN ('plan','person','results','team','skills','memory') AND length("result"::text) > 400 ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
@@ -296,6 +322,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     coworker: child.coworkerId, name: nameOf(child.coworkerId), finished: child.status === 'done',
     ...(child.status !== 'done' ? { whyNot: child.statusReason === STOPPED_BY_PERSON ? 'The person stopped it. Do not ask for the same again.' : child.statusReason ?? 'unknown' } : {}),
     ...(child.fields ? { values: child.fields } : {}),
+    ...(notAsAsked.length > 0 ? { notAsAsked } : {}),
     ...(assumed.length > 0 ? { assumed } : {}),
     ...(read.length > 0 ? { sources: read.reverse().map((r) => `${r.requestKey}: ${r.summary.slice(0, 120)}`) } : {}),
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),

@@ -166,7 +166,8 @@ test('a job that reads a document or tries out a skill is no work of the person:
   assert.doesNotMatch(text, /Job for (learn|trial|wording|book)/)
   // What such a job is told itself: how the person wants it, and not that the same thing was finished before.
   await t.q(`INSERT INTO "CoworkerNote" ("id","organizationId","userId","scope","kind","topic","text","status","acceptedBy","always","phrases","createdAt","changedAt") VALUES ('n4','firm-a','asha','me','fact','Lists','Lists have numbers','kept','asha',true,'{}',$1::timestamptz,$1::timestamptz)`, new Date(x.now()).toISOString())
-  const told = (standing: unknown) => t.db.tx((q) => atStart(q, { id: 'new', organizationId: 'firm-a', userId: 'asha', projectId: 'p1', coworkerId: 'w01', goal: 'Job by hand', standing }, new Date(x.now())))
+  const fresh = await x.w.job('Job by hand', { projectId: 'p1' })
+  const told = (standing: unknown) => t.db.tx((q) => atStart(q, { id: fresh.jobId, organizationId: 'firm-a', userId: 'asha', projectId: 'p1', coworkerId: 'w01', goal: 'Job by hand', standing }, new Date(x.now())))
   for (const standing of [null, { kind: 'run' }]) assert.match((await told(standing)).text, /Lists have numbers[^]*Job by hand/)
   for (const kind of ['learn', 'trial', 'wording', 'book']) { const r = await told({ kind }); assert.match(r.text, /Lists have numbers/); assert.doesNotMatch(r.text, /finished/) }
 })

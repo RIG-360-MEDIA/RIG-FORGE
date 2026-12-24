@@ -42,6 +42,8 @@ export interface CoworkerDef {
   tools: readonly EngineTool[]
   /** What it sees at the start and what it can open. Without it, everything is shown. */
   shelf?: Shelf
+  /** What Forge can do and it cannot (see engine.ts). */
+  lacks?: Readonly<Record<string, string>>
 }
 
 export interface RunnerConfig {
@@ -214,7 +216,7 @@ export class Runner {
     const remembered = await this.remembered(job)
     const contextTokens = await this.room(job)
     const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
-      instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
+      instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined }, lacks: def.lacks,
     }, new Date(this.now())))
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,

@@ -38,7 +38,8 @@ export class ToolShelf<T extends ShelfTool> {
   private uses = 0
   private readonly most: number
 
-  constructor(private readonly all: readonly T[], private readonly shelf?: Shelf) {
+  /** `room`: how much all that is shown may take of what the model can read. A firm's own tools may each bring a long form. */
+  constructor(private readonly all: readonly T[], private readonly shelf?: Shelf, private readonly room?: { most: number; sizeOf: (t: T) => number }) {
     const start = shelf?.start ?? SHOWN_AT_START
     this.most = start + MORE
     const later = all.filter((t) => (LATER as readonly string[]).includes(t.gateName))
@@ -73,6 +74,8 @@ export class ToolShelf<T extends ShelfTool> {
     return this
   }
 
+  private tooBig = (): boolean => this.room !== undefined && this.shown.reduce((n, t) => n + this.room!.sizeOf(t), 0) > this.room.most
+
   /** Null when there is no such group. */
   openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[] } | null {
     const now = this.groups.get(id)
@@ -82,7 +85,7 @@ export class ToolShelf<T extends ShelfTool> {
     this.usedAt.set(id, ++this.uses)
     const closed: string[] = []
     // Two more places: the call that ends the job and the one that opens groups.
-    while (this.shown.length + 2 > this.most && this.open.length > 1) {
+    while ((this.shown.length + 2 > this.most || this.tooBig()) && this.open.length > 1) {
       const oldest = this.open.reduce((a, b) => (this.usedAt.get(a)! < this.usedAt.get(b)! ? a : b))
       this.open = this.open.filter((g) => g !== oldest)
       closed.push(oldest)
