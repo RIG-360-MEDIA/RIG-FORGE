@@ -60,6 +60,8 @@ export class PageApp {
   readonly sent: Array<{ tool: string; args: unknown }> = []
   readonly problems: string[] = []
   log = ''
+  /** Every answer 500 of the server, by the name of the fault. */
+  readonly broke: string[] = []
   readonly origin: string
   private app: ChildProcess | null = null
   private worker: Worker | null = null
@@ -141,8 +143,10 @@ export class PageApp {
       detached: process.platform !== 'win32',
       env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), ...this.settings },
     })
-    this.app.stdout?.on('data', (d) => (this.log += d))
-    this.app.stderr?.on('data', (d) => (this.log += d))
+    // A page asks again after an error of the server, so a test would not notice one. Here they are counted.
+    const heard = (d: Buffer): void => { this.log += d; for (const m of String(d).matchAll(/request failed: (\w+)/g)) this.broke.push(m[1]!) }
+    this.app.stdout?.on('data', heard)
+    this.app.stderr?.on('data', heard)
     for (let i = 0; i < 400; i++) {
       if (await fetch(`${this.origin}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
       await new Promise((r) => setTimeout(r, 500))
@@ -176,6 +180,7 @@ export class PageApp {
       else try { process.kill(-this.app.pid, 'SIGKILL') } catch { /* it has already ended */ }
     }
     for (const [f, was] of this.touched) writeFileSync(f, was)
+    if (this.shots && this.broke.length > 0) writeFileSync(path.join(this.shots, 'failed-server.txt'), this.broke.join('\n'))
     await this.t?.close()
   }
 
@@ -217,12 +222,16 @@ export class PageApp {
   async shot(page: Page, name: string, o: { phone?: boolean; /** Brought into sight first. */ at?: Locator } = {}): Promise<void> {
     if (!this.shots) return
     const was = page.viewportSize()!
+    // The first look at a page of `next dev` takes a while: a picture of "Opening" shows nobody anything.
+    await page.waitForFunction(() => ![...document.querySelectorAll('[role=status]')].some((e) => /^Opening\W*$/.test((e.textContent ?? '').trim())), null, { timeout: 30_000 }).catch(() => {})
     for (const phone of o.phone === false ? [false] : [false, true]) {
       await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 900 })
       for (const dark of [false, true]) {
         await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark})`)
         await o.at?.scrollIntoViewIfNeeded()
         await page.waitForTimeout(400)
+        // On a busy machine a colour may still be on its way. What turns for ever is not waited for.
+        await page.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)), new Promise((r) => setTimeout(r, 5000))]).then(() => null))
         this.faint.push(...(await hardToRead(page)).map((f) => `${name} ${dark ? 'dark' : 'light'}: ${f}`))
         await page.screenshot({ path: path.join(this.shots, `${name}-${phone ? 'phone' : 'wide'}-${dark ? 'dark' : 'light'}.png`) })
       }

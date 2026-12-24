@@ -113,6 +113,7 @@ export default function CoworkersDesk() {
   const latest = useRef(0)
   const quickUntil = useRef(0)
 
+  const missed = useRef(0)
   const refresh = useCallback(async () => {
     // Only the newest answer counts, or a slow one could put old text back on the screen.
     const mine = ++latest.current
@@ -124,10 +125,13 @@ export default function CoworkersDesk() {
       setStopped(all.off)
       setJob(one)
       setLost(null)
+      missed.current = 0
     } catch (e) {
       if (mine !== latest.current) return
       if (e instanceof ApiError && e.status === 404 && !chosen) setOff(true)
-      setLost(e instanceof Error ? e.message : 'Something went wrong.')
+      const said = e instanceof ApiError && e.status < 500 ? e.message : null
+      // One look that fails is mended by the next one, two seconds later. Only the second in a row is worth a word.
+      if (++missed.current > 1 || said) setLost(said ?? 'Forge does not answer right now. This page keeps trying.')
     }
   }, [chosen])
   const loadChoices = useCallback(() => {
