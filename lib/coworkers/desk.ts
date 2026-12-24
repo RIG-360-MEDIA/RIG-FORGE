@@ -22,6 +22,7 @@ import type { Plan } from './plan'
 import { quickReplies } from './replies'
 import type { Fit } from './second-look'
 import { previews, type Preview } from './shows'
+import { SEEN, seenOf, type Seen } from './step-seen'
 import { lineFor, standOf, type Stand } from './stand'
 import type { CardNote } from './tools'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
@@ -37,7 +38,7 @@ import { CAN_CARRY_ON, isRecord } from './words'
 /** `stand` and `line`: how it stands, decided in one place for the list, the count and the bell. `needs`: what the person has to do first. */
 export interface JobLine { id: string; /** Short, for a list. */ title: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; needs: CardKind | null; stand: Stand; line: string }
 /** `hasResult`: there is something to open under "See what came back". `words`: what the person wrote with their no. */
-export interface StepView { id: string; /** Its place in the talk of the coworker. */ key: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; action: string; risk: string; hasResult: boolean; words: string | null; /** What the service said when it took it. */ proof: string | null; /** It can be taken back now. */ canUndo: boolean; undone: boolean; /** The step that took it back, when that can be turned round again. */ putBack: string | null }
+export interface StepView { id: string; /** Its place in the talk of the coworker. */ key: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; action: string; risk: string; hasResult: boolean; words: string | null; /** What the service said when it took it. */ proof: string | null; /** It can be taken back now. */ canUndo: boolean; undone: boolean; /** The step that took it back, when that can be turned round again. */ putBack: string | null; /** What it found that must be seen at once. */ seen: Seen | null }
 export interface WaitingView {
   kind: CardKind
   /** What the program found out about it. Only for a yes. */
@@ -108,7 +109,7 @@ class NoFiles extends Error {}
 
 interface JobDb extends StillJob { title: string | null; endSeenAt: Date | null; goal: string; answer: string | null; modelWhy?: string | null; createdAt: Date; sawOutsideText: boolean; shownBy?: Array<{ what: string; step: string }> | null; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; title: string | null; undoing: string | null; puttingBack: string | null; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
-interface StepDb { id: string; jobId: string; requestKey: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null; proof: string | null; undone: string | null; back: boolean; putBack: string | null; undoing: string | null; puttingBack: string | null }
+interface StepDb { id: string; jobId: string; requestKey: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null; proof: string | null; undone: string | null; back: boolean; putBack: string | null; undoing: string | null; puttingBack: string | null; seen: unknown }
 
 type NameOf = (id: string) => string
 /** `cards`: what waits for this person in the job, oldest first. */
@@ -220,13 +221,13 @@ function stepRows(q: Query, who: Person, jobId: string, now: number): Promise<St
   return q<StepDb>(
     `${TREE} SELECT * FROM (SELECT a."id", a."jobId", a."requestKey", a."tool", a."action", a."summary", a."status", a."reason", a."risk", a."words", a."createdAt", a."finishedAt", a."seniorUserId", t."coworkerId", a."result" IS NOT NULL AS "hasResult", a."proof", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS "back",
          ${TURNS_ROUND}, u."status" AS "undone", CASE WHEN u."status" = 'done' AND u."wayBack" IS NOT NULL AND u."finishedAt" > $4::timestamptz THEN u."id" END AS "putBack",
-         CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result"
+         CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result", CASE WHEN a."status" = 'done' AND jsonb_typeof(a."result") = 'object' THEN ${SEEN} END AS "seen"
        FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id"
          LEFT JOIN LATERAL (SELECT * FROM "CoworkerAction" x WHERE x."organizationId" = $1 AND x."undoes" = a."id" AND x."againAt" IS NULL AND x."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) u ON true
        WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} AND a."reason" IS DISTINCT FROM 'edited' AND (a."undoes" IS NULL OR a."status" IN ('approved','running','failed','unsure','refused')) ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId, new Date(now - UNDO_DAYS * 86_400_000).toISOString())
 }
 const stepView = (s: StepDb, nameOf: NameOf): TeamStep => ({
-  id: s.id, key: s.requestKey, summary: s.puttingBack ? `Put back: ${s.puttingBack}` : s.undoing ? `Take back: ${s.undoing}` : s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done', putBack: s.putBack, jobId: s.jobId, action: s.action, args: s.args,
+  id: s.id, key: s.requestKey, summary: s.puttingBack ? `Put back: ${s.puttingBack}` : s.undoing ? `Take back: ${s.undoing}` : s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done', putBack: s.putBack, jobId: s.jobId, action: s.action, args: s.args, seen: seenOf(s),
 })
 
 function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { jobId: string }> {

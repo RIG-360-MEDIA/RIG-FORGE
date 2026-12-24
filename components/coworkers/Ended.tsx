@@ -22,7 +22,8 @@ export default function Ended({ job, onChanged }: { job: Job; onChanged: () => v
       <p className="mt-0.5 text-sm text-[color:var(--soft)]">What is done so far stays.</p>
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={cn(css.pill, css.solid)} disabled={busy} onClick={() => void act(() => api(`${at}/say`, { text: job.canCarryOn ? CARRY_ON : GO_ON, files: [], askThem: true }))}>{job.canCarryOn ? 'Carry on' : 'Keep going'}</button>
+        {job.status === 'failed' && !job.canCarryOn && <button type="button" className={cn(css.pill, css.solid)} disabled={busy} onClick={() => void act(() => api(`${at}/again`, { what: 'try' }))}>Try again</button>}
+        {(job.status !== 'failed' || job.canCarryOn) && <button type="button" className={cn(css.pill, css.solid)} disabled={busy} onClick={() => void act(() => api(`${at}/say`, { text: job.canCarryOn ? CARRY_ON : GO_ON, files: [], askThem: true }))}>{job.canCarryOn ? 'Carry on' : 'Keep going'}</button>}
         <button type="button" className={css.pill} disabled={busy} onClick={() => void act(() => api(`${at}/put-away`, {}))}>Stop here</button>
       </div>
     </section>

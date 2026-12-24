@@ -80,14 +80,32 @@ export async function sendVoice(sound: Blob): Promise<string> {
 export async function saveRecord(ask: Record<string, string>): Promise<void> {
   const res = await fetch('/api/coworkers/record/file', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) })
   if (!res.ok) throw new ApiError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'unreachable', res.status)
-  const at = URL.createObjectURL(await res.blob())
-  const link = Object.assign(document.createElement('a'), { href: at, download: 'coworkers-record.csv' })
-  link.click()
+  keepHere(await res.blob(), 'coworkers-record.csv')
+}
+
+/** Saves bytes to this device under a name. */
+export function keepHere(bytes: Blob, name: string): void {
+  const at = URL.createObjectURL(bytes)
+  Object.assign(document.createElement('a'), { href: at, download: name }).click()
   setTimeout(() => URL.revokeObjectURL(at), 60_000)
+}
+
+/** The report of a job as a Word file. False while it is still being made. */
+export async function takeReport(jobId: string): Promise<boolean> {
+  const res = await fetch(`/api/coworkers/jobs/${encodeURIComponent(jobId)}/report`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what: 'take' }) })
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'unreachable', res.status)
+  if (res.headers.get('content-type')?.includes('json')) {
+    const { data } = (await res.json()) as { data: { state: string } }
+    if (data.state === 'making') return false
+    throw new ApiError('no-report', 409)
+  }
+  keepHere(await res.blob(), 'report-of-a-job.docx')
+  return true
 }
 
 const WORDS: Record<string, string> = {
   ...REASONS,
+  'no-report': 'The Word file could not be made. Try again.',
   'no-words': 'No words were heard. Try again, closer to the microphone.',
   'speech-busy': 'Others are speaking too. Try again in a moment.',
   'speech-not-working': 'Speaking does not work right now. Please type.',

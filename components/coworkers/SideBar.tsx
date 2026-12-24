@@ -15,7 +15,7 @@ export const isOpen = (status: string): boolean => ['queued', 'planning', 'worki
 
 interface SideBarProps { view: View | null; onView: (v: View) => void; choices: Choices | null; jobs: Line[]; /** How many cards wait for this person. */ needs: number; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
 
-export type View = 'needs' | 'skills' | 'repeats' | 'knows' | 'settings' | 'mate'
+export type View = 'needs' | 'skills' | 'repeats' | 'knows' | 'settings' | 'mate' | 'boards'
 
 export default function SideBar({ view, onView, choices, jobs, needs, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
   const [find, setFind] = useState<string | null>(null)

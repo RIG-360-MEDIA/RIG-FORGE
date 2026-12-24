@@ -1,12 +1,13 @@
 /** "See what came back": the start of what one step gave, for the person whose job it is. */
 import type { CoworkerDb } from './db'
+import { meetingNotes, type MeetingNotes } from './meeting-notes'
 import type { Person } from './passkeys'
 import { cutText } from './record'
 import { labelOf } from './visible'
 import { isRecord, readable } from './words'
 
 const SHOWN = 2000
-export interface StepResult { text: string; more: boolean; hidden: boolean }
+export interface StepResult { text: string; more: boolean; hidden: boolean; /** Set when it is the notes of a meeting. */ meeting: MeetingNotes | null }
 
 const KEY = /-----BEGIN[^]*?(?:-----END[^-]*-----|$)|\b(?:sk|pk|ghp|gho|xox[abp]|AKIA|AIza|ya29)[-_A-Za-z0-9.]{12,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g
 /** The word stays, what follows it goes: "password: [hidden]". */
@@ -38,12 +39,12 @@ export function inLines(value: unknown, depth = 0): string {
 /** Null when there is no such step, or it belongs to someone else: the page cannot tell which. */
 export async function stepResult(db: CoworkerDb, who: Person, stepId: string): Promise<StepResult | null> {
   return db.tx(async (q) => {
-    const [a] = await q<{ result: unknown }>(
-      `SELECT a."result" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 AND j."userId" = $3 AND a."result" IS NOT NULL`, who.orgId, stepId, who.userId)
+    const [a] = await q<{ result: unknown; tool: string; action: string }>(
+      `SELECT a."result", a."tool", a."action" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 AND j."userId" = $3 AND a."result" IS NOT NULL`, who.orgId, stepId, who.userId)
     if (!a) return null
     const full = inLines(a.result)
     // Cleaned before it is cut, or half a key could be left at the end.
     const clean = withoutCodes(cutText(full, SHOWN * 4))
-    return { text: cutText(clean, SHOWN), more: full.length > SHOWN * 4 || clean.length > SHOWN, hidden: clean.includes('[hidden]') }
+    return { text: cutText(clean, SHOWN), more: full.length > SHOWN * 4 || clean.length > SHOWN, hidden: clean.includes('[hidden]'), meeting: a.tool === 'files' && a.action === 'meeting' ? meetingNotes(a.result) : null }
   })
 }

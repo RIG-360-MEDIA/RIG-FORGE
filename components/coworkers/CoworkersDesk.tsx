@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Switch, type Waiting } from './api'
+import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Mates, type Switch, type Waiting } from './api'
 import Composer from './Composer'
 import css from './coworkers.module.css'
 import Face from './Face'
@@ -22,6 +22,7 @@ import { JobOptions, WhenStuck, type Options } from './NewJob'
 import type { Draft } from './repeatDraft'
 import Repeats from './Repeats'
 import Settings from './Settings'
+import Spoken from './Spoken'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
 import Stopped from './Stopped'
@@ -37,7 +38,8 @@ const QUICK_MS = 600
 const QUICK_FOR_MS = 8000
 const MAX_TEXT = 8000
 /** Real first jobs for an office, one tap away. They fill the box; the person still sends them. */
-const IDEAS: Record<string, string[]> = {
+/** A pair: what the button says, and what it writes. */
+const IDEAS: Record<string, Array<string | [string, string]>> = {
   w01: ['Fill in the permit form from the project details', 'Find three fire door suppliers and compare them', 'Work out the plot area from these sizes: '],
   w02: ['Fill in this form for me: ', 'Look at this form and tell me what it needs: '],
   w03: ['Find the latest parking rules for my city, with sources', 'Compare three suppliers of: '],
@@ -45,10 +47,25 @@ const IDEAS: Record<string, string[]> = {
   w05: ['Turn this file into a clean Word document', 'Join these PDFs and add page numbers', 'Make a fee table in Excel from: '],
   w06: ['Which tasks are late, and who has them?', 'How is this project going: ', 'Draft reminders for this week’s deadlines'],
   w07: ['What setback does this plot need: ', 'Check this design against the bylaws: '],
-  w08: ['Find a free hour this week with: ', 'Write an email to: ', 'What is in my unread email?'],
+  w08: [['What is new today?', 'Give me my morning brief.'], 'Find a free hour this week with: ', 'Write an email to: ', 'What is in my unread email?'],
   w09: ['Make a proposal like our last resort one, for: ', 'Which proposals are still waiting for an answer?'],
   w11: ['Draft a post about a finished project', 'What are people saying under our latest post?', 'Which posts did best this month?'],
   w10: ['Read the open Word document and list what is missing', 'Put these figures in the open Excel sheet: '],
+}
+
+const ideasOf = (id: string, first: string | null): Array<[string, string]> => [...(first ? [first] : []), ...(IDEAS[id] ?? [])].map((i) => (typeof i === 'string' ? [i, i] : i))
+
+/** The first order for a coworker the person made in a talk. It only fills the box. */
+function useFirstTask(id: string | undefined): string | null {
+  const [task, setTask] = useState<string | null>(null)
+  useEffect(() => {
+    setTask(null)
+    if (!id?.startsWith('own-')) return
+    let over = false
+    api<Mates>('mates').then((m) => { if (!over) setTask(m.mine.find((x) => x.id === id)?.firstTask ?? null) }, () => {})
+    return () => { over = true }
+  }, [id])
+  return task
 }
 
 export default function CoworkersDesk() {
@@ -132,6 +149,7 @@ export default function CoworkersDesk() {
   const newDevice = () => void run(async () => { await addDevice(); await loadChoices() })
   const hasDevice = (choices?.devices.length ?? 0) > 0
   const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]
+  const firstTask = useFirstTask(chosen || view ? undefined : who?.id)
   const open = job ? isOpen(job.status) : false
   const nameOf = useCallback((id: string): string => choices?.coworkers.find((c) => c.id === id)?.name ?? 'A coworker', [choices])
   // Cards of colleagues' jobs have no line in the list, so they show on the first page too.
@@ -156,7 +174,7 @@ export default function CoworkersDesk() {
         </header>
         <Stopped off={stopped} />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
+          {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} after={{ projects: choices?.projects ?? [], onJob: show, onRepeat: (j) => { show(null); setAt(NOTHING); setRepeat({ goal: j.goal, coworkerId: j.coworkerId }); setView('repeats') } }} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
@@ -173,7 +191,7 @@ export default function CoworkersDesk() {
                   <h2 className="text-balance pt-1 text-[2rem] font-medium leading-tight tracking-tight">What should get done?</h2>
                   <p className="text-[color:var(--soft)]">{who.name}. {who.does}.{who.id.startsWith('own-') && <> <button type="button" className={css.text} onClick={() => { setEdit(who.id); setView('mate') }}>Change</button></>}</p>
                   {!choices?.welcome && <ul className="flex flex-wrap justify-center gap-2 pt-3">
-                    {(IDEAS[who.id] ?? []).map((i) => <li key={i}><button type="button" className={css.idea} onClick={() => setIdea({ text: i })}>{i.replace(/:\s*$/, '…')}</button></li>)}
+                    {ideasOf(who.id, firstTask).map(([name, text]) => <li key={name}><button type="button" className={css.idea} onClick={() => setIdea({ text })}>{name.replace(/:\s*$/, '…')}</button></li>)}
                   </ul>}
                 </div>
               )}
@@ -187,7 +205,7 @@ export default function CoworkersDesk() {
           {job && open && <Limits job={job} onChanged={forCards.onDone} />}
           {job && open && job.reason && <div className="pb-2 empty:hidden"><StandsStill key={job.reason} jobId={job.id} reason={job.reason} onChanged={forCards.onDone} /></div>}
           {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
-          {job && <div className="flex min-h-9 flex-wrap items-center gap-x-3 pt-1 empty:hidden"><ModelChange key={job.id} jobId={job.id} onChanged={forCards.onDone} /></div>}
+          {job && <div className="flex min-h-9 flex-wrap items-center gap-x-3 pt-1 empty:hidden">{choices?.canHear && <Spoken key={`talk-${job.id}`} job={job} onChanged={forCards.onDone} />}<ModelChange key={job.id} jobId={job.id} onChanged={forCards.onDone} /></div>}
           {!chosen && !view && (
             <>
               {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}

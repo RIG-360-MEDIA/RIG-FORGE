@@ -9,6 +9,7 @@ import { api, sayYes, type JobFile, type Waiting } from './api'
 import { Plain, useAct, useReady } from './bits'
 import css from './coworkers.module.css'
 import FileCard from './FileCard'
+import { LookLine, useLooks } from './Looks'
 import PressAt, { placeOf } from './PressAt'
 import Warnings from './Warnings'
 
@@ -92,6 +93,8 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
   const details = card.details as Record<string, unknown> | null
   const place = placeOf(card)
   const [edit, setEdit] = useState<Record<string, string> | null>(null)
+  const files = place ? [] : card.facts?.files ?? []
+  const looks = useLooks(files.length > 0 && card.colleague === null ? card.jobId : null, card.id)
   const [seen, setSeen] = useState(place === null)
   const beginEdit = (): void => setEdit(Object.fromEntries(card.mayEdit.map((k) => [k, String(details?.[k] ?? '')])))
   const changes = Object.fromEntries(Object.entries(edit ?? {}).filter(([k, v]) => v !== String(details?.[k] ?? '')))
@@ -111,7 +114,8 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
       {place && <PressAt place={place} onSeen={setSeen} />}
       <div className="mt-2.5" aria-label="What will be done"><Editing.Provider value={{ may: card.mayEdit, words: edit, begin: beginEdit, set: (k, v) => setEdit({ ...edit, [k]: v }) }}><Details value={card.details} /></Editing.Provider></div>
       {card.edited.length > 0 && !edit && <p className="mt-2 text-[13px] text-[color:var(--soft)]">{card.colleague === null ? 'You changed this.' : 'Changed by the person who asks.'}</p>}
-      {!place && (card.facts?.files.length ?? 0) > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{card.facts!.files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
+      {files.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
+      {looks.filter((l) => files.some((f) => f.id === l.target)).map((l) => <LookLine key={l.id} look={l} />)}
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
       {edit ? (
         <div className="mt-4 flex flex-wrap items-center gap-2">

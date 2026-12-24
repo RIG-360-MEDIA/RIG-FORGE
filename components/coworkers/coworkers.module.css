@@ -248,6 +248,19 @@ details[open] > .entry svg { transform: rotate(90deg); }
 @media (hover: none) { .title svg { opacity: 1; } }
 .titleBox { width: min(24rem, 52vw); min-width: 0; padding: 0; background: transparent; font-size: 14px; font-weight: 600; outline: none; border-bottom: 1px solid var(--ring); }
 
+/* What the program wrote under an answer. */
+.under { display: flex; flex-direction: column; gap: 10px; max-width: 35rem; padding: 6px 0 0 15px; font-size: 13px; color: var(--soft); }
+.under .warn { margin-top: 0; color: var(--ink); }
+.under .table { font-size: 13px; color: var(--ink); }
+.under .table th { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; vertical-align: top; }
+.under .table tr:first-child td { font-weight: 400; }
+.mark { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin: 0 1px 0 3px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1; vertical-align: 2px; flex: none; }
+button.mark:hover { background: var(--mine); color: var(--mine-ink); }
+.source { display: flex; align-items: flex-start; gap: 6px; padding: 2px 6px 2px 0; border-radius: 8px; }
+.source .mark { margin: 1px 0 0; }
+.source:focus { outline: none; background: var(--warn); color: var(--ink); }
+.box2 { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--ink); }
+
 /* The place of a press, on the picture itself. Two colours, so the ring shows on dark and on light. */
 .press { position: relative; display: block; width: fit-content; max-width: 100%; margin-top: 12px; overflow: hidden; border-radius: 14px; }
 .press img { display: block; max-width: 100%; max-height: 24rem; }

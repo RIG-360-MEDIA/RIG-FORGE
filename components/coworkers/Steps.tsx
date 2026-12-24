@@ -9,6 +9,7 @@ import { stepsLine } from '@/lib/coworkers/steps-line'
 import { api, type Step } from './api'
 import { Plain, useAct } from './bits'
 import css from './coworkers.module.css'
+import Meeting from './Meeting'
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
 /** Reasons that say more than the status does. */
@@ -46,7 +47,7 @@ function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => vo
   const inside = (
     <>
       <Icon size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
-      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}{step.undone && <span className="text-[color:var(--ink)]"> · Taken back</span>}{step.proof && <span className="block text-xs text-[color:var(--faint)]"><Plain text={step.proof} /></span>}</span>
+      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}{step.seen?.words && <span> · {step.seen.words}</span>}{step.seen?.planted && <span className="block font-medium text-[color:var(--ink)]">It held words written for AI programs, not for you. Forge left them out. Be careful with the rest of it.</span>}{step.undone && <span className="text-[color:var(--ink)]"> · Taken back</span>}{step.proof && <span className="block text-xs text-[color:var(--faint)]"><Plain text={step.proof} /></span>}</span>
     </>
   )
   const undo = step.canUndo ? <Undo id={step.id} summary={step.summary} words="Undo" onAsked={onAsked} /> : step.undone && step.putBack && <Undo id={step.putBack} summary={step.summary} words="Put it back" onAsked={onAsked} />
@@ -65,9 +66,10 @@ function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => vo
 export type StepItem = { step: Step } | { aside: string; key: string }
 
 /** What went fine folds into one quiet line. What was sent, with its proof, and what did not go as planned always stay in sight. */
-export default function Steps({ items, onAsked }: { items: readonly StepItem[]; /** A card to take something back is there. */ onAsked: (card: string) => void }) {
+export default function Steps({ items, onAsked, onTell }: { items: readonly StepItem[]; /** A card to take something back is there. */ onAsked: (card: string) => void; /** Says something to the coworker. */ onTell?: (text: string) => void }) {
   const steps = items.flatMap((i) => ('step' in i ? [i.step] : []))
-  const fine = steps.filter((s) => s.status === 'done' && !s.proof)
+  const fine = steps.filter((s) => s.status === 'done' && !s.proof && !s.seen?.planted)
+  const planted = steps.filter((s) => s.status === 'done' && !s.proof && s.seen?.planted)
   const sent = steps.filter((s) => s.status === 'done' && s.proof)
   const odd = steps.filter((s) => s.status !== 'done' && s.status !== 'running')
   const asides = items.flatMap((i) => ('aside' in i ? [i.aside] : []))
@@ -84,6 +86,8 @@ export default function Steps({ items, onAsked }: { items: readonly StepItem[]; 
         </details>
       )}
       {sent.length > 0 && <ol aria-label="What was sent" className={cn(fine.length > 0 && 'pt-0.5')}>{sent.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
+      {planted.length > 0 && <ol aria-label="Be careful with these" className="pt-0.5">{planted.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
+      {steps.filter((s) => s.seen?.meeting).map((s) => <Meeting key={s.id} step={s.id} onTell={onTell} />)}
       {odd.length > 0 && <ol aria-label="Not done as asked" className={cn(fine.length > 0 && 'pt-0.5')}>{odd.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
     </>
   )
