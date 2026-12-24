@@ -91,7 +91,7 @@ test('a site that is down: the rules it had last count; rules nobody knows are a
 
 test('a copy of another page or site is not taken, and nothing the coworker may not open', async () => {
   for (const url of [`${BASE}/web/20260101000000id_/https://other.example/tender`, `${BASE}/wrong/2026`, 'https://elsewhere.example/web/20260101000000id_/https://www.town.example/x', `${BASE}/web/20261399000000id_/x`]) assert.equal(await web({ copy: { url, body: WORDS } }).refused(), 'page-refused-us', url)
-  assert.equal(await web({ copy: { url: `${BASE}/web/20260101000000id_/https://town.example/inside`, body: WORDS }, usable: (a) => !a.endsWith('/inside') }).refused(), 'page-refused-us')
+  assert.equal(await web({ copy: { url: `${BASE}/web/20260101000000id_/https://town.example/inside`, body: WORDS }, usable: (a) => !a.startsWith('https://town.example/inside') }).refused(), 'page-refused-us')
   for (const copy of [{ status: 404 }, { status: 500 }, new OutboundError('timeout', 'x'), { url: `${BASE}/web/20260101000000id_/${PAGE}`, body: '' }, { url: `${BASE}/web/20260101000000id_/${PAGE}`, body: '<title>Log in</title><p>Please log in to go on. Password:</p>' }] as Reply[]) assert.equal(await web({ copy }).refused(), 'page-refused-us')
 })
 

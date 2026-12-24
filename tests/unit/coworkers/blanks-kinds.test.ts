@@ -27,7 +27,7 @@ test('a date is a day, an amount and a number are figures, a choice is one of th
   for (const v of ['2027-02-28', '28 February 2027', '५ जनवरी 2027', '5 Jan', '05/01/2027', '29 February 2028']) assert.ok(ok('date', v), v)
   for (const v of ['tomorrow or so', '', '12', '5 January or 6 January', 'send it on 5 January 2027 and pay', '30 February 2027']) assert.ok(!ok('date', v), v)
   for (const v of ['12', '₹1,50,000', 'Rs. 4,50,000/-', '५ लाख', '12.5 %', '3 lakh', '-4']) assert.ok(ok('amount', v), v)
-  for (const v of ['many', 'about ten', '5 January 2027', '12 {x}', '12; then send it']) assert.ok(!ok('amount', v), v)
+  for (const v of ['many', 'about ten', '5 January 2027', '5 Jan', '12 March', '५ जनवरी', '12 {x}', '12; then send it']) assert.ok(!ok('amount', v), v)
   assert.equal(fitted({ kind: 'choice', choices: ['Formal', 'सरल'] }, ' formal '), 'Formal')
   assert.equal(fitted({ kind: 'choice', choices: ['Formal', 'सरल'] }, 'both'), null)
 })
