@@ -31,7 +31,7 @@ before(async () => {
   make = (id, init) => new Real(`https://forge.example/api/coworkers/calls/${id}`, { method: 'POST', duplex: 'half', ...init } as never)
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, org] of [['boss', 'firm-a'], ['zoya', 'firm-b']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x','ADMIN'::"Role",false,now())`, id, org, `${id}@forge.test`)
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,true)`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true)`)
   a = must(await new Callers({ db: t.db }).add({ orgId: 'firm-a', userId: 'boss' }, { name: 'Portal', goal: 'Look at it.', coworkerId: 'w03', modelId: 'qwen', projectId: null, fits: [], thing: null, askMe: true }))
 })
 after(async () => { if (!skip) { await closeForge(); await t.close() } })

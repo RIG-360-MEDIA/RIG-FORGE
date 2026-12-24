@@ -14,8 +14,8 @@ let t: TestDb
 before(async () => {
   if (skip) return
   t = await freshDatabase()
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","enabled")
-    VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,true),('*','old','Old','q','http://x',true,60000,4000,0,0,false),('firm-z','theirs','Theirs','q','https://x',false,60000,4000,0,0,true)`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
+    VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true),('*','old','Old','q','http://x',true,60000,4000,0,0,'{tools}',false),('firm-z','theirs','Theirs','q','https://x',false,60000,4000,0,0,'{tools}',true)`)
 })
 after(async () => { if (!skip) await t.close() })
 const input = { goal: 'do it', coworkerId: 'w01', modelId: 'qwen' }
