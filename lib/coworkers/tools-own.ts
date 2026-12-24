@@ -25,6 +25,7 @@ import { MAX_SAYS, skillFor, type Skills } from './skills'
 import { all, FILE, list, maybe, T, YES } from './gives'
 import { folderNote, folderStop, keptAs, type FolderEyes } from './drive-folder'
 import { appeared, several } from './look-back'
+import { ours } from './planted'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
 
@@ -35,7 +36,7 @@ const mine = (result: unknown): ToolOutcome => ({ result, label: 'private', outs
 
 /** Ten are enough to look through. */
 const SHOWN = 10
-const NOTHING = 'Nothing is stored about this. Say so, or ask. Do not guess.'
+const NOTHING = ours('Nothing is stored about this. Say so, or ask. Do not guess.')
 
 const asked = (rows: Awaited<ReturnType<Notes['search']>>): object[] => rows.map((r) => ({ id: r.id, about: r.scope, topic: r.topic, text: r.text, source: r.source, date: r.changedAt.toISOString().slice(0, 10), until: r.until }))
 

@@ -257,7 +257,7 @@ function answered(result: unknown): string {
   }
   const given = isRecord(result) && Array.isArray(result.answers) ? (result.answers as Array<{ question?: unknown; answer?: unknown }>) : null
   if (!given) return 'The person did not pick an answer. They wrote a message instead; it follows.'
-  return `The person answered:\n${given.map((x) => `- ${String(x.question)} → ${String(x.answer)}`).join('\n')}\nAn answer is not a yes to send, change or delete anything.`
+  return `The person answered:\n${given.map((x) => `- ${String(x.question)} → ${String(x.answer)}`).join('\n')}\nAn answer here is not a yes to send, change or delete anything. To do such a thing, call its tool now: the person then sees a card with exactly what goes out, and says yes or no there.`
 }
 
 const leadAnswered = (result: unknown): string => (isRecord(result) && typeof result.answer === 'string'

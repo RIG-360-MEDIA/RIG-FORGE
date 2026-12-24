@@ -16,7 +16,7 @@ import type { Office, OfficeWork } from './office'
 import { noHidden } from './letters'
 import { all, ANY, list, maybe, N, T, YES } from './gives'
 import { giveMade, MADE, type ReadBack } from './made-files'
-import { PLANTED_NOTE } from './planted'
+import { ours, PLANTED_NOTE } from './planted'
 import type { AskReader } from './reader'
 import { named, RIGHT_WHEN, unmet, type CheckedFile } from './right-when'
 import { Fault, type Sheet } from './sheet-math'
@@ -245,8 +245,8 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
             if (texts.every((x) => x.text.trim() === '')) throw new NotDoneError(shut[0]?.why ?? 'no-words-in-this-file')
             const r = await askFiles({ ask: cfg.ask, ctx, files: texts, questions: a.questions, ...(cfg.now ? { now: cfg.now } : {}) })
             const next = [
-              r.answers.some((x) => x.doubt) ? 'Open the page of an answer with `doubt` before you use it.' : '',
-              r.notFound.length > 0 ? 'For what was not found, read the nearest pages or ask once more with other words. If it is still not there, say so: never fill it in yourself.' : '',
+              r.answers.some((x) => x.doubt) ? ours('Open the page of an answer with `doubt` before you use it.') : '',
+              r.notFound.length > 0 ? ours('For what was not found, read the nearest pages or ask once more with other words. If it is still not there, say so: never fill it in yourself.') : '',
               r.meaningChecked ? '' : 'Only words and figures were checked. Read once more whether each quote really says its answer.',
               left.size > 0 ? 'An answer may stand on a page that is not read. Say which pages those are.' : '',
               r.answers.some((x) => x.place.includes('read from a scan')) ? 'Say with each fact that was read from a scan that it was, and that its figures need a look.' : '',

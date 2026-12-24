@@ -10,6 +10,7 @@ import { all, list, maybe, N, T, YES } from './gives'
 import { factKey, type KeptPage, type KeptPages } from './kept'
 import type { PageOpener } from './open-page'
 import { wasSeen } from './page-kind'
+import { ours } from './planted'
 import { quoteIn, quoteTrouble, type QuoteTrouble } from './quotes'
 import { notSaid, type AskReader } from './reader'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
@@ -26,11 +27,11 @@ const REOPEN_MS = 20_000
 const GONE = ['page-not-there', 'no-such-site']
 
 const WHY: Record<QuoteTrouble | 'page-not-read', string> = {
-  'page-not-read': 'No such page was read in this job. Read it first, then use its short name, such as P1.',
-  'quote-too-short': 'The quote is too short to prove anything. Copy a few more words around it.',
-  'quote-not-on-the-page': 'These words are not on that page. Copy them exactly, in one piece, without leaving words out.',
-  'says-the-opposite': 'The fact and its quote seem to say the opposite: a word like "not", "except" or "only if" stands on one side only. Correct the fact. If it is right as it is, check it once more unchanged: the person then sees the quote beside it.',
-  'number-not-in-the-quote': 'A figure, date or unit in the fact is not in the quote. Correct the fact, or copy the part that holds it.',
+  'page-not-read': ours('No such page was read in this job. Read it first, then use its short name, such as P1.'),
+  'quote-too-short': ours('The quote is too short to prove anything. Copy a few more words around it.'),
+  'quote-not-on-the-page': ours('These words are not on that page. Copy them exactly, in one piece, without leaving words out.'),
+  'says-the-opposite': ours('The fact and its quote seem to say the opposite: a word like "not", "except" or "only if" stands on one side only. Correct the fact. If it is right as it is, check it once more unchanged: the person then sees the quote beside it.'),
+  'number-not-in-the-quote': ours('A figure, date or unit in the fact is not in the quote. Correct the fact, or copy the part that holds it.'),
 }
 const fact = z.strictObject({
   about: z.string().trim().min(1).max(80).describe('What it is about, in 1 to 4 words. Use the same words when two pages speak of the same thing: "last date"'),
@@ -52,7 +53,7 @@ export function checkAction(o: CheckConfig): ActionDef<never> {
       const pages = new Map<string, KeptPage | null>()
       for (const ref of new Set(a.facts.map((f) => f.page))) pages.set(ref, await o.kept.find(ctx, ref))
       const bad: Wrong[] = []
-      const held: Array<{ n: number; fact: string; quote: string }> = []
+      const held: Array<{ n: number; fact: string; quote: string; title?: string; site?: string }> = []
       const before = await o.kept.checkedBefore(ctx)
       const turned = new Set<number>()
       a.facts.forEach((f, i) => {
@@ -61,7 +62,7 @@ export function checkAction(o: CheckConfig): ActionDef<never> {
         const again = why === 'says-the-opposite' && before.has(factKey(f))
         if (again) turned.add(i + 1)
         if (why && !again) bad.push({ n: i + 1, fact: f.fact, why: WHY[why] })
-        else held.push({ n: i + 1, fact: f.fact, quote: f.quote })
+        else held.push({ n: i + 1, fact: f.fact, quote: f.quote, ...(page ? { title: page.title.slice(0, 200), site: new URL(page.address).hostname } : {}) })
       })
       const wrong = o.ask ? await notSaid(o.ask, ctx, held) : null
       for (const [n, why] of wrong ?? []) bad.push({ n, fact: a.facts[n - 1]!.fact, why: `The quote does not say this${why ? `: ${why}` : ''}. Correct the fact, or find a page that says it.` })
@@ -79,13 +80,13 @@ export function checkAction(o: CheckConfig): ActionDef<never> {
 
 function whatNext(good: readonly number[], bad: readonly Wrong[], differ: readonly Difference[], meaning: boolean, sums: readonly Worked[], doubt: boolean): string {
   return [
-    good.length > 0 ? 'Use the good facts. Put the short name of the page behind each one in your answer, like [P1]: Forge writes the list of sources under it.' : 'None of these can be used as they are.',
-    bad.length > 0 ? 'Correct the bad ones once and check them again, or leave them out and say what you could not find.' : '',
-    sums.some((s) => !s.ok) ? 'A sum that did not pass may not be used.' : '',
-    sums.some((s) => s.ok) ? 'For a figure that was worked out, name both pages and say how.' : '',
-    doubt ? 'Write a doubtful fact as the quote says it.' : '',
+    good.length > 0 ? ours('Use the good facts. Put the short name of the page behind each one in your answer, like [P1]: Forge writes the list of sources under it.') : ours('None of these can be used as they are.'),
+    bad.length > 0 ? ours('Correct the bad ones once and check them again, or leave them out and say what you could not find.') : '',
+    sums.some((s) => !s.ok) ? ours('A sum that did not pass may not be used.') : '',
+    sums.some((s) => s.ok) ? ours('For a figure that was worked out, name both pages and say how.') : '',
+    doubt ? ours('Write a doubtful fact as the quote says it.') : '',
     differ.length > 0 ? WHAT_TO_DO : '',
-    meaning ? '' : 'Only words and figures were checked. Read once more whether each quote really says its fact.',
+    meaning ? '' : ours('Only words and figures were checked. Read once more whether each quote really says its fact.'),
   ].filter(Boolean).join(' ')
 }
 
