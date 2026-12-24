@@ -120,7 +120,13 @@ export class Runner {
     const claim = `${this.name}:${job.runs}`
     const stop = new AbortController()
     const beat = setInterval(() => void this.renew(job, claim).catch(() => {}), Math.max(20, this.leaseMs / 3))
-    const look = setInterval(() => void this.stillMine(job, claim).then((mine) => { if (!mine) stop.abort() }, () => {}), this.cfg.watchMs ?? WATCH_MS)
+    // One look at a time: on a slow line they must not pile up.
+    let looking = false
+    const look = setInterval(() => {
+      if (looking) return
+      looking = true
+      void this.stillMine(job, claim).then((mine) => { if (!mine) stop.abort() }, () => {}).finally(() => { looking = false })
+    }, this.cfg.watchMs ?? WATCH_MS)
     try {
       await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
       await this.cfg.door.closeInterrupted(job.organizationId, job.id)
@@ -213,7 +219,9 @@ export class Runner {
   }
 
   private async stillMine(job: Job, claim: string): Promise<boolean> {
-    return (await this.cfg.db.tx((q) => q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`, job.organizationId, job.id, claim))).length > 0
+    const { db } = this.cfg
+    const ask = (q: Query) => q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`, job.organizationId, job.id, claim)
+    return (await (db.ask ? ask(db.ask) : db.tx(ask))).length > 0
   }
 
   private async engine(job: Job, signal: AbortSignal, run: { stands: Stands | null }): Promise<EngineResult> {

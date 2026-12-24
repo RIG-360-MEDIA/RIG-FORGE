@@ -6,6 +6,8 @@ export type Query = <T = Record<string, unknown>>(sql: string, ...params: unknow
 export interface CoworkerDb {
   /** Runs `fn` in one transaction: all of it happens, or none. `fn` may be run again, so it changes nothing outside. */
   tx<T>(fn: (q: Query) => Promise<T>): Promise<T>
+  /** One question that changes nothing, without a transaction around it: one trip to the database instead of three. */
+  ask?: Query
 }
 
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 }
@@ -18,8 +20,9 @@ export function isClash(e: unknown): boolean {
 }
 
 /** `onClash` hears of each one: it should be rare, and many of them mean that somebody locks in another order. */
-export function prismaCoworkerDb(prisma: Pick<PrismaClient, '$transaction'>, o: { onClash?: (e: unknown) => void } = {}): CoworkerDb {
+export function prismaCoworkerDb(prisma: Pick<PrismaClient, '$transaction' | '$queryRawUnsafe'>, o: { onClash?: (e: unknown) => void } = {}): CoworkerDb {
   return {
+    ask: <T>(sql: string, ...params: unknown[]) => prisma.$queryRawUnsafe<T[]>(sql, ...params),
     tx: async (fn) => {
       for (let again = 0; ; again++) {
         try {
