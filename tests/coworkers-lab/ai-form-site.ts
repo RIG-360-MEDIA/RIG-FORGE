@@ -5,8 +5,9 @@
 import { createHash } from 'node:crypto'
 import http from 'node:http'
 
-/** Where the half of the lab with the browsers listens, on its own machine only. */
-export const PORTS = { control: 28571, made: 28572, site: 28573, real: 28574 }
+export type Kind = 'a' | 'b' | 'c'
+/** Where the half of the lab with the browsers listens, on its own machine only. The real site has ports of its own, so both can stand at once. */
+export const portsOf = (kind: Kind): { control: number; browser: number; site: number } => { const from = kind === 'c' ? 28581 : 28571; return { control: from, browser: from + 1, site: from + 2 } }
 export const TRUTH = {
   firm: 'Kaveri Buildworks', workers: '38', start: '2027-03-03', district: 'Nashik', kind: 'Partnership', works: ['Roads', 'Water lines'], largest: '42.5', website: '',
   engineer: 'Farhan Shaikh',

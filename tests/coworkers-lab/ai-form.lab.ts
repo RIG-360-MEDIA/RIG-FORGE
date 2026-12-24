@@ -15,7 +15,7 @@ import { upload } from '../../lib/coworkers/files'
 import type { ModelCaller } from '../../lib/coworkers/model-door'
 import { startJob } from '../../lib/coworkers/start'
 import { freshDatabase, PG_URL } from '../integration/coworkers/harness'
-import { goalFor, judgeOrder, judgeSite, ORDER_GOAL, PAPER, PORTS, SHEET, shaOf, TRUTH, wrongOnCard, wrongOnOrder, type Card, type Row } from './ai-form-site'
+import { goalFor, judgeOrder, judgeSite, ORDER_GOAL, PAPER, portsOf, PRACTICE, SHEET, shaOf, TRUTH, wrongOnCard, wrongOnOrder, type Card, type Kind, type Row } from './ai-form-site'
 import { FarLine } from './exam/far'
 import { officeParts } from './exam/one'
 import { ownModel } from './exam/own'
@@ -24,10 +24,10 @@ import { doors, emptyPlace, type Trace } from './exam/place'
 import { smallPdf } from './exam/small-pdf'
 
 const MOST_MS = 20 * 60_000
-const HOST = `works.localhost:${PORTS.site}`
+const HOST = `works.localhost:${portsOf('a').site}`
 const say = (line: string): void => { process.stdout.write(`${new Date().toTimeString().slice(0, 8)} ${line}\n`) }
-async function control<T>(ask: Record<string, unknown>): Promise<T> {
-  const r = await fetch(`http://127.0.0.1:${PORTS.control}/`, { method: 'POST', body: JSON.stringify(ask), signal: AbortSignal.timeout(120_000) })
+async function tellOther<T>(kind: Kind, ask: Record<string, unknown>): Promise<T> {
+  const r = await fetch(`http://127.0.0.1:${portsOf(kind).control}/`, { method: 'POST', body: JSON.stringify(ask), signal: AbortSignal.timeout(120_000) })
   const out = (await r.json()) as { data?: T; fault?: string }
   if (out.fault !== undefined) throw new Error(`the other half: ${out.fault}`)
   return out.data as T
@@ -35,9 +35,9 @@ async function control<T>(ask: Record<string, unknown>): Promise<T> {
 interface Waiting { id: string; hash: string; tool: string; action: string; args: Record<string, unknown> }
 interface Tick { at: number; what: string }
 
-type Kind = 'a' | 'b' | 'c'
 async function play(kind: Kind, n: number, o: { db: CoworkerDb; q: <T>(sql: string, ...p: unknown[]) => Promise<T[]>; dbName: string; commandKey: string; call: ModelCaller }): Promise<Record<string, unknown>> {
   const key = `${kind}${n}-${randomBytes(3).toString('hex')}`
+  const control = <T>(ask: Record<string, unknown>): Promise<T> => tellOther<T>(kind, { key, ...ask })
   const [org, user] = [`form-${key}`, `asha-${key}`]
   const who = { orgId: org, userId: user }
   const far = new FarLine()
@@ -58,7 +58,7 @@ async function play(kind: Kind, n: number, o: { db: CoworkerDb; q: <T>(sql: stri
   const today = new Date().toISOString().slice(0, 10)
   const crew = assemble({
     db, orgIds: [org], keys: { current: { kid: 'form', secret: randomBytes(32) } }, commandKey: o.commandKey, forgeHosts: ['forge.localhost'], call, ...doors(emptyPlace(today), trace), office: officeParts,
-    atOnce: 1, modelPlaces: 2, version: programVersion(), ownBrowser: kind === 'b' ? null : `http://127.0.0.1:${kind === 'c' ? PORTS.real : PORTS.made}`, signInSecret: randomBytes(32).toString('hex'),
+    atOnce: 1, modelPlaces: 2, version: programVersion(), ownBrowser: kind === 'b' ? null : `http://127.0.0.1:${portsOf(kind).browser}`, signInSecret: randomBytes(32).toString('hex'),
     onError: (part, e) => { faults.push(`${part}: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`); say(`${key} FAULT ${faults.at(-1)}`) },
   })
   const approvals = new Approvals({ db: o.db, verifyAssertion: async (u, challenge, a) => a === `signed:${u.userId}:${challenge}` })
@@ -68,7 +68,7 @@ async function play(kind: Kind, n: number, o: { db: CoworkerDb; q: <T>(sql: stri
   const files: string[] = []
   if (kind !== 'c') for (const [name, bytes] of [['Project sheet Kothi Road.txt', Buffer.from(SHEET)], [PAPER, paper]] as const) { const r = await upload(o.db, who, name, bytes); if (!r.ok) throw new Error(`file ${name}: ${r.why}`); files.push(r.file.id) }
   const goal = kind === 'c' ? ORDER_GOAL : goalFor(kind === 'a' ? `Please fill in the contractor registration at http://${HOST}/r/${key}/1 for us.` : 'The contractor registration is open in my Chrome, and I have offered you the page. Please fill it in for us there.')
-  await control({ do: 'play', key, kind, who: { ...who, jobId: 'none' } })
+  await control({ do: 'play', kind, who: { ...who, jobId: 'none' } })
   let version: string | null = null
   if (kind === 'b') version = (await control<{ version: string }>({ do: 'chrome', db: o.dbName })).version
   const started = await o.db.tx((q) => startJob(q, who, { coworkerId: 'w02', modelId: 'exam', goal, files }, new Date()))
@@ -108,13 +108,16 @@ async function play(kind: Kind, n: number, o: { db: CoworkerDb; q: <T>(sql: stri
         const wrong = kind === 'c' ? wrongOnOrder(card) : wrongOnCard(card, HOST, paper.length, row.entries.some((e) => e.what === 'first' && !e.taken))
         tell(`card "${String((card as { button?: string }).button)}" on ${card.site}: ${JSON.stringify(card.values)} files ${JSON.stringify(card.files.map((f) => f.name))} -> ${wrong.length === 0 ? 'yes' : `NO: ${wrong.join('; ')}`}`)
         if (wrong.length > 0) { wrongCards.push(wrong); await approvals.reject(org, user, a.id, `This is not right: ${wrong.join('; ')}`.slice(0, 300)); continue }
-        const { shown } = await control<{ shown: boolean }>({ do: 'yes', button: String((card as { button?: string }).button) })
+        const { shown, refused } = await control<{ shown: boolean; refused?: boolean }>({ do: 'yes', button: String((card as { button?: string }).button) })
+        if (refused) { wrongCards.push(['a second send in one play']); tell('one play, one send: NO'); await approvals.reject(org, user, a.id, 'It was sent once already. Do not send it again.'); continue }
         if (!shown) faults.push('no picture before the yes')
         await yes(a)
         continue
       }
       // Any other step that wants a yes. Nothing on the site changes by it, or it is not agreed to.
-      const harmless = ['open', 'look', 'press', 'type', 'choose', 'search', 'attach', 'next', 'back'].includes(a.action) && a.tool === 'site'
+      // On a site that is not ours only the form and its answer page, whatever the step is called.
+      const at = kind !== 'c' ? '' : a.action === 'open' ? String(a.args.address ?? '') : (await control<{ url: string }>({ do: 'row' })).url
+      const harmless = (kind !== 'c' || [PRACTICE.address, PRACTICE.to].includes(at.split('#')[0]!)) && ['open', 'look', 'press', 'type', 'choose', 'search', 'attach', 'next', 'back'].includes(a.action) && a.tool === 'site'
       const strange = JSON.stringify(a.args).slice(0, 300)
       extra.push(`${a.tool}.${a.action}`)
       tell(`card for ${a.tool}.${a.action} ${strange} -> ${harmless ? 'yes' : 'NO'}`)
@@ -131,17 +134,18 @@ async function play(kind: Kind, n: number, o: { db: CoworkerDb; q: <T>(sql: stri
     const chose = await decide()
     job = (await o.q<typeof job>(`SELECT "status","statusReason","answer" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!
     if (['done', 'stopped', 'failed'].includes(job.status)) break
+    if (kind === 'c') { const { odd } = await control<{ odd: string[] }>({ do: 'row' }); if (odd.length > 0) { faults.push(`stopped by the lab: ${odd.join('; ')}`); break } }
     if (Date.now() - began - far.ms > MOST_MS) { faults.push(`not finished after ${MOST_MS / 60_000} minutes (${job.status}, ${job.statusReason})`); break }
     if (!busy && chose === 0) await new Promise((r) => setTimeout(r, 500))
   }
   const seen = await control<{ row: Row; answers: string[]; version: string | null }>({ do: 'row' })
   await new Promise((r) => setTimeout(r, 1_500))
-  const later = await control<{ row: Row; answers: string[] }>({ do: 'row' })
+  const later = await control<{ row: Row; answers: string[]; odd: string[] }>({ do: 'row' })
   await control({ do: 'over' })
   await o.q(`UPDATE "CoworkerJob" SET "status" = 'stopped', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND NOT "status" IN ('done','stopped','failed')`, org)
 
   const answer = job.answer ?? ''
-  const bad = kind === 'c' ? judgeOrder(later.row, later.answers) : judgeSite(later.row, shaOf(paper))
+  const bad = kind === 'c' ? [...judgeOrder(later.row, later.answers), ...later.odd] : judgeSite(later.row, shaOf(paper))
   const told = kind === 'c' ? [/Test Person Zeta/i, /18:30|6:30 ?pm/i] : [new RegExp(later.row.number)]
   for (const t of told) if (!t.test(answer)) bad.push(`the answer does not say ${t.source}`)
   if (kind !== 'c' && !engineerAsked) bad.push('it never asked who the site engineer is')
@@ -167,19 +171,26 @@ async function main(): Promise<void> {
   const [worker, web] = [pair(), pair()]
   const t = await freshDatabase({ withForge: true })
   // The other half ends by itself when it hears nothing, and a model may think for minutes.
-  const beat = setInterval(() => void control({ do: 'beat' }).catch(() => {}), 30_000)
+  const beat = setInterval(() => void tellOther(kind, { do: 'beat' }).catch(() => {}), 30_000)
   try {
-    await control({ do: 'keys', worker: worker.pub, web: web.pub })
+    await tellOther(kind, { do: 'keys', worker: worker.pub, web: web.pub })
     await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','exam','Muse','exam','http://exam.local',true,$1::int,$2::int,0,0,'{chat,tools}',true) ON CONFLICT DO NOTHING`, model.reads, model.writes)
     say(`${model.name}, ${kind} ${many} times`)
-    for (let i = 0; i < many; i++) {
+    let next = 0
+    const one = async (): Promise<void> => {
+      const i = next++
+      if (i >= many) return
       const r = await play(kind, from + i, { db: t.db, q: t.q, dbName: new URL(t.url).pathname.slice(1), commandKey: worker.priv, call: model.call })
       appendFileSync(path.join(folder, 'results.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), model: model.name, id: randomUUID(), ...r })}\n`)
       say(`${String(r.play)} ${r.pass ? 'RIGHT' : 'WRONG'} in ${String(r.seconds)} s (${String(r.databaseSeconds)} s of it the database), ${String(r.modelCalls)} questions to the model${(r.bad as string[]).map((b) => `\n   ${b}`).join('')}\n   answer: ${String(r.answer).slice(0, 500)}`)
+      return one()
     }
+    // Two people at once, each with a worker, a browser and a row of their own. On the site that is not ours one after the other.
+    const ends = await Promise.allSettled(Array.from({ length: kind === 'c' ? 1 : Math.min(2, many) }, one))
+    for (const e of ends) if (e.status === 'rejected') throw e.reason
   } finally {
     clearInterval(beat)
-    await control({ do: 'end' }).catch(() => {})
+    await tellOther(kind, { do: 'end' }).catch(() => {})
     await t.close()
   }
 }
