@@ -9,6 +9,7 @@ import { missingNow } from '../../../lib/coworkers/needs'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { NO_EXTRAS, type Extras } from '../../../lib/coworkers/standing-set'
 import { NotDoneError } from '../../../lib/coworkers/tools'
+import { whoseNote } from '../../../lib/coworkers/whose'
 import { wakeByWhatCame, wakeWhen } from '../../../lib/coworkers/wake-when'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { makeWorld } from './world'
@@ -25,6 +26,11 @@ before(async () => {
 after(async () => { if (!skip) await t.close() })
 beforeEach(async () => { if (!skip) for (const x of ['CoworkerGoogleLook', 'CoworkerGoogleNews', 'CoworkerSchedule', 'CoworkerAgain', 'CoworkerSwitch', 'CoworkerJob', 'Notification']) await t.q(`DELETE FROM "${x}"`) })
 
+/** What stands in a brief about whose job it is, for every job there is. */
+const whoseOf = async (db: TestDb): Promise<string[]> => {
+  const jobs = await db.q<{ id: string; organizationId: string; userId: string }>(`SELECT "id", "organizationId", "userId" FROM "CoworkerJob"`)
+  return Promise.all(jobs.map((j) => whoseNote((s, ...v) => db.q(s, ...v), j)))
+}
 const iso = (ms: number): string => new Date(ms).toISOString()
 async function world() {
   const w = await makeWorld(t, () => 'Report')
@@ -60,7 +66,9 @@ async function world() {
     w.s.clock.ms += minutes * MINUTE
     const before = w.heard.length
     await look.look(); await sch.startDue(); await w.drain()
-    return w.heard.slice(before).map((h) => /<data>\n([^]*?)\n<\/data>/.exec(h.brief)?.[1] ?? h.brief)
+    // Whose job it is stands before what came.
+    const whose = await whoseOf(t)
+    return w.heard.slice(before).map((h) => ({ brief: whose.reduce((b, n) => b.replace(n, ''), h.brief) })).map((h) => /<data>\n([^]*?)\n<\/data>/.exec(h.brief)?.[1] ?? h.brief)
   }
   return { ...w, look, event, events, file, make, go, at, faults, now }
 }

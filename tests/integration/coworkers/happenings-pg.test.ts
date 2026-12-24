@@ -120,7 +120,8 @@ test('a question from somebody else in my project, and an answer in my own; not 
   await ticket(at, 'q4', 'ravi', 'school', 'mira')
   for (const [c, q, by] of [['c1', 'q2', 'ravi'], ['c2', 'q2', 'asha'], ['c3', 'q1', 'ravi']]) await t.q(`INSERT INTO "TicketComment" ("id","organizationId","ticketId","authorId","body","createdAt") VALUES ($1,'firm-a',$2,$3,'Fe 500',$4::timestamp)`, c, q, by, utc(at + 1))
   assert.equal(await w.go(), 1)
-  const lines = /<data>\n([^]*?)\n<\/data>/.exec(w.heard[0]!.brief)![1]!.split('\n')
+  // The first block says whose job it is.
+  const lines = [...w.heard[0]!.brief.matchAll(/<data>\n([^]*?)\n<\/data>/g)][1]![1]!.split('\n')
   assert.deepEqual(lines.map((l) => l.slice(0, 40)), ['Question "Question q1" (ticket q1) in th', 'New answer in "Question q2" (ticket q2) '])
   assert.equal((await w.jobs(id)).length, 1)
 })
