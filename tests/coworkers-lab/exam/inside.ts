@@ -23,6 +23,14 @@ export class StoppedEarly extends Error {
   get words(): string { return `${this.why}\nSo ${this.done} of ${this.of} done${this.gate ? ` in "${this.gate}"` : ''}. Start the same command again later: it goes on from here, and nothing that is finished is done twice.` }
 }
 
+/** The far database has room for 200 at once, for all of us: three for each job, not more. */
+export function throughPort(url: string, ports: readonly number[], lane: number): string {
+  if (ports.length === 0) return url
+  const u = new URL(url)
+  u.port = String(ports[lane % ports.length])
+  return u.toString()
+}
+
 type Own = RealModel & { own: NonNullable<RealModel['own']> }
 type Room = Lane & { prisma: PrismaClient }
 const asks = (t: Task): boolean => 'worker' in t && t.worker === 'model'
@@ -33,10 +41,10 @@ export class InsideLanes implements Sitters {
   private readonly wait: Array<(r: Room) => void> = []
   private constructor(private readonly copies: Copies, private readonly model: Own, private readonly soFar: SoFar, private readonly sit: typeof carry, private readonly clock: typeof watchClock) {}
 
-  /** `sit` and `clock` only for tests. */
-  static async open(n: number, model: Own, soFar: SoFar, sit: typeof carry = carry, clock: typeof watchClock = watchClock): Promise<InsideLanes> {
-    const l = new InsideLanes(await Copies.open(), model, soFar, sit, clock)
-    try { for (let i = 0; i < n; i++) l.add(await l.copies.make(5)) } catch (e) { await l.close(); throw e }
+  /** `sit` and `clock` only for tests. `ports`: more ways to the same database, shared out over the lanes. */
+  static async open(n: number, model: Own, soFar: SoFar, o: { sit?: typeof carry; clock?: typeof watchClock; ports?: readonly number[] } = {}): Promise<InsideLanes> {
+    const l = new InsideLanes(await Copies.open(), model, soFar, o.sit ?? carry, o.clock ?? watchClock)
+    try { for (let i = 0; i < n; i++) l.add(throughPort(await l.copies.make(3), o.ports ?? [], i)) } catch (e) { await l.close(); throw e }
     return l
   }
   private add(url: string): void {

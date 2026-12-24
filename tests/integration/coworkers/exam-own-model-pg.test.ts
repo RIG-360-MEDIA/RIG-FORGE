@@ -183,7 +183,7 @@ test('a job this computer slept through is sat again from the start, and only th
     const gaps = [61 * 60_000, 0]
     let sat = 0
     const sit = (async () => ({ no: ++sat })) as never
-    const lanes = await InsideLanes.open(1, model, SoFar.open(dir, { commit: 'abcdef1234', program: 'p', worker: NAME, set: 'open' }, '2027-01-02'), sit, () => ({ end: () => gaps.shift() ?? 0 }))
+    const lanes = await InsideLanes.open(1, model, SoFar.open(dir, { commit: 'abcdef1234', program: 'p', worker: NAME, set: 'open' }, '2027-01-02'), { sit, clock: () => ({ end: () => gaps.shift() ?? 0 }) })
     try { assert.deepEqual(await lanes.all([{ kind: 'job', job: 'site-report', run: 0, arm: 'team', worker: 'careful', seed: 1 }]), [{ line: { no: 2 } }]) } finally { await lanes.close() }
   })
 })

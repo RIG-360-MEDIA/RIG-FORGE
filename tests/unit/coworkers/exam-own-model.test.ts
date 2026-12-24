@@ -12,6 +12,7 @@ import { isDown, markDown, places, watched } from '../../coworkers-lab/exam/line
 import { realModel } from '../../coworkers-lab/exam/model'
 import { dgxLines, ownModel } from '../../coworkers-lab/exam/own'
 import { watchClock } from '../../coworkers-lab/exam/awake'
+import { throughPort } from '../../coworkers-lab/exam/inside'
 import { readBack } from '../../coworkers-lab/exam/one'
 import { noOtherSettings, officeWorks } from '../../coworkers-lab/exam/own-settings'
 import { clean, keepSecret } from '../../coworkers-lab/exam/secret'
@@ -103,6 +104,15 @@ test('a file the exam cannot open is tried again, and then the run is no result:
   n = 0
   await assert.rejects(readBack('a.docx', 'docx', Buffer.from('x'), opens(9), 1), /the exam could not open a\.docx \(took-too-long\)/)
   assert.equal(n, 4)
+})
+
+test('the lanes share several ways to the same far database', () => {
+  const url = 'postgresql://a@127.0.0.1:15433/cw_1?connection_limit=3&connect_timeout=60'
+  assert.equal(throughPort(url, [], 5), url)
+  assert.deepEqual([0, 1, 2].map((i) => new URL(throughPort(url, [15434, 15435], i)).port), ['15434', '15435', '15434'])
+  assert.equal(new URL(throughPort(url, [15434], 0)).search, '?connection_limit=3&connect_timeout=60')
+  assert.deepEqual(settings({ ...ENV, COWORKERS_EXAM_DB_PORTS: '15434,15435' }).dbPorts, [15434, 15435])
+  assert.throws(() => settings({ ...ENV, COWORKERS_EXAM_DB_PORTS: '15434;rm' }), /COWORKERS_EXAM_DB_PORTS/)
 })
 
 test('the clock shows when this computer slept in the middle of a job', () => {

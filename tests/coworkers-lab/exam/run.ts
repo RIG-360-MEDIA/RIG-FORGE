@@ -71,7 +71,7 @@ export async function runExam(s: Settings = settings(), say: Say = aloud, list: 
   if (soFar) say(`the exam ${soFar.told}`)
   // Asked before anything is set up: on most hours of the day the answer is no.
   if (isOwn(model)) { const on = await model.own.state(); if (!on.on) throw new StoppedEarly(on.why, soFar!.size, soFar!.size) }
-  const lanes: Sitters = isOwn(model) ? await InsideLanes.open(s.lanes, model, soFar!) : await Lanes.open(s.lanes)
+  const lanes: Sitters = isOwn(model) ? await InsideLanes.open(s.lanes, model, soFar!, { ports: s.dbPorts }) : await Lanes.open(s.lanes)
   try {
     const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say, ...s.first }, s.goOn)
     const rest = isOwn(model) ? scriptsPassed(s, at) : null

@@ -15,6 +15,8 @@ const schema = z.object({
   COWORKERS_EXAM_OUT: z.string().min(1).optional(),
   /** How many jobs at once. A real model answers only a few at a time. */
   COWORKERS_EXAM_LANES: z.coerce.number().int().min(1).max(32).optional(),
+  /** Local ends of more ways to the same far database, for example 15434,15435. One way for twelve jobs makes every word wait three times as long. */
+  COWORKERS_EXAM_DB_PORTS: z.string().regex(/^\d{4,5}(,\d{4,5}){0,11}$/, 'port numbers with commas between').transform((v) => v.split(',').map(Number)).optional(),
   /** Only these gates, with commas. The result then decides nothing. */
   COWORKERS_EXAM_ONLY: z.string().optional(),
   /** 1: the gates after a broken one are measured too. The result stays broken. For a first look at a model. */
@@ -31,7 +33,7 @@ const schema = z.object({
   COWORKERS_EXAM_CHECK: z.enum(['1']).optional(),
   COWORKERS_SHOTS: z.string().optional(),
 })
-export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean; goOn: boolean; first?: { runs?: number; arms?: readonly ExamArm[]; risky?: number } }
+export interface Settings { out: string; lanes: number; dbPorts: readonly number[]; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean; goOn: boolean; first?: { runs?: number; arms?: readonly ExamArm[]; risky?: number } }
 
 /** The commit, and whether files differ from it: a number without its exact program proves nothing. */
 function commitHere(): string | null {
@@ -51,7 +53,7 @@ export function settings(env: Record<string, string | undefined> = process.env):
   const few = { ...(s.COWORKERS_EXAM_ROUNDS ? { runs: s.COWORKERS_EXAM_ROUNDS } : {}), ...(s.COWORKERS_EXAM_ARMS ? { arms: s.COWORKERS_EXAM_ARMS } : {}), ...(s.COWORKERS_EXAM_RISKY ? { risky: s.COWORKERS_EXAM_RISKY } : {}) }
   const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
   return {
-    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.lanes ?? (model ? 2 : 10)),
+    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.lanes ?? (model ? 2 : 10)), dbPorts: s.COWORKERS_EXAM_DB_PORTS ?? [],
     only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, model, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1', goOn: s.COWORKERS_EXAM_GO_ON === '1',
     ...(few.runs || few.arms || few.risky ? { first: few } : {}),
   }

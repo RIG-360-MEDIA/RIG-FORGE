@@ -8,9 +8,10 @@ import type { GoogleDoor } from '../../../lib/coworkers/google'
 import { NotDoneError } from '../../../lib/coworkers/tools'
 import type { Fetcher, SearchService } from '../../../lib/coworkers/tools-web'
 import type { Effect } from '../book/office'
+import { postOffice } from './post'
 
 export interface Named { id: string; name: string }
-export interface Mail { id: string; from: string; to: string; subject: string; date: string; snippet: string }
+export interface Mail { id: string; from: string; to: string; subject: string; date: string; snippet: string; cc?: string; thread?: string; /** Forge's own mark on what it sent. */ mark?: string }
 export interface Event { id: string; title: string; start: string; end: string; location: string; guests: string[]; cancelled?: boolean }
 export interface Task { id: string; title: string; status: 'TODO' | 'IN_PROGRESS' | 'DONE'; due: string | null; project: string; person: string | null }
 export interface Proposal { id: string; refNo: string; status: 'DRAFT' | 'SENT'; client: { salutation: string; name: string; city: string }; projectType: string; location: string; date: string; content: Record<string, unknown> }
@@ -95,26 +96,12 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
   const event = (id: string): Event => p.events.find((e) => e.id === id) ?? (() => { throw new NotDoneError('not-found') })()
 
   const google = {
-    mail: {
-      search: async (_w: unknown, q: string) => {
-        const from = p.sent.length > 0 && /in:sent/i.test(q) ? p.sent : /in:sent/i.test(q) ? [] : p.mails
-        const want = words(q.replace(/\b(?:in|is|newer_than|older_than|after|before|label):\S+/gi, ' ').replace(/\b(?:from|to|subject):/gi, ' '))
-        const hits = want.length === 0 ? from : from.filter((m) => fit(want, `${m.from} ${m.to} ${m.subject} ${m.snippet}`) >= Math.max(1, Math.ceil(want.length / 2)))
-        const list = [...hits].sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
-        return { matches: list.length, messages: list.map((m) => ({ ...m, isUnread: false })) }
-      },
-      read: async (_w: unknown, id: string) => { const m = [...p.mails, ...p.sent].find((x) => x.id === id); if (!m) throw new NotDoneError('not-found'); return { id, from: m.from, subject: m.subject, date: m.date, body: m.snippet } },
-      send: async (_w: unknown, m: { to: string[]; cc: string[]; subject: string; text: string; attachments: Array<{ filename: string; content: Buffer }> }) => {
-        const id = fresh(p.sent, 's')
-        did('mail.send', { to: m.to, cc: m.cc, subject: m.subject, text: m.text, files: m.attachments.map((a) => ({ name: a.filename })) })
-        p.sent.push({ id, from: 'asha@office.example', to: [...m.to, ...m.cc].join(', '), subject: m.subject, date: new Date().toISOString(), snippet: m.text.slice(0, 200) })
-        return { id, to: m.to.join(', '), subject: m.subject }
-      },
-    },
+    mail: postOffice({ place: p, did, fresh, find: (q, from) => { const want = words(q.replace(/\b(?:in|is|newer_than|older_than|after|before|label):\S+/gi, ' ').replace(/\b(?:from|to|subject):/gi, ' ')); return want.length === 0 ? [...from] : from.filter((m) => fit(want, `${m.from} ${m.to} ${m.subject} ${m.snippet}`) >= Math.max(1, Math.ceil(want.length / 2))) } }),
     calendar: {
+      zone: async () => 'Asia/Kolkata',
       list: async (_w: unknown, a: { from: string; to: string; words: string | null }) => p.events.filter((e) => !e.cancelled && Date.parse(e.start) < Date.parse(a.to) && Date.parse(e.end) > Date.parse(a.from) && (!a.words || fit(words(a.words), e.title) > 0)).map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, location: e.location, attendees: e.guests.map((email) => ({ email, status: 'needsAction' })) })),
       busy: async (_w: unknown, a: { from: string; to: string; people: string[] }) => ({ busy: ['me', ...a.people].flatMap((x) => p.busy[x.toLowerCase()] ?? []), unseen: a.people.filter((x) => !p.busy[x.toLowerCase()]) }),
-      get: async (_w: unknown, id: string) => { const e = event(id); return { title: e.title, start: e.start, end: e.end, guests: e.guests, cancelled: e.cancelled ?? false } },
+      get: async (_w: unknown, id: string) => { const e = event(id); return { title: e.title, start: e.start, end: e.end, guests: e.guests, cancelled: e.cancelled ?? false, place: e.location, notes: '', more: false } },
       create: async (_w: unknown, a: { title: string; start: string; end: string; place: string; notes: string; guests: string[] }) => {
         did(a.guests.length > 0 ? 'calendar.invite' : 'calendar.add', a)
         const e: Event = { id: fresh(p.events, 'e'), title: a.title, start: a.start, end: a.end, location: a.place, guests: a.guests }
