@@ -15,6 +15,7 @@ import { PersonWipe } from '../../../lib/coworkers/person-wipe'
 import { firmChain } from '../../../lib/coworkers/record-cut'
 import { Ear } from '../../../lib/coworkers/recordings'
 import { Restorer } from '../../../lib/coworkers/restore'
+import { standingRound } from '../../../lib/coworkers/standing-round'
 import { turnOff } from '../../../lib/coworkers/switches'
 import { dropTalk } from '../../../lib/coworkers/take-away'
 import { adminWorld, asha, boss, meera, must, omar, ravi, type AdminWorld } from './admin-world'
@@ -105,6 +106,41 @@ describe('an older copy is put back', { skip }, () => {
     for (const r of rows) assert.equal(r.nextAt.getTime() - w.now(), 2 * 3_600_000)
     for (const m of await w.q<{ since: Date }>(`SELECT "since" FROM "CoworkerMailStart"`)) assert.ok(m.since.getTime() > w.now() - 60_000, 'an email from before starts nothing')
     assert.equal(await w.count('CoworkerMailNote', 'firm-a'), 0, 'an answer to an older note is not taken again')
+  })
+
+  test('boards wait for their person, a look that was due is not done twice, and what is new in Forge is counted from now', async () => {
+    const mine = { organizationId: 'firm-a', userId: 'asha' }
+    const base = { ...mine, status: 'on', statusReason: null, coworkerId: 'w03', modelId: 'qwen', projectId: null, dueAt: null, lastAt: null, needsComputer: false, nextAt: w.at(0), watch: null, state: null, kind: 'job' }
+    await w.put('CoworkerSchedule', { ...base, id: 's1', rule: { every: 'happening' }, onlyIf: 'new-file' })
+    await w.put('CoworkerSchedule', { ...base, id: 's2', rule: { every: 'day', time: '09:00' }, endsOn: '2026-12-22' })
+    const board = (id: string, state: string, userId: string) => w.put('CoworkerBoard', { ...mine, userId, id, goal: 'Bid', doneWhen: null, projectId: null, state, fromJobId: null, createdAt: w.at(1), endedAt: null })
+    await board('b1', 'on', 'asha'); await board('b2', 'on', 'asha'); await board('b3', 'paused', 'ravi')
+    const job = await w.job(asha, 1)
+    const again = (id: string, at: Date) => w.put('CoworkerAgain', { ...mine, id, jobId: job, why: 'Is there an answer?', at, status: 'open', createdAt: w.at(1) })
+    await again('g1', w.at(0)); await again('g2', w.at(-3))
+    await house.start(); await house.beat()
+    const putBack = await w.copy()
+    for (let i = 0; i < 3; i++) { w.clock.ms += 31_000; await house.beat() }
+    await putBack()
+    w.clock.ms += 32_000
+    await house.beat()
+    assert.equal(await house.mayWork(), true)
+    const [s1, s2] = await w.q<{ status: string; nextAt: Date | null; freshFrom: Date | null }>(`SELECT "status","nextAt","freshFrom" FROM "CoworkerSchedule" ORDER BY "id"`)
+    assert.equal(s1!.status, 'on'); assert.ok(s1!.nextAt!.getTime() > w.now()); assert.ok(s1!.freshFrom!.getTime() > w.now() - 60_000, 'a file from before starts no job')
+    assert.deepEqual([s2!.status, s2!.nextAt], ['ended', null], 'its last day has come')
+    assert.deepEqual(await w.q(`SELECT "id","state" FROM "CoworkerBoard" ORDER BY "id"`), ['b1', 'b2', 'b3'].map((id) => ({ id, state: 'paused' })))
+    assert.deepEqual(await w.q(`SELECT "userId" FROM "Notification" WHERE "title" = 'Your work board is paused'`), [{ userId: 'asha' }], 'once, and only who had one going')
+    assert.deepEqual(await w.q(`SELECT "id","status" FROM "CoworkerAgain" ORDER BY "id"`), [{ id: 'g1', status: 'dropped' }, { id: 'g2', status: 'open' }])
+  })
+
+  test('no standing work begins while it is put right', async () => {
+    let may = false
+    const round = standingRound(w.db, async () => true, (part, e) => { throw new Error(part, { cause: e }) }, w.now, undefined, async () => may)
+    await round()
+    assert.deepEqual(await w.q(`SELECT 1 AS x FROM "CoworkerAlive"`), [])
+    may = true
+    await round()
+    assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerAlive"`)).length, 1)
   })
 
   test('no recording is listened to while it is put right', async () => {

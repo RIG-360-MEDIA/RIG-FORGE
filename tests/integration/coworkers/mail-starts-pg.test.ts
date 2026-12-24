@@ -142,6 +142,8 @@ test('not proven: held, unread, said under the bell, and no job; the person can 
 test('the model of the rule is gone: another one of our own does it, and never one outside', { skip }, async () => {
   const model = (id: string, own: boolean): Promise<unknown> => t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*',$1,$1,'q','https://model.example',$2::boolean,60000,4000,0,0,'{chat,tools}',true)`, id, own)
   await model('second', true)
+  // One outside that is free and may have the firm's work: for a public or an ordinary job it would do.
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','outside','Outside','o','https://outside.example',false,true,true,60000,4000,0,0,'{chat,tools}',true)`)
   const id = await rule({ modelId: 'second' })
   await t.q(`DELETE FROM "CoworkerModel" WHERE "id" = 'second'`)
   try {
@@ -155,7 +157,7 @@ test('the model of the rule is gone: another one of our own does it, and never o
     await later()
     assert.equal((await jobs()).length, 1)
     assert.notEqual((await starts().list(asha)).find((r) => r.id === id)?.status, 'on', 'and the person can see that it stopped')
-  } finally { await t.q(`UPDATE "CoworkerModel" SET "enabled" = true WHERE "id" = 'qwen'`) }
+  } finally { await t.q(`UPDATE "CoworkerModel" SET "enabled" = true WHERE "id" = 'qwen'`); await t.q(`DELETE FROM "CoworkerModel" WHERE "id" = 'outside'`) }
 })
 
 test('everybody else is left alone: not listed, other words, older than the rule, one’s own, not in the inbox', { skip }, async () => {

@@ -20,6 +20,7 @@ function Plan({ plan }: { plan: LeavePlan }) {
     plan.jobs > 0 && `${count(plan.jobs, 'running job ends', 'running jobs end')}`, plan.cards > 0 && `${count(plan.cards, 'request that waits for their yes is', 'requests that wait for their yes are')} dropped`,
     plan.computers.length > 0 && `Unlinked: ${plan.computers.join(', ')}`, plan.devices > 0 && `${count(plan.devices, 'device', 'devices')} for the check no longer counts`,
     plan.ends > 0 && `${count(plan.ends, 'watch of their own folders or emails ends', 'watches of their own folders or emails end')}`, plan.mailStarts > 0 && `Emails no longer start a job for them (${count(plan.mailStarts, 'sender', 'senders')})`,
+    plan.reminders > 0 && `${count(plan.reminders, 'reminder is', 'reminders are')} dropped`, plan.boards > 0 && `${count(plan.boards, 'board of work stops', 'boards of work stop')}`,
     plan.callers.length > 0 && `Closed for other programs: ${plan.callers.join(', ')}`, plan.signedIn.length > 0 && `Signed out: ${plan.signedIn.join(', ')}. Someone else has to sign in there again`,
   ].filter((x): x is string => Boolean(x))
   const goes = [plan.privateNotes > 0 && count(plan.privateNotes, 'private note', 'private notes'), plan.ownCoworkers > 0 && count(plan.ownCoworkers, 'coworker they made for themselves', 'coworkers they made for themselves')].filter((x): x is string => Boolean(x))

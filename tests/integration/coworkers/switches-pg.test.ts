@@ -4,8 +4,11 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { z } from 'zod'
 
+import { wakeDue } from '../../../lib/coworkers/again'
 import { Approvals } from '../../../lib/coworkers/approvals'
+import { boardRound } from '../../../lib/coworkers/board-round'
 import { Gate } from '../../../lib/coworkers/gate'
+import { bookRound } from '../../../lib/coworkers/library-learn'
 import type { Eyes } from '../../../lib/coworkers/look-at'
 import { offFor } from '../../../lib/coworkers/mail-look'
 import { ModelDoor } from '../../../lib/coworkers/model-door'
@@ -119,6 +122,29 @@ describe('switches', { skip }, () => {
     w.clock.ms += 3_700_000
     await watcher.lookDue()
     assert.deepEqual(looked.sort(), ['asha', 'ravi', 'ravi'])
+  })
+
+  test('a board, a talk to look at again and a document that is read wait while their person is switched off, and go on afterwards', async () => {
+    const here = async (): Promise<boolean> => true
+    const now = (): Date => new Date(w.now())
+    const mine = { organizationId: 'firm-a', userId: 'asha' }
+    const open = await w.job(asha, 1)
+    await w.put('CoworkerBoard', { ...mine, id: 'b1', goal: 'Bid for the school', doneWhen: null, projectId: null, state: 'on', fromJobId: null, createdAt: w.at(1), endedAt: null })
+    await w.q(`INSERT INTO "CoworkerBoardCard" ("boardId","no","place","title","task") VALUES ('b1',1,1,'Read it','Read the papers')`)
+    await w.put('CoworkerAgain', { ...mine, id: 'g1', jobId: open, why: 'Is there an answer?', at: w.at(0), status: 'open', createdAt: w.at(1) })
+    await w.put('CoworkerBook', { ...mine, id: 'k1', scope: 'me', name: 'Rules', useWhen: 'Building', fileName: 'rules.pdf', fileId: null, pages: 2, state: 'reading', why: null, coworkerId: 'w03', modelId: 'qwen', jobId: null, takenAt: null, waitUntil: null, at: w.at(1), usedFrom: null })
+    await w.q(`INSERT INTO "CoworkerBookPart" ("bookId","no","chapter","piece","pieces","from","to","text") VALUES ('k1',1,'One',1,1,1,2,'The wall is 20 cm thick.')`)
+    const round = async (): Promise<number> => { await boardRound(w.db, now(), here); await wakeDue(w.db, now(), here); await bookRound(w.db, async () => ({ ok: false, why: 'no-such-file' }), here, now()); return w.count('CoworkerJob', 'firm-a', `"status" = 'queued'`) }
+    must(await off('person', 'asha'))
+    assert.equal(await round(), 0)
+    assert.deepEqual([await w.q(`SELECT "state" FROM "CoworkerBoardCard"`), await w.q(`SELECT "status" FROM "CoworkerAgain"`), await w.q(`SELECT "state" FROM "CoworkerBook"`)], [[{ state: 'todo' }], [{ status: 'open' }], [{ state: 'reading' }]], 'nothing of it is lost')
+    await lift()
+    must(await off('coworker', 'w03'))
+    w.clock.ms += 3_600_000
+    assert.equal(await round(), 0)
+    await lift()
+    w.clock.ms += 3_600_000
+    assert.equal(await round(), 3)
   })
 
   test('only an admin of this firm stops or lifts, and lifting needs the check for exactly this switch', async () => {

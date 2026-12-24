@@ -8,11 +8,13 @@ import type { CoworkerDb } from '../../../lib/coworkers/db'
 import { HandOvers } from '../../../lib/coworkers/hand-over'
 import { chainOf } from '../../../lib/coworkers/job-report'
 import { Keep } from '../../../lib/coworkers/keep'
-import { Leavers, type LeavePlan } from '../../../lib/coworkers/person-leaves'
+import { LEFT_WORDS, Leavers, type LeavePlan } from '../../../lib/coworkers/person-leaves'
 import { PersonWipe } from '../../../lib/coworkers/person-wipe'
 import { Schedules } from '../../../lib/coworkers/schedules'
+import { NO_EXTRAS, type Extras } from '../../../lib/coworkers/standing-set'
 import { TABLES } from '../../../lib/coworkers/tables'
 import { Watches } from '../../../lib/coworkers/watches'
+import type { Rule } from '../../../lib/coworkers/when'
 import { adminWorld, asha, boss, meera, must, omar, P, ravi, why, zoya, type AdminWorld } from './admin-world'
 import { skip } from './harness'
 
@@ -35,7 +37,8 @@ describe('a person leaves', { skip }, () => {
     const has = (t: string, c: string): boolean => cols.some((x) => x.t === t && x.c === c)
     for (const t of new Set(cols.map((x) => x.t))) {
       if (!has(t, 'organizationId') || ['CoworkerRecord', 'CoworkerRecordStart', 'CoworkerGone', 'CoworkerLeaving'].includes(t)) continue
-      const whose = has(t, 'userId') ? `x."userId" IS DISTINCT FROM '${leaver}'` : has(t, 'jobId') ? `x."jobId" NOT IN (SELECT "id" FROM "CoworkerJob" WHERE "userId" = '${leaver}')` : 'true'
+      // A version or a file of somebody's own way of working goes with it.
+      const whose = ['CoworkerSkillVersion', 'CoworkerSkillFile'].includes(t) ? `NOT EXISTS (SELECT 1 FROM "CoworkerSkill" s WHERE s."id" = x."skillId" AND s."scope" = 'me' AND s."userId" = '${leaver}')` : has(t, 'userId') ? `x."userId" IS DISTINCT FROM '${leaver}'` : has(t, 'jobId') ? `x."jobId" NOT IN (SELECT "id" FROM "CoworkerJob" WHERE "userId" = '${leaver}')` : 'true'
       out[t] = (await w.q<{ r: string }>(`SELECT to_jsonb(x)::text AS r FROM "${t}" x WHERE ${whose} AND NOT (x."organizationId" = 'firm-a' AND '${t}' = 'CoworkerSwitch' AND to_jsonb(x)->>'scope' = 'person') ORDER BY 1`)).map((r) => r.r)
     }
     return out
@@ -167,6 +170,45 @@ describe('a person leaves', { skip }, () => {
     assert.equal(l!.counts.notes, 8, 'counted once each, over both rounds')
   })
 
+  test('what goes on by itself stops at once, also while something is kept on purpose, and is gone afterwards', async () => {
+    const mine = { organizationId: 'firm-a', userId: 'ravi' }
+    const job = await w.job(ravi, 1)
+    await w.put('CoworkerBoard', { ...mine, id: 'b1', goal: 'Bid', state: 'on', createdAt: w.at(1), endedAt: null })
+    await w.q(`INSERT INTO "CoworkerBoardCard" ("boardId","no","place","title","task") VALUES ('b1',1,1,'Read it','Read the papers')`)
+    await w.put('CoworkerAgain', { ...mine, id: 'g1', jobId: job, why: 'An answer?', at: w.at(-1), status: 'open', createdAt: w.at(1) })
+    await w.put('CoworkerReminder', { ...mine, id: 'r1', title: 'Call the bank' })
+    await w.put('CoworkerReminderDate', { ...mine, id: 'd1', reminderId: 'r1', what: 'Call', state: 'open', ringAt: w.at(-1) })
+    const book = (id: string, scope: string, state: string) => w.put('CoworkerBook', { ...mine, id, scope, state, name: id, jobId: null, why: null })
+    await book('k1', 'firm', 'reading'); await book('k2', 'firm', 'in-use'); await book('k3', 'me', 'in-use')
+    const p = await plan()
+    assert.deepEqual([p.plan.boards, p.plan.reminders], [1, 2])
+    await w.put('CoworkerHold', { organizationId: 'firm-a', scope: 'person', target: 'ravi', why: 'A court asked', byUserId: 'boss', at: w.at(0), endedAt: null })
+    await leave()
+    await wipeAll()
+    assert.deepEqual(await w.q(`SELECT "state" FROM "CoworkerBoard"`), [{ state: 'stopped' }])
+    assert.deepEqual([await w.q(`SELECT "status" FROM "CoworkerAgain"`), await w.q(`SELECT "ringAt" FROM "CoworkerReminderDate"`)], [[{ status: 'dropped' }], [{ ringAt: null }]])
+    assert.deepEqual(await w.q(`SELECT "id","state","why" FROM "CoworkerBook" ORDER BY "id"`), [{ id: 'k1', state: 'stuck', why: LEFT_WORDS }, { id: 'k2', state: 'in-use', why: null }, { id: 'k3', state: 'in-use', why: null }])
+    await w.q(`UPDATE "CoworkerHold" SET "endedAt" = $1::timestamptz`, w.at(0).toISOString())
+    await wipeAll()
+    assert.deepEqual([await w.count('CoworkerBoard', 'firm-a'), await w.count('CoworkerReminder', 'firm-a'), (await w.q(`SELECT 1 AS x FROM "CoworkerBoardCard"`)).length], [0, 0, 0])
+    assert.deepEqual(await w.q(`SELECT "id" FROM "CoworkerBook" ORDER BY "id"`), [{ id: 'k1' }, { id: 'k2' }], 'what the firm learned stays')
+  })
+
+  test('their own written ways of working go with every version, file and trace; what the firm wrote stays', async () => {
+    const note = (id: string, over: Record<string, unknown>) => w.put('CoworkerNote', { organizationId: 'firm-a', userId: 'ravi', id, scope: 'me', projectId: null, status: 'kept', kind: 'skill', replacesId: null, topic: id, text: 'PRIVATEWAY', useWhen: 'PRIVATEWAY', jobId: null, ...over })
+    const job = await w.job(ravi, 1, { offered: [{ id: 'x', name: 'PRIVATEWAY' }], books: [{ id: 'k', name: 'PRIVATEWAY' }] })
+    await note('Mine', {}); await note('Shared', { scope: 'firm', text: 'All read this', useWhen: 'Always' }); await note('Idea', { status: 'proposed', jobId: job })
+    const [s] = await w.q<{ id: string }>(`SELECT "id" FROM "CoworkerSkill" WHERE "scope" = 'me'`)
+    await w.put('CoworkerSkillFile', { organizationId: 'firm-a', id: 'f1', skillId: s!.id, name: 'PRIVATEWAY.txt', type: 'txt', bytes: Buffer.from('PRIVATEWAY') })
+    await w.q(`UPDATE "CoworkerSkill" SET "says" = '{PRIVATEWAY}' WHERE "id" = $1`, s!.id)
+    // A coworker read it during a job: the step holds the whole text.
+    await w.put('CoworkerAction', { organizationId: 'firm-a', jobId: job, tool: 'skills', action: 'read', risk: 'R', hash: 'c'.repeat(64), status: 'done', undoes: null, fit: null, sameAs: null, result: { steps: 'PRIVATEWAY' } })
+    await leave()
+    await wipeAll()
+    assert.deepEqual(await w.q(`SELECT "topic" FROM "CoworkerSkill"`), [{ topic: 'shared' }])
+    for (const t of ['CoworkerSkillVersion', 'CoworkerSkillFile', 'CoworkerSkillUse', 'CoworkerNote', 'CoworkerOffer', 'CoworkerAction', 'CoworkerJob']) assert.equal(/PRIVATEWAY|Idea/.test(JSON.stringify(await w.q(`SELECT to_jsonb(x) AS "row" FROM "${t}" x`))), false, t)
+  })
+
   test('kept on purpose: devices end at once, private things only when the hold ends', async () => {
     await w.fill(ravi, 'R')
     await w.q(`UPDATE "CoworkerNote" SET "scope" = 'me'`)
@@ -240,6 +282,20 @@ describe('a person leaves', { skip }, () => {
       await wipeAll()
       assert.equal(await w.count('CoworkerMailStart', 'firm-a'), 0)
       assert.deepEqual(await w.q(`SELECT "kind","status" FROM "CoworkerSchedule" WHERE "userId" = 'ravi'`), [{ kind: 'page', status: 'ended' }], 'whose emails and which folder: that is private, and gone')
+    })
+
+    test('every limit goes along: a job that may only read does not come back as one that may send', async () => {
+      const make = async (o: Partial<Extras>, rule: Rule = { every: 'day', time: '09:00' }) => must(await new Schedules({ db: w.db, now: w.now }).create(ravi, { kind: 'job', goal: 'Look at the tenders', coworkerId: 'w03', modelId: 'qwen', projectId: null, rule, needsComputer: false, extras: { ...NO_EXTRAS, ...o } }))
+      const a = await make({ mode: 'watch', doneWhen: 'every new tender is named', endsOn: '2027-03-01', quiet: { from: '20:00', to: '07:00' }, times: 5 })
+      const b = await make({ onlyIf: 'new-file', tryUntil: null }, { every: 'happening' })
+      await leave({ handTo: { [a.id]: 'asha', [b.id]: 'asha' } })
+      const offers = await hands.forMe(asha)
+      const of = (x: boolean) => offers.find((o) => (o.when === 'As soon as something new is there') === x)!
+      assert.deepEqual(of(false).limits, ['It only reads and tells.', 'It is done when: every new tender is named', 'Not between 20:00 and 07:00.', 'Its last day is 2027-03-01.', 'It runs 5 more times.'])
+      assert.deepEqual(of(true).limits, ['It starts when a new file is in a project.', 'In its first two weeks with you it only writes what it would do.'])
+      const row = async (id: string) => (await w.q(`SELECT "mode","doneWhen","endsOn","quietFrom","quietTo","timesLeft","onlyIf","tryUntil" FROM "CoworkerSchedule" WHERE "id" = $1`, id))[0]
+      assert.deepEqual(await row(must(await hands.accept(asha, of(false).id)).scheduleId), { mode: 'watch', doneWhen: 'every new tender is named', endsOn: '2027-03-01', quietFrom: '20:00', quietTo: '07:00', timesLeft: 5, onlyIf: null, tryUntil: null })
+      assert.deepEqual(await row(must(await hands.accept(asha, of(true).id)).scheduleId), { mode: null, doneWhen: null, endsOn: null, quietFrom: null, quietTo: null, timesLeft: null, onlyIf: 'new-file', tryUntil: '2027-01-05' }, 'the two weeks of only writing begin anew with the colleague')
     })
 
     test('with a coworker they had made: the colleague reads its instructions and gets a copy', async () => {

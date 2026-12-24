@@ -11,27 +11,41 @@ import type { Person } from './passkeys'
 import { nameOf } from './people'
 import { appendRecord } from './record'
 import { Schedules, type ScheduleFailure, type ScheduleInput } from './schedules'
+import type { StandingRow } from './standing'
+import { extrasOf, type Extras } from './standing-set'
 import { hasBell } from './take-away'
 import { watchSchema, Watches, type Watch, type WatchFailure } from './watches'
-import { lookInWords, lookSchema, ruleInWords, ruleSchema, type LookRule, type Rule } from './when'
+import { anyRuleSchema, lookInWords, lookSchema, ruleInWords, type LookRule, type Rule } from './when'
 
 export const OFFER_DAYS = 30
 interface Offered extends Omit<ScheduleInput, 'rule'> { rule: Rule | LookRule; /** A coworker the leaver had made: the colleague gets a copy. */ mate: MateInput | null; /** It looks at a web page. */ watch?: Watch }
 /** Any time a repeating row can have, also one of a watch. Null: it cannot be read any more. */
-export const anyRule = (rule: unknown): Rule | LookRule | null => ruleSchema.safeParse(rule).data ?? lookSchema.safeParse(rule).data ?? null
+export const anyRule = (rule: unknown): Rule | LookRule | null => anyRuleSchema.safeParse(rule).data ?? lookSchema.safeParse(rule).data ?? null
 export const anyRuleInWords = (r: Rule | LookRule): string => (r.every === 'hours' ? lookInWords(r) : ruleInWords(r))
 /** A folder on their own PC and their own email are nobody else's to watch. */
 export const mayGoOn = (s: { kind: string; rule: unknown }): boolean => ['job', 'deadlines', 'page'].includes(s.kind) && anyRule(s.rule) !== null
-export interface OfferView { id: string; from: string; goal: string; when: string; coworker: string; ownCoworker: { does: string; instructions: string } | null; project: string | null; needsComputer: boolean; until: Date }
+/** What holds it back or ends it, so the colleague says yes to all of it. */
+export function limitsInWords(x: Extras | undefined): string[] {
+  if (!x) return []
+  const mode = { look: 'It only reads, and puts what it finds on cards.', watch: 'It only reads and tells.', prepare: 'It prepares drafts and files. It sends and changes nothing.' }
+  const things = { 'new-file': 'It starts when a new file is in a project.', 'proposal-reply': 'It starts when a proposal is accepted or declined.', question: 'It starts when there is a new question.' }
+  return [
+    ...(x.onlyIf ? [things[x.onlyIf], ...(x.mode === null || x.mode === 'prepare' ? ['In its first two weeks with you it only writes what it would do.'] : [])] : []), ...(x.mode ? [mode[x.mode]] : []),
+    ...(x.doneWhen ? [`It is done when: ${x.doneWhen}`] : []), ...(x.quiet ? [`Not between ${x.quiet.from} and ${x.quiet.to}.`] : []), ...(x.endsOn ? [`Its last day is ${x.endsOn}.`] : []), ...(x.times ? [x.times === 1 ? 'It runs once more.' : `It runs ${x.times} more times.`] : []),
+  ]
+}
+export interface OfferView { id: string; from: string; goal: string; when: string; limits: string[]; coworker: string; ownCoworker: { does: string; instructions: string } | null; project: string | null; needsComputer: boolean; until: Date }
 export interface OfferSent { id: string; from: string; to: string; status: 'offered' | 'accepted' | 'refused' | 'over'; at: Date }
 export type OfferFailure = 'not-found' | ScheduleFailure | WatchFailure | MateFailure
 
 /** Inside the step in which the person leaves. */
 export async function offer(q: Query, orgId: string, a: { scheduleId: string; toUserId: string; byUserId: string }, now: Date): Promise<void> {
-  const [s] = await q<{ userId: string; kind: ScheduleInput['kind']; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: unknown; needsComputer: boolean; watch: unknown }>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.scheduleId)
+  const [s] = await q<{ userId: string; kind: ScheduleInput['kind']; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: unknown; needsComputer: boolean; watch: unknown } & StandingRow>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.scheduleId)
   if (!s || !mayGoOn(s)) return
   const [m] = s.coworkerId.startsWith('own-') ? await q<MateInput>(`SELECT "name","does","instructions","tools" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, orgId, s.userId, s.coworkerId) : []
-  const job: Offered = { kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, rule: anyRule(s.rule)!, needsComputer: s.needsComputer, mate: m ?? null, ...(s.watch ? { watch: watchSchema.parse(s.watch) } : {}) }
+  const job: Offered = { kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, rule: anyRule(s.rule)!, needsComputer: s.needsComputer, mate: m ?? null,
+    // How far it may go, until when and when not goes along, or a job that only reads would come back as one that may send. Only the two weeks of trying begin anew.
+    ...(s.watch ? { watch: watchSchema.parse(s.watch) } : { extras: { ...extrasOf(s), tryUntil: undefined } }) }
   const made = await q(
     `INSERT INTO "CoworkerHandOver" ("id","organizationId","scheduleId","fromUserId","toUserId","byUserId","job","status","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'offered',$8::timestamptz,$9::timestamptz) ON CONFLICT DO NOTHING RETURNING "id"`,
     randomUUID(), orgId, a.scheduleId, s.userId, a.toUserId, a.byUserId, JSON.stringify(job), now.toISOString(), new Date(now.getTime() + OFFER_DAYS * DAY_MS).toISOString())
@@ -54,7 +68,7 @@ export class HandOvers {
       const rows = await q<{ id: string; from: string | null; job: Offered; project: string | null; until: Date }>(
         `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", h."expiresAt" AS "until"
          FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."toUserId" = $2 AND h."status" = 'offered' AND h."expiresAt" > $3::timestamptz ORDER BY h."createdAt", h."id"`, who.orgId, who.userId, new Date(this.now()).toISOString())
-      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
+      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), limits: limitsInWords(r.job.extras), coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
     })
   }
 
@@ -81,7 +95,7 @@ export class HandOvers {
         }
         // A watch begins anew: what is on the page today is the first look.
         const s = job.watch ? await new Watches(same).create(who, { watch: job.watch, state: null, task: job.watch.then === 'job' ? job.goal : '', rule: lookSchema.parse(job.rule), coworkerId, /** A watch always names one. */ modelId: job.modelId ?? '', projectId: job.projectId })
-          : await new Schedules(same).create(who, { ...job, rule: ruleSchema.parse(job.rule), coworkerId })
+          : await new Schedules(same).create(who, { ...job, rule: anyRuleSchema.parse(job.rule), coworkerId })
         if (!s.ok) throw new Not(s.why)
         await this.answer(q, who, id, 'accepted', s.id)
         return { ok: true as const, scheduleId: s.id }

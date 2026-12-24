@@ -26,6 +26,8 @@ export const LISTS: Readonly<Record<string, readonly [string, string]>> = {
   CoworkerKeep: ['how long things were kept', 'The times the firm chose'], CoworkerHold: ['kept on purpose', 'What was not to be deleted'], CoworkerRecordStart: ['start of the record', 'From where the record is still there'],
   CoworkerRecord: ['record', 'Every line of the record, each chained to the one before'], CoworkerSwitch: ['switches', 'What was turned off'], CoworkerBoard: ['boards', 'Boards of cards'], CoworkerSkill: ['skills', 'Written ways of working'], CoworkerSkillVersion: ['earlier skills', 'Earlier versions of ways of working'],
 }
+/** What hangs on a row and has no list of its own. */
+const ALSO: Readonly<Record<string, string>> = { CoworkerBoard: `|| jsonb_build_object('cards', (SELECT COALESCE(jsonb_agg(to_jsonb(c) - 'boardId' ORDER BY c."place"), '[]'::jsonb) FROM "CoworkerBoardCard" c WHERE c."boardId" = x."id"))` }
 const PART_BYTES = 20 * 1024 * 1024
 const ROWS_AT_ONCE = 1000
 
@@ -80,7 +82,7 @@ export class FirmPacker {
     const [name, rule] = at
     // The record still grows a little while it is read, so it is read by its own numbers. The rest stands still.
     const [by, type, zero] = name === 'CoworkerRecord' ? ['x."seq"', 'bigint', '0'] : ['x.ctid', 'tid', '(0,0)']
-    const rows = await q<{ at: string; row: Record<string, unknown> }>(`SELECT ${by}::text AS "at", to_jsonb(x) ${without(rule)} AS "row" FROM ${quoted(name)} x WHERE "organizationId" = $1 AND ${rule.only ?? 'true'} AND ${by} > $2::text::${type} ORDER BY ${by} LIMIT ${this.cfg.rowsAtOnce ?? ROWS_AT_ONCE}`, orgId, p.row ?? zero)
+    const rows = await q<{ at: string; row: Record<string, unknown> }>(`SELECT ${by}::text AS "at", to_jsonb(x) ${without(rule)} ${ALSO[name] ?? ''} AS "row" FROM ${quoted(name)} x WHERE "organizationId" = $1 AND ${rule.only ?? 'true'} AND ${by} > $2::text::${type} ORDER BY ${by} LIMIT ${this.cfg.rowsAtOnce ?? ROWS_AT_ONCE}`, orgId, p.row ?? zero)
     const end = name === 'CoworkerRecord' ? rows.at(-1)?.row : undefined
     const entries = rows.length > 0 ? [{ path: `lists/${LISTS[name]![0]}.jsonl`, data: `${rows.map((r) => JSON.stringify(r.row)).join('\n')}\n` }] : []
     const more: Place = { ...p, rows: (p.rows ?? 0) + rows.length, ...(end ? { head: { seq: Number(end.seq), hash: String(end.hash) } } : {}) }

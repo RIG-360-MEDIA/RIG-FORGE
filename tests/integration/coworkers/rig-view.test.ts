@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, describe, test } from 'node:test'
 
+import { jobReport } from '../../../lib/coworkers/job-report'
 import { onRigList, rigView } from '../../../lib/coworkers/rig-view'
+import { appendRecord } from '../../../lib/coworkers/record'
 import { RigAccess } from '../../../lib/coworkers/rig-access'
 import { adminWorld, asha, boss, must, ravi, why, zoya, type AdminWorld } from './admin-world'
 import { skip } from './harness'
@@ -82,12 +84,19 @@ describe('RIG looks', { skip }, () => {
   })
 
   test('RIG sees what was done, not the words; each look is a line in the firm’s record', async () => {
-    const id = await w.fill(asha, MARK, { CoworkerRigAccess: { at: w.at(2), until: w.at(1), endedAt: null, byUserId: 'boss' } })
+    // A name can say as much as a sentence: of a project, of a coworker somebody made, of a colleague who said yes.
+    await w.q(`INSERT INTO "Project" ("id","organizationId","name") VALUES ('p-look','firm-a',$1)`, `Project ${MARK}`)
+    const id = await w.fill(asha, MARK, { CoworkerRigAccess: { at: w.at(2), until: w.at(1), endedAt: null, byUserId: 'boss' }, CoworkerJob: { coworkerId: `own-${MARK}-asha`, projectId: 'p-look' } })
+    await w.db.tx((q) => appendRecord(q, { orgId: 'firm-a', event: 'approved', jobId: id, actionId: `act-${id}`, actorId: 'asha', summary: MARK }, w.at(1)))
     const a = must(await access.give(boss, { jobId: id, hours: 2, why: 'Look' }))
     const r = await access.look(a.id)
     assert.ok(r); assert.equal(r.id, id)
     assert.equal(r.goal, null); assert.equal(r.opened, null)
-    assert.ok([...r.done, ...r.read, ...r.blocked].every((l) => l.words === null))
+    assert.ok([...r.done, ...r.read, ...r.blocked, ...r.unsure].length > 0 && [...r.done, ...r.read, ...r.blocked].every((l) => l.words === null))
+    assert.doesNotMatch(JSON.stringify(r), new RegExp(`${MARK}|Asha|Boss`, 'i'))
+    assert.deepEqual([r.person, r.project, r.coworker, r.agreed.map((l) => [l.yes?.by, l.what])], ['Someone', null, 'A coworker of their own', [['Someone', 'A step of an added tool']]])
+    // The admin still reads the names, and of the admin's own job RIG reads all: that is what the screen says.
+    assert.match(JSON.stringify(await jobReport(w.db, boss, id)), new RegExp(`Project ${MARK}`))
     await access.look(a.id)
     assert.deepEqual((await access.list(boss))!.filter((x) => x.id === a.id).map((x) => x.looks), [2])
     assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerRecord" WHERE "organizationId" = 'firm-a' AND "event" = 'rig-looked' AND "jobId" = $1`, id)).length, 2)

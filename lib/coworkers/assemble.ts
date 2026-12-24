@@ -19,6 +19,8 @@ import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
 import { Notes } from './notes'
+import { suggestAction } from './offer-work'
+import { Offers } from './offers'
 import { MailLook } from './mail-look'
 import { MailNotes } from './mail-notes'
 import { MailStarts } from './mail-starts'
@@ -74,6 +76,11 @@ import { personTool } from './tools-person'
 import { pictureTools } from './tools-pictures'
 import { resultTools } from './tools-results'
 import { socialTools } from './tools-social'
+import { wordsFrom } from './library-words'
+import { standingRound } from './standing-round'
+import { libraryTools } from './tools-library'
+import { boardTools } from './tools-board'
+import { standingTools } from './tools-standing'
 import { reviewTool } from './tools-review'
 import { watchTools } from './tools-watch'
 import { webTools, type SearchService } from './tools-web'
@@ -151,7 +158,7 @@ export function assemble(parts: WorkerParts): Crew {
   const registry = new ToolRegistry([
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender, windowActions({ db, sender, look })),
-    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(suggestAction(db)), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
@@ -162,8 +169,8 @@ export function assemble(parts: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())) },
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())) },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })

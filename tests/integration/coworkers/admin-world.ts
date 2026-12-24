@@ -76,13 +76,13 @@ export async function adminWorld(forge?: (t: TestDb) => Promise<void>): Promise<
     return out!
   }
   const count = async (table: string, orgId: string, more = 'true'): Promise<number> => (await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "${table}" WHERE "organizationId" = $1 AND ${more}`, orgId))[0]!.n
-  const plain = { parentJobId: null, titleBy: null, title: null, planFirst: null, scheduleId: null, dueAt: null, skillId: null, method: null, checkId: null, statusReason: null, leaseBy: null, toolsAtOnce: null, brought: null, fields: null, shownBy: null, give: null, without: null, strongModelId: null, projectId: null, room: null, remembered: null, stepsGoneAt: null, modelBy: null, modelWhy: null, modelBefore: null, stands: null }
+  const plain = { parentJobId: null, titleBy: null, title: null, planFirst: null, scheduleId: null, dueAt: null, skillId: null, method: null, checkId: null, statusReason: null, leaseBy: null, toolsAtOnce: null, brought: null, fields: null, shownBy: null, give: null, without: null, strongModelId: null, projectId: null, room: null, remembered: null, stepsGoneAt: null, modelBy: null, modelWhy: null, mode: null, outcome: null, standing: null, handOn: null, offered: null, books: null, modelBefore: null, stands: null }
   const job = async (who: { orgId: string; userId: string }, daysAgo: number, over: Row = {}): Promise<string> =>
     String((await put('CoworkerJob', { ...plain, organizationId: who.orgId, userId: who.userId, coworkerId: 'w03', modelId: 'qwen', goal: 'Write the letter', answer: 'Here it is', status: 'done', createdAt: at(daysAgo), updatedAt: at(daysAgo), deadlineAt: at(daysAgo - 7), ...over })).id)
 
   const fill = async (who: { orgId: string; userId: string }, mark: string, over: Record<string, Row> = {}): Promise<string> => {
     const [org, user] = [who.orgId, who.userId]
-    const jobId = await job(who, 1, { goal: mark, answer: mark, title: mark, titleBy: 'person', statusReason: mark, remembered: mark, method: mark, brought: { mark }, fields: { mark }, shownBy: [{ what: mark, step: mark }], give: [mark], projectId: mark, coworkerId: 'w03', ...over.CoworkerJob })
+    const jobId = await job(who, 1, { goal: mark, answer: mark, title: mark, titleBy: 'person', statusReason: mark, remembered: mark, method: mark, brought: { mark }, fields: { mark }, shownBy: [{ what: mark, step: mark }], give: [mark], offered: [{ id: mark, name: mark }], books: [{ id: mark, name: mark }], projectId: mark, coworkerId: 'w03', ...over.CoworkerJob })
     const base: Row = { organizationId: org, userId: user, jobId }
     const own: Record<string, Row> = {
       CoworkerAction: { id: `act-${jobId}`, risk: 'C', hash: 'a'.repeat(64), status: 'done', fit: 'fits', undoes: null, sameAs: null, requestKey: `t1c1-${mark}`, finishedAt: at(1) },
@@ -100,7 +100,7 @@ export async function adminWorld(forge?: (t: TestDb) => Promise<void>): Promise<
       CoworkerRight: { forKind: 'person', forId: user, byUserId: user, endedAt: null }, CoworkerFirmCheck: { kinds: ['word'], level: 'low', status: 'ended', endedAt: at(0) }, CoworkerLookOver: { status: 'done', target: `target-${jobId}`, doneAt: at(0) }, CoworkerReport: { status: 'done', doneAt: at(0) },
       CoworkerCaller: { id: `call-${mark}`, secret: `v1:${mark}`, status: 'on', projectId: null, fits: [] }, CoworkerCall: { callerId: `call-${mark}`, state: 'started', why: null, tryAt: null },
       CoworkerKeep: { talkDays: null, stepDays: 180, pictureDays: 1, fileDays: null, recordDays: 1095 }, CoworkerHold: { scope: 'job', target: 'something else', endedAt: at(0), byUserId: user }, CoworkerRefused: {}, CoworkerLimit: { goneAt: null },
-      CoworkerLeaving: { kind: 'person', userId: 'someone-gone', status: 'done', confirmedAt: null, stuck: null, doneAt: at(0) }, CoworkerGone: { kind: 'note' }, CoworkerCompare: { leftJob: jobId, rightJob: jobId }, CoworkerNews: { scheduleId: `sched-${jobId}`, held: null }, CoworkerJobComputer: { computerId: `pc-${mark}` }, CoworkerModelKey: { modelId: `own-${mark}`, setBy: user }, CoworkerModelUse: { modelId: `own-${mark}`, setBy: user }, ...EXTRA(mark, user, at),
+      CoworkerLeaving: { kind: 'person', userId: 'someone-gone', status: 'done', confirmedAt: null, stuck: null, doneAt: at(0) }, CoworkerGone: { kind: 'note' }, CoworkerCompare: { leftJob: jobId, rightJob: jobId }, CoworkerNews: { scheduleId: `sched-${jobId}`, held: null }, CoworkerScheduleNotes: { scheduleId: `sched-${jobId}`, no: 1 }, CoworkerHappened: { scheduleId: `sched-${jobId}` }, CoworkerJobComputer: { computerId: `pc-${mark}` }, CoworkerModelKey: { modelId: `own-${mark}`, setBy: user }, CoworkerModelUse: { modelId: `own-${mark}`, setBy: user }, ...EXTRA(mark, user, at),
     }
     // In the order in which one hangs on the other: the other way round from how they are taken away.
     for (const table of Object.keys(TABLES).reverse()) {
@@ -147,7 +147,11 @@ const PLAIN = (mark: string, at: (d: number) => Date): Record<string, Row> => ({
   CoworkerMailStart: { from: 'ravi@build.example', status: 'on', statusReason: null }, CoworkerMailSeen: { state: 'started', why: null }, CoworkerReplyWait: { address: 'ravi@build.example', state: 'over', hint: null },
   CoworkerMailNote: { mark: `${mark}`.padEnd(26, 'm').slice(0, 26), state: 'sent' }, CoworkerMailAnswer: { state: 'taken', why: null },
   CoworkerModelExam: { mark: 'hindi' }, CoworkerModelLook: { state: 'done' }, CoworkerModelChange: { state: 'counts' }, CoworkerMoneyAsk: { scope: 'job', state: 'refused' }, CoworkerModelChoice: { modelId: 'qwen' }, CoworkerCompare: { leftModel: 'qwen', rightModel: 'other', pick: 'left' },
-  CoworkerModelCall: { finishedAt: at(1) },
+  CoworkerModelCall: { finishedAt: at(1) }, CoworkerAction: { insteadOf: null },
+  CoworkerSkill: { id: `skill-${mark}`, scope: 'me', state: 'in-use' }, CoworkerSkillVersion: { skillId: `skill-${mark}`, no: 1 }, CoworkerSkillFile: { skillId: `skill-${mark}`, type: 'txt' }, CoworkerSkillUse: { skillId: `skill-${mark}`, how: 'read', ended: 'well' },
+  CoworkerBook: { id: `book-${mark}`, scope: 'me', state: 'in-use' }, CoworkerOffer: { kind: 'work', status: 'no', endedAt: at(1) }, CoworkerOfferKind: { kind: 'work' }, CoworkerAgain: { status: 'done' },
+  CoworkerSchedule: { mode: null, doneWhen: null, endsOn: null, quietFrom: null, quietTo: null, onlyIf: null, timesLeft: null, tryUntil: null },
+  CoworkerBoard: { id: `board-${mark}`, perDay: 10, state: 'done', coworkerId: 'w03', modelId: 'qwen' }, CoworkerReminder: { id: `reminder-${mark}` }, CoworkerReminderDate: { reminderId: `reminder-${mark}`, on: '2026-12-20', time: '09:00', state: 'told', ringAt: null },
 })
 /** Rows for the tables of leaving and watching. */
 const EXTRA = (mark: string, user: string, at: (d: number) => Date): Record<string, Row> => ({

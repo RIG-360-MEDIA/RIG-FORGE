@@ -41,6 +41,8 @@ export interface LeavePlan {
   ends: number
   /** Emails from people they listed that start a job. */
   mailStarts: number
+  /** Dates they are reminded of, talks a coworker would look at again, and boards of work that go on by themselves. */
+  reminders: number; boards: number
   privateNotes: number; ownCoworkers: number
   /** Something of theirs is kept on purpose: private things are only deleted when that ends. */
   held: boolean
@@ -54,7 +56,7 @@ const OPEN_CARD = `"status" IN ('waiting','approved')`
 export async function planOf(q: Query, orgId: string, userId: string): Promise<LeavePlan | null> {
   const [u] = await q<{ name: string | null; isActive: boolean }>(`SELECT "name","isActive" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, orgId, userId)
   if (!u) return null
-  const [n] = await q<{ jobs: number; cards: number; others: number; senior: number; devices: number; notes: number; mates: number; keptJobs: number; files: number; shared: number; mails: number }>(
+  const [n] = await q<{ jobs: number; cards: number; others: number; senior: number; devices: number; notes: number; mates: number; keptJobs: number; files: number; shared: number; mails: number; reminders: number; boards: number }>(
     `SELECT (SELECT count(*)::int FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])) AS "jobs",
        (SELECT count(*)::int FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND j."userId" = $2 AND a.${OPEN_CARD}) AS "cards",
        (SELECT count(*)::int FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."seniorUserId" = $2 AND j."userId" <> $2 AND a.${OPEN_CARD}) AS "others",
@@ -65,7 +67,9 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
        (SELECT count(*)::int FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL) AS "keptJobs",
        (SELECT count(*)::int FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NOT NULL) AS "files",
        (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old') AS "shared",
-       (SELECT count(*)::int FROM "CoworkerMailStart" WHERE "organizationId" = $1 AND "userId" = $2) AS "mails"`, orgId, userId, FINISHED)
+       (SELECT count(*)::int FROM "CoworkerMailStart" WHERE "organizationId" = $1 AND "userId" = $2) AS "mails",
+       (SELECT count(*)::int FROM "CoworkerReminderDate" WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" IS NOT NULL) + (SELECT count(*)::int FROM "CoworkerAgain" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'open') AS "reminders",
+       (SELECT count(*)::int FROM "CoworkerBoard" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" NOT IN ('done','stopped')) AS "boards"`, orgId, userId, FINISHED)
   const names = async (sql: string): Promise<string[]> => (await q<{ name: string }>(sql, orgId, userId)).map((r) => r.name)
   const nameOf = await namesFor(q, orgId)
   const repeats = await q<{ id: string; coworkerId: string; kind: string; rule: unknown }>(`SELECT "id","coworkerId","kind","rule" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`, orgId, userId)
@@ -76,7 +80,7 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
     callers: await names(`SELECT "name" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`),
     signedIn: await names(`SELECT DISTINCT p."name" FROM "CoworkerPlugin" p JOIN "CoworkerSignIn" s ON s."pluginId" = p."id" AND s."organizationId" = $1 WHERE p."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in') ORDER BY 1`),
     knowsKey: await names(`SELECT p."name" FROM "CoworkerPlugin" p WHERE p."organizationId" = $1 AND p."createdBy" = $2 AND p."secret" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerSignIn" s WHERE s."pluginId" = p."id" AND s."status" = 'in') ORDER BY 1`),
-    repeats: repeats.filter(mayGoOn).map((r) => ({ id: r.id, coworker: nameOf(r.coworkerId), when: anyRuleInWords(anyRule(r.rule)!), page: r.kind === 'page' })), ends: repeats.filter((r) => !mayGoOn(r)).length, mailStarts: n!.mails,
+    repeats: repeats.filter(mayGoOn).map((r) => ({ id: r.id, coworker: nameOf(r.coworkerId), when: anyRuleInWords(anyRule(r.rule)!), page: r.kind === 'page' })), ends: repeats.filter((r) => !mayGoOn(r)).length, mailStarts: n!.mails, reminders: n!.reminders, boards: n!.boards,
     privateNotes: n!.notes, ownCoworkers: n!.mates, held: await onHold(q, orgId, { userId }), stays: { jobs: n!.keptJobs, files: n!.files, sharedNotes: n!.shared },
   }
 }
@@ -174,6 +178,11 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
     if (to) await offer(q, orgId, { scheduleId: r.id, toUserId: to, byUserId: o.by }, o.now)
     await q(`UPDATE "CoworkerSchedule" SET "status" = 'ended', "statusReason" = 'person-left', "nextAt" = NULL, "dueAt" = NULL WHERE "organizationId" = $1 AND "id" = $2`, orgId, r.id)
   }
+  // What goes on by itself without a repeating job. The rows go with the private things; until then, or while something is kept on purpose, nothing of it moves.
+  await q(`UPDATE "CoworkerAgain" SET "status" = 'dropped' WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'open'`, ...mine)
+  await q(`UPDATE "CoworkerReminderDate" SET "ringAt" = NULL WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" IS NOT NULL`, ...mine)
+  await q(`UPDATE "CoworkerBoard" SET "state" = 'stopped', "endedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "state" NOT IN ('done','stopped')`, ...mine, at)
+  await q(`UPDATE "CoworkerBook" SET "state" = 'stuck', "why" = $3 WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'reading'`, ...mine, LEFT_WORDS)
   await q(`UPDATE "CoworkerHandOver" SET "status" = 'over', "job" = NULL, "answeredAt" = $3::timestamptz WHERE "organizationId" = $1 AND "toUserId" = $2 AND "status" = 'offered'`, ...mine, at)
 
   await q(`INSERT INTO "CoworkerLeaving" ("id","organizationId","kind","userId","byUserId","status","askedAt") VALUES ($1,$2,'person',$3,$4,'doing',$5::timestamptz) ON CONFLICT DO NOTHING`, randomUUID(), orgId, userId, o.by, at)

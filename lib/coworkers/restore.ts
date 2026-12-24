@@ -13,9 +13,10 @@ import type { CoworkerDb, Query } from './db'
 import { lockAction, lockJob, setStatus } from './gate'
 import { dropLink } from './link'
 import { appendRecord } from './record'
+import { nextWithin } from './standing'
 import { hasBell } from './take-away'
 import { FINISHED } from './wake'
-import { lookSchema, nextLook, nextTime, ruleSchema } from './when'
+import { anyRuleSchema, lookSchema, nextLook } from './when'
 
 export interface RestoreConfig {
   db: CoworkerDb
@@ -117,14 +118,20 @@ export class Restorer {
     await q(`UPDATE "CoworkerCall" SET "state" = 'held', "why" = 'restored', "tryAt" = NULL WHERE "organizationId" = $1 AND "state" = 'waits'`, org)
     await q(`UPDATE "CoworkerRigAccess" SET "endedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "endedAt" IS NULL`, org, at)
     // Turns between the copy and now were taken already, or are over. The next one is the next one from today.
-    for (const s of await q<{ id: string; rule: unknown }>(`SELECT "id","rule" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "status" = 'on' FOR UPDATE`, org)) {
-      const [rule, look] = [ruleSchema.safeParse(s.rule), lookSchema.safeParse(s.rule)]
-      const next = rule.success ? nextTime(rule.data, now) : look.success ? nextLook(look.data, now) : null
-      await q(`UPDATE "CoworkerSchedule" SET "nextAt" = $3::timestamptz, "dueAt" = NULL, "status" = $4, "statusReason" = CASE WHEN $4 = 'ended' THEN 'restored' ELSE NULL END WHERE "organizationId" = $1 AND "id" = $2`, org, s.id, next?.toISOString() ?? null, next ? 'on' : 'ended')
+    for (const s of await q<{ id: string; rule: unknown; endsOn: string | null }>(`SELECT "id","rule","endsOn" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "status" = 'on' FOR UPDATE`, org)) {
+      const [rule, look] = [anyRuleSchema.safeParse(s.rule), lookSchema.safeParse(s.rule)]
+      const next = rule.success ? nextWithin(rule.data, s.endsOn, now) : look.success ? nextLook(look.data, now) : null
+      await q(`UPDATE "CoworkerSchedule" SET "nextAt" = $3::timestamptz, "dueAt" = NULL, "retries" = 0, "status" = $4, "statusReason" = CASE WHEN $4 = 'ended' THEN 'restored' ELSE NULL END WHERE "organizationId" = $1 AND "id" = $2`, org, s.id, next?.toISOString() ?? null, next ? 'on' : 'ended')
     }
     // What a watch found since the copy started its job then. So its next look is a first look again and starts nothing. One
     // that only tells keeps what it knew: hearing a thing twice is better than never.
     await q(`UPDATE "CoworkerSchedule" SET "state" = NULL WHERE "organizationId" = $1 AND "watch"->>'then' = 'job'`, org)
+    // The same for jobs that start when something new is in Forge: what was there before counts as seen.
+    await q(`UPDATE "CoworkerSchedule" SET "freshFrom" = $2::timestamptz WHERE "organizationId" = $1 AND "onlyIf" IS NOT NULL`, org, at)
+    // A look that was due since the copy was taken then. A board begins no card before its person says so.
+    await q(`UPDATE "CoworkerAgain" SET "status" = 'dropped' WHERE "organizationId" = $1 AND "status" = 'open' AND "at" <= $2::timestamptz`, org, at)
+    const boards = await q<{ userId: string }>(`WITH b AS (UPDATE "CoworkerBoard" SET "state" = 'paused' WHERE "organizationId" = $1 AND "state" = 'on' RETURNING "userId") SELECT DISTINCT "userId" FROM b ORDER BY 1`, org)
+    if (boards.length > 0 && (await hasBell(q))) for (const b of boards) await ring(q, org, b.userId, 'Your work board is paused', 'An older copy of Forge was put back. Some of its cards may be done already. Look at them, then let it go on.', now)
     // The same for emails that start jobs: only those from now on. And an answer to an older note must not go into its job a second time.
     await q(`UPDATE "CoworkerMailStart" SET "since" = GREATEST("since", $2::timestamptz) WHERE "organizationId" = $1`, org, at)
     await q(`DELETE FROM "CoworkerMailNote" WHERE "organizationId" = $1`, org)

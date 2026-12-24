@@ -19,6 +19,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
   'undo.ts': ['node:crypto'], 'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
+  // Work that goes on by itself, and cards: made-up ids and checked details only.
+  'again.ts': ['node:crypto'], 'reminders.ts': ['node:crypto'], 'standing-round.ts': ['node:crypto'], 'library-learn.ts': ['node:crypto'], 'tools-library.ts': ['zod'], 'board.ts': ['node:crypto', 'zod'], 'skill-news.ts': ['node:crypto'], 'skill-pack.ts': ['jszip'], 'tools-board.ts': ['zod'], 'skill-files.ts': ['node:crypto'], 'skill-trial.ts': ['node:crypto'], 'remind-from.ts': ['zod'], 'offers.ts': ['node:crypto'], 'offer-work.ts': ['zod'], 'standing-set.ts': ['zod'], 'tools-standing.ts': ['zod'],
   'made-files.ts': ['zod'], 'computers.ts': ['zod'], 'pc-back.ts': ['zod'], 'tools-undo.ts': ['zod'], 'tools-window.ts': ['zod'], 'tools-meeting.ts': ['zod'], 'voice-store.ts': ['node:crypto'], 'recordings.ts': ['node:crypto'], 'tools-computers.ts': ['zod'], 'right-when.ts': ['zod'], 'tools-tables.ts': ['zod'], 'table-store.ts': ['node:crypto'],
   // What an admin asked to be checked: the wish, the worker's side of it, and the one tool that tries a connection.
   'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
@@ -26,7 +28,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'oauth.ts': ['zod'], 'sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'sign-in-run.ts': ['node:crypto', '@/lib/secret-box'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'web-find.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
-  'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
+  'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'edit-card.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
   'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'model-hours.ts': ['zod'], 'model-admin.ts': ['node:crypto', '@/lib/secret-box'], 'model-change.ts': ['node:crypto'], 'money-page.ts': ['node:crypto'], 'compare.ts': ['node:crypto'], 'model-look.ts': ['@/lib/secret-box'], 'model-keys.ts': ['@/lib/secret-box'], 'model-exams.ts': ['node:crypto', 'zod'], 'service-list.ts': ['zod'], 'wire-claude.ts': ['zod'], 'wire-gemini.ts': ['zod'], 'wire-responses.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
   'to-open.ts': ['zod'],
@@ -90,7 +92,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })

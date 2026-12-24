@@ -17,7 +17,9 @@ import { oddResult, fakeTools, keys, setup, type TestDb } from './harness'
 export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string; tools?: string[]; /** Its standing instructions. */ rules?: string }
 const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
 export const FROM_LEAD_TASK = 'This task comes from the coworker who leads this job, not from the person.\n\n'
-export type Say = string | Array<[string, unknown]> | { text: string; calls: Array<[string, unknown]> }
+type Calls = Array<[string, unknown]>
+/** Words, calls, or both in one message. */
+export type Say = string | Calls | { text: string; calls: Calls }
 export type Script = (h: Heard) => Say | Promise<Say>
 
 const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'team.question', 'team.stop', 'odd.order', 'odd.look']

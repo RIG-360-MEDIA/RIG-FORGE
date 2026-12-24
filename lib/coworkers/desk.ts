@@ -6,6 +6,7 @@
 import type { CoworkerDb, Query } from './db'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
+import { editableIn } from './edit-card'
 import { limitsOf } from './limits'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
@@ -36,6 +37,10 @@ export interface WaitingView {
   nowhere: string[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
+  /** Details whose words this person may change on the card. */
+  mayEdit: string[]
+  /** Details they changed already. */
+  edited: string[]
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
 }
 /** `read` is false while the coworker has not reached the person's message yet. */
@@ -109,7 +114,7 @@ export class Desk {
       const nameOf = await namesFor(q, who.orgId)
       const steps = await q<ActionRow & { createdAt: Date; coworkerId: string; proof: string | null; undone: string | null; back: boolean }>(
         `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" p WHERE p."organizationId" = $1 AND p."id" = a."undoes" AND p."undoes" IS NOT NULL) AS back,
-           (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."againAt" IS NULL AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS undone FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
+           (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."againAt" IS NULL AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS undone FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) AND a."reason" IS DISTINCT FROM 'edited' ORDER BY a."createdAt", a."id" LIMIT 500`,
         who.orgId, id, who.userId, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString(),
       )
       const waiting = await waitingRows(q, who, id)
@@ -118,7 +123,7 @@ export class Desk {
         files: await jobFiles(q, who.orgId, id),
         limits: await limitsOf(q, who.orgId, id),
         messages: said.map((m) => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
-        ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, modelInside: j.inside === true, modelWhy: j.modelWhy ?? null, sawOutsideText: j.sawOutsideText, canCarryOn: j.status === 'stopped' && CAN_CARRY_ON.includes(j.statusReason ?? ''), shownBy: j.shownBy ?? [], waiting: waiting.map((a) => card(a, nameOf)),
+        ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, modelInside: j.inside === true, modelWhy: j.modelWhy ?? null, sawOutsideText: j.sawOutsideText, canCarryOn: j.status === 'stopped' && CAN_CARRY_ON.includes(j.statusReason ?? ''), shownBy: j.shownBy ?? [], waiting: waiting.map((a) => card(a, nameOf, who.userId)),
         steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done' })),
       }
     })
@@ -126,7 +131,7 @@ export class Desk {
 
   /** Everything waiting for this person, including what a colleague's job needs their senior yes for. */
   async waiting(who: Person): Promise<WaitingView[]> {
-    return this.cfg.db.tx(async (q) => { const nameOf = await namesFor(q, who.orgId); return (await waitingRows(q, who, null)).map((a) => card(a, nameOf)) })
+    return this.cfg.db.tx(async (q) => { const nameOf = await namesFor(q, who.orgId); return (await waitingRows(q, who, null)).map((a) => card(a, nameOf, who.userId)) })
   }
 }
 
@@ -140,7 +145,7 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
   )
 }
 
-const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
+const card = (a: WaitingDb, nameOf: NameOf, userId: string): WaitingView => ({
   id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
-  details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
+  details: a.args, mayEdit: a.jobUserId === userId && !a.undoes ? editableIn(a.tool, a.action, a.args) : [], edited: a.edited ?? [], needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })

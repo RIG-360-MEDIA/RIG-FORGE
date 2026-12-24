@@ -1,17 +1,19 @@
 /**
- * RIG may look into one job, for some hours, when an admin of the firm lets it (C2). RIG then sees what that admin sees: the
- * report of the job, without the private words of a colleague. The person whose job it is is told. It ends by its time alone,
+ * RIG may look into one job, for some hours, when an admin of the firm lets it (C2). RIG then sees what kind of thing was
+ * done, when, and how it ended. Of the admin's own job it sees all; of a colleague's no word and no name. The person whose job it is is told. It ends by its time alone,
  * and every look is a line in the firm's record.
  */
 import { randomUUID } from 'node:crypto'
 
 import { addMessage } from './chat'
 import type { CoworkerDb, Query } from './db'
-import { jobReport, type JobReport } from './job-report'
+import { jobReport, type JobReport, type ReportLine } from './job-report'
 import type { Person } from './passkeys'
+import { COWORKERS } from './people'
 import { appendRecord } from './record'
 import { isAdmin } from './staff'
 import { hasBell, jobLink } from './take-away'
+import { isOurName } from './visible'
 
 export const MOST_HOURS = 72
 const A_FIRM = 20
@@ -22,6 +24,18 @@ export interface AccessView { id: string; jobId: string; why: string; by: string
 export interface RigAccessLine { id: string; orgId: string; until: Date; looks: number }
 
 const clock = (d: Date): string => d.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true })
+
+const FIXED = ['Look something up', 'Make something in the job']
+/** An admin of the firm may read names of people, projects, own coworkers and added tools. RIG was told of none of them. */
+export function withoutNames(r: JobReport): JobReport {
+  const coworker = (name: string): string => (COWORKERS.some((c) => c.name === name) ? name : 'A coworker of their own')
+  const some = (x: ReportLine['yes']): ReportLine['yes'] => x && { by: 'Someone', at: x.at }
+  const lines = (all: readonly ReportLine[]): ReportLine[] => all.map((l) => ({ ...l, coworker: coworker(l.coworker), what: isOurName(l.what) || FIXED.includes(l.what) ? l.what : 'A step of an added tool', yes: some(l.yes), no: some(l.no) }))
+  return {
+    ...r, person: 'Someone', coworker: coworker(r.coworker), project: null, cost: { all: r.cost.all, models: [] },
+    agreed: lines(r.agreed), sent: lines(r.sent), done: lines(r.done), blocked: lines(r.blocked), unsure: lines(r.unsure), open: lines(r.open), read: lines(r.read),
+  }
+}
 
 export class RigAccess {
   private readonly now: () => Date
@@ -78,7 +92,9 @@ export class RigAccess {
       await appendRecord(q, { orgId: r.organizationId, event: 'rig-looked', jobId: r.jobId, actorId: 'rig', summary: 'RIG looked at this job' }, this.now())
       return r
     })
-    return a && jobReport(this.cfg.db, { orgId: a.organizationId, userId: a.byUserId }, a.jobId)
+    const r = a && (await jobReport(this.cfg.db, { orgId: a.organizationId, userId: a.byUserId }, a.jobId))
+    // Only the admin's own job comes with its words.
+    return r && (r.goal === null ? withoutNames(r) : r)
   }
 }
 

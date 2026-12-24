@@ -21,7 +21,7 @@ before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 const SECRET = 'kingfisher'
-const select = (page: Page, label: string | RegExp, option: string | { label: string }) => page.getByLabel(label).selectOption(option)
+const select = (page: Page, label: string | RegExp, option: string | { label: string }) => page.locator('label', { hasText: typeof label === 'string' ? new RegExp(`^${label}`) : label }).locator('select').or(page.getByLabel(label, { exact: true })).selectOption(option)
 const says = (page: Page, words: string | RegExp) => page.getByText(words).first().waitFor()
 const statusOf = async (id: string) => (await app.w.q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]?.status ?? 'gone'
 
@@ -64,7 +64,7 @@ test('stopping: one’s own jobs, then everything, then one person; a device lif
   const now = page.getByRole('list', { name: 'Stopped now' })
   await now.getByText('All coworkers').waitFor()
   assert.deepEqual([await statusOf(his), await statusOf(hers)], ['stopped', 'working'])
-  await select(page, 'What', { label: 'The jobs of one person' }); await page.locator('label', { hasText: /^Which/ }).locator('select').selectOption({ label: 'Ravi' })
+  await select(page, 'What', { label: 'The jobs of one person' }); await select(page, 'Which', { label: 'Ravi' })
   await page.getByRole('button', { name: 'Stop it', exact: true }).click(); await page.getByRole('button', { name: 'Stop it now' }).click()
   await now.getByText('The jobs of Ravi').waitFor()
   await app.shot(page, '03-stopped')
@@ -219,6 +219,8 @@ test('alerts: something waits for a yes, the named person hears it once, and the
 })
 
 test('the company leaves: the files first, then the name typed and the device, and at the end only the confirmation is left', { skip, timeout: 400_000 }, async () => {
+  // The rows of the test about RIG's view say that this company was deleted once before. Then its part would stand open already.
+  await app.w.q(`DELETE FROM "CoworkerFirmGone"`)
   await app.w.job(zoya, 2, { goal: `The offer for ${SECRET}`, title: 'The offer' })
   const others = await app.w.counts('firm-a')
   const { page } = await app.open('zoya', '?part=leave')
