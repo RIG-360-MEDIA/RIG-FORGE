@@ -7,6 +7,7 @@ import PptxGenJS from 'pptxgenjs'
 import * as XLSX from 'xlsx'
 
 import { checkDoc, type DocSpec } from '../../../lib/coworkers/file-check'
+import { LAKH } from '../../../lib/coworkers/table-book'
 import type { OfficeWork } from '../../../lib/coworkers/office'
 import { letterhead, para, run, tenderForm, wordFile } from '../../coworkers-lab/office-made'
 import { drawn, png } from '../../coworkers-lab/scan-made'
@@ -70,12 +71,15 @@ test('a column too narrow for its numbers shows ####; one that is wide enough, o
   assert.deepEqual(await look('sheet', book(null)), ['column A of the sheet is too narrow: 1 number shows as ####'])
   assert.deepEqual(await look('sheet', book(16)), [])
   assert.deepEqual(await look('sheet', book(9, 'General')), [])
+  assert.deepEqual([await look('sheet', book(9, LAKH)), await look('sheet', book(13, LAKH))], [['column A of the sheet is too narrow: 1 number shows as ####'], []])
 })
 
 test('what our own tools make is looked at too, and is wide enough for long sums', async () => {
-  const rows = [['Work', 'Cost'], ['Slab', { number: 1_250_000_000, style: '#,##0.00' }], ['Total', { formula: '=SUM(B2:B2)', value: 1_250_000_000, style: '#,##0.00' }]]
-  const made = await ok({ do: 'make', type: 'excel', spec: { sheets: [{ name: 'Cost', rows, charts: [] }] } })
-  assert.deepEqual(await look('sheet', made.bytes as Uint8Array), [])
+  for (const style of ['#,##0.00', LAKH]) {
+    const rows = [['Work', 'Cost'], ['Slab', { number: 1_250_000_000, style }], ['Total', { formula: '=SUM(B2:B2)', value: 1_250_000_000, style }]]
+    const made = await ok({ do: 'make', type: 'excel', spec: { sheets: [{ name: 'Cost', rows, charts: [] }] } })
+    assert.deepEqual(await look('sheet', made.bytes as Uint8Array), [], style)
+  }
   const spec: DocSpec = { title: 'Report', letterhead: { top: 'Firm', bottom: 'Road 1' }, blocks: [{ kind: 'text', text: 'First' }, { kind: 'page-break' }, { kind: 'page-break' }, { kind: 'text', text: 'Last' }] }
   const doc = await ok({ do: 'make', type: 'word', spec: { ...spec, pictures: {} } })
   assert.deepEqual(await look('word', doc.bytes as Uint8Array), ['there is an empty page in it: two page breaks follow each other'])
