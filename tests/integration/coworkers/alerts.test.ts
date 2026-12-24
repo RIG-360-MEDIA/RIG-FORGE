@@ -116,6 +116,24 @@ describe('alerts', { skip }, () => {
     assert.deepEqual(await titles(), ['omar: Our own model does not answer', 'omar: Our own model answers again'])
   })
 
+  test('a model that is off at this time of day is no fault: not its silence, not its failed calls, not the jobs that wait for it', async () => {
+    // It is 9:30 in India. This one is on from the evening to 8:55.
+    await w.q(`UPDATE "CoworkerModel" SET "settings" = '{"hours":{"from":"18:07","to":"08:55"}}' WHERE "id" = 'qwen'`)
+    there = false
+    await calls(6, 'failed')
+    for (let i = 0; i < 6; i++) await w.job(asha, 0.1, { status: 'queued', statusReason: 'waiting-for-model', answer: null, notBefore: w.at(-1) })
+    for (let i = 0; i < 5; i++) await later(1)
+    assert.deepEqual(await titles(), [])
+    // On since 18:07: a quarter of an hour to wake up, then it counts.
+    w.clock.ms = Date.parse('2026-12-23T12:38:00Z')
+    for (let i = 0; i < 5; i++) await later(1)
+    assert.deepEqual(await titles(), [])
+    w.clock.ms += 15 * MIN
+    await alerts.look(); await later(1); await later(1)
+    assert.deepEqual(await titles(), ['omar: Our own model does not answer'])
+    await w.q(`UPDATE "CoworkerModel" SET "settings" = '{}' WHERE "id" = 'qwen'`)
+  })
+
   test('the worker is silent: the web app notices it, and never when none was ever started', async () => {
     assert.equal(await noticeSilence(w.db, w.now()), false)
     await w.q(`INSERT INTO "CoworkerWorker" ("id","version","startedAt","seenAt") VALUES ('w1','1.0',$1::timestamptz,$1::timestamptz)`, w.at(0).toISOString())

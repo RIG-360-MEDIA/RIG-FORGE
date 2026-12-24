@@ -6,12 +6,16 @@ import { z } from 'zod'
 
 import { Approvals } from '../../../lib/coworkers/approvals'
 import { Gate } from '../../../lib/coworkers/gate'
+import type { Eyes } from '../../../lib/coworkers/look-at'
+import { offFor } from '../../../lib/coworkers/mail-look'
 import { ModelDoor } from '../../../lib/coworkers/model-door'
 import type { Person } from '../../../lib/coworkers/passkeys'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { shownSwitch, stopAllMine, switchesOf, targetsFor, turnOff, turnOn, type SwitchScope } from '../../../lib/coworkers/switches'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { defineAction, ToolRegistry } from '../../../lib/coworkers/tools'
+import { Watcher } from '../../../lib/coworkers/watcher'
+import { Watches } from '../../../lib/coworkers/watches'
 import { adminWorld, asha, boss, must, omar, ravi, why, zoya, type AdminWorld } from './admin-world'
 import { fakeVerify, keys, oddResult, skip } from './harness'
 
@@ -96,6 +100,25 @@ describe('switches', { skip }, () => {
     w.clock.ms += 86_400_000
     await s.startDue()
     assert.equal(await jobs(), 1)
+  })
+
+  test('for someone who is switched off no mailbox and no page is looked at, and a colleague’s watch goes on', async () => {
+    const looked: string[] = []
+    const eyes = { mail: async (who: Person) => { looked.push(who.userId); return [] } } as unknown as Eyes
+    const watcher = new Watcher({ db: w.db, now: w.now, eyes, onError: (_part, e) => { throw e } })
+    const watches = new Watches({ db: w.db, now: w.now })
+    for (const who of [asha, ravi]) must(await watches.create(who, { watch: { what: 'mail', from: 'tenders@city.example', then: 'tell' }, state: null, task: '', rule: { every: 'hours', hours: 1 }, coworkerId: 'w03', modelId: 'qwen', projectId: null }))
+    must(await off('person', 'asha'))
+    // Jobs from emails and answers by email ask the same.
+    await w.db.tx(async (q) => { assert.equal((await offFor(q, asha))('mailwatch'), 'switched-off'); assert.equal((await offFor(q, ravi))('mailwatch'), null); assert.equal((await offFor(q, omar))('mailwatch'), null) })
+    w.clock.ms += 3_700_000
+    await watcher.lookDue()
+    assert.deepEqual(looked, ['ravi'])
+    assert.deepEqual(await w.q(`SELECT "userId","statusReason" FROM "CoworkerSchedule" ORDER BY "userId"`), [{ userId: 'asha', statusReason: 'switched-off' }, { userId: 'ravi', statusReason: null }])
+    await lift()
+    w.clock.ms += 3_700_000
+    await watcher.lookDue()
+    assert.deepEqual(looked.sort(), ['asha', 'ravi', 'ravi'])
   })
 
   test('only an admin of this firm stops or lifts, and lifting needs the check for exactly this switch', async () => {

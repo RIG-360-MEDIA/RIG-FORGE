@@ -112,6 +112,14 @@ export function controlRefusal(c: ControlFacts): RefusalId | null {
   return texts.some((t) => PAY_WORDS.test(t)) ? 'N01' : null
 }
 
+const MANAGER_WINDOWS = /\b(?:keepass\w*|bitwarden|1password|lastpass|dashlane|nordpass|vault)\b/i
+const PRIVATE_WINDOWS = /\b(?:sign[- ]?in|log[- ]?in|sign[- ]?on|authenticat\w*|net ?banking|bank|upi|wallet|incognito|inprivate|private browsing)\b|साइन ?इन|लॉग ?इन|लॉगिन|बैंक/iu
+/** No picture is ever taken of these windows. The PC looks once more itself, also for a password field. */
+export function windowRefusal(title: string): RefusalId | null {
+  const t = words(title)
+  return MANAGER_WINDOWS.test(t) ? 'N04' : PRIVATE_WINDOWS.test(t) || SECRET_WORDS.test(t.replace(POSTAL, ' ')) ? 'N02' : null
+}
+
 const PASSWORD_PROGRAMS = new Set(['keepass', 'keepassxc', '1password', 'bitwarden', 'lastpass', 'dashlane', 'keeper'])
 const COMMAND_PROGRAMS = new Set([
   'cmd', 'powershell', 'powershell_ise', 'pwsh', 'windowsterminal', 'wt', 'conhost', 'openconsole', 'bash', 'wsl', 'wscript',

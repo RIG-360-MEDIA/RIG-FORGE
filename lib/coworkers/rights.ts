@@ -13,25 +13,26 @@ import { isAdmin } from './staff'
 
 /**
  * Kinds of tools as an admin thinks of them. A tool that stands in none of these is needed by every coworker to work at all.
- * One that reads several things stands in each: the morning brief shows emails, so it goes with the emails.
+ * One that reads several things stands in each: the morning brief shows emails, so it goes with the emails. Waiting for
+ * emails is both: it reads them, and it begins jobs later.
  */
 export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly string[] }>> = {
   web: { name: 'Search and read the web', tools: ['web'] },
   files: { name: 'Read and make documents', tools: ['files', 'docs', 'pdf', 'tables'] },
-  browser: { name: 'Work in the person’s own Chrome', tools: ['forms', 'page'] },
+  browser: { name: 'Work in the person’s own Chrome', tools: ['forms', 'page', 'computers'] },
   site: { name: 'Work through websites in Forge’s own browser', tools: ['site', 'recipe'] },
-  pc: { name: 'Files on the person’s PC', tools: ['pc'] },
-  apps: { name: 'Programs on the person’s PC', tools: ['apps'] },
+  pc: { name: 'Files on the person’s PC', tools: ['pc', 'undo', 'computers'] },
+  apps: { name: 'Programs on the person’s PC', tools: ['apps', 'computers'] },
   projects: { name: 'Projects, tasks, people and tickets', tools: ['projects', 'tasks', 'people', 'tickets', 'day'] },
   chats: { name: 'Forge chats', tools: ['chats'] },
   payments: { name: 'Payments', tools: ['payments'] },
   proposals: { name: 'Fee proposals', tools: ['proposals'] },
   bylaws: { name: 'Bylaws', tools: ['bylaws'] },
-  mail: { name: 'Email', tools: ['mail', 'mailbox', 'watch', 'day'] },
+  mail: { name: 'Email', tools: ['mail', 'mailbox', 'mailwatch', 'day'] },
   calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
   social: { name: 'Social media', tools: ['social'] },
-  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'watch'] },
+  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'watch', 'mailwatch'] },
   making: { name: 'New coworkers that a coworker makes', tools: ['coworkers'] },
   added: { name: 'All tools the company connected', tools: ['added'] },
 }

@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { hoursOf, opensAt } from './model-hours'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { isAdmin } from './staff'
@@ -71,10 +72,10 @@ export class Alerts {
   private async models(): Promise<Wrong[]> {
     const { ping } = this.cfg
     if (!ping) return []
-    const rows = await this.cfg.db.tx((q) => q<{ id: string; address: string; keyRef: string | null }>(`SELECT "id","address","keyRef" FROM "CoworkerModel" WHERE "organizationId" = '*' AND "isPrivate" AND "enabled" ORDER BY "id" LIMIT 20`))
+    const rows = await this.cfg.db.tx((q) => q<{ id: string; address: string; keyRef: string | null; settings: unknown }>(`SELECT "id","address","keyRef","settings" FROM "CoworkerModel" WHERE "organizationId" = '*' AND "isPrivate" AND "enabled" ORDER BY "id" LIMIT 20`))
     const out: Wrong[] = []
     for (const m of rows) {
-      const n = (await ping(m).catch(() => false)) ? 0 : (this.missed.get(m.id) ?? 0) + 1
+      const n = isOffNow(m.settings, this.now()) || (await ping(m).catch(() => false)) ? 0 : (this.missed.get(m.id) ?? 0) + 1
       this.missed.set(m.id, n)
       if (n >= LIMITS.misses) out.push({ orgId: SYSTEM, kind: 'model', target: m.id, n })
     }
@@ -118,17 +119,27 @@ export async function workerSilent(q: Query, now: Date): Promise<boolean> {
   return now.getTime() - (stopped > alive ? stopped + LIMITS.stoppedMs - LIMITS.silentMs : alive) > LIMITS.silentMs
 }
 
+/** Off by its hours is not a fault. A quarter of an hour to wake up is not one either. */
+function isOffNow(settings: unknown, now: Date): boolean {
+  const hours = hoursOf(settings)
+  return hours !== null && [now, new Date(now.getTime() - LIMITS.windowMs)].some((t) => opensAt(hours, t) !== null)
+}
+
 async function systemWrong(q: Query, now: Date): Promise<Wrong[]> {
   const out: Wrong[] = []
   const since = new Date(now.getTime() - LIMITS.windowMs).toISOString()
   const [gate] = await q<{ n: number }>(`SELECT COALESCE(sum("n"), 0)::int AS n FROM "CoworkerFault" WHERE "part" = ANY($1::text[]) AND "lastAt" > $2::timestamptz`, GATE_PARTS, since)
   if (gate!.n >= LIMITS.faults) out.push({ orgId: SYSTEM, kind: 'gate', target: '', n: gate!.n })
   // A model a firm added itself has a key of that firm: only its own admin can put that right.
-  const doors = await q<{ o: string; bad: number; all: number }>(
-    `SELECT CASE WHEN EXISTS (SELECT 1 FROM "CoworkerModel" m WHERE m."organizationId" = c."organizationId" AND m."id" = c."modelId") THEN c."organizationId" ELSE '${SYSTEM}' END AS o, (count(*) FILTER (WHERE c."status" = 'failed'))::int AS "bad", count(*)::int AS "all"
-     FROM "CoworkerModelCall" c WHERE c."status" <> 'running' AND c."finishedAt" > $1::timestamptz AND NOT COALESCE(c."reason", '') = ANY($2::text[]) GROUP BY 1`, since, NO_FAULT)
-  for (const d of doors) if (d.bad >= LIMITS.failedCalls && d.bad * 2 >= d.all) out.push({ orgId: d.o, kind: 'door', target: d.o === SYSTEM ? '' : 'own', n: d.bad })
-  const [line] = await q<{ n: number; oldest: Date | null }>(`SELECT count(*)::int AS n, min("updatedAt") AS "oldest" FROM "CoworkerJob" WHERE "status" = 'queued' AND "updatedAt" < $1::timestamptz`, new Date(now.getTime() - LIMITS.lineMs).toISOString())
+  const calls = await q<{ o: string; settings: unknown; bad: number; all: number }>(
+    `SELECT CASE WHEN own."id" IS NOT NULL THEN c."organizationId" ELSE '${SYSTEM}' END AS o, COALESCE(own."settings", sys."settings") AS "settings", (count(*) FILTER (WHERE c."status" = 'failed'))::int AS "bad", count(*)::int AS "all"
+     FROM "CoworkerModelCall" c LEFT JOIN "CoworkerModel" own ON own."organizationId" = c."organizationId" AND own."id" = c."modelId" LEFT JOIN "CoworkerModel" sys ON sys."organizationId" = '${SYSTEM}' AND sys."id" = c."modelId"
+     WHERE c."status" <> 'running' AND c."finishedAt" > $1::timestamptz AND NOT COALESCE(c."reason", '') = ANY($2::text[]) GROUP BY 1, 2`, since, NO_FAULT)
+  const doors = new Map<string, { bad: number; all: number }>()
+  for (const c of calls.filter((x) => !isOffNow(x.settings, now))) { const had = doors.get(c.o); doors.set(c.o, { bad: c.bad + (had?.bad ?? 0), all: c.all + (had?.all ?? 0) }) }
+  for (const [o, d] of doors) if (d.bad >= LIMITS.failedCalls && d.bad * 2 >= d.all) out.push({ orgId: o, kind: 'door', target: o === SYSTEM ? '' : 'own', n: d.bad })
+  // A job that is to be taken up later, for example when its model is on again, stands in no line until then.
+  const [line] = await q<{ n: number; oldest: Date | null }>(`SELECT count(*)::int AS n, min(GREATEST("updatedAt", "notBefore")) AS "oldest" FROM "CoworkerJob" WHERE "status" = 'queued' AND GREATEST("updatedAt", "notBefore") < $1::timestamptz`, new Date(now.getTime() - LIMITS.lineMs).toISOString())
   if (line!.n >= LIMITS.inALine || (line!.oldest && now.getTime() - line!.oldest.getTime() > LIMITS.longestMs)) out.push({ orgId: SYSTEM, kind: 'line', target: '', n: line!.n })
   return out
 }

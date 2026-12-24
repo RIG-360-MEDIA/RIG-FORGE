@@ -5,6 +5,7 @@
 import { workerSilent } from './alerts'
 import type { CoworkerDb, Query } from './db'
 import type { ModelChecked } from './model-checks'
+import { clockWords, hoursOf, opensAt } from './model-hours'
 import { lastChecks } from './checks'
 import type { Person } from './passkeys'
 import { isAdmin } from './staff'
@@ -41,9 +42,9 @@ async function worker(q: Query, now: Date): Promise<SetupLine> {
   return line('worker', 'The program that does the work', good ? 'ready' : 'missing', good ? 'It runs.' : ever ? 'It gives no sign of life. RIG knows, or tell them.' : 'It was never started here. RIG starts it.', { words: 'Look again', does: 'again', to: '' })
 }
 
-interface ModelRow { id: string; name: string; isPrivate: boolean; marks: string[]; free: boolean }
+interface ModelRow { id: string; name: string; isPrivate: boolean; marks: string[]; free: boolean; settings: unknown }
 async function models(q: Query, org: string, now: Date): Promise<SetupLine[]> {
-  const rows = await q<ModelRow>(`SELECT * FROM (SELECT DISTINCT ON ("id") "id","name","isPrivate","marks","enabled",("inMicros" = 0 AND "outMicros" = 0) AS "free" FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC) m WHERE "enabled" ORDER BY "isPrivate" DESC, "name"`, org)
+  const rows = await q<ModelRow>(`SELECT * FROM (SELECT DISTINCT ON ("id") "id","name","isPrivate","marks","enabled","settings",("inMicros" = 0 AND "outMicros" = 0) AS "free" FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC) m WHERE "enabled" ORDER BY "isPrivate" DESC, "name"`, org)
   if (rows.length === 0) return [line('model', 'A model', 'missing', 'No model is turned on. Without one nothing can be answered.', open('Choose a model', 'models'))]
   const { done } = await lastChecks(q, org, 'model')
   // The last answer counts, whether it was a check or real work.
@@ -58,7 +59,9 @@ async function models(q: Query, org: string, now: Date): Promise<SetupLine[]> {
   const works = rows.find((m) => stateOf(m) === 'works')
   const first = works ?? rows[0]!
   const check: SetupButton = { words: 'Check it now', does: 'check', to: first.id }
-  const out = [works ? line('model', 'A model', 'ready', `${works.name} works.`, open('See the models', 'models')) : stateOf(first) === 'fails' ? line('model', 'A model', 'missing', `${first.name} gave no good answer the last time.`, check) : line('model', 'A model', 'try', `${first.name} is turned on. Nobody has asked it anything yet.`, check)]
+  const hours = hoursOf(first.settings)
+  const off = hours !== null && opensAt(hours, now) !== null
+  const out = [works ? line('model', 'A model', 'ready', `${works.name} works.`, open('See the models', 'models')) : off ? line('model', 'A model', 'try', `${first.name} is off at this time of day. It is on from ${clockWords(hours!.from)} to ${clockWords(hours!.to)}.`, open('See the models', 'models')) : stateOf(first) === 'fails' ? line('model', 'A model', 'missing', `${first.name} gave no good answer the last time.`, check) : line('model', 'A model', 'try', `${first.name} is turned on. Nobody has asked it anything yet.`, check)]
 
   const outside = rows.filter((m) => !m.isPrivate)
   if (outside.length === 0) return [...out, line('key', 'A key for the model', 'ready', 'Your model runs on our own machine and needs no key.', open('See the models', 'models'))]

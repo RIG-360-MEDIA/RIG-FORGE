@@ -9,6 +9,7 @@ import type { CoworkerDb } from '../../../lib/coworkers/db'
 import { FirmDeleter } from '../../../lib/coworkers/firm-gone'
 import { House } from '../../../lib/coworkers/house'
 import { Keep } from '../../../lib/coworkers/keep'
+import type { Person } from '../../../lib/coworkers/passkeys'
 import { Leavers } from '../../../lib/coworkers/person-leaves'
 import { PersonWipe } from '../../../lib/coworkers/person-wipe'
 import { firmChain } from '../../../lib/coworkers/record-cut'
@@ -39,7 +40,7 @@ describe('an older copy is put back', { skip }, () => {
     const helper = await w.job(asha, 0, { status: 'working', parentJobId: open, answer: null })
     for (const [s, r] of [['waiting', 'S'], ['approved', 'S'], ['running', 'S'], ['running', 'R'], ['approved', 'R'], ['done', 'S']] as const) await action(s === 'running' ? helper : open, s, r)
     await w.put('CoworkerComputer', { id: 'pc-1', organizationId: 'firm-a', userId: 'asha', kind: 'windows', publicKey: 'p1', name: 'Asha PC', removedAt: null, seenAt: w.at(0), session: 's' })
-    for (const [id, status] of [['c1', 'ready'], ['c2', 'sent'], ['c3', 'done']] as const) await w.put('CoworkerCommand', { id, organizationId: 'firm-a', userId: 'asha', jobId: open, computerId: 'pc-1', actionId: `waiting-S-${open}`, hasEffect: true, status, expiresAt: w.at(-1), finishedAt: null })
+    for (const [id, status] of [['c1', 'ready'], ['c2', 'sent'], ['c3', 'done'], ['c4', 'going']] as const) await w.put('CoworkerCommand', { id, organizationId: 'firm-a', userId: 'asha', jobId: open, computerId: 'pc-1', actionId: `waiting-S-${open}`, hasEffect: true, status, expiresAt: w.at(-1), finishedAt: null })
     await w.put('CoworkerStepUp', { organizationId: 'firm-a', userId: 'asha', challenge: 'ch', expiresAt: w.at(-1), usedAt: null }); await w.put('CoworkerPairing', { organizationId: 'firm-a', userId: 'asha', codeHash: 'h', expiresAt: w.at(-1), usedAt: null })
     const plan = { organizationId: 'firm-a', userId: 'asha', kind: 'job', status: 'on', statusReason: null, coworkerId: 'w03', modelId: 'qwen', projectId: null, dueAt: null, lastAt: null, needsComputer: false }
     await w.put('CoworkerSchedule', { ...plan, id: 's1', rule: { every: 'day', time: '09:00' }, nextAt: w.at(1) }); await w.put('CoworkerSchedule', { ...plan, id: 's2', rule: { every: 'once', on: '2026-12-22', time: '09:00' }, nextAt: w.at(1) })
@@ -66,7 +67,7 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal((await statusOf(`done-S-${open}`))?.status, 'done')
     assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "lookAt" IS NOT NULL AND "status" = 'unsure'`)).length, 2, 'it is looked at whether they were sent')
     assert.deepEqual([await jobOf(open), await jobOf(helper), await jobOf(theirs), (await jobOf(done))?.status], [...Array(3).fill({ status: 'paused', statusReason: 'restored' }), 'done'])
-    assert.deepEqual((await w.q<{ status: string }>(`SELECT "status" FROM "CoworkerCommand" ORDER BY "id"`)).map((c) => c.status), ['cancelled', 'unsure', 'done'])
+    assert.deepEqual((await w.q<{ status: string }>(`SELECT "status" FROM "CoworkerCommand" ORDER BY "id"`)).map((c) => c.status), ['cancelled', 'unsure', 'done', 'unsure'])
     assert.deepEqual([await w.count('CoworkerComputer', 'firm-a', '"removedAt" IS NULL'), await w.count('CoworkerStepUp', 'firm-a'), await w.count('CoworkerPairing', 'firm-a'), await w.count('CoworkerRigAccess', 'firm-a', '"endedAt" IS NULL')], [0, 0, 0, 0])
     const [s1, s2] = await w.q<{ status: string; nextAt: Date | null }>(`SELECT "status","nextAt" FROM "CoworkerSchedule" ORDER BY "id"`)
     assert.ok(s1!.status === 'on' && s1!.nextAt!.getTime() > w.now(), 'a turn that was missed is not made up for')
@@ -81,6 +82,28 @@ describe('an older copy is put back', { skip }, () => {
     assert.ok((await say(w.db, asha, open, 'I looked, go on', new Date(w.now()))).ok)
     assert.deepEqual([(await jobOf(open))?.status, (await jobOf(helper))?.status], ['queued', 'queued'])
     assert.deepEqual(problems, [])
+  })
+
+  test('what was found or answered since the copy is not found or answered a second time', async () => {
+    const watch = { organizationId: 'firm-a', userId: 'asha', status: 'on', statusReason: null, coworkerId: 'w03', modelId: 'qwen', projectId: null, dueAt: null, lastAt: null, needsComputer: false, rule: { every: 'hours', hours: 2 }, nextAt: w.at(0), state: { seen: ['old'] } }
+    await w.put('CoworkerSchedule', { ...watch, id: 'w1', kind: 'page', watch: { what: 'page', address: 'https://tenders.example/', title: 'Tenders', words: [], then: 'job' } })
+    await w.put('CoworkerSchedule', { ...watch, id: 'w2', kind: 'mail', watch: { what: 'mail', from: 'city@tenders.example', then: 'tell' } })
+    const job = await w.job(asha, 0, { status: 'waiting', answer: null })
+    const start = (id: string, who: Person) => w.put('CoworkerMailStart', { id, organizationId: who.orgId, userId: who.userId, from: 'ravi@build.example', words: null, coworkerId: 'w08', modelId: 'qwen', projectId: null, status: 'on', statusReason: null, since: w.at(3), lastAt: null })
+    await start('m1', asha); await start('m2', omar)
+    await w.put('CoworkerMailNote', { organizationId: 'firm-a', userId: 'asha', jobId: job, bellId: 'b1', mark: 'a'.repeat(26), state: 'sent', mailId: null })
+    await house.start(); await house.beat()
+    const putBack = await w.copy()
+    for (let i = 0; i < 3; i++) { w.clock.ms += 31_000; await house.beat() }
+    await putBack()
+    w.clock.ms += 32_000
+    await house.beat()
+    assert.equal(await house.mayWork(), true)
+    const rows = await w.q<{ id: string; status: string; state: unknown; nextAt: Date }>(`SELECT "id","status","state","nextAt" FROM "CoworkerSchedule" ORDER BY "id"`)
+    assert.deepEqual(rows.map((r) => [r.id, r.status, r.state]), [['w1', 'on', null], ['w2', 'on', { seen: ['old'] }]], 'the one that starts a job looks anew; the one that only tells keeps what it knew')
+    for (const r of rows) assert.equal(r.nextAt.getTime() - w.now(), 2 * 3_600_000)
+    for (const m of await w.q<{ since: Date }>(`SELECT "since" FROM "CoworkerMailStart"`)) assert.ok(m.since.getTime() > w.now() - 60_000, 'an email from before starts nothing')
+    assert.equal(await w.count('CoworkerMailNote', 'firm-a'), 0, 'an answer to an older note is not taken again')
   })
 
   test('what was deleted since the copy is deleted again; what is older or was given back stays', async () => {

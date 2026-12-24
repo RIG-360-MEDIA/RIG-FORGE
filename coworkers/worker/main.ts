@@ -33,19 +33,21 @@ async function main(): Promise<void> {
   }
   // Forge's proposal page is written for Next's builder, which adds React by itself.
   Object.assign(globalThis, { React })
-  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { googleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }] = await Promise.all([
+  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { makeGoogleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }, { speechFrom }] = await Promise.all([
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
-    import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'),
+    import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'), import('../../lib/coworkers/speech'),
   ])
+  // The keys in the settings are RIG's. A model that a firm added by itself never gets one of them, whatever name it gives.
+  const keyFor = async (ref: string, m: { organizationId: string }): Promise<string | null> => (m.organizationId === '*' ? s.modelKey(ref) : null)
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
-    call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }), sizeOf: sizeReader({ keyFor: async (ref) => s.modelKey(ref) }),
+    call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),
     // Our own machines sit on inside addresses. Any answer at all means that the machine is there.
     ping: async (m) => { const key = m.keyRef ? s.modelKey(m.keyRef) : null; return (await outboundFetch(`${m.address.replace(/\/+$/, '')}/models`, { timeoutMs: 5000, maxRedirects: 0, maxBytes: 4 * 1024 * 1024, headers: key ? { authorization: `Bearer ${key}` } : {} }, { allowAddress: () => true })).status < 500 },
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
-    fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: googleDoor,
-    office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) },
+    fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }),
+    office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
     book, version: process.env.COWORKERS_VERSION || await ownVersion(), afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { lockAction, setStatus } from './gate'
-import { offer } from './hand-over'
+import { anyRule, anyRuleInWords, mayGoOn, offer } from './hand-over'
 import { onHold } from './keep'
 import { dropLink } from './link'
 import { namesFor } from './mates'
@@ -18,7 +18,6 @@ import { endSignIns } from './sign-in'
 import { isAdmin, staffOf } from './staff'
 import { stopTree } from './stop'
 import { FINISHED, wake } from './wake'
-import { ruleInWords, ruleSchema } from './when'
 
 export const LEFT_WORDS = 'The person who asked for this no longer works here.'
 export type LeaveFailure = 'not-allowed' | 'not-found' | 'yourself' | 'content-changed' | 'no-such-colleague'
@@ -36,7 +35,12 @@ export interface LeavePlan {
   knowsKey: string[]
   /** Their Google account is still connected in Forge. */
   google: boolean
-  repeats: Array<{ id: string; coworker: string; when: string }>
+  /** A colleague can go on with these. */
+  repeats: Array<{ id: string; coworker: string; when: string; page: boolean }>
+  /** Watches of their own folders and emails, and repeating jobs nobody can read any more. They end. */
+  ends: number
+  /** Emails from people they listed that start a job. */
+  mailStarts: number
   privateNotes: number; ownCoworkers: number
   /** Something of theirs is kept on purpose: private things are only deleted when that ends. */
   held: boolean
@@ -50,7 +54,7 @@ const OPEN_CARD = `"status" IN ('waiting','approved')`
 export async function planOf(q: Query, orgId: string, userId: string): Promise<LeavePlan | null> {
   const [u] = await q<{ name: string | null; isActive: boolean }>(`SELECT "name","isActive" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, orgId, userId)
   if (!u) return null
-  const [n] = await q<{ jobs: number; cards: number; others: number; senior: number; devices: number; notes: number; mates: number; keptJobs: number; files: number; shared: number }>(
+  const [n] = await q<{ jobs: number; cards: number; others: number; senior: number; devices: number; notes: number; mates: number; keptJobs: number; files: number; shared: number; mails: number }>(
     `SELECT (SELECT count(*)::int FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])) AS "jobs",
        (SELECT count(*)::int FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND j."userId" = $2 AND a.${OPEN_CARD}) AS "cards",
        (SELECT count(*)::int FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."seniorUserId" = $2 AND j."userId" <> $2 AND a.${OPEN_CARD}) AS "others",
@@ -60,10 +64,11 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
        (SELECT count(*)::int FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL) AS "mates",
        (SELECT count(*)::int FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL) AS "keptJobs",
        (SELECT count(*)::int FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NOT NULL) AS "files",
-       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old') AS "shared"`, orgId, userId, FINISHED)
+       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old') AS "shared",
+       (SELECT count(*)::int FROM "CoworkerMailStart" WHERE "organizationId" = $1 AND "userId" = $2) AS "mails"`, orgId, userId, FINISHED)
   const names = async (sql: string): Promise<string[]> => (await q<{ name: string }>(sql, orgId, userId)).map((r) => r.name)
   const nameOf = await namesFor(q, orgId)
-  const repeats = await q<{ id: string; coworkerId: string; rule: unknown }>(`SELECT "id","coworkerId","rule" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`, orgId, userId)
+  const repeats = await q<{ id: string; coworkerId: string; kind: string; rule: unknown }>(`SELECT "id","coworkerId","kind","rule" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`, orgId, userId)
   const google = (await q<{ t: string | null }>(`SELECT to_regclass('"GoogleIntegration"')::text AS t`))[0]?.t ? (await q(`SELECT 1 AS x FROM "GoogleIntegration" WHERE "userId" = $1`, userId)).length > 0 : false
   return {
     name: u.name ?? 'Someone', stillSignsIn: u.isActive, jobs: n!.jobs, cards: n!.cards, cardsOfOthers: n!.others, seniorFor: n!.senior, devices: n!.devices, google,
@@ -71,7 +76,7 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
     callers: await names(`SELECT "name" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`),
     signedIn: await names(`SELECT DISTINCT p."name" FROM "CoworkerPlugin" p JOIN "CoworkerSignIn" s ON s."pluginId" = p."id" AND s."organizationId" = $1 WHERE p."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in') ORDER BY 1`),
     knowsKey: await names(`SELECT p."name" FROM "CoworkerPlugin" p WHERE p."organizationId" = $1 AND p."createdBy" = $2 AND p."secret" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerSignIn" s WHERE s."pluginId" = p."id" AND s."status" = 'in') ORDER BY 1`),
-    repeats: repeats.map((r) => ({ id: r.id, coworker: nameOf(r.coworkerId), when: ruleInWords(ruleSchema.parse(r.rule)) })),
+    repeats: repeats.filter(mayGoOn).map((r) => ({ id: r.id, coworker: nameOf(r.coworkerId), when: anyRuleInWords(anyRule(r.rule)!), page: r.kind === 'page' })), ends: repeats.filter((r) => !mayGoOn(r)).length, mailStarts: n!.mails,
     privateNotes: n!.notes, ownCoworkers: n!.mates, held: await onHold(q, orgId, { userId }), stays: { jobs: n!.keptJobs, files: n!.files, sharedNotes: n!.shared },
   }
 }

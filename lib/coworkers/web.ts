@@ -15,7 +15,7 @@ import { prismaCoworkerDb, type CoworkerDb } from './db'
 import { Desk } from './desk'
 import { Link, type SignedRequest } from './link'
 import { Passkeys, type Person } from './passkeys'
-import type { SpeechPlace } from './speech'
+import { speechFrom, type SpeechPlace } from './speech'
 import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
 import { isRestoring } from './book'
@@ -33,9 +33,6 @@ export interface Coworkers { who: Person; email: string; desk: Desk; approvals: 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '', rigPeople: list(process.env.COWORKERS_RIG_PEOPLE) })
 const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
-
-/** The speech program on our own machine. Without it the page shows no microphone. */
-const speechPlace = (): SpeechPlace | null => { const [url, key] = [process.env.COWORKERS_SPEECH_URL ?? '', process.env.COWORKERS_SPEECH_KEY ?? '']; return /^https?:\/\//.test(url) && key !== '' ? { url, key } : null }
 
 type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>, request: NextRequest) => Promise<NextResponse | unknown>
 
@@ -94,7 +91,7 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
     const fresh = Date.now() - signedInAt < FRESH_SIGN_IN_MS
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
-    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechPlace(), orgs, rigPeople, rig: onRigList(rigPeople, { orgId, userId: claims.userId }) }
+    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechFrom(process.env), orgs, rigPeople, rig: onRigList(rigPeople, { orgId, userId: claims.userId }) }
     await lookForWorker(db)
     try {
       // An older copy of the database is being put right: a yes given now could be for something done long ago.

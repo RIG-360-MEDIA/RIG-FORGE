@@ -19,7 +19,7 @@ after(async () => { if (!skip) await t.close() })
 type ModelOver = Partial<Record<keyof ModelRow | 'enabled', unknown>>
 let n = 0
 /** A firm of its own per test, with a private model, an outside one and a trusted outside one. */
-async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; timeoutMs?: number; waitMs?: number; queue?: FairQueue; reads?: () => number | null; counts?: (text: string) => number } = {}) {
+async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'away' | 'hang'; timeoutMs?: number; waitMs?: number; queue?: FairQueue; reads?: () => number | null; counts?: (text: string) => number } = {}) {
   const s = await setup(t)
   const org = `m${++n}`
   const got: Array<{ model: string; text: string }> = []
@@ -28,6 +28,7 @@ async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; tim
     got.push({ model: m.id, text: JSON.stringify(ask.messages) })
     if (mode === 'hang') await new Promise((r) => setTimeout(r, 3000))
     if (mode === 'fail') throw new Error('service broke')
+    if (mode === 'away') throw new ModelFault('away', 'no answer')
     await new Promise((r) => setTimeout(r, 5))
     return { text: 'hello', toolCalls: [], finish: 'stop', tokensIn: opts.counts?.(JSON.stringify(ask.messages)) ?? 10, tokensOut: 5 }
   }
@@ -372,7 +373,7 @@ test('up to three spare models in a row; the rules hold for each; one that is on
 
 test('a model that failed and has a spare rests for ten minutes: the next steps do not wait for it first', { skip }, async () => {
   let [broken, spareBroken] = [true, false]
-  const w = await world({ mode: (m) => ((m.id === 'main' && broken) || (m.id === 'spare' && spareBroken) ? 'fail' : 'ok') })
+  const w = await world({ mode: (m) => ((m.id === 'main' && broken) || (m.id === 'spare' && spareBroken) ? 'away' : 'ok') })
   await w.add('spare', { workAllowed: true, paidNoTraining: true })
   await w.add('main', { workAllowed: true, paidNoTraining: true, backupId: 'spare' })
   const j = await w.job('main')

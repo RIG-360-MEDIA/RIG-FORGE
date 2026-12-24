@@ -29,7 +29,7 @@ async function restingFamily(q: Query, orgId: string, root: string, wait: boolea
   if (rows.some((r) => !FINISHED.includes(r.status))) return null
   const ids = rows.map((r) => r.id)
   const open = await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "status" IN ('waiting','approved','running') LIMIT 1`, orgId, ids)
-  const sent = await q(`SELECT 1 AS x FROM "CoworkerCommand" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "status" IN ('ready','sent') LIMIT 1`, orgId, ids)
+  const sent = await q(`SELECT 1 AS x FROM "CoworkerCommand" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "status" IN ('ready','sent','going') LIMIT 1`, orgId, ids)
   return open.length > 0 || sent.length > 0 ? null : ids
 }
 

@@ -19,6 +19,7 @@ function Plan({ plan }: { plan: LeavePlan }) {
   const stops = [
     plan.jobs > 0 && `${count(plan.jobs, 'running job ends', 'running jobs end')}`, plan.cards > 0 && `${count(plan.cards, 'request that waits for their yes is', 'requests that wait for their yes are')} dropped`,
     plan.computers.length > 0 && `Unlinked: ${plan.computers.join(', ')}`, plan.devices > 0 && `${count(plan.devices, 'device', 'devices')} for the check no longer counts`,
+    plan.ends > 0 && `${count(plan.ends, 'watch of their own folders or emails ends', 'watches of their own folders or emails end')}`, plan.mailStarts > 0 && `Emails no longer start a job for them (${count(plan.mailStarts, 'sender', 'senders')})`,
     plan.callers.length > 0 && `Closed for other programs: ${plan.callers.join(', ')}`, plan.signedIn.length > 0 && `Signed out: ${plan.signedIn.join(', ')}. Someone else has to sign in there again`,
   ].filter((x): x is string => Boolean(x))
   const goes = [plan.privateNotes > 0 && count(plan.privateNotes, 'private note', 'private notes'), plan.ownCoworkers > 0 && count(plan.ownCoworkers, 'coworker they made for themselves', 'coworkers they made for themselves')].filter((x): x is string => Boolean(x))
@@ -58,7 +59,7 @@ export default function Leave() {
       {looked && (
         <section aria-label={`What happens when ${looked.plan.name} leaves`} className={cn(css.block, 'mt-4')}>
           <Plan plan={looked.plan} />
-          {looked.plan.repeats.length > 0 && <div className="mt-4 flex flex-col gap-3">{looked.plan.repeats.map((r) => <Pick key={r.id} label={`Repeating job with ${r.coworker}: ${r.when}`} value={handTo[r.id] ?? ''} first="It ends" from={others.map((p) => ({ id: p.id, name: `Ask ${p.name} to go on with it` }))} onPick={(to) => setHandTo({ ...handTo, [r.id]: to })} />)}</div>}
+          {looked.plan.repeats.length > 0 && <div className="mt-4 flex flex-col gap-3">{looked.plan.repeats.map((r) => <Pick key={r.id} label={r.page ? `Looks at a web page: ${r.when}` : `Repeating job with ${r.coworker}: ${r.when}`} value={handTo[r.id] ?? ''} first="It ends" from={others.map((p) => ({ id: p.id, name: `Ask ${p.name} to go on with it` }))} onPick={(to) => setHandTo({ ...handTo, [r.id]: to })} />)}</div>}
           {looked.plan.seniorFor + looked.plan.cardsOfOthers > 0 && <div className="mt-4 flex"><Pick label="Colleagues need their yes for some things. Who says yes from now on?" value={senior} first="I do" from={others} onPick={setSenior} /></div>}
           <div className="mt-5"><Sure danger name={`Take ${looked.plan.name} out`} sure={`This cannot be taken back. Take ${looked.plan.name} out now?`} yes="Yes, now" busy={busy} onYes={() => go(looked.plan.name)} /></div>
         </section>

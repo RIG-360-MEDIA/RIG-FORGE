@@ -12,6 +12,7 @@ import { Leavers, type LeavePlan } from '../../../lib/coworkers/person-leaves'
 import { PersonWipe } from '../../../lib/coworkers/person-wipe'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { TABLES } from '../../../lib/coworkers/tables'
+import { Watches } from '../../../lib/coworkers/watches'
 import { adminWorld, asha, boss, meera, must, omar, P, ravi, why, zoya, type AdminWorld } from './admin-world'
 import { skip } from './harness'
 
@@ -217,6 +218,27 @@ describe('a person leaves', { skip }, () => {
       assert.deepEqual((await hands.sent(boss)).map((x) => [x.from, x.to, x.status]), [['Ravi', 'Asha', 'accepted']])
       assert.deepEqual(await w.q(`SELECT "job" FROM "CoworkerHandOver"`), [{ job: null }], 'its words are not kept a second time')
       assert.ok(b.id)
+    })
+
+    test('a watch of a web page can go on with a colleague, one of their own emails or folders ends, and no email starts a job any more', async () => {
+      const watches = new Watches({ db: w.db, now: w.now })
+      const base = { state: { seen: 'PRIVATEWORD' }, rule: { every: 'hours', hours: 2 } as const, coworkerId: 'w03', modelId: 'qwen', projectId: null }
+      const page = must(await watches.create(ravi, { ...base, watch: { what: 'page', address: 'https://tenders.example/', title: 'Tenders', words: [], then: 'job' }, task: 'Write what is new' }))
+      const mail = must(await watches.create(ravi, { ...base, watch: { what: 'mail', from: 'city@tenders.example', then: 'tell' }, task: '' }))
+      must(await watches.create(ravi, { ...base, watch: { what: 'folder', folder: 'Drawings', then: 'tell' }, task: '' }))
+      await w.put('CoworkerMailStart', { organizationId: 'firm-a', userId: 'ravi', from: 'city@tenders.example', words: null, coworkerId: 'w08', modelId: 'qwen', projectId: null, status: 'on', statusReason: null, lastAt: null })
+      const p = await plan()
+      assert.deepEqual([p.plan.repeats, p.plan.ends, p.plan.mailStarts], [[{ id: page.id, coworker: 'Research', when: 'Every 2 hours', page: true }], 2, 1])
+      assert.equal(why(await leavers.leave(boss, 'ravi', { seen: p.seen, handTo: { [mail.id]: 'asha' } })), 'content-changed', 'their emails go to nobody')
+      await leave({ handTo: { [page.id]: 'asha' } })
+      assert.equal(await w.count('CoworkerSchedule', 'firm-a', `"status" <> 'ended'`), 0)
+      const [o] = await hands.forMe(asha)
+      assert.deepEqual([o!.goal, o!.when], ['Write what is new', 'Every 2 hours'])
+      const r = must(await hands.accept(asha, o!.id))
+      const [s] = await w.q<{ userId: string; kind: string; status: string; state: unknown; goal: string }>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1`, r.scheduleId)
+      assert.deepEqual([s!.userId, s!.kind, s!.status, s!.state, s!.goal], ['asha', 'page', 'on', null, 'Write what is new'], 'it begins anew: what the leaver’s watch had seen is not handed on')
+      await wipeAll()
+      assert.equal(await w.count('CoworkerMailStart', 'firm-a'), 0)
     })
 
     test('with a coworker they had made: the colleague reads its instructions and gets a copy', async () => {

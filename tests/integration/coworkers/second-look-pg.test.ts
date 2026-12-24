@@ -37,6 +37,22 @@ test('what fits becomes a card as before, and the look is kept with it and in th
   assert.equal(looksIn(w.heard).length, 1, 'looked at once, also when the job is run again')
 })
 
+test('an answer that is not in the asked form is asked for once more, with what is wrong; after that the person is told that it is not clear', { skip }, async () => {
+  for (const [second, fit] of [[FITS, 'fits'], ['It looks right to me.', 'unclear']] as const) {
+    let n = 0
+    const w = await makeWorld(t, (h) => (h.coworker === 'look' ? (n++ === 0 ? 'Yes, that is fine.' : second) : h.turn === 1 ? mail('ravi@x.example') : 'Sent.'), { secondLook: 'strict' })
+    const j = await w.job('Send a hello to ravi@x.example')
+    await w.drain()
+    const [a] = await actions(j.jobId)
+    assert.deepEqual([a!.status, a!.fit], ['waiting', fit])
+    const looks = looksIn(w.heard)
+    assert.equal(looks.length, 2, 'never a third time')
+    assert.match(looks[1]!.last, /cannot be read.*Write only that/)
+    await w.sayYes(); await w.drain()
+    assert.equal(looksIn(w.heard).length, 2, 'not again when the job is run again')
+  }
+})
+
 test('it sees the person’s words and the exact action, and nothing the coworker read or thought', { skip }, async () => {
   const w = await makeWorld(t, (h) => {
     if (h.coworker === 'look') return FITS

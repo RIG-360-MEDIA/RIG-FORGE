@@ -7,28 +7,29 @@
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verify } from 'node:crypto'
 
 import { canonicalJson, sha256Hex } from './canonical'
+import { computerFor, freeName, helloSchema, isOnline, renameComputer, screenState, type ComputerKind, type ScreenState } from './computers'
 import type { CoworkerDb, Query } from './db'
+import { namesFor } from './mates'
 import { appendRecord } from './record'
 import { keepShown, type ShownIn } from './shown'
-import { NotDoneError, type ToolContext } from './tools'
+import { NotDoneError, StillGoing, type ToolContext } from './tools'
 
-export type ComputerKind = 'chrome' | 'windows'
-export interface Computer { id: string; kind: ComputerKind; name: string; createdAt: Date; seenAt: Date | null; online: boolean }
+export type { ComputerKind } from './computers'
+/** `state` counts only while it is online. `old`: the helper there has to be updated for the newest work. */
+export interface Computer { id: string; kind: ComputerKind; name: string; createdAt: Date; seenAt: Date | null; online: boolean; state: ScreenState; old: boolean }
 export interface SignedRequest { computerId: string; counter: number; signature: string; path: string; body: string }
 export interface Command { body: string; signature: string }
 type Owner = { orgId: string; userId: string }
 
 const PAIR_TTL_MS = 5 * 60_000
-const ONLINE_MS = 60_000
 const MAX_COMPUTERS = 10
 /** No letters or digits that look alike. */
 const CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTVWXYZ'
 const CODE_LENGTH = 10
-const MAX_NAME = 60
 const WAIT_STEP_MS = 500
 const MAX_COUNTER = Number.MAX_SAFE_INTEGER
 
-interface ComputerRow { id: string; organizationId: string; userId: string; kind: ComputerKind; name: string; publicKey: string; counter: bigint; session: string | null; createdAt: Date; seenAt: Date | null; removedAt: Date | null }
+interface ComputerRow { id: string; organizationId: string; userId: string; kind: ComputerKind; name: string; publicKey: string; counter: bigint; session: string | null; createdAt: Date; seenAt: Date | null; removedAt: Date | null; version: number; state: ScreenState }
 
 const publicKeyOf = (spki: string) => createPublicKey({ key: Buffer.from(spki, 'base64'), format: 'der', type: 'spki' })
 const good = (key: ReturnType<typeof createPublicKey>): boolean => key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1'
@@ -82,7 +83,7 @@ export class Link {
       const taken = await q(`SELECT 1 AS x FROM "CoworkerComputer" WHERE "publicKey" = $1`, p.publicKey)
       if (have.length >= MAX_COMPUTERS || taken.length > 0) return { ok: false }
       const id = randomUUID()
-      const name = p.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, MAX_NAME) || 'My computer'
+      const name = await freeName(q, { orgId: who.organizationId, userId: who.userId }, p.name)
       await q(
         `INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz)`,
         id, who.organizationId, who.userId, p.kind, name, p.publicKey, now.toISOString(),
@@ -96,7 +97,12 @@ export class Link {
     const rows = await this.cfg.db.tx((q) =>
       q<ComputerRow>(`SELECT * FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt"`, who.orgId, who.userId),
     )
-    return rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, createdAt: r.createdAt, seenAt: r.seenAt, online: isOnline(r, this.now()) }))
+    return rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, createdAt: r.createdAt, seenAt: r.seenAt, online: isOnline(r, this.now()), state: r.state, old: r.kind === 'windows' && r.version < 2 }))
+  }
+
+  /** The name as it is kept now: another one of theirs may have this name already. Null when it is not theirs, or is no name. */
+  rename(who: Owner, computerId: string, name: string): Promise<string | null> {
+    return this.cfg.db.tx((q) => renameComputer(q, who, computerId, name))
   }
 
   /** Takes effect at once: the next request from it is refused and nothing waiting is handed over. */
@@ -119,14 +125,21 @@ export class Link {
     return this.signed(r, async (q, c, now) => {
       const session = randomUUID()
       await dropLink(q, c.id, now)
-      await q(`UPDATE "CoworkerComputer" SET "session" = $2 WHERE "id" = $1`, c.id, session)
+      // The older helpers and the browser add-on send nothing here.
+      const said = helloSchema.safeParse(bodyOf(r))
+      const { version = 1, ...about } = said.success ? said.data : {}
+      await q(`UPDATE "CoworkerComputer" SET "session" = $2, "version" = $3::int, "about" = $4::jsonb, "state" = 'open' WHERE "id" = $1`, c.id, session, version, JSON.stringify(about))
       return { session }
     })
   }
 
   /** The next command, if there is one. Each is handed out once. Waits up to `waitMs` for one to come. */
   async next(r: SignedRequest, session: string, waitMs = 0): Promise<{ command: Command | null; now: number } | null> {
-    const first = await this.signed(r, (q, c, now) => take(q, c.id, session, now))
+    const first = await this.signed(r, async (q, c, now) => {
+      const state = screenState.safeParse((bodyOf(r) as { state?: unknown } | null)?.state)
+      if (state.success && state.data !== c.state && c.session === session) await q(`UPDATE "CoworkerComputer" SET "state" = $2 WHERE "id" = $1`, c.id, state.data)
+      return take(q, c.id, session, now)
+    })
     const end = Date.now() + waitMs
     let got = first
     while (got && !got.command && Date.now() < end) {
@@ -136,13 +149,24 @@ export class Link {
     return got
   }
 
-  async result(r: SignedRequest, session: string, commandId: string, out: { status: 'done' | 'failed' | 'unsure'; result: unknown }): Promise<{ kept: boolean } | null> {
+  /** 'going': the computer has begun and tells how far it is. The end comes later, also over a new link. `stop`: nobody wants it any more. */
+  async result(r: SignedRequest, session: string, commandId: string, out: { status: 'done' | 'failed' | 'unsure' | 'going'; result: unknown }): Promise<{ kept: boolean; stop?: true } | null> {
     return this.signed(r, async (q, c, now) => {
       if (c.session === null || c.session !== session) return null
+      if (out.status === 'going') {
+        const [k] = await q<{ jobId: string }>(
+          `UPDATE "CoworkerCommand" SET "status" = 'going', "result" = $3::jsonb, "goingAt" = COALESCE("goingAt", $4::timestamptz), "heardAt" = $4::timestamptz WHERE "id" = $1 AND "computerId" = $2 AND "hasEffect" AND "status" IN ('sent','going') RETURNING "jobId"`,
+          commandId, c.id, canonicalJson(out.result ?? null), now.toISOString(),
+        )
+        const [job] = k ? await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.organizationId, k.jobId) : []
+        return { kept: k !== undefined, ...(job?.status === 'stopped' ? { stop: true as const } : {}) }
+      }
       const rows = await q(
-        `UPDATE "CoworkerCommand" SET "status" = $3, "result" = $4::jsonb, "finishedAt" = $5::timestamptz WHERE "id" = $1 AND "computerId" = $2 AND "status" = 'sent' RETURNING "id"`,
+        `UPDATE "CoworkerCommand" SET "status" = $3, "result" = $4::jsonb, "finishedAt" = $5::timestamptz WHERE "id" = $1 AND "computerId" = $2 AND "status" IN ('sent','going') RETURNING "id"`,
         commandId, c.id, out.status, canonicalJson(out.result ?? null), now.toISOString(),
       )
+      // Its step may have been given up as "not sure" meanwhile: Forge looks once more, now that the end is known.
+      if (rows.length === 1) await q(`UPDATE "CoworkerAction" a SET "lookAt" = $3::timestamptz FROM "CoworkerCommand" c WHERE c."id" = $1 AND c."goingAt" IS NOT NULL AND a."organizationId" = c."organizationId" AND a."id" = c."actionId" AND a."organizationId" = $2 AND a."status" = 'unsure'`, commandId, c.organizationId, now.toISOString())
       return { kept: rows.length === 1 }
     })
   }
@@ -169,7 +193,7 @@ export class Link {
   }
 }
 
-const isOnline = (c: Pick<ComputerRow, 'session' | 'seenAt'>, now: number): boolean => c.session !== null && c.seenAt !== null && now - c.seenAt.getTime() < ONLINE_MS
+const bodyOf = (r: SignedRequest): unknown => { try { return JSON.parse(r.body || '{}') } catch { return null } }
 
 /** Null when this link has ended meanwhile. */
 async function take(q: Query, computerId: string, session: string, now: Date): Promise<{ command: Command | null; now: number } | null> {
@@ -210,18 +234,15 @@ export class CommandSender {
     this.key = createPrivateKey({ key: Buffer.from(cfg.privateKey, 'base64'), format: 'der', type: 'pkcs8' })
   }
 
-  async send(ctx: ToolContext, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
+  async send(ctx: Pick<ToolContext, 'orgId' | 'userId' | 'jobId' | 'actionId' | 'signal'> & { coworkerId?: string; computerId?: string }, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
     const id = randomUUID()
     await this.cfg.db.tx(async (q) => {
       const now = this.now()
-      // The one this person used last. It must be this job's own person: never a colleague's computer.
-      const [c] = await q<ComputerRow>(
-        `SELECT * FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = $3 AND "removedAt" IS NULL ORDER BY "seenAt" DESC NULLS LAST, "id" LIMIT 1`,
-        ctx.orgId, ctx.userId, kind,
-      )
-      if (!c || !isOnline(c, now)) throw new NotDoneError('computer-not-connected')
+      const c = await computerFor(q, ctx, kind, what, now)
+      // The strip on the person's screen says who is working there.
+      const by = kind === 'windows' ? { by: ctx.coworkerId ? (await namesFor(q, ctx.orgId))(ctx.coworkerId) : 'Forge' } : {}
       const expiresAt = new Date(now + ttlMs)
-      const body = canonicalJson({ v: 1, id, computerId: c.id, actionId: ctx.actionId, jobId: ctx.jobId, what, args, hasEffect, expiresAt: expiresAt.getTime() })
+      const body = canonicalJson({ v: 1, id, computerId: c.id, actionId: ctx.actionId, jobId: ctx.jobId, what, args, hasEffect, expiresAt: expiresAt.getTime(), ...by })
       const signature = sign('sha256', Buffer.from(body), { key: this.key, dsaEncoding: 'ieee-p1363' }).toString('base64')
       await q(
         `INSERT INTO "CoworkerCommand" ("id","organizationId","userId","computerId","jobId","actionId","hasEffect","body","signature","createdAt","expiresAt")
@@ -233,6 +254,7 @@ export class CommandSender {
       const [row] = await this.cfg.db.tx((q) => q<{ status: string; result: unknown; expiresAt: Date }>(`SELECT "status","result","expiresAt" FROM "CoworkerCommand" WHERE "id" = $1`, id))
       const why = String((row?.result as { why?: unknown } | null)?.why ?? 'failed-on-computer').slice(0, 100)
       if (row?.status === 'done') return row.result
+      if (row?.status === 'going') throw new StillGoing()
       if (row?.status === 'failed' || row?.status === 'cancelled') throw new NotDoneError(why)
       if (!row || row.status === 'unsure') throw new Error(why)
       if (ctx.signal.aborted || this.now() >= row.expiresAt.getTime()) await this.giveUp(id)

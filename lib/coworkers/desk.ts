@@ -10,6 +10,7 @@ import { limitsOf } from './limits'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
 import type { Fit } from './second-look'
+import type { CardNote } from './tools'
 import { firstWords } from './title'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { UNDO_DAYS } from './undo'
@@ -29,6 +30,8 @@ export interface WaitingView {
   samePerson: boolean
   /** What a separate look said about it, seeing only the person's words and this action. Never a reason to skip reading the card. */
   fit: Fit | null; fitWhy: string | null
+  /** What code found out: a new address, a day that does not fit their words. Warnings come first. */
+  notes: CardNote[]
   /** Figures and dates in it that stand in nothing that was read and that the person never wrote: worked out, or made up. */
   nowhere: string[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
@@ -105,7 +108,7 @@ export class Desk {
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
       const steps = await q<ActionRow & { createdAt: Date; coworkerId: string; proof: string | null; undone: string | null; back: boolean }>(
-        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS back,
+        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" p WHERE p."organizationId" = $1 AND p."id" = a."undoes" AND p."undoes" IS NOT NULL) AS back,
            (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."againAt" IS NULL AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS undone FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
         who.orgId, id, who.userId, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString(),
       )
@@ -138,6 +141,6 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
 }
 
 const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
-  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, nowhere: a.nowhere ?? [],
+  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })

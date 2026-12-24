@@ -85,7 +85,7 @@ export function modelTest(o: { db: CoworkerDb; keys: TicketKeys; call: ModelCall
       const done = (fault: unknown): void => { if (!over) { over = true; seen = { ms: Math.max(0, now() - began), fault } } }
       // A call that hangs is seen as one that took all the time there was.
       signal.addEventListener('abort', () => done(signal.reason), { once: true })
-      try { const r = await o.call(m, ask, signal); done(null); return r } catch (e) { done(e); throw e }
+      try { const r = await o.call(m, ask, signal, { once: true }); done(null); return r } catch (e) { done(e); throw e }
     }
     const door = new ModelDoor({ db: o.db, keys: o.keys, call: watched, queueFor: o.queueFor, now, timeoutMs: o.oneMs ?? ONE_MS })
     const outer = AbortSignal.timeout(WHOLE_MS)

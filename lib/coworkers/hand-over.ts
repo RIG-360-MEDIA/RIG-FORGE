@@ -12,20 +12,26 @@ import { nameOf } from './people'
 import { appendRecord } from './record'
 import { Schedules, type ScheduleFailure, type ScheduleInput } from './schedules'
 import { hasBell } from './take-away'
-import { ruleInWords, ruleSchema } from './when'
+import { watchSchema, Watches, type Watch, type WatchFailure } from './watches'
+import { lookInWords, lookSchema, ruleInWords, ruleSchema, type LookRule, type Rule } from './when'
 
 export const OFFER_DAYS = 30
-interface Offered extends ScheduleInput { /** A coworker the leaver had made: the colleague gets a copy. */ mate: MateInput | null }
+interface Offered extends Omit<ScheduleInput, 'rule'> { rule: Rule | LookRule; /** A coworker the leaver had made: the colleague gets a copy. */ mate: MateInput | null; /** It looks at a web page. */ watch?: Watch }
+/** Any time a repeating row can have, also one of a watch. Null: it cannot be read any more. */
+export const anyRule = (rule: unknown): Rule | LookRule | null => ruleSchema.safeParse(rule).data ?? lookSchema.safeParse(rule).data ?? null
+export const anyRuleInWords = (r: Rule | LookRule): string => (r.every === 'hours' ? lookInWords(r) : ruleInWords(r))
+/** A folder on their own PC and their own email are nobody else's to watch. */
+export const mayGoOn = (s: { kind: string; rule: unknown }): boolean => ['job', 'deadlines', 'page'].includes(s.kind) && anyRule(s.rule) !== null
 export interface OfferView { id: string; from: string; goal: string; when: string; coworker: string; ownCoworker: { does: string; instructions: string } | null; project: string | null; needsComputer: boolean; until: Date }
 export interface OfferSent { id: string; from: string; to: string; status: 'offered' | 'accepted' | 'refused' | 'over'; at: Date }
-export type OfferFailure = 'not-found' | ScheduleFailure | MateFailure
+export type OfferFailure = 'not-found' | ScheduleFailure | WatchFailure | MateFailure
 
 /** Inside the step in which the person leaves. */
 export async function offer(q: Query, orgId: string, a: { scheduleId: string; toUserId: string; byUserId: string }, now: Date): Promise<void> {
-  const [s] = await q<{ userId: string; kind: ScheduleInput['kind']; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: unknown; needsComputer: boolean }>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.scheduleId)
-  if (!s) return
+  const [s] = await q<{ userId: string; kind: ScheduleInput['kind']; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: unknown; needsComputer: boolean; watch: unknown }>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.scheduleId)
+  if (!s || !mayGoOn(s)) return
   const [m] = s.coworkerId.startsWith('own-') ? await q<MateInput>(`SELECT "name","does","instructions","tools" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, orgId, s.userId, s.coworkerId) : []
-  const job: Offered = { kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, rule: ruleSchema.parse(s.rule), needsComputer: s.needsComputer, mate: m ?? null }
+  const job: Offered = { kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, rule: anyRule(s.rule)!, needsComputer: s.needsComputer, mate: m ?? null, ...(s.watch ? { watch: watchSchema.parse(s.watch) } : {}) }
   const made = await q(
     `INSERT INTO "CoworkerHandOver" ("id","organizationId","scheduleId","fromUserId","toUserId","byUserId","job","status","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'offered',$8::timestamptz,$9::timestamptz) ON CONFLICT DO NOTHING RETURNING "id"`,
     randomUUID(), orgId, a.scheduleId, s.userId, a.toUserId, a.byUserId, JSON.stringify(job), now.toISOString(), new Date(now.getTime() + OFFER_DAYS * DAY_MS).toISOString())
@@ -48,7 +54,7 @@ export class HandOvers {
       const rows = await q<{ id: string; from: string | null; job: Offered; project: string | null; until: Date }>(
         `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", h."expiresAt" AS "until"
          FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."toUserId" = $2 AND h."status" = 'offered' AND h."expiresAt" > $3::timestamptz ORDER BY h."createdAt", h."id"`, who.orgId, who.userId, new Date(this.now()).toISOString())
-      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: ruleInWords(ruleSchema.parse(r.job.rule)), coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
+      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
     })
   }
 
@@ -73,7 +79,9 @@ export class HandOvers {
           if (!again.ok) throw new Not(again.why)
           coworkerId = again.id
         }
-        const s = await new Schedules(same).create(who, { ...job, coworkerId })
+        // A watch begins anew: what is on the page today is the first look.
+        const s = job.watch ? await new Watches(same).create(who, { watch: job.watch, state: null, task: job.watch.then === 'job' ? job.goal : '', rule: lookSchema.parse(job.rule), coworkerId, modelId: job.modelId, projectId: job.projectId })
+          : await new Schedules(same).create(who, { ...job, rule: ruleSchema.parse(job.rule), coworkerId })
         if (!s.ok) throw new Not(s.why)
         await this.answer(q, who, id, 'accepted', s.id)
         return { ok: true as const, scheduleId: s.id }
@@ -96,7 +104,7 @@ export class HandOvers {
   private async open(q: Query, who: Person, id: string): Promise<Offered> {
     const [h] = await q<{ job: Offered }>(`SELECT "job" FROM "CoworkerHandOver" WHERE "organizationId" = $1 AND "toUserId" = $2 AND "id" = $3 AND "status" = 'offered' AND "expiresAt" > $4::timestamptz FOR UPDATE`, who.orgId, who.userId, id, new Date(this.now()).toISOString())
     if (!h) throw new Not('not-found')
-    return { ...h.job, rule: ruleSchema.parse(h.job.rule) }
+    return h.job
   }
   private async answer(q: Query, who: Person, id: string, status: 'accepted' | 'refused', newId: string | null): Promise<void> {
     const now = new Date(this.now())

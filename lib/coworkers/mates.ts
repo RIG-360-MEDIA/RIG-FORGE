@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
 import { findCoworker, nameOf, WORKING, type Coworker } from './people'
@@ -14,13 +15,13 @@ import { asItBegan, closedFor, less } from './rights'
 /** What can be given. Payments, asking other coworkers and making new coworkers are not on the list. */
 export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
-  { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*'] },
-  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read'] },
-  { id: 'pc', name: 'Files on your PC', tools: ['pc.*'] },
-  { id: 'apps', name: 'Programs on your PC', tools: ['apps.*'] },
+  { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*', 'tables.*'] },
+  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read', 'computers.*'] },
+  { id: 'pc', name: 'Files on your PC', tools: ['pc.*', 'undo.*', 'computers.*'] },
+  { id: 'apps', name: 'Programs on your PC', tools: ['apps.*', 'undo.*', 'computers.*'] },
   { id: 'projects', name: 'Projects, tasks and chats', tools: ['projects.*', 'tasks.*', 'people.list', 'tickets.*', 'chats.*'] },
   { id: 'bylaws', name: 'Bylaws', tools: ['bylaws.search'] },
-  { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'calendar.*', 'contacts.search', 'drive.*'] },
+  { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'mailbox.*', 'day.*', 'mailwatch.*', 'calendar.*', 'contacts.search', 'drive.*'] },
   { id: 'social', name: 'Social media', tools: ['social.*'] },
   { id: 'added', name: 'Tools your company added', tools: ['added.*'] },
 ] as const
@@ -33,11 +34,11 @@ export interface MateInput { name: string; does: string; instructions: string; t
 export type MateFailure = 'empty' | 'holds-a-secret' | 'name-taken' | 'too-many-coworkers' | 'not-found'
 export type MateResult = { ok: true; id: string } | { ok: false; why: MateFailure }
 
-const tidy = (s: string): string => s.normalize('NFC').replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').trim()
+const tidy = (s: string): string => noHidden(s.normalize('NFC'), ' ').replace(/[\t\r]/g, ' ').trim()
 const groupsOf = (ids: readonly string[]): Array<(typeof GROUPS)[number]> => GROUPS.filter((g) => ids.includes(g.id))
 
 function toCoworker(m: MateView): Coworker {
-  return { id: m.id, name: m.name, does: m.does, instructions: `You are ${m.name}. ${m.does}\n${m.instructions}`, tools: [...ALWAYS, ...groupsOf(m.tools).flatMap((g) => [...g.tools])], asks: [] }
+  return { id: m.id, name: m.name, does: m.does, instructions: `You are ${m.name}. ${m.does}\n${m.instructions}`, tools: [...new Set([...ALWAYS, ...groupsOf(m.tools).flatMap((g) => [...g.tools])])], asks: [] }
 }
 
 /** Any coworker this person may use: Forge's, or one they made. Without what an admin closed for them. */

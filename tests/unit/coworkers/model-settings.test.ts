@@ -74,7 +74,7 @@ test('room for thinking comes on top of the answer, and settings that make no se
 })
 
 const said = (text: string, over: Partial<ModelReply> = {}): ModelReply => ({ text, toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1, ...over })
-test('it thinks hard at the start and at the last look, less in between, and least after an answer that was cut off', async () => {
+test('it thinks hard at the start, less in between, and least after an answer that was cut off; the last look is as deep as the job', async () => {
   const asks: Array<{ think?: string; ask: ModelAsk }> = []
   const replies = [
     said('', { finish: 'length' }), // the thinking filled the whole answer
@@ -86,8 +86,20 @@ test('it thinks hard at the start and at the last look, less in between, and lea
     act: async (k) => ({ status: 'done', actionId: k, result: { ok: true } }),
   })
   assert.equal(r.state, 'done')
-  assert.deepEqual(asks.map((a) => a.think), ['deep', 'light', 'normal', 'deep'])
+  assert.deepEqual(asks.map((a) => a.think), ['deep', 'light', 'normal', 'light'], 'one step and nothing wrong: a glance')
   assert.ok(asks[2]!.ask.messages.some((m) => m.role === 'assistant' && m.thought === 'I should make it'), 'its thinking goes back to it')
+})
+
+test('the last look is deep when something went wrong or the job was long', async () => {
+  const last = async (steps: number, fails: boolean): Promise<string | undefined> => {
+    const thinks: Array<string | undefined> = []
+    await runEngine({ instructions: 'x', goal: 'make them', tools: [{ gateName: 'files.make', description: 'd', parameters: { type: 'object' }, risk: 'D' }] }, {
+      askModel: async (k, ask) => { thinks.push(ask.think); const n = Number(/\d+/.exec(k)![0]); return { ok: true, reply: n <= steps && k.startsWith('t') ? said('', { toolCalls: [{ id: 'a', name: 'files__make', args: `{"n":${n}}` }], finish: 'tool-calls' }) : said('Here they are.'), modelId: 'm', nearLimit: false } },
+      act: async (k) => (fails ? { status: 'failed', actionId: k, why: 'not-there', said: 'no such file' } as never : { status: 'done', actionId: k, result: { text: `page ${k}` } }),
+    })
+    return thinks.at(-1)
+  }
+  assert.deepEqual([await last(2, false), await last(6, false), await last(7, false), await last(2, true)], ['light', 'light', 'deep', 'deep'])
 })
 
 test('old thinking goes first when room is short, and never into the short account', () => {

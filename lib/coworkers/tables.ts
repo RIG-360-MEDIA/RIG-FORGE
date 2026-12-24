@@ -112,7 +112,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerSkill: { person: 'mine', talk: 'none', files: 'rows', only: `"scope" <> 'me'`, later },
   CoworkerBook: { person: 'mine', talk: 'stays', files: INSIDE, bite: 5, later },
   CoworkerSound: { person: 'gone', talk: 'none', files: PRIVATE, bite: 2, later },
-  CoworkerWord: { person: 'gone', talk: 'none', files: PRIVATE, later },
+  CoworkerWord: { person: 'gone', talk: 'none', files: 'rows', only: `"userId" = ''`, later },
   CoworkerMateVersion: { person: 'gone', talk: 'none', files: PRIVATE, later },
   CoworkerMate: { person: 'step', talk: 'none', files: PRIVATE },
   CoworkerPerson: { person: 'gone', talk: 'none', files: INSIDE },

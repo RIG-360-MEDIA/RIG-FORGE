@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import { redact } from './record'
 import { HOW, type ShownStep } from './step-words'
 
@@ -24,7 +25,7 @@ export interface ShownView { id: string; place: string; steps: ShownStep[]; crea
 type Owner = { orgId: string; userId: string }
 
 /** Long numbers, emails and keys on a button or in a title belong to one job, not to a way of working. */
-const clean = (s: string, max: number): string => redact(s.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim()).slice(0, max)
+const clean = (s: string, max: number): string => redact(noHidden(s.normalize('NFC'), ' ').replace(/\s+/g, ' ').trim()).slice(0, max)
 
 /** Called with the computer's own signed request. */
 export async function keepShown(q: Query, who: Owner & { computerId: string }, raw: ShownIn, now: Date): Promise<string | null> {

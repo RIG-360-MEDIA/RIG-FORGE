@@ -15,7 +15,7 @@ import { dropLink } from './link'
 import { appendRecord } from './record'
 import { hasBell } from './take-away'
 import { FINISHED } from './wake'
-import { nextTime, ruleSchema } from './when'
+import { lookSchema, nextLook, nextTime, ruleSchema } from './when'
 
 export interface RestoreConfig {
   db: CoworkerDb
@@ -110,7 +110,7 @@ export class Restorer {
     const now = this.now()
     const at = now.toISOString()
     await q(`UPDATE "CoworkerCommand" SET "status" = 'cancelled', "result" = '{"why":"restored"}'::jsonb, "finishedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" = 'ready'`, org, at)
-    await q(`UPDATE "CoworkerCommand" SET "status" = 'unsure', "result" = '{"why":"restored"}'::jsonb, "finishedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" = 'sent'`, org, at)
+    await q(`UPDATE "CoworkerCommand" SET "status" = 'unsure', "result" = '{"why":"restored"}'::jsonb, "finishedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('sent','going')`, org, at)
     for (const t of ['CoworkerPairing', 'CoworkerStepUp', 'CoworkerPasskeySetup'] as const) await q(`DELETE FROM "${t}" WHERE "organizationId" = $1`, org)
     await q(`UPDATE "CoworkerSignIn" SET "status" = 'over', "why" = 'sign-in-too-late', "stateHash" = NULL, "address" = NULL, "verifier" = NULL, "code" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('asked','open','back')`, org, at)
     // It may have started a job already. The person looks and presses.
@@ -118,10 +118,16 @@ export class Restorer {
     await q(`UPDATE "CoworkerRigAccess" SET "endedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "endedAt" IS NULL`, org, at)
     // Turns between the copy and now were taken already, or are over. The next one is the next one from today.
     for (const s of await q<{ id: string; rule: unknown }>(`SELECT "id","rule" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "status" = 'on' FOR UPDATE`, org)) {
-      const rule = ruleSchema.safeParse(s.rule)
-      const next = rule.success ? nextTime(rule.data, now) : null
+      const [rule, look] = [ruleSchema.safeParse(s.rule), lookSchema.safeParse(s.rule)]
+      const next = rule.success ? nextTime(rule.data, now) : look.success ? nextLook(look.data, now) : null
       await q(`UPDATE "CoworkerSchedule" SET "nextAt" = $3::timestamptz, "dueAt" = NULL, "status" = $4, "statusReason" = CASE WHEN $4 = 'ended' THEN 'restored' ELSE NULL END WHERE "organizationId" = $1 AND "id" = $2`, org, s.id, next?.toISOString() ?? null, next ? 'on' : 'ended')
     }
+    // What a watch found since the copy started its job then. So its next look is a first look again and starts nothing. One
+    // that only tells keeps what it knew: hearing a thing twice is better than never.
+    await q(`UPDATE "CoworkerSchedule" SET "state" = NULL WHERE "organizationId" = $1 AND "watch"->>'then' = 'job'`, org)
+    // The same for emails that start jobs: only those from now on. And an answer to an older note must not go into its job a second time.
+    await q(`UPDATE "CoworkerMailStart" SET "since" = GREATEST("since", $2::timestamptz) WHERE "organizationId" = $1`, org, at)
+    await q(`DELETE FROM "CoworkerMailNote" WHERE "organizationId" = $1`, org)
     return null
   }
 

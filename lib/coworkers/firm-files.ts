@@ -7,14 +7,17 @@ import JSZip from 'jszip'
 
 import type { CoworkerDb, Query } from './db'
 import { chainWords } from './job-report'
+import { noHidden } from './letters'
 import { namesFor } from './mates'
 import { firmChain } from './record-cut'
 import { OUTCOME_WORDS, outcomeOf, whyWords } from './record-words'
 import { here, presentTables, quoted, TABLES, type TableRule } from './tables'
+import type { TableRow, Value } from './table-parts'
 import type { Tables } from './take-away'
 
 /** What each list holds, in words for the person who opens it. A test keeps this and the list of tables together. */
 export const LISTS: Readonly<Record<string, readonly [string, string]>> = {
+  CoworkerWord: ['words', 'Words the firm taught the program that writes down speech'], CoworkerModelUse: ['who used which model', 'How often each model was used, for what kind of work'], CoworkerModelExam: ['tests of models', 'How each model did in its tests'],
   CoworkerModelCall: ['model costs', 'Every time a model was used: when, for which job, how much, what it cost'], CoworkerCaller: ['addresses for other programs', 'Addresses other programs could start jobs with, without their keys'],
   CoworkerSchedule: ['repeating jobs', 'Jobs that started by themselves'], CoworkerNote: ['notes and skills', 'What coworkers knew about projects and the firm, and written ways of working. Private notes are not here'],
   CoworkerPlugin: ['connections', 'Tools and services the firm had added, without their keys'], CoworkerRight: ['what was closed', 'What an admin had closed for people'], CoworkerRule: ['rules for a yes', 'When a senior had to say yes, and what was allowed without asking'],
@@ -112,7 +115,7 @@ const joined = (all: readonly Entry[]): Entry[] => {
 }
 
 /** A name every system can save: no way out of its folder, nothing hidden. */
-export const safeName = (s: string): string => [...s.normalize('NFC').replace(/[\u0000-\u001f<>:"/\\|?*\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\.{2,}/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').replace(/^\.+/, '').replace(/[. ]+$/, '') || 'without a name'
+export const safeName = (s: string): string => [...noHidden(s.normalize('NFC')).replace(/[\u0000-\u001f<>:"/\\|?*\u007f\u2028\u2029]/g, ' ').replace(/\.{2,}/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').replace(/^\.+/, '').replace(/[. ]+$/, '') || 'without a name'
 
 interface JobDb { id: string; goal: string; title: string | null; answer: string | null; status: string; statusReason: string | null; coworkerId: string; createdAt: Date; updatedAt: Date; person: string | null; project: string | null; stepsGoneAt: Date | null }
 
@@ -126,9 +129,17 @@ async function nextJob(q: Query, orgId: string, p: Place): Promise<{ entries: En
   const folder = `jobs/${j.createdAt.toISOString().slice(0, 10)} ${safeName(j.title ?? j.goal).slice(0, 60)} ${j.id.slice(0, 8)}`
   const [f] = await q<{ id: string; no: number | null; name: string; source: string; bytes: Uint8Array }>(`SELECT "id","no","name","source","bytes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" > $3 AND NOT ("source" = 'computer' AND "type" IN ('png','jpg')) ORDER BY "id" LIMIT 1`, orgId, j.id, fresh ? '' : p.file!)
   const entries: Entry[] = []
-  if (fresh) entries.push(...(await jobText(q, orgId, j, folder)))
+  if (fresh) entries.push(...(await jobText(q, orgId, j, folder)), ...(await jobTables(q, orgId, j.id, folder)))
   if (f && f.bytes.length > 0) entries.push({ path: `${folder}/files/${f.no ?? 0} ${safeName(f.name)}`, data: Buffer.from(f.bytes) })
   return { entries, place: { ...p, job: j.id, file: f ? f.id : null, jobs: (p.jobs ?? 0) + (fresh ? 1 : 0), files: (p.files ?? 0) + (f && f.bytes.length > 0 ? 1 : 0), emptied: (p.emptied ?? 0) + (f && f.bytes.length === 0 ? 1 : 0) } }
+}
+
+/** Tables a coworker took out of files, as lists that Excel opens. */
+async function jobTables(q: Query, orgId: string, jobId: string, folder: string): Promise<Entry[]> {
+  const rows = await q<{ no: number; name: string; columns: string[]; rows: TableRow[] }>(`SELECT "no","name","columns","rows" FROM "CoworkerTable" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "no"`, orgId, jobId)
+  // Text that begins like a sum is not worked out by Excel when a quote stands before it.
+  const cell = (v: Value | undefined): string => `"${(typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v ?? '')).replace(/"/g, '""')}"`
+  return rows.map((t) => ({ path: `${folder}/tables/${t.no} ${safeName(t.name)}.csv`, data: `\ufeff${[t.columns, ...t.rows.map((r) => t.columns.map((_, i) => r.cells[i]))].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n` }))
 }
 
 async function jobText(q: Query, orgId: string, j: JobDb, folder: string): Promise<Entry[]> {

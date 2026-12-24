@@ -9,7 +9,10 @@ import { planTool } from '../../../lib/coworkers/plan'
 import { teamTool } from '../../../lib/coworkers/team'
 import { addedTools } from '../../../lib/coworkers/tools-added'
 import { appTools } from '../../../lib/coworkers/tools-apps'
+import { windowActions } from '../../../lib/coworkers/tools-window'
 import { browserTools } from '../../../lib/coworkers/tools-browser'
+import { dayTools } from '../../../lib/coworkers/tools-day'
+import { mailWatchTools } from '../../../lib/coworkers/tools-mail-watch'
 import { fileTools } from '../../../lib/coworkers/tools-files'
 import { forgeTools } from '../../../lib/coworkers/tools-forge'
 import { googleTools } from '../../../lib/coworkers/tools-google'
@@ -20,6 +23,8 @@ import { personTool } from '../../../lib/coworkers/tools-person'
 import { pictureTools } from '../../../lib/coworkers/tools-pictures'
 import { resultTools } from '../../../lib/coworkers/tools-results'
 import { socialTools } from '../../../lib/coworkers/tools-social'
+import { tableTools } from '../../../lib/coworkers/tools-tables'
+import { watchTools } from '../../../lib/coworkers/tools-watch'
 import { webTools } from '../../../lib/coworkers/tools-web'
 import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworkers/tools'
 
@@ -27,8 +32,8 @@ import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworker
 const none = {} as never
 const one = (t: ToolDef | ToolDef[]): ToolDef[] => (Array.isArray(t) ? t : [t])
 const registry = new ToolRegistry([
-  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'] } as never), ...browserTools(none, ['forge.example']), ...appTools(none), ...fileTools(none), ...pcTools(none), ...pictureTools(none),
-  ...forgeTools(none, none), ...googleTools(none, none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool()), ...one(resultTools(none)),
+  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'], kept: none, ask: none, db: none } as never), ...watchTools({ forgeHosts: ['forge.example'], eyes: { folder: none, mail: none } } as never), ...browserTools(none, ['forge.example']), ...appTools(none, windowActions(none)), ...fileTools(none), ...tableTools(none), ...pcTools(none), ...pictureTools(none),
+  ...forgeTools(none, none), ...googleTools(none, none, none), ...dayTools(none), ...mailWatchTools(none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool()), ...one(resultTools(none)),
 ])
 const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`))
 
@@ -61,5 +66,5 @@ test('everything that changes or sends can be looked up afterwards, or says in w
   assert.ok(effects.length >= 30, `${effects.length}`)
   assert.deepEqual(effects.filter(([, d]) => !d.check && !(d.cannotCheck && d.cannotCheck.length > 20)).map(([n]) => n), [])
   assert.deepEqual(effects.filter(([, d]) => d.check && d.cannotCheck).map(([n]) => n), [], 'not both')
-  assert.deepEqual(effects.filter(([, d]) => d.cannotCheck).map(([n]) => n).sort(), ['added.change', 'added.remove', 'added.send', 'apps.press', 'forms.submit'], 'no quiet additions to this list')
+  assert.deepEqual(effects.filter(([, d]) => d.cannotCheck).map(([n]) => n).sort(), ['added.change', 'added.remove', 'added.send', 'apps.press', 'apps.pressat', 'forms.submit'], 'no quiet additions to this list')
 })

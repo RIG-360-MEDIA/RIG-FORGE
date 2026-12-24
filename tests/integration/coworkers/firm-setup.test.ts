@@ -80,6 +80,17 @@ describe('setup guide', { skip }, () => {
     assert.deepEqual((await show()).lines.filter((l) => l.id === 'model' || l.id === 'key').map((l) => [l.id, l.state, l.button.to]), [['model', 'missing', 'models']])
   })
 
+  test('a model that is off at this time of day is not missing: the guide says when it is on', async () => {
+    await w.q(`UPDATE "CoworkerModel" SET "settings" = '{"hours":{"from":"18:07","to":"08:55"}}' WHERE "id" = 'qwen'`)
+    await call('qwen', 'failed')
+    const l = await line('model')
+    assert.equal(l.state, 'try')
+    assert.match(l.says, /^Qwen is off at this time of day\. It is on from 6:07 pm to 8:55 am\.$/)
+    await call('qwen', 'done')
+    assert.equal(await state('model'), 'ready', 'it answered last night')
+    await w.q(`UPDATE "CoworkerModel" SET "settings" = '{}' WHERE "id" = 'qwen'`)
+  })
+
   test('a paid model needs a limit first, then a key that worked', async () => {
     await w.put('CoworkerModel', { organizationId: 'firm-a', id: 'paid', name: 'Paid', address: 'https://models.example/v1', isPrivate: false, enabled: true, backupId: null, contextTokens: 8000, maxOutput: 1000, inMicros: 5, outMicros: 5 })
     assert.match((await line('key')).says, /no money limit/)

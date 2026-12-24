@@ -11,6 +11,7 @@ import type { CoworkerDb, Query } from './db'
 import { lockJob, type JobRow } from './gate'
 import { JOB_FAMILY } from './job-family'
 import { LABELS, modelMayRead } from './labels'
+import { opensAt, type Hours } from './model-hours'
 import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
 import { cutShort, type ModelSizes } from './model-size'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
@@ -68,7 +69,9 @@ export interface ModelReply {
   tokensOut: number
 }
 /** Talks to one model service. Throws on failure. */
-export type ModelCaller = (model: ModelRow, ask: Ask, signal: AbortSignal) => Promise<ModelReply>
+export type ModelCaller = (model: ModelRow, ask: Ask, signal: AbortSignal, how?: CallHow) => Promise<ModelReply>
+/** `once`: no second try, for a test of the model itself. `firstMs`: how long to wait for the first sign, when it was silent the last time. */
+export interface CallHow { once?: boolean; firstMs?: number }
 
 export type DoorRefusal =
   | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'switched-off' | 'no-model-chosen' | 'model-not-available'
@@ -80,7 +83,8 @@ export type DoorAnswer =
 
 /** Thrown by a caller that knows what kind of fault it was. Anything else is judged by its looks. */
 export class ModelFault extends Error {
-  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string) {
+  /** `soon`: worth asking again within seconds. Not after a long silence: that was waited for already. */
+  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string, readonly soon = false) {
     super(message)
   }
 }
@@ -109,6 +113,10 @@ const ACTIVE = ['planning', 'working']
 const FOR_TITLE = [...ACTIVE, 'queued', 'waiting', 'done']
 /** A model that did not answer, and has a spare, is left alone for this long: else every step waits for it first. */
 const REST_MS = 10 * 60_000
+/** Each time in a row it is left alone for twice as long, up to this. */
+const MOST_REST_MS = 60 * 60_000
+/** The first question after a rest finds out only whether it is back. After that many times it gets its full time again: a slow start is not a fault. */
+const PROBE = { firstMs: 90_000, times: 3 }
 const WARN_AT = { part: BigInt(8), of: BigInt(10) }
 
 const MESSAGES: Partial<Record<string, string>> = {
@@ -167,12 +175,27 @@ interface Admitted {
   nearLimit: boolean
   /** The stronger model, asked once. Its faults never count for the job's own model. */
   strong: boolean
+  /** It stands in for the job's own model. That it reads less says nothing about the own one. */
+  spare: boolean
 }
+
+const tooLongFor = (a: Admitted): string => (a.strong ? 'stronger-too-long' : a.spare ? 'spare-too-long' : 'too-long')
 
 export class ModelDoor {
   private readonly now: () => number
-  /** Models that rest, and until when. Only in this process: after a restart it is simply tried again. */
-  private readonly resting = new Map<string, number>()
+  /** Models that did not answer: how often in a row, and until when they rest. Only in this process: after a restart it is simply tried again. */
+  private readonly resting = new Map<string, { times: number; until: number }>()
+  private rests = (m: ModelRow, now: number): boolean => (this.resting.get(restKey(m))?.until ?? 0) > now
+  private letRest(m: ModelRow): void {
+    const now = this.now()
+    // Off by its hours: it is looked at again when it opens, and nothing is held against it.
+    const opens = m.settings.hours && opensAt(m.settings.hours, new Date(now))
+    const times = (this.resting.get(restKey(m))?.times ?? 0) + 1
+    this.resting.set(restKey(m), opens ? { times: 0, until: opens.getTime() } : { times, until: now + Math.min(MOST_REST_MS, REST_MS * 2 ** (times - 1)) })
+  }
+
+  /** Its rest ends early, because nobody else can do it. How often it was silent is remembered. */
+  private awake(m: ModelRow): void { const r = this.resting.get(restKey(m)); if (r) this.resting.set(restKey(m), { ...r, until: 0 }) }
 
   constructor(private readonly cfg: DoorConfig) {
     this.now = cfg.now ?? Date.now
@@ -194,7 +217,7 @@ export class ModelDoor {
       const moved = await this.spares(t.claims, requestKey, parsed.data, first.rests, no('model-away'), kind, outer)
       if (moved.ok || !FAULTS.includes(moved.why)) return moved
       // No spare may do it, or none answers: then its own model is asked after all.
-      this.resting.delete(restKey(first.rests))
+      this.awake(first.rests)
       first = await this.admit(t.claims, requestKey, parsed.data, null)
     }
     if ('rests' in first) return no('model-away')
@@ -202,7 +225,8 @@ export class ModelDoor {
     const answer = await this.run(first, parsed.data, kind, outer)
     if (answer.ok || !FAULTS.includes(answer.why)) return answer
     const moved = await this.spares(t.claims, requestKey, parsed.data, first.model, answer, kind, outer)
-    if (moved.ok) this.resting.set(restKey(first.model), this.now() + REST_MS)
+    // Only for silence. "I cannot do this request" is about one job, and must not send everyone to the spare.
+    if (moved.ok && answer.why === 'model-away') this.letRest(first.model)
     return moved
   }
 
@@ -231,6 +255,7 @@ export class ModelDoor {
     if ('rests' in a) return null
     if (!('callId' in a)) return a.ok ? a : null
     const said = await this.run(a, ask, kind, outer)
+    if (!said.ok && said.why === 'model-away') this.letRest(a.model)
     return said.ok || said.why === 'job-not-active' ? said : null
   }
 
@@ -263,16 +288,16 @@ export class ModelDoor {
       const model = listed && this.cfg.sizes ? { ...listed, contextTokens: this.cfg.sizes.room(listed) } : listed
       if (!model) return no('model-not-available')
       if (await isOff(q, job, model.id)) return no('switched-off')
-      if (!strong && !failed && model.backupId && (this.resting.get(restKey(model)) ?? 0) > now.getTime()) return { rests: model }
+      if (!failed && this.rests(model, now.getTime())) return { rests: model }
 
       const why = refusalFor(job, model, ask, failed)
       if (why) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: ${why}` }, now)
         if (why === 'too-long' && !strong) await q(
           `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reason","reservedMicros","costMicros","createdAt","finishedAt")
-           VALUES ($1,$2,$3,$4,$5,$6,$7,'failed','too-long',0,0,$8::timestamptz,$8::timestamptz)
-           ON CONFLICT ("organizationId","jobId","requestKey","modelId") DO UPDATE SET "reason" = 'too-long' WHERE "CoworkerModelCall"."status" = 'failed'`,
-          randomUUID(), c.orgId, job.id, job.userId, requestKey, requestHash, model.id, now.toISOString(),
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'failed',$9,0,0,$8::timestamptz,$8::timestamptz)
+           ON CONFLICT ("organizationId","jobId","requestKey","modelId") DO UPDATE SET "reason" = $9 WHERE "CoworkerModelCall"."status" = 'failed'`,
+          randomUUID(), c.orgId, job.id, job.userId, requestKey, requestHash, model.id, now.toISOString(), failed ? 'spare-too-long' : 'too-long',
         )
         return no(why)
       }
@@ -295,7 +320,7 @@ export class ModelDoor {
         callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
       )
       await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : strong ? ', the stronger one' : ''}`, contentHash: requestHash }, now)
-      return { callId, maxOutput, model, job, nearLimit: money.near, strong }
+      return { callId, maxOutput, model, job, nearLimit: money.near, strong, spare: failed !== null }
     })
   }
 
@@ -303,10 +328,12 @@ export class ModelDoor {
     const within = (ms: number): AbortSignal => (outer ? AbortSignal.any([AbortSignal.timeout(ms), outer]) : AbortSignal.timeout(ms))
     const queue = this.cfg.queueFor?.(a.model) ?? null
     let sent = false
+    const before = this.resting.get(restKey(a.model))
+    const how: CallHow | undefined = before && before.times > 0 && before.times <= PROBE.times ? { firstMs: PROBE.firstMs } : undefined
     const work = (): Promise<ModelReply> => {
       sent = true
       const signal = within(this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-      return Promise.race([this.cfg.call(a.model, { ...ask, messages: ask.messages.map(withPlainMarks), maxOutput: a.maxOutput }, signal), aborted(signal)])
+      return Promise.race([this.cfg.call(a.model, { ...ask, messages: ask.messages.map(withPlainMarks), maxOutput: a.maxOutput }, signal, how), aborted(signal)])
     }
     let reply: ModelReply
     try {
@@ -318,13 +345,14 @@ export class ModelDoor {
       }
       const kindOf = faultOf(e)
       // Never sent, or turned away for its length: free. Sent and failed: we cannot know, so the full amount stays counted.
-      await this.settle(a, 'failed', sent && kindOf !== 'too-long' ? null : BigInt(0), null, kindOf === 'too-long' ? (a.strong ? 'stronger-too-long' : 'too-long') : e instanceof Error ? e.name : 'error')
+      await this.settle(a, 'failed', sent && kindOf !== 'too-long' ? null : BigInt(0), null, kindOf === 'too-long' ? tooLongFor(a) : e instanceof Error ? e.name : 'error')
       return no(kindOf === 'too-long' ? 'too-long' : kindOf === 'away' ? 'model-away' : 'model-failed')
     }
+    this.resting.delete(restKey(a.model))
     // Asked after the answer too: some machines only know once the model is loaded.
     const reads = (await this.cfg.sizes?.learn(a.model)) ?? null
     if (reads !== null && cutShort(wordBytes(ask), reply, reads, LEAST_ANSWER)) {
-      await this.settle(a, 'failed', costOf(a.model, reply.tokensIn, reply.tokensOut), null, a.strong ? 'stronger-too-long' : 'too-long')
+      await this.settle(a, 'failed', costOf(a.model, reply.tokensIn, reply.tokensOut), null, tooLongFor(a))
       return no('too-long')
     }
     await this.settle(a, 'done', costOf(a.model, reply.tokensIn, reply.tokensOut), reply, null)
@@ -345,6 +373,13 @@ export class ModelDoor {
   async reads(orgId: string, modelId: string): Promise<number | null> {
     const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, orgId, modelId)) : null
     return m && this.cfg.sizes!.learn(m)
+  }
+
+  /** Is its machine off at this time of day? Then the name of the model, its hours, and when it comes on. */
+  async off(orgId: string, modelId: string): Promise<{ name: string; hours: Hours; opens: Date } | null> {
+    const m = await this.cfg.db.tx((q) => findModel(q, orgId, modelId))
+    const opens = m?.settings.hours ? opensAt(m.settings.hours, new Date(this.now())) : null
+    return m && opens ? { name: m.name, hours: m.settings.hours!, opens } : null
   }
 
   /** Called when a runner takes up a job: its last run is over, so a call it left open is over too. The full amount stays counted. */

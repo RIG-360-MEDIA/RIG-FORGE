@@ -1,6 +1,7 @@
 /** The worker's settings, checked before it starts. A missing one stops it with its name, never its value. */
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 
+import { DGX_KEY } from './own-model'
 import type { TicketKey, TicketKeys } from './ticket'
 
 export interface WorkerSettings {
@@ -14,6 +15,8 @@ export interface WorkerSettings {
   bookDir: string
   atOnce: number
   modelPlaces: number
+  /** Read whole emails, write drafts and use labels. Only after Google gave Forge that wider permission. */
+  wholeMail: boolean
   /** A stored key by its name, such as "openai" for COWORKERS_KEY_OPENAI. */
   modelKey: (ref: string) => string | null
 }
@@ -50,12 +53,14 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   need('COWORKERS_BOOK_DIR', /^(\/|[A-Za-z]:[\\/])/.test(bookDir), 'is missing: a full path to a folder outside the database, for the list of what was deleted')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
   const modelPlaces = count('COWORKERS_MODEL_PLACES', 2, 50)
+  const wholeMail = env.COWORKERS_FULL_MAIL === 'on'
+  need('COWORKERS_FULL_MAIL', wholeMail || !env.COWORKERS_FULL_MAIL || env.COWORKERS_FULL_MAIL === 'off', 'is "on" or "off"')
   if (problems.length > 0 || !current) return { ok: false, problems }
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, bookDir, atOnce, modelPlaces,
-      modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || null : null),
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, bookDir, atOnce, modelPlaces, wholeMail,
+      modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }
 }
