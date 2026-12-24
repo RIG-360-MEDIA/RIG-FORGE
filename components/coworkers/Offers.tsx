@@ -38,8 +38,11 @@ export default function Offers({ projects, nameOf, onGo }: { projects: Choices['
   /** The task needs a project first. */
   const [place, setPlace] = useState<{ id: string; project: string } | null>(null)
   const [said, setSaid] = useState<string | null>(null)
-  const no = (o: Offer) => void act(() => api('offers', { what: 'no', id: o.id }))
+  /** The card that was pressed last: a refusal stands in it, not under all the others. */
+  const [pressed, setPressed] = useState('')
+  const no = (o: Offer) => { setPressed(o.id); void act(() => api('offers', { what: 'no', id: o.id })) }
   const yes = (o: Offer, more: { how?: 'task'; projectId?: string } = {}) => void act(async () => {
+    setPressed(o.id)
     setSaid(null)
     let r: { id: string | null }
     try { r = await api<{ id: string | null }>('offers', { what: 'yes', id: o.id, ...more }) } catch (e) {
@@ -70,9 +73,10 @@ export default function Offers({ projects, nameOf, onGo }: { projects: Choices['
             {o.kind === 'book' && typeof o.body.bookId === 'string' && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => onGo({ view: 'knows', job: null, tab: 'books', id: o.body.bookId as string })}>See what was learned</button>}
             {o.jobId && o.kind !== 'book' && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => onGo({ view: null, job: o.jobId })}>Open the job</button>}
           </span>
+          {pressed === o.id && <Trouble words={error} />}
         </article>
       ))}
-      <Trouble words={error} />
+      {!cards.some((o) => o.id === pressed) && <Trouble words={error} />}
       {cards.length > SHOWN && <button type="button" className={cn(css.text, 'self-center text-sm')} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `${cards.length - SHOWN} more`}</button>}
     </section>
   )

@@ -79,6 +79,7 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .send:active:not(:disabled) { transform: scale(0.93); }
 
 .search { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); }
+.search input::placeholder { color: var(--faint); opacity: 1; }
 .search:focus-within { border-color: var(--ring); }
 .search input { flex: 1; min-width: 0; background: transparent; color: var(--ink); outline: none; font-size: 15px; }
 .wide { max-width: none; }

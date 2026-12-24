@@ -182,7 +182,11 @@ export default function CoworkersDesk() {
   }
   /** Where a card or a link leads. */
   const goTo = (to: Opened) => { show(to.job); setAt(to); setView(to.job ? null : to.view) }
-  const show = (id: string | null) => { setView(null); setChosen(id); setJob(null); setIdea(null); setWords(null); setSide(false); setError(null) }
+  const show = (id: string | null) => {
+    // The talk stands in the address: a reload, or a page the phone had put away, comes back to it.
+    window.history.replaceState(null, '', id ? `${window.location.pathname}?job=${encodeURIComponent(id)}` : window.location.pathname)
+    setView(null); setChosen(id); setJob(null); setIdea(null); setWords(null); setSide(false); setError(null)
+  }
   const newDevice = () => void run(async () => { await addDevice(); await loadChoices() })
   const hasDevice = (choices?.devices.length ?? 0) > 0
   const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]

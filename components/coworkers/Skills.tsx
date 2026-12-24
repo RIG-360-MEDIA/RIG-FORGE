@@ -143,7 +143,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
               <h3 className="font-semibold">{s.name}</h3>
               <p className="text-sm text-[color:var(--soft)]">{s.useWhen}</p>
               {under(s.id, false)}
-              <button type="button" className={cn(css.text, 'text-[13px]')} onClick={() => setDraft({ ...EMPTY, name: `${s.name} (mine)`, useWhen: s.useWhen, steps: s.steps })}>Copy and change</button>
+              <div className="mt-1"><button type="button" className={cn(css.text, 'text-[13px]')} onClick={() => setDraft({ ...EMPTY, name: `${s.name} (mine)`, useWhen: s.useWhen, steps: s.steps })}>Copy and change</button></div>
             </div>
             <button type="button" className={css.pill} aria-label={`Use ${s.name}`} onClick={() => onUse({ id: s.id, name: s.name, coworker: s.coworker, fields: rowOf(s.id)?.fields ?? [] })}>Use</button>
           </li>

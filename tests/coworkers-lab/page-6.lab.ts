@@ -166,7 +166,8 @@ test('a coworker begins a list for a project and changes rows of it: the cards s
   const COLUMNS = [{ name: 'Drawing', kind: 'text', key: true }, { name: 'Fee', kind: 'money', key: false }, { name: 'Sent', kind: 'date', key: false }]
   app.play = ({ turn, last }) => (turn === 0 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : /"made":true/.test(last) ? 'The list is there.' : `It is not there: ${last.slice(0, 300)}`)
   const { page } = await come('asha')
-  await app.begin(page, 'Begin a list of drawings for Lake House', 'Documents')
+  // Documents keeps lists, but does not begin one for others to read. The head does.
+  await app.begin(page, 'Begin a list of drawings for Lake House')
   const card = page.getByRole('region', { name: 'Needs your OK' })
   await card.getByText(/It is for the project "Lake House"\. These people can read it: Asha \(leads it\)/).waitFor()
   await card.getByText('Everybody with the project', { exact: true }).waitFor()
