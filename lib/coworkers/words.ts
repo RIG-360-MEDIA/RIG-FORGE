@@ -1,4 +1,5 @@
 /** What the engine tells the model: rules, results, what to do after a fault, the time, and the last check. Plain text only. */
+import { askedValue, mustBe } from './asked-values'
 import type { GateAnswer } from './gate'
 import { HELD_WORDS, type HeldBack } from './job-mode'
 import { noHidden } from './letters'
@@ -56,7 +57,7 @@ const withProof = (base: typeof FINISH_TOOL): typeof FINISH_TOOL => ({ ...base, 
 const FOR_HELPERS: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, state: { enum: ['done', 'stuck', 'not-mine'], description: 'stuck: you cannot go on. not-mine: this is not your kind of work; say in notDone what kind it is' } } } }
 const withValues = (give: readonly string[], base: typeof FINISH_TOOL): typeof FINISH_TOOL => (give.length === 0 ? base : {
   ...base,
-  parameters: { ...base.parameters, required: ['state', 'values'], properties: { ...base.parameters.properties, values: { type: 'object', additionalProperties: false, required: [...give], properties: Object.fromEntries(give.map((n) => [n, { type: 'string', maxLength: 2000 }])), description: 'The values you were asked for. Write "not found" for one you could not find' } } as never },
+  parameters: { ...base.parameters, required: ['state', 'values'], properties: { ...base.parameters.properties, values: { type: 'object', additionalProperties: false, required: give.map((g) => askedValue(g).name), properties: Object.fromEntries(give.map(askedValue).map(({ name, kind }) => [name, { type: 'string', maxLength: 2000, ...(kind === 'text' ? {} : { description: `It must be ${mustBe(kind)}` }) }])), description: 'The values you were asked for. Write "not found" for one you could not find' } } as never },
 })
 
 export const REASONS: Readonly<Record<string, string>> = {
@@ -242,6 +243,12 @@ export function stepsNote(used: number, all: number, left: number | null = null)
 }
 
 const JOB_ENDS_SOON = 15
+
+/** "Not turned on for you" is not the same as "does not exist": the person can do something about it. */
+export function notYoursWords(name: string, who: string, helper: boolean): string {
+  if (who !== '') return `Forge has ${name}, but not for you: ${who} works with it. Give that part to ${who.split(' ')[0]} with team__ask.`
+  return `Forge has ${name}, but it is not turned on for you. Do not look for a way round it. ${helper ? 'Do what you can without it, and say in your answer that it was needed.' : 'Do what you can without it, and tell the person plainly that it has to be turned on for this.'}`
+}
 /** After many rounds of reading in a row. What stands only in a result is lost when the talk is shortened. */
 export const READ_LONG = (rounds: number): string => `You have only read for ${rounds} rounds. Before you read more, write two to five lines beside your next call: what you know now, with the step ids, and what is still missing. If nothing is missing, make the result.`
 export const FINDING_FIRST = 'Not asked yet. You have read things, but the person does not know what you found. Write in one to three lines what you found, as text beside the question, and ask again.'
@@ -256,7 +263,7 @@ export const CAN_CARRY_ON: readonly string[] = ['too-many-turns', 'job-out-of-st
 export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
 export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; looked?: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; script?: string | null; nowhere?: readonly string[]; unproved?: readonly string[]; differ?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; looked?: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; misfit?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; script?: string | null; nowhere?: readonly string[]; unproved?: readonly string[]; differ?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -265,6 +272,7 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('What you looked up or read:', o.looked ?? [])}${
     list('What did not work:', o.trouble)}${
     list('Values you were asked for and have not given (use `values` in job__finish):', o.missing ?? [])}${
+    list('Values you gave that are not what was asked for. Look each one up again and give it in this form, or write "not found":', o.misfit ?? [])}${
     list('You were also told this while you worked. Is each one done?', (o.later ?? []).map((l) => cut(l, 400)))}${
     list('Your coworkers assumed this, because nobody could answer them. Check it if you can, or tell the person:', o.assumed ?? [])}${
     list('Your coworkers gave different values, and your answer does not say so. Name both, or say why one is right:', o.differ ?? [])}${
