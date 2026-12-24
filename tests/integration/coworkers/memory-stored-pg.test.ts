@@ -477,7 +477,14 @@ test('a register others use too: only what this person put in is told to them, n
   await list('other-words', 'ravi', 'asha', 'The wall is dry')
   await list('his-row', 'asha', 'ravi', LINE)
   await list('his', 'ravi', 'ravi', LINE)
+  // Rows that say something else now. What was there before: hers, changed by a colleague, and a colleague's, changed by himself before she did.
+  const later = (id: string, ver: number, by: string, before: string): Promise<void> => put('CoworkerRegisterChange', { id: `c${ver}-${id}`, organizationId: 'firm-a', registerId: id, rowId: `r-${id}`, stepId: `s${ver}`, kind: 'changed', stateBefore: 'open', ver, byUserId: by, before: [before] })
+  await list('hers-before', 'ravi', 'asha', 'The wall is dry')
+  await later('hers-before', 2, 'ravi', LINE)
+  await list('his-before', 'ravi', 'ravi', 'The wall is dry')
+  await later('his-before', 2, 'ravi', LINE)
+  await later('his-before', 3, 'asha', 'The wall is dry')
   await put('CoworkerRegister', { id: 'his-own', ...who('ravi'), ...LIST, owner: 'ravi', name: 'Zorvex', nameKey: 'z' })
   const p = (await notes().places(asha, await note()))!
-  assert.deepEqual(p.kept.map((k) => `${k.kind}:${k.id}`), ['register:mine'])
+  assert.deepEqual(p.kept.map((k) => `${k.kind}:${k.id}`).sort(), ['register:hers-before', 'register:mine'])
 })

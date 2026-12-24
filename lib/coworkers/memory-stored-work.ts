@@ -104,10 +104,12 @@ export const WORK_KEPT: readonly string[] = [
        AND EXISTS (SELECT 1 FROM (SELECT lower(c."text") AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0) LIMIT 1))
      FROM "CoworkerScheduleFile" f JOIN "CoworkerSchedule" s ON s."id" = f."scheduleId" AND s."organizationId" = $1 AND s."status" <> 'ended' WHERE f."organizationId" = $1 AND f."userId" = $2`,
   // Lists that live on after a job. In one that others read too, only what this person's own jobs wrote counts, and what stood there before.
+  // What they wrote and a colleague changed later stands in the colleague's change, as the value from before it.
   `SELECT 'register', r."id", r."name", jsonb_build_array(CASE WHEN r."userId" = $2 THEN jsonb_build_array(r."name", r."nameKey", r."columns") END,
        (SELECT jsonb_agg(jsonb_build_array(t."cells", t."source", t."changedSource")) FROM "CoworkerRegisterRow" t WHERE t."organizationId" = $1 AND t."registerId" = r."id" AND (r."scope" = 'me' OR $2 IN (t."byUserId", t."changedByUserId"))
          AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', t."cells"::text, t."source", t."changedSource")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)),
-       (SELECT jsonb_agg(jsonb_build_array(c."before", c."source")) FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND (r."scope" = 'me' OR c."byUserId" = $2)
+       (SELECT jsonb_agg(jsonb_build_array(c."before", CASE WHEN r."scope" = 'me' OR c."byUserId" = $2 THEN c."source" END)) FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id"
+         AND (r."scope" = 'me' OR c."byUserId" = $2 OR EXISTS (SELECT 1 FROM "CoworkerRegisterChange" e WHERE e."organizationId" = $1 AND e."rowId" = c."rowId" AND e."ver" = c."ver" - 1 AND e."byUserId" = $2))
          AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', c."before"::text, c."source")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)))
      FROM "CoworkerRegister" r WHERE r."organizationId" = $1 AND (r."userId" = $2 OR (r."scope" <> 'me' AND EXISTS (SELECT 1 FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND c."byUserId" = $2)))`,
   `SELECT 'recipe', r."id", r."name", jsonb_build_array(r."site", r."name", r."steps", r."inputs") FROM "CoworkerRecipe" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."status" = 'kept'`,

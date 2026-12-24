@@ -18,7 +18,8 @@ const GOAL = 'Every morning look for new school tenders in Punjab and keep a lis
 
 test('30 mornings: one register, each tender once, found by name without its id, and in June it is known how many were missed', { skip }, async () => {
   let day = 0
-  const told: string[][] = []
+  /** What each morning was new, by its first answer. At the check before the end this coworker puts the same rows in once more, and that must add nothing. */
+  const told = new Map<number, string[]>()
   const script: Script = (h) => {
     if (h.coworker === 'aside') return 'Tenders'
     if (h.brief.startsWith('In June')) return h.turn === 1 ? [['registers.sum', { register: 'School tenders', where: [{ column: 'Last date', is: 'less', value: '01-06-2027' }, { column: 'Applied', is: 'equals', value: 'no' }], state: 'all', columns: [], by: null }]] : `Missed: ${/"?rows"?:? ?(\d+)/.exec(h.last)?.[1]}`
@@ -26,7 +27,7 @@ test('30 mornings: one register, each tender once, found by name without its id,
     assert.equal(offered, day > 1, `morning ${day}`)
     if (day > 1) assert.match(h.brief, /never begin a new one/)
     if (h.turn === 1 && !offered) return [['registers.make', { name: 'School tenders', columns: COLUMNS }]]
-    if (/"?new"?:/.test(h.last) && /alreadyThere/.test(h.last)) { told.push([...h.last.matchAll(/PB – \d+/g)].map((m) => m[0])); return 'Done' }
+    if (/"?new"?:/.test(h.last) && /alreadyThere/.test(h.last)) { if (!told.has(day)) told.set(day, [...h.last.matchAll(/PB – \d+/g)].map((m) => m[0])); return 'Done' }
     // Yesterday's three are on the page still, written a little differently.
     const rows = [day - 2, day - 1, day].filter((d) => d > 0).map((d) => [d === day ? `PB – ${d}` : `pb-${d}`, `School ${d}`, `${String((d % 28) + 1).padStart(2, '0')}-0${d <= 15 ? 5 : 6}-2027`, 'no'])
     return [['registers.put', { register: 'School tenders', how: 'add', columns: ['Tender no', 'Name', 'Last date', 'Applied'], rows, source: 'https://tenders.example' }]]
@@ -44,7 +45,7 @@ test('30 mornings: one register, each tender once, found by name without its id,
   const registers = await t.q<{ usedBy: string[] }>(`SELECT * FROM "CoworkerRegister"`)
   assert.deepEqual(registers.map((r) => r.usedBy), [['morning']])
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerRegisterRow"`)).length, 30)
-  assert.equal(told.length, 30)
+  assert.deepEqual([...told], Array.from({ length: 30 }, (_, i) => [i + 1, [`PB – ${i + 1}`]]), 'each morning only that day’s tender is new')
   const { jobId } = await w.job('In June, tell me how many school tenders we missed')
   day = 31
   await w.drain()
