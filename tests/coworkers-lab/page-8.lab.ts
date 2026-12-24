@@ -98,7 +98,7 @@ test('a new file in one folder of Google Drive starts a job: whose folder it is 
   await page.getByRole('switch', { name: /^Also invitations from people outside/ }).check()
   await app.shot(page, '133-calendar-starts-it', { at: page.getByRole('switch', { name: /^Also invitations/ }) })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.getByText('Read the new tender papers').first().waitFor()
+  await page.getByText('Saved. You can let it run once now').waitFor()
   assert.deepEqual(await app.t.q(`SELECT "onlyIf","outsideToo" FROM "CoworkerSchedule"`), [{ onlyIf: 'event', outsideToo: true }])
   assert.deepEqual(app.problems, [])
 })
@@ -143,6 +143,7 @@ test('a coworker changes a repeating job: the card shows the new time as a sente
 
 test('a costly model: the server asks for the yes even when the page did not know the cost yet, and nothing typed is lost', { skip, timeout: 400_000 }, async () => {
   app.play = () => 'Cement got dearer.'
+  await app.t.q(`UPDATE "CoworkerModel" SET "workAllowed" = true, "paidNoTraining" = true WHERE "id" = 'paid'`)
   await app.t.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") VALUES ('firm-a','firm','*',5000000000)`)
   const page = await come('asha')
   await app.open(page)
@@ -179,6 +180,7 @@ test('a costly model: the server asks for the yes even when the page did not kno
   await page.getByText('Saved. You can let it run once now').waitFor()
   assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerSchedule" WHERE "goal" = 'Sum up the news on steel' AND "modelId" = 'paid'`)).length, 1)
   await app.t.q(`DELETE FROM "CoworkerBudget"`)
+  await app.t.q(`UPDATE "CoworkerModel" SET "workAllowed" = false WHERE "id" = 'paid'`)
   assert.deepEqual(app.problems, [])
 })
 
@@ -187,7 +189,8 @@ test('a press that comes too late: the card is gone, and the reason stays until 
   const page = await come('asha')
   await app.begin(page, 'Once more, make it 9 am')
   const card = page.getByRole('region', { name: 'Needs your OK' })
-  await page.route('**/api/coworkers/no', async (r) => { await app.t.q(`UPDATE "CoworkerAction" SET "status" = 'expired' WHERE "status" = 'waiting'`); await r.continue() })
+  // The answer comes when the card has gone already: the worst moment for it.
+  await page.route('**/api/coworkers/no', async (r) => { await app.t.q(`UPDATE "CoworkerAction" SET "status" = 'expired' WHERE "status" = 'waiting'`); await card.waitFor({ state: 'detached' }); await r.continue() })
   await card.getByRole('button', { name: "Don't", exact: true }).click()
   await card.waitFor({ state: 'detached' })
   const why = page.locator('footer').getByRole('alert')

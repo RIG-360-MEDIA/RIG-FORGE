@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 /**
  * What a press was answered stays on the page until the next press. A card can be gone the moment after, because the page
@@ -29,9 +29,14 @@ export function useHearLastWords(show: (words: string) => void): void {
   }, [])
 }
 
-/** For everything that shows why a press did not work. */
-export function useLastWords(words: string | null): void {
-  const gone = useRef<(() => void) | null>(null)
-  useEffect(() => { gone.current = words ? page.keep(words) : null }, [words])
-  useEffect(() => () => gone.current?.(), [])
+/**
+ * For everything that shows why a press did not work. Call what it gives with the words of a refusal: the card may have
+ * gone while the answer was on its way, and then nothing is left that could show them.
+ */
+export function useLastWords(words: string | null): (refused: string) => void {
+  const last = useRef<(() => void) | null>(null)
+  const there = useRef(true)
+  useEffect(() => { last.current = words ? page.keep(words) : null }, [words])
+  useEffect(() => { there.current = true; return () => { there.current = false; last.current?.() } }, [])
+  return useCallback((refused: string) => { last.current = page.keep(refused); if (!there.current) last.current() }, [])
 }

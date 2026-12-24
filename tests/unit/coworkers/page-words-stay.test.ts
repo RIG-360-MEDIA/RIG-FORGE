@@ -68,6 +68,11 @@ test('words whose card is gone go to the page, but not once the person has press
 })
 
 test('everything that runs a press keeps its words that way', () => {
-  for (const [f, many] of [['bits.tsx', 2], ['admin-bits.tsx', 1], ['modelBits.tsx', 1]] as const) assert.equal(readFileSync(path.join(DIR, f), 'utf8').split('useLastWords(error)').length - 1, many, f)
+  for (const [f, many] of [['bits.tsx', 2], ['admin-bits.tsx', 1], ['modelBits.tsx', 1]] as const) {
+    const text = readFileSync(path.join(DIR, f), 'utf8')
+    assert.equal(text.split('const refused = useLastWords(error)').length - 1, many, f)
+    // A refusal that comes after its card has gone is said all the same.
+    assert.equal(text.split(/[^.\w]refused\((?:words|say\(e\)|wordsOf\(e\))\)/).length - 1, many, f)
+  }
   assert.match(readFileSync(path.join(DIR, 'CoworkersDesk.tsx'), 'utf8'), /useHearLastWords\(setError\)/)
 })

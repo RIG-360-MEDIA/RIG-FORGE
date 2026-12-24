@@ -34,7 +34,7 @@ export function useReady(): boolean {
 export function useAct(onDone: () => void): { busy: boolean; error: string | null; act: (fn: () => Promise<unknown>) => Promise<boolean> } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useLastWords(error)
+  const refused = useLastWords(error)
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setError(null)
@@ -42,7 +42,9 @@ export function useAct(onDone: () => void): { busy: boolean; error: string | nul
       await fn()
       return true
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Nothing was sent.')
+      const words = e instanceof Error ? e.message : 'Something went wrong. Nothing was sent.'
+      setError(words)
+      refused(words)
       return false
     } finally {
       setBusy(false)
@@ -59,14 +61,14 @@ export function useLoad<T>(path: string): Loaded<T> {
   const [data, setData] = useState<T | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useLastWords(error)
+  const refused = useLastWords(error)
   const load = useCallback(() => api<T>(path).then(setData), [path])
   useEffect(() => { setData(null); setError(null); load().catch((e: unknown) => setError(wordsOf(e))) }, [load])
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setError(null)
     let ok = true
-    await fn().catch((e: unknown) => { ok = false; setError(wordsOf(e)) })
+    await fn().catch((e: unknown) => { ok = false; setError(wordsOf(e)); refused(wordsOf(e)) })
     await load().catch(() => {})
     setBusy(false)
     return ok

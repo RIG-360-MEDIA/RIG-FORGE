@@ -90,10 +90,10 @@ export function useLoad<T>(path: string, everyMs = 0): { data: T | null; error: 
 export function useDo(after: () => unknown): { busy: boolean; error: string | null; run: (fn: () => Promise<unknown>) => Promise<boolean>; /** Takes the last refusal away, once the person corrects what it was about. */ calm: () => void } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useLastWords(error)
+  const refused = useLastWords(error)
   const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true); setError(null)
-    try { await fn(); return true } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong. Nothing was done.'); return false } finally { setBusy(false); void after() }
+    try { await fn(); return true } catch (e) { const words = e instanceof Error ? e.message : 'Something went wrong. Nothing was done.'; setError(words); refused(words); return false } finally { setBusy(false); void after() }
   }
   return { busy, error, run, calm: () => setError(null) }
 }

@@ -45,6 +45,6 @@ test('a list tool that was never opened: the call counts, and the person sees th
   assert.ok(made.ok)
   for (let i = 0; i < 6; i++) await worker.tick()
   const rows = await t.q<{ tool: string; status: string; reason: string | null }>(`SELECT "tool","action","status","reason" FROM "CoworkerAction"`)
-  const refused = await t.q(`SELECT "tool","action","why","message" FROM "CoworkerRefused"`)
+  const refused = await t.q(`SELECT "requestKey","why","message" FROM "CoworkerRefused"`)
   assert.deepEqual(rows.map((r) => [r.tool, r.status]), [['registers', 'waiting']], JSON.stringify({ rows, refused, told: told.slice(1), faults }))
 })

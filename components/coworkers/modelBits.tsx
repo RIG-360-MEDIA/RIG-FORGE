@@ -46,12 +46,12 @@ export const say = (e: unknown): string => (e instanceof ApiError ? WORDS[e.why]
 export function useDo(): { busy: boolean; error: string | null; clear: () => void; go: (fn: () => Promise<unknown>) => Promise<boolean> } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useLastWords(error)
+  const refused = useLastWords(error)
   const go = useCallback(async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setError(null)
-    try { await fn(); return true } catch (e) { setError(say(e)); return false } finally { setBusy(false) }
-  }, [])
+    try { await fn(); return true } catch (e) { setError(say(e)); refused(say(e)); return false } finally { setBusy(false) }
+  }, [refused])
   return { busy, error, clear: useCallback(() => setError(null), []), go }
 }
 
