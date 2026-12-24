@@ -19,4 +19,4 @@ export function whyWatch(reason: string | null, status: string, broken: { since:
 }
 
 export const MODES: Array<['' | 'watch' | 'prepare' | 'look', string]> = [['', 'As usual: it asks before it changes or sends anything'], ['watch', 'Only look and tell me'], ['prepare', 'Make drafts, send nothing'], ['look', 'Only look, and put up cards for what it finds']]
-export const HAPPENS: Array<['new-file' | 'proposal-reply' | 'question', string]> = [['new-file', 'A new file in one of my projects'], ['proposal-reply', 'An answer to a proposal'], ['question', 'Somebody asks for help in a project']]
+export const HAPPENS: Array<['new-file' | 'proposal-reply' | 'question' | 'event' | 'drive-file', string]> = [['new-file', 'A new file in one of my projects'], ['proposal-reply', 'An answer to a proposal'], ['question', 'Somebody asks for help in a project'], ['event', 'An event in my calendar is new, moved or cancelled'], ['drive-file', 'A new file in my Google Drive']]

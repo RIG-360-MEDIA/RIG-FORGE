@@ -131,6 +131,8 @@ export class PageApp {
     const secondLook = { strict: false, ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal) }
     const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, secondLook, stillHere: staffOf(['firm-a', 'firm-b']) })
     const runner = new Runner({ db: t.db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId, jobId) => { const c = await new Mates({ db: t.db }).inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (id, e) => this.problems.push(`job ${id}: ${String(e)}`) })
+    // The page says so when no worker is there. This one is a pretend one, so it says itself that it lives.
+    await t.q(`INSERT INTO "CoworkerAlive" ("worker","at") VALUES ('page-app', now() + interval '1 day')`)
     this.worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => this.problems.push(`${part}: ${String(e)}`) })
     this.errands = new Errands([{ name: 'file', go: () => readWanted(t.db, office) }, { name: 'aside', go: () => answerAside({ db: t.db, door, keys }) }, { name: 'dictated', go: () => tidyOne({ db: t.db, door, keys, stillHere: async () => true }) }], (part, e) => this.problems.push(`${part}: ${String(e)}`))
     this.working = Promise.all([this.errands.keepGoing(80), ...[this.worker, this.worker, this.worker].map((w) => this.keepGoing(w))]).then(() => {})

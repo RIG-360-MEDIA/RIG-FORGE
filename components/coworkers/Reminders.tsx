@@ -20,7 +20,7 @@ const STATE: Record<Day['state'], string> = { open: '', told: 'You were told', d
 const wasDay = (was: string): string => { const [on = '', time = ''] = was.split(/[ T]/); return /^\d{4}-\d{2}-\d{2}$/.test(on) ? day({ on, time: time.slice(0, 5) }) : was }
 const comesIn = (l: Sent<AgainView>): string => {
   const place = l.project ? ` in ${l.project}` : ''
-  return l.on === 'new-file' ? `Goes on when a new file comes${place}` : l.on === 'question' ? `Goes on when a site asks or answers${place}` : l.on === 'proposal-reply' ? `Goes on when a proposal is answered${place}` : `Goes on when ${l.from ?? 'the answer'} ${l.from ? 'answers' : 'comes'}${l.about ? ` about ${l.about}` : ''}`
+  return l.on === 'new-file' ? `Goes on when a new file comes${place}` : l.on === 'question' ? `Goes on when a site asks or answers${place}` : l.on === 'proposal-reply' ? `Goes on when a proposal is answered${place}` : l.on === 'event' ? 'Goes on when something changes in your calendar' : l.on === 'drive-file' ? 'Goes on when a new file is in your Google Drive' : `Goes on when ${l.from ?? 'the answer'} ${l.from ? 'answers' : 'comes'}${l.about ? ` about ${l.about}` : ''}`
 }
 
 /** Dates Forge reminds of, and jobs a coworker looks at again. Nothing here sends anything. */

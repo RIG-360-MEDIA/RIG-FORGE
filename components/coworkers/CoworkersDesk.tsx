@@ -205,7 +205,7 @@ export default function CoworkersDesk() {
           {view === 'needs' && <NeedsYou cards={waiting} first={at.id ?? null} onJob={show} {...forCards} />}
           {view === 'settings' && choices && <Settings key={`${at.tab} ${at.id}`} start={at.tab} said={at.said} jobId={at.id} choices={choices} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
           {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
-          {view === 'repeats' && choices && <Repeats key={at.id} choices={choices} tab={at.tab} first={at.id} news={at.news} start={repeat} onJob={show} onWrite={(text) => { show(null); setIdea({ text }) }} />}
+          {view === 'repeats' && choices && <Repeats key={at.id} choices={choices} tab={at.tab} first={at.id} news={at.news} start={repeat} onJob={show} />}
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
               <div className={cn(admin.admin, 'empty:hidden')}><HandOvers /></div>

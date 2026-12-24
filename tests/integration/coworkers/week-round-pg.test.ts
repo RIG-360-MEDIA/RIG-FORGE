@@ -120,6 +120,31 @@ test('off with one press, on again with another; and that is only one’s own', 
   assert.equal((await r.post('asha', 'week', { on: 'no' })).status, 400)
 })
 
+test('switched off, or told by another worker, while the round was on its way: no bell', { skip }, async () => {
+  await job('j1'); await card('q1', 'j1')
+  for (const [set, week] of [[true, null], [false, '2027-01-04']] as const) {
+    await r.t.q(`DELETE FROM "CoworkerWeekRound"`)
+    let first = true
+    const db = { ...r.t.db, tx: async <T>(f: Parameters<typeof r.t.db.tx<T>>[0]): Promise<T> => {
+      const got = await r.t.db.tx(f)
+      if (first) { first = false; await r.t.q(`INSERT INTO "CoworkerWeekRound" ("organizationId","userId","off","week") VALUES ('firm-a','asha',$1,$2)`, set, week) }
+      return got
+    } }
+    assert.equal(await weekRound(db, new Date(MONDAY), async () => true), 0, String(week))
+  }
+  assert.deepEqual(await bells(), [])
+})
+
+test('an answer that is late and has its reminder is not told; a part never used is named once', { skip }, async () => {
+  await job('j1'); await card('q1', 'j1')
+  await r.t.q(`INSERT INTO "CoworkerReplyWait" ("id","organizationId","userId","name","address","about","quote","state","since","lateAt","nudgeJobId","createdAt") VALUES ('w1','firm-a','asha','Ravi','ravi@build.example','Q-184','x','waiting',now(),$1::timestamptz,'j1',now())`, ago(4))
+  await look()
+  assert.deepEqual((await seen()).lines.map((l) => l.key), ['card:q1', 'tip:repeat'])
+  await job('j2', { days: -4 }); await card('q2', 'j2', { days: -4 })
+  await look(MONDAY + 7 * DAY)
+  assert.deepEqual((await seen()).lines.map((l) => l.key), ['card:q2', 'tip:remind'])
+})
+
 test('somebody who left, or whom an admin stopped, hears nothing; two workers at once ring once', { skip }, async () => {
   await job('j1'); await card('q1', 'j1')
   assert.equal(await look(MONDAY, false), 0)

@@ -15,5 +15,18 @@ export const NO_PROMISES: readonly string[] = [
   'Their engineer comes to the site on Monday.', 'I need the area sheet by Friday.', 'My flight to Pune is on Monday.', 'Kal meeting hai client ke saath.', 'Friday tak report bana do.',
   'Ravi kal rate list bhej raha hai.', 'सोमवार को साइट बंद है।', 'कल तक सूची बना दो।', 'ठेकेदार शुक्रवार को सीमेंट ला रहा है।', 'Monday is the last day for the drawings.',
 ]
+/** A second set, written after the first was measured and before the rules for the model were changed for its two misses. */
+export const MORE_PROMISES: readonly string[] = [
+  'The corrected section is with you on Thursday.', 'The signed copy goes out to you tomorrow.', 'Your quotation lands in your inbox on Monday.', 'Count the lift details as finished by Friday.', 'Take the stair drawing as done by Monday.',
+  'You have my answer on the tiles tomorrow.', 'The minutes of the meeting reach you by Friday from me.', 'We are handing over the kitchen plan on 5 January 2027.', 'The samples come to your office on Friday, I am bringing them.', 'Leave the area sheet to me, done by Monday.',
+  'Kal aapko revised plan mil jayega.', 'Somvar ko section aapke inbox mein hoga.', 'Friday tak estimate ho gaya samjho.', 'Kal site ki photo bhej raha hoon.', 'Hamari taraf se list Friday ko nikal jayegi.',
+  'कल आपको संशोधित नक्शा मिल जाएगा।', 'सोमवार तक रिपोर्ट मेरी ज़िम्मेदारी है।', 'शुक्रवार को मैं नमूने ला रही हूँ।', 'We have the model ready for you on Monday.', 'Tomorrow you hear from me about the price.',
+]
+export const MORE_OTHERS: readonly string[] = [
+  'The cement reaches the site on Friday.', 'The parcel from Pune arrives tomorrow.', 'You get the keys from the owner on Monday.', 'The council gives its answer on Friday.', 'Meera hands over the kitchen plan on 5 January 2027.',
+  'Expect rain on Friday.', 'The invoice of the supplier is due on Monday.', 'Have the minutes on my table by Friday.', 'The lift is being repaired tomorrow.', 'The hearing is moved to Monday.',
+  'Consider Friday a holiday.', 'The survey was planned for Monday.', 'Kal cement site par pahunchega.', 'Somvar ko owner chaabi dega.', 'Friday ko mujhe estimate chahiye.',
+  'Meera kal photo bhej rahi hai.', 'कल सीमेंट पहुँचेगा।', 'सोमवार को मालिक चाबी देंगे।', 'शुक्रवार तक मुझे नमूने चाहिए।', 'Give me the section by Thursday.',
+]
 /** Tuesday, 22 December 2026, half past eleven in India. */
 export const SAID = new Date('2026-12-22T06:00:00Z')

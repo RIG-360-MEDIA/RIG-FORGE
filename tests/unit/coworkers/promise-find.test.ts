@@ -3,11 +3,11 @@ import { test } from 'node:test'
 
 import { ownWords, perhapsOwnWords } from '../../../lib/coworkers/own-word'
 import { MOST_ASKED, pickedIn, promiseAsk } from '../../../lib/coworkers/promise-find'
-import { NO_PROMISES, PROMISES, SAID } from '../../coworkers-lab/promises'
+import { MORE_OTHERS, MORE_PROMISES, NO_PROMISES, PROMISES, SAID } from '../../coworkers-lab/promises'
 
 test('each of the 20 promises reaches the model with one day; code alone takes none of the 20 others for one', () => {
-  for (const s of PROMISES) assert.equal(perhapsOwnWords(s, SAID).length, 1, s)
-  for (const s of NO_PROMISES) assert.deepEqual(ownWords(s, SAID), [], s)
+  for (const s of [...PROMISES, ...MORE_PROMISES]) assert.equal(perhapsOwnWords(s, SAID).length, 1, s)
+  for (const s of [...NO_PROMISES, ...MORE_OTHERS, ...MORE_PROMISES]) assert.deepEqual(ownWords(s, SAID), [], s)
   const day = (s: string) => perhapsOwnWords(s, SAID)[0]?.on
   assert.deepEqual([day(PROMISES[0]!), day(PROMISES[1]!), day(PROMISES[6]!), day(PROMISES[15]!)], ['2026-12-25', '2026-12-23', '2027-01-05', '2026-12-23'])
 })

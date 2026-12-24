@@ -30,7 +30,11 @@ const ALWAYS = ['plan.set', 'person.ask', 'person.help', 'team.question', 'stand
 /** `shorter`: the same tool with fewer words about it. */
 export interface ShelfRoom<T> { most: number; sizeOf: (t: T) => number; shorter: (t: T) => T }
 
-const groupOf = (gateName: string): string => gateName.slice(0, gateName.indexOf('.'))
+/** Rare tools of a big group stand apart: they would crowd out what is needed on every page. */
+const APART: Readonly<Record<string, { tools: readonly string[]; about: string }>> = {
+  'site-picture': { tools: ['site.see', 'site.point', 'site.pressat'], about: 'for a map, a plan or a button on a website that is only drawn: take a picture of the page, find a place in it, press there' },
+}
+const groupOf = (gateName: string): string => Object.keys(APART).find((g) => APART[g]!.tools.includes(gateName)) ?? gateName.slice(0, gateName.indexOf('.'))
 
 export class ToolShelf<T extends ShelfTool> {
   /** What is put away at the start, by group. Empty when everything fits: then there is nothing to open. */
@@ -131,7 +135,7 @@ export class ToolShelf<T extends ShelfTool> {
       closed.push(oldest)
     }
     this.fresh?.add(id)
-    return { now: [...now], was, how: this.shelf?.about[id]?.how ?? null, closed }
+    return { now: [...now], was, how: this.shelf?.about[id in APART ? APART[id]!.tools[0]!.split('.')[0]! : id]?.how ?? null, closed }
   }
 
   /** A call to a tool that is put away works as well, and brings its group into sight. */
@@ -144,7 +148,7 @@ export class ToolShelf<T extends ShelfTool> {
   opener(toModelName: (n: string) => string): { name: string; description: string; parameters: Record<string, unknown> } | null {
     const none = this.hidden
     if (this.groups.size === 0) return null
-    const line = ([id, tools]: [string, readonly T[]]): string => `- ${id} (${tools.map((t) => t.gateName.slice(id.length + 1)).join(', ')}): ${this.shelf?.about[id]?.about ?? id}`
+    const line = ([id, tools]: [string, readonly T[]]): string => `- ${id} (${tools.map((t) => (id in APART ? t.gateName : t.gateName.slice(id.length + 1))).join(', ')}): ${APART[id]?.about ?? this.shelf?.about[id]?.about ?? id}`
     return {
       name: toModelName(OPEN_TOOL),
       description: `You have more tools than you see here. Open a group to use it from your next step on. If a job needs a tool you do not see, look here before you say it cannot be done.\n${[...this.groups].map(line).join('\n')}${none.length > 0 ? `\nYours too, only not shown because there are too many: ${none.map(toModelName).join(', ')}. Call one by its name.` : ''}`,
