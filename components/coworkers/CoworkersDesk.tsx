@@ -226,7 +226,7 @@ export default function CoworkersDesk() {
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
           {job && open && <Limits job={job} onChanged={forCards.onDone} />}
           {job && open && job.reason && <div className="pb-2 empty:hidden"><StandsStill key={job.reason} jobId={job.id} reason={job.reason} onChanged={forCards.onDone} /></div>}
-          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
+          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.some((w) => w.kind === 'question') ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
           {job && <div className="flex min-h-9 flex-wrap items-center gap-x-3 pt-1 empty:hidden">{choices?.canHear && <Spoken key={`talk-${job.id}`} job={job} onChanged={forCards.onDone} />}<ModelChange key={job.id} jobId={job.id} onChanged={forCards.onDone} /></div>}
           {!chosen && !view && (
             <>

@@ -15,6 +15,7 @@ import FileCard from './FileCard'
 import JobEnd, { type AfterJob } from './JobEnd'
 import Jump from './Jump'
 import Learned from './Learned'
+import LiveView from './LiveView'
 import { type Look, LookLine, useLooks } from './Looks'
 import MadeFile from './MadeFile'
 import { madeBy } from './parts'
@@ -149,6 +150,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
   return (
     <div className="mx-auto flex w-full max-w-[60rem] flex-col px-4 pb-5 md:px-5">
       {lines}
+      {open && <LiveView job={job} asksHelp={job.waiting.some((w) => w.kind === 'help')} />}
       {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
       <ToOpen job={job} />
       {job.replies.length > 0 && <div role="group" aria-label="You could say" className={cn(css.come, 'mt-3 flex flex-wrap gap-2')}>{job.replies.map((r) => <button key={r} type="button" className={css.idea} onClick={() => tell(r)}>{r}</button>)}</div>}

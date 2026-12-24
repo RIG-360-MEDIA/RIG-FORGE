@@ -17,6 +17,7 @@ import OwnRules from './OwnRules'
 import RecordList from './RecordList'
 import Rights from './Rights'
 import Rules from './Rules'
+import SignIns from './SignIns'
 import Tools from './Tools'
 import Troubles from './Troubles'
 import Usage from './Usage'
@@ -46,7 +47,7 @@ export default function Settings({ start, said, jobId, choices, onChanged, onAdd
         {tab === 'models' && <Models coworkers={choices.coworkers} start={start === 'models' ? 'money' : undefined} />}
         {tab === 'usage' && <><Usage />{choices.isAdmin && <Costs />}</>}
         {tab === 'ask' && <OwnRules projects={choices.projects} />}
-        {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div></>}
+        {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div><div className="mt-8 empty:hidden"><SignIns /></div></>}
         {tab === 'checks' && <FirmChecks />}
         {tab === 'words' && <VoiceWords isAdmin={choices.isAdmin} />}
         {tab === 'record' && <RecordList projects={choices.projects} onJob={onJob} />}
