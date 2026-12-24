@@ -27,6 +27,7 @@ import ShownBy from './ShownBy'
 import Steps, { type StepItem } from './Steps'
 import Team from './Team'
 import Thumbs from './Thumbs'
+import UsedMemory from './UsedMemory'
 import ToOpen from './ToOpen'
 import WaitCard from './WaitCard'
 
@@ -158,6 +159,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
       {error && <p role="alert" className="mt-3 pl-[15px] text-sm text-[color:var(--bad)]">{error}</p>}
       {open && <Now job={job} />}
       {open && <OnComputers job={job} />}
+      {!open && <UsedMemory job={job} />}
       {!open && <JobEnd job={job} onTell={tell} {...after} />}
       {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from files, websites or emails. Check anything important.</p>}
       <Jump id={job.waiting[0] ? `card-${job.waiting[0].id}` : null} words={job.waiting[0] ? JUMP[job.waiting[0].kind] : ''} />
