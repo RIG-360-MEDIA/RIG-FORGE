@@ -1,4 +1,5 @@
 /** The gate's decision, as a pure function: allow, ask or refuse. No input combination may fall through to allow. */
+import type { HeldBack } from './job-mode'
 import { labelRank, type Label } from './labels'
 import type { RefusalId } from './refusals'
 import { RISKS, type Risk } from './tools'
@@ -28,7 +29,7 @@ export type PolicyDecision =
   | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' }
   /** `question` and `plan` come from the gate itself: the coworker asks the person something, or shows the plan first. */
   | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'same-person' | 'own-rule' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
-  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'done-by-person' | 'site-resting' }
+  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'done-by-person' | 'site-resting' | HeldBack }
 
 export function decide(i: PolicyInput): PolicyDecision {
   if (i.refusal) return { kind: 'refuse', why: i.refusal }

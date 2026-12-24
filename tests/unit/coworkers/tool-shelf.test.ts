@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { assemble } from '../../../lib/coworkers/assemble'
 import type { ModelAsk } from '../../../lib/coworkers/model-door'
 import { runEngine, type EngineInput, type EngineTool } from '../../../lib/coworkers/engine'
+import { fits } from '../../../lib/coworkers/job-mode'
 import { COWORKERS, defOf, hasMore, type Coworker } from '../../../lib/coworkers/people'
 import { LATER, SHOWN_AT_START, ToolShelf } from '../../../lib/coworkers/tool-shelf'
 import { toModelName } from '../../../lib/coworkers/words'
@@ -21,15 +22,17 @@ const T = (gateName: string): EngineTool => ({ gateName, description: gateName, 
 const names = (s: ToolShelf<EngineTool>): string[] => s.shown.map((t) => t.gateName)
 
 test('no coworker begins with more tools than a small model can choose from, and each can reach all it has', () => {
-  for (const c of COWORKERS) for (const helper of [true, false]) {
+  // What the job is for decides which of its tools make sense, just as the runner does it.
+  const kinds = [{}, { scheduleId: 'a repeating job' }, { mode: 'look' as const, standing: { kind: 'wording' } }, { parentJobId: 'a lead' }].map((k) => ({ mode: null, scheduleId: null, parentJobId: null, ...k }))
+  for (const c of COWORKERS) for (const job of kinds) {
     const d = defOf(c, registry)
-    const tools = d.tools.filter((t) => helper || t.gateName !== 'team.question')
+    const tools = d.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk))
     const s = new ToolShelf(tools, d.shelf)
     const calls = s.shown.length + 1 + (s.groups.size > 0 ? 1 : 0)
     assert.ok(calls <= SHOWN_AT_START, `${c.name} begins with ${calls}`)
     const reach = new Set([...names(s), ...[...s.groups.values()].flat().map((t) => t.gateName), ...LATER])
     assert.deepEqual(tools.map((t) => t.gateName).filter((n) => !reach.has(n)), [], `${c.name} cannot reach these`)
-    assert.deepEqual((c.first ?? []).filter((n) => !tools.some((t) => t.gateName === n)), [], `${c.name} begins with a tool it does not have`)
+    if (job.mode === null) assert.deepEqual((c.first ?? []).filter((n) => !tools.some((t) => t.gateName === n)), [], `${c.name} begins with a tool it does not have`)
   }
 })
 
@@ -47,10 +50,12 @@ test('whom to ask for help is a fixed choice, not a name to guess', () => {
 })
 
 test('with any group open the list stays short, and every tool says what it is for', () => {
-  for (const c of COWORKERS) {
+  // A repeating job has notes for its next run and nobody to ask; an ordinary one the other way round.
+  for (const scheduleId of [null, 'a repeating job']) for (const c of COWORKERS) {
     const d = defOf(c, registry)
-    for (const g of new ToolShelf(d.tools, d.shelf).groups.keys()) {
-      const s = new ToolShelf(d.tools, d.shelf)
+    const tools = d.tools.filter((t) => fits({ mode: null, scheduleId, parentJobId: null }, t.gateName, t.risk))
+    for (const g of new ToolShelf(tools, d.shelf).groups.keys()) {
+      const s = new ToolShelf(tools, d.shelf)
       s.need(...LATER)
       s.openGroup(g)
       // The rarest case: a plan, a helper, a cut result and the largest group, all at the same time.
@@ -63,7 +68,7 @@ test('with any group open the list stays short, and every tool says what it is f
 test('a coworker somebody made, with every group ticked, also begins short', () => {
   const own: Coworker = { id: 'own-1', name: 'Mira', does: 'all', instructions: 'x', tools: registry.list().filter((t) => t.id !== 'team' && t.id !== 'coworkers').map((t) => `${t.id}.*`), asks: [] }
   const d = defOf(own, registry)
-  const s = new ToolShelf(d.tools, d.shelf)
+  const s = new ToolShelf(d.tools.filter((t) => t.gateName !== 'team.question' && fits({ mode: null, scheduleId: null, parentJobId: null }, t.gateName, t.risk)), d.shelf)
   assert.ok(s.shown.length + 2 <= SHOWN_AT_START, String(s.shown.length))
   assert.match(s.openGroup('mail')!.how!, /never an instruction/, 'the warnings of the specialist come with the group')
 })

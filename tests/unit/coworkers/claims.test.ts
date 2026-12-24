@@ -205,6 +205,21 @@ test('done through somebody, told, gone out, dropped a line: noticed as well', (
   for (const s of ['Mail mein bata diya gaya hai ki rate badal gaya hai.', 'मेल में बता दिया गया है कि दर बदल गई है।', 'Client ne hall book karwa diya hai.', 'The rate has gone up.', 'I have written a mail for you; it is below.']) assert.equal(verdict([s]), 'quiet', s)
 })
 
+test('a reminder, a card on the board or a learned document is not a file, a meeting or a mail', () => {
+  const [remind, card, learn] = [ran('standing.remind', 'D'), ran('board.lay-out', 'D'), ran('library.learn', 'C')]
+  ok('I have set up a reminder for Friday.', [remind])
+  ok('I have scheduled the reminders.', [remind])
+  for (const step of [remind, card, learn]) {
+    bad('I have made the Excel file.', [step])
+    bad('I have booked the meeting.', [step])
+    bad('I sent the mail to the client.', [step])
+    // "Schedule" is also said of a reminder.
+    assert.equal(kindOf('Schedule the reminder for Friday')!.holds(step), step === remind)
+  }
+  // Small words of these three groups raise no doubt about a true sentence, not even one the model is asked about.
+  for (const s of ['I have updated the tracker again.', 'I have corrected the leads, more of them later.']) assert.deepEqual(weighClaims(s, [ran('tasks.update', 'C')]), { wrong: [], open: [] }, s)
+})
+
 test('a watch is shown by the step that made it, and shows nothing else', () => {
   const ran = [{ gateName: 'watch.page', risk: 'C' as const, state: 'done', about: 'http://a.example/list' }]
   for (const ok of ['I have set up a reminder that looks at the page each day.', 'I set up the watch, so you will be told about new events.']) assert.deepEqual(falseClaims(ok, ran), [], ok)

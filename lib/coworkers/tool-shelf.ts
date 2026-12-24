@@ -23,7 +23,7 @@ export const OPEN_TOOL = 'tools.open'
 /** Shown only once there is a reason for them. */
 export const LATER = ['plan.tick', 'team.again', 'team.stop', 'results.read', 'results.find'] as const
 /** Always in sight: how it works with the person and the plan. */
-const ALWAYS = ['plan.set', 'person.ask', 'person.help', 'team.question']
+const ALWAYS = ['plan.set', 'person.ask', 'person.help', 'team.question', 'standing.notes', 'standing.wording', 'library.next', 'library.write']
 
 const groupOf = (gateName: string): string => gateName.slice(0, gateName.indexOf('.'))
 

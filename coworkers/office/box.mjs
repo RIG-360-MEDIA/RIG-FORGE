@@ -384,8 +384,13 @@ async function run(m) {
   if (m.do === 'compare') return { changes: compare(m.a, m.b) }
   return no('unknown')
 }
+/** The program itself is broken: a part of it is missing or may not be read. That is no fault of the file. */
+const OURS = ['ERR_ACCESS_DENIED', 'ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED']
+const whyOf = (e, m) => (e instanceof Say ? e.message : OURS.includes(e?.code) ? 'office-not-working' : m?.do === 'make' ? 'could-not-be-made' : 'cannot-be-opened')
 process.on('message', async (m) => {
   let out
-  try { out = { ok: true, value: await run(m) } } catch (e) { out = { ok: false, why: e instanceof Say ? e.message : 'cannot-be-opened' } }
+  try { out = { ok: true, value: await run(m) } } catch (e) { out = { ok: false, why: whyOf(e, m) } }
   process.send(out)
 })
+// From here on, an end without an answer comes from the file.
+process.send('ready')

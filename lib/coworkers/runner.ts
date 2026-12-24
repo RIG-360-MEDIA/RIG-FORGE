@@ -17,6 +17,11 @@ import type { ModelDoor } from './model-door'
 import { offNow } from './model-hours'
 import { takeBack } from './model-moves'
 import { startNotes } from './notes'
+import { offerSkills } from './skill-offer'
+import { fits, type JobMode } from './job-mode'
+import { standingNote } from './standing'
+import { withFixedReads } from './fixed-reads'
+import { keepOutcome } from './standing-outcome'
 import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
 import { withOpenParts } from './turns'
@@ -60,7 +65,7 @@ export interface RunnerConfig {
   review?: boolean
 }
 
-type Job = JobRow & { goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 /** Runs in a row that brought nothing: no step, no answer of the model, no message. A talk of months has many runs, and each of them brings something. */
@@ -111,8 +116,8 @@ export class Runner {
       const run: { stands: Stands | null } = { stands: null }
       const result = await this.engine(job, stop.signal, run)
       await this.finish(job, claim, result, run.stands)
-      // After the person has the answer: they never wait for a title.
-      if (!job.parentJobId && job.titleBy !== 'person' && job.titleBy !== 'model' && result.state !== 'later' && result.state !== 'blocked' && !this.left) await this.title(job).catch((e) => this.cfg.onError?.(job.id, e))
+      // After the person has the answer: they never wait for a title. What Forge starts by itself has a good one already.
+      if (!job.parentJobId && job.standing === null && job.titleBy !== 'person' && job.titleBy !== 'model' && result.state !== 'later' && result.state !== 'blocked' && !this.left) await this.title(job).catch((e) => this.cfg.onError?.(job.id, e))
     } catch (error) {
       if (error instanceof Leaving) {
         clearInterval(beat)
@@ -208,12 +213,12 @@ export class Runner {
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id, run: job.runs }
     const contextTokens = await this.room(job)
     const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
-      instructions: def.instructions, tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
+      instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
     }, new Date(this.now())))
     const input: EngineInput = {
       ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null, review: this.cfg.review && job.review && !job.parentJobId,
-      more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
+      more: methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
@@ -313,8 +318,12 @@ export class Runner {
       }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        const answer = mine.parentJobId ? r.answer : await withOpenParts(q, mine, await withSources(q, mine.organizationId, mine.id, r.answer), new Date(this.now()))
-        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
+        const at = new Date(this.now())
+        const { answer: own, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
+        const sourced = mine.parentJobId ? own : await withSources(q, mine.organizationId, mine.id, own)
+        const answer = mine.parentJobId ? sourced : await withOpenParts(q, mine, sourced, at)
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, at)
+        if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, at, answer, answer !== sourced)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         await q(`UPDATE "CoworkerJob" SET "shownBy" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, r.state === 'done' && r.shownBy ? JSON.stringify(r.shownBy) : null)
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)

@@ -32,7 +32,7 @@ export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly
   calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
   social: { name: 'Social media', tools: ['social'] },
-  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'watch', 'mailwatch'] },
+  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'board', 'watch', 'mailwatch'] },
   making: { name: 'New coworkers that a coworker makes', tools: ['coworkers'] },
   added: { name: 'All tools the company connected', tools: ['added'] },
 }
