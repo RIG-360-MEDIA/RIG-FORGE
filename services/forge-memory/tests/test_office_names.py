@@ -128,7 +128,7 @@ def _file(piece: int, paper: str, folder: str = "Work", file: str = "", dated: s
 
 
 def test_older_savings_of_one_model_are_told_once():
-    saved = [_file(1, "Tower.0031.rvt"), _file(2, "Tower.0030.rvt"), _file(3, "Tower.rvt"), _file(4, "Tower.0031.rvt", "Archive"), _file(5, "Tower 2.rvt"), _file(6, "Plan (2).dwg")]
+    saved = [_file(1, "Tower.0031.rvt"), _file(2, "Tower.0030.rvt"), _file(3, "Tower.rvt"), _file(4, "Tower.0031.rvt", "Archive"), _file(5, "Tower 2.rvt"), _file(6, "Plan (2).dwg"), _file(7, "AutoSave_Tower.rvt")]
     assert _one_of_each(saved) == [3, 4, 5, 6]
     assert _one_of_each([_file(1, "A.0001.rvt", dated="2024-01-01"), _file(2, "A.0002.rvt", dated="2025-01-01")]) == [2]
 

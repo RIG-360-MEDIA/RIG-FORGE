@@ -23,7 +23,7 @@ PER_FILE = 3  # passages of one file: a thick book must not fill the whole list
 # Books that every office has. They say nothing about this office's own work, so they come behind it unless the question names one.
 BOOK = re.compile(r"\b(national building code|nbc|dsr|csr|ssr|schedules? of rates|rate analysis|is[ _:\-]?\d{3,5}|astm|ashrae|neufert|time.?saver|catalogues?|catalogs?|brochures?|"
                   r"bye?.?laws|building (?:rules|regulations|code)|hand ?book|text ?book|e-?books?)\b", re.I)
-SAVED_AGAIN = re.compile(r"(?:\.\d{4}|[ _]*\(\d{1,2}\)|[ _-]+(?:copy|backup|recovery|recovered))+(?=\.\w{2,4}$)", re.I)  # copies that a program or a second click makes by itself
+SAVED_AGAIN = re.compile(r"^auto.?save[ _-]+|(?:\.\d{4}|[ _]*\(\d{1,2}\)|[ _-]+(?:copy|backup|recovery|recovered))+(?=\.\w{2,4}$)", re.I)  # copies that a program or a second click makes by itself
 NEVER = ("withdrawn", "clause removed")  # not shown as an answer at all
 
 
