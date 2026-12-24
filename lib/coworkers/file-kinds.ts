@@ -40,13 +40,11 @@ function listOf(b: Buffer): Map<string, number> | null {
   const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]))
   if (end < 0 || end < b.length - 65_600 || end + 22 > b.length) return null
   let at = end - b.readUInt32LE(end + 12)
-  // Something may stand in front of the packed parts; then every place is that much further on.
-  const before = at - b.readUInt32LE(end + 16)
   const names = new Map<string, number>()
   for (let n = b.readUInt16LE(end + 10); n > 0; n--) {
     if (at < 0 || at + 46 > end || b.readUInt32LE(at) !== 0x02014b50) return null
     const long = b.readUInt16LE(at + 28)
-    names.set(b.toString('utf8', at + 46, at + 46 + long), before + b.readUInt32LE(at + 42))
+    names.set(b.toString('utf8', at + 46, at + 46 + long), b.readUInt32LE(at + 42))
     at += 46 + long + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32)
   }
   return names

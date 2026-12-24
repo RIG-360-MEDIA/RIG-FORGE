@@ -10,7 +10,7 @@ import { wordsFrom } from '../../../lib/coworkers/library-words'
 import { ModelDoor, type ModelAsk } from '../../../lib/coworkers/model-door'
 import type { AskReader } from '../../../lib/coworkers/reader'
 import { readersFor } from '../../../lib/coworkers/readers'
-import { modelReader } from '../../../lib/coworkers/scans'
+import { modelReader, readScans } from '../../../lib/coworkers/scans'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { fileTools } from '../../../lib/coworkers/tools-files'
 import { colourAt, held, jpeg, paper, png, scanned, type Page } from '../../coworkers-lab/scan-made'
@@ -119,6 +119,27 @@ test('the same step run again after a crash asks the model nothing twice', { ski
   const a = await l.done<Read>(asha, job, 'files.read', { file: 'f1', from: 0 }, 'one-step')
   const b = await l.done<Read>(asha, job, 'files.read', { file: 'f1', from: 0 }, 'one-step')
   assert.deepEqual([a, pictures().length], [b, 1])
+})
+
+test('a page has the same key each time its step runs; a file wiped while it is read stays wiped', { skip }, async () => {
+  const id = await l.put(asha, 'S.pdf', await pdf({ jpg }))
+  const job = await l.begin(asha, [id])
+  await l.done(asha, job, 'files.read', { file: 'f1', from: 0 })
+  const [f] = await l.t.q<{ type: string; bytes: Buffer }>(`SELECT "type","bytes" FROM "CoworkerFile" WHERE "id" = $1`, id)
+  const waiting = '[page 1]\n(no text on this page)'
+  const { NO_TEXT } = await import('../../../lib/coworkers/file-parts')
+  const text = waiting.replace('(no text on this page)', NO_TEXT)
+  const keysSeen: string[] = []
+  const once = async (wipe: boolean): Promise<string | null> => {
+    await l.t.q(`UPDATE "CoworkerFile" SET "text" = $2 WHERE "id" = $1`, id, text)
+    const reader = { read: async (_c: unknown, key: string) => { keysSeen.push(key); if (wipe) await l.t.q(`UPDATE "CoworkerFile" SET "text" = NULL WHERE "id" = $1`, id); return { ok: true as const, text: 'secret words' } } }
+    await readScans({ db: l.t.db, office: realOffice(), reader }, { ...asha, jobId: job, actionId: 'step-1' } as never, { id, type: f!.type, bytes: Buffer.from(f!.bytes), text })
+    return (await l.t.q<{ text: string | null }>(`SELECT "text" FROM "CoworkerFile" WHERE "id" = $1`, id))[0]!.text
+  }
+  assert.match((await once(false))!, /secret words/)
+  assert.equal(await once(true), null)
+  assert.equal(keysSeen.length, 2)
+  assert.equal(new Set(keysSeen).size, 1)
 })
 
 test('learning a scanned book: its pages are read bit by bit in a hidden job of the person; without a model that sees it says so', { skip }, async () => {

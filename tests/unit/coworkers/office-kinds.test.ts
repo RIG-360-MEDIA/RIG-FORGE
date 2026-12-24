@@ -135,6 +135,8 @@ test('a ZIP bomb is stopped while it swells, whatever it says about its size; so
   assert.deepEqual([nest.files.length, nest.left.map((x) => x.why)], [4, ['too-big', 'too-big']])
   const many = await ok({ do: 'unpack', bytes: await zipOf(Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`${i}.txt`, 'x']))), only: null }) as unknown as Out
   assert.deepEqual([many.files.length, many.left.length], [60, 40])
+  const crowd = await ok({ do: 'unpack', bytes: await zipOf(Object.fromEntries(Array.from({ length: 5100 }, (_, i) => [`${i}.txt`, 'x']))), only: ['5090.txt'] }) as unknown as Out
+  assert.deepEqual([crowd.files.length, crowd.left.map((x) => x.why)], [0, ['too-many-files']])
 })
 
 test('two files of one name from two folders keep their folder in the name', () => {

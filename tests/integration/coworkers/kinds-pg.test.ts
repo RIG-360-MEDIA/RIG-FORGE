@@ -33,6 +33,12 @@ test('a tender packed as a ZIP: its files come into the job, each through the sa
   assert.equal(label!.label, 2)
 })
 
+test('only the named files come out, and a name that is not in it is told', { skip }, async () => {
+  const job = await l.begin(asha, [await l.put(asha, 'P.zip', await zipOf({ 'a.txt': 'one', 'b.txt': 'two' }))])
+  const r = await l.done<{ files: Array<{ name: string }>; left: Array<{ name: string; why: string }> }>(asha, job, 'files.unpack', { file: 'f1', only: ['a.txt', 'Rates.xlsx'] })
+  assert.deepEqual([r.files.map((f) => f.name), r.left], [['a.txt'], [{ name: 'rates.xlsx', why: 'not in this ZIP file' }]])
+})
+
 test('what cannot be done with a ZIP or an old file is said plainly; another firm sees nothing', { skip }, async () => {
   const job = await l.begin(asha, [await l.put(asha, 'P.zip', await zipOf({ 'a.exe': 'MZ' })), await l.put(asha, 'Old.doc', oldWordFile(['Rate Rs 450'])), await l.put(asha, 'x.txt', 'hello')])
   assert.match(await l.failed(asha, job, 'files.unpack', { file: 'f1', only: null }), /nothing-came-out: a\.exe \(a program/)

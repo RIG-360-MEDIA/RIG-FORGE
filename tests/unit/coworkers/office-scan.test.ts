@@ -50,6 +50,7 @@ test('large scans are made smaller without losing thin lines; an empty back page
   assert.equal((await pageOf({ png: png(drawn(400, 600, [])) })).is, 'empty')
   assert.equal((await pageOf({ empty: true })).is, 'empty')
   assert.equal((await pageOf({ lines: true })).is, 'lines')
+  assert.equal((await pageOf({ lines: true, logo: png(paper(60, 60)) })).is, 'lines', 'a logo does not make a drawing a scan')
   assert.deepEqual(await office.open({ do: 'page', bytes: await scanned([{ empty: true }]), page: 9 }), { ok: false, why: 'no-such-page' })
   assert.equal((await office.open({ do: 'page', bytes: Buffer.from('%PDF-1.7 broken'), page: 1 })).ok, false)
 })
