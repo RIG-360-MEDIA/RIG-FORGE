@@ -12,6 +12,7 @@ from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Found, Hit
 from .check import Part, quoted
 from .place import Place
+from .words import say
 
 FEW, MOST_CHANGES, MOST_PARTS = 8, 4, 6
 SENTENCE, SAME = 5, 0.6  # words a rule must have to be looked for by its words, and how many of them must come back
@@ -23,6 +24,11 @@ AREA = re.compile(
     r"development authority|improvement trust|housing board|capital region)\b|छावनी|गाँव|गांव|ग्राम|पंचायत|औद्योगिक|नगर ?पालिका|नगर ?निगम|वन क्षेत्र|हवाई अड्ड", re.I)
 AFTER = ("{question}\nSource 1 is the older text; it says: {text}\nThe other sources are later papers that change it. Give the rule as it counts after these changes. "
          "Take it from the later paper if that changes this very point. If the later paper omits this rule or table and puts nothing in its place, say that it no longer counts and which paper omitted it, without the old figure. If the later paper changes something else, take it from source 1.")
+TABLE = re.compile(r"\btable\s*[-–—:.]?\s*(\d+(?:\.\d+)?\s?[a-z]?)\b", re.I)
+RULE_NO = re.compile(r"(?:^|>\s*)(\d+[A-Z]?)\.\s")
+STRUCK = re.compile(r"\b(table|rule|regulation|bye-?law|clause)\s*[-–—:.]?\s*(\d+(?:\.\d+)?\s?[a-z]?)\b[\s,]*(?:of the (?:said|principal) \w+[\s,]*)?"
+                    r"(?:shall be|shall stand|is|are|stands?)\s+(?:hereby\s+)?(?:omitted|deleted)", re.I)
+ONLY_A_PIECE = re.compile(r"\b(?:sub|clauses?|words?|expressions?|figures?|rows?|items?|notes?|provisos?|entry|entries|serial|sl|columns?|para\w*|explanation|sentence)\b|[\"“”‘’']", re.I)
 COVERS_FORM: dict[str, Any] = {
     "type": "object", "additionalProperties": False, "required": ["area", "says", "words", "source", "covers"], "properties": {
         "area": {"type": "string", "maxLength": 100}, "says": {"type": "string", "maxLength": 300}, "words": {"type": "string", "maxLength": 300},
@@ -58,15 +64,47 @@ def likeness(point: str, text: str) -> float:
     return len(words & _words(text)) / len(words) if words else 0.0
 
 
+def _number(text: str) -> str:
+    return re.sub(r"\s", "", text).lower()
+
+
+def struck(part: Part, later: Sequence[Hit], language: str) -> Part | None:
+    """A later paper takes out the whole table or the whole rule that this point comes from. That is read by code: a model likes to keep the old figure."""
+    heading = part.source.heading
+    tables = TABLE.findall(heading) or TABLE.findall(part.source.body[:200])[:1]
+    rules = RULE_NO.findall(heading)
+    mine = {("table", _number(tables[-1]))} if tables else {("rule", _number(rules[-1]))} if rules else set()
+    for hit in sorted(later, key=lambda one: str(one.dated or ""), reverse=True):
+        if part.source.dated and hit.dated and hit.dated <= part.source.dated:
+            continue
+        for found in STRUCK.finditer(hit.body):
+            before = re.split(r"[\n;]|\.\s", hit.body[:found.start()])[-1]
+            kind = "table" if found[1].lower() == "table" else "rule"
+            if (kind, _number(found[2])) in mine and not (kind == "rule" and ONLY_A_PIECE.search(before)) and not (kind == "table" and re.search(r"\b(?:rows?|notes?|items?|entry|words?|serial|columns?)\b|[\"“”]", before, re.I)):
+                what = f"{found[1].capitalize()} {found[2].strip()}"
+                return replace(part, text=say("struck", language, named=what, day=str(hit.dated or "?")), words=found[0], source=hit, shown="", only_for="", case_left="",
+                               undecided="", unclear=False, held=True, change_seen=True)
+    return None
+
+
+def _to_look_for(part: Part) -> str:
+    """The rule's own sentence. A row of figures says nothing by itself: there the titles of its columns are looked for."""
+    if "|" not in part.words and len(_words(part.words)) >= SENTENCE:
+        return part.words
+    titles = part.source.body.split("|---")[0] if "|---" in part.source.body else ""
+    return " ".join(dict.fromkeys(re.findall(r"[^\W_]+", titles))) if len(_words(titles)) >= SENTENCE else part.words
+
+
 def same_words_later(look_for: LookFor, ask: Ask, part: Part) -> list[Hit]:
     """Passages of later papers that say the same sentence again, perhaps with another figure. This finds a change even where
     no clause number leads to it: a rule is often printed twice, and only one of the two is named in the change."""
-    if part.source.origin != "law" or part.source.code != "latest" or len(_words(part.words)) < SENTENCE:
+    rule = _to_look_for(part)
+    if part.source.origin != "law" or part.source.code not in ("latest", "change") or len(_words(rule)) < SENTENCE:
         return []
-    found = look_for(replace(ask, question=part.words, also=(), place=ask.place or part.source.place)).hits
+    found = look_for(replace(ask, question=rule, also=(), place=ask.place or part.source.place)).hits
     later = [hit for hit in found if hit.code == "change" and hit.file != part.source.file and hit.place == part.source.place
              and (hit.dated is None or part.source.dated is None or hit.dated > part.source.dated)]
-    return sorted((hit for hit in later if likeness(part.words, hit.body) >= SAME), key=lambda hit: -likeness(part.words, hit.body))
+    return sorted((hit for hit in later if likeness(rule, hit.body) >= SAME), key=lambda hit: -likeness(rule, hit.body))
 
 
 def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language: str, read: Read) -> Read:
@@ -81,6 +119,10 @@ def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language
             out.append(part)
             continue
         linked = [by_piece[c] for c in part.source.changes if c in by_piece]
+        gone = struck(part, linked, language)
+        if gone:
+            out.append(gone)
+            continue
         linked.sort(key=lambda hit: -likeness(f"{part.source.heading} {part.words} {question}", f"{hit.heading} {hit.body}"))
         again_said = same_words_later(look_for, ask, part)
         changes = list({hit.piece: hit for hit in [*again_said[:MOST_CHANGES], *linked]}.values())[:MOST_CHANGES]

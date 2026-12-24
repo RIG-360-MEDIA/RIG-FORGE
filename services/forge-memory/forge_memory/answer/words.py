@@ -124,6 +124,11 @@ SAID = {
         "hi": "बाद का एक काग़ज़ इस नियम को बदलता है: {paper}, पन्ना {page}।",
         "hinglish": "Baad ka ek paper is niyam ko badalta hai: {paper}, page {page}.",
     },
+    "struck": {
+        "en": "{named}, where the older text gave this, was taken out by a later paper ({day}). The old figure no longer counts, and I found no new one in its place.",
+        "hi": "पुराने पाठ में यह {what} में था, जिसे बाद के काग़ज़ ({day}) ने हटा दिया है। पुराना आँकड़ा अब लागू नहीं है, और उसकी जगह नया मुझे नहीं मिला।",
+        "hinglish": "Purane text me yeh {what} me tha, jise baad ke paper ({day}) ne hata diya hai. Purana figure ab lagu nahi hai, aur uski jagah naya mujhe nahi mila.",
+    },
     "unseen_change": {
         "en": "Careful: a later paper changes the rule on page {page}, and I can not show it here (it may be for office use only, or not count in this place). This may be the old rule. Check it before you use it.",
         "hi": "सावधान: बाद का एक काग़ज़ पन्ना {page} के नियम को बदलता है, और वह काग़ज़ मैं यहाँ नहीं दिखा सकता (हो सकता है वह सिर्फ़ दफ़्तर के लिए हो, या इस जगह लागू न हो)। यह पुराना नियम हो सकता है। इस्तेमाल से पहले जाँच लें।",

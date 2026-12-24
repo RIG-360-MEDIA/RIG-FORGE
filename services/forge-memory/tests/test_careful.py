@@ -7,8 +7,9 @@ import pytest
 pytest.importorskip("rapidfuzz")
 
 from dataclasses import replace  # noqa: E402
+from datetime import date  # noqa: E402
 
-from forge_memory.answer.careful import AREA, in_doubt  # noqa: E402
+from forge_memory.answer.careful import AREA, in_doubt, struck  # noqa: E402
 from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place  # noqa: E402
 from test_answer import NOTHING, StandFinder, StandModel, hit, says  # noqa: E402
@@ -187,3 +188,41 @@ def test_an_old_point_never_stays_beside_the_new_one():
     two = {**OLD_SAID, "parts": [*OLD_SAID["parts"], {**now["parts"][0]}]}
     got = reply(StandFinder([OLD, NEW]), Careful(two, now))
     assert [part.text for part in got.parts] == ["At least 4 m after the change."]
+
+
+def table(number, **more):
+    return replace(hit(1, f"TABLE - {number} Size of plots\n| Use of the building | Minimum area of plot in sqm | Road |\n|---|---|---|\n| Nursing homes | 300 | 9 |", kind="table",
+                       heading=f"52. Plots > TABLE - {number} Size of plots"), changes=(2,), **more)
+
+
+def later(body, n=2, **more):
+    return hit(n, body, **{"code": "change", "dated": date(2026, 7, 29), "paper": "Sample Building (Amendment) Rules", **more})
+
+
+ROW = says("The minimum plot is 300 sqm.", "Nursing homes | 300 | 9")
+
+
+def test_a_table_that_a_later_paper_takes_out_is_never_given_as_the_rule():
+    got = reply(StandFinder([table(13), later("VI. In Rule 52, table-13,shall be omitted.")]), Careful(ROW), "Minimum plot of a nursing home?")
+    assert "300" not in got.text and "Table 13" in got.text and "2026-07-29" in got.text and got.parts[0].source.piece == 2
+
+
+@pytest.mark.parametrize("body", ["under Table -13, Note(2) shall be omitted", "Table 13a shall be omitted.", 'the words "as per Table 13" shall be deleted', "In Table 14, item 3 shall be omitted.",
+                                  "Item 3 of Table 13 shall be omitted."])
+def test_a_small_piece_taken_out_leaves_the_table(body):
+    assert struck(Part("300 sqm", "Nursing homes | 300 | 9", table(13)), [later(body)], "en") is None
+
+
+@pytest.mark.parametrize("body, gone", [("In the said rules, rule 118 shall be omitted", True), ("Rule-118 is hereby deleted", True), ("Sub-rule (3) of rule 118 shall be deleted", False),
+                                        ("In rule 118 the words old and new shall be deleted", False), ("Rule 11 shall be omitted", False)])
+def test_a_whole_rule_taken_out_is_told_and_a_part_of_it_is_not(body, gone):
+    old = hit(1, "Fences are 2 m high.", heading="Chapter 9 > 118. Fences")
+    assert bool(struck(Part("2 m", "Fences are 2 m high", old), [later(body)], "en")) is gone
+    assert struck(Part("2 m", "Fences are 2 m high", old), [later(body, dated=date(2010, 1, 1))], "en") is None, "an older paper takes nothing out of a newer one"
+
+
+def test_a_table_row_finds_its_newer_table_by_the_titles_of_the_columns():
+    new = later("| Use of the building | Minimum area of plot in sqm | Road |\n|---|---|---|\n| Nursing homes | 500 | 9 |", 5)
+    finder = StandFinder([replace(table(13), changes=())], [new])
+    got = reply(finder, Careful(ROW, says("The minimum plot is 500 sqm.", "Nursing homes | 500 | 9", 2)), "Minimum plot of a nursing home?")
+    assert [part.text for part in got.parts] == ["The minimum plot is 500 sqm."] and "Minimum area" in finder.asked[1].question
