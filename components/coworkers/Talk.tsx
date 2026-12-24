@@ -29,6 +29,7 @@ import Team from './Team'
 import Thumbs from './Thumbs'
 import UsedMemory from './UsedMemory'
 import ToOpen from './ToOpen'
+import { notTyped } from './typed'
 import WaitCard from './WaitCard'
 
 type Message = Job['messages'][number]
@@ -103,7 +104,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
   const looks = useLooks(job.files.some((f) => f.source === 'coworker') || job.status === 'done' ? job.id : null, `${job.status}:${job.files.length}`)
   const { error, act } = useAct(onChanged)
   const at = `jobs/${encodeURIComponent(job.id)}`
-  const tell = (text: string) => void act(() => api(`${at}/say`, { text, files: [], askThem: true }))
+  const tell = (text: string) => void act(() => api(`${at}/say`, { text, files: [], askThem: true, ...notTyped(text) }))
   const takeBack = (id: string) => void act(async () => (id.startsWith(ANSWER) ? api('answer/back', { job: job.id, id: id.slice(ANSWER.length) }) : onWords((await api<{ text: string }>(`${at}/take-back`, { message: id })).text)))
   // Only what the coworker said itself has an id of its own; a question and words beside a step have a made-up one.
   const lastAnswer = open ? undefined : job.messages.findLast((m) => m.role === 'coworker' && !m.id.includes(':'))?.id

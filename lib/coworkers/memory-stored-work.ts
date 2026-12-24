@@ -92,7 +92,7 @@ export const WORK_KEPT: readonly string[] = [
      FROM "CoworkerBook" b WHERE b."organizationId" = $1 AND b."userId" = $2`,
   `SELECT 'board', b."id", b."goal", jsonb_build_array(b."goal", b."doneWhen", (SELECT jsonb_agg(jsonb_build_array(c."title", c."task", c."why", c."note")) FROM "CoworkerBoardCard" c WHERE c."boardId" = b."id"))
      FROM "CoworkerBoard" b WHERE b."organizationId" = $1 AND b."userId" = $2 AND NOT b."state" IN ('done','stopped')`,
-  `SELECT 'reminder', r."id", r."title", jsonb_build_array(r."title", r."draft", r."waitPerson", r."waitSubject", (SELECT jsonb_agg(jsonb_build_array(d."what", d."quote")) FROM "CoworkerReminderDate" d WHERE d."reminderId" = r."id"))
+  `SELECT 'reminder', r."id", r."title", jsonb_build_array(r."title", r."draft", r."waitPerson", r."waitSubject", (SELECT jsonb_agg(jsonb_build_array(d."what", d."quote", d."changeQuote")) FROM "CoworkerReminderDate" d WHERE d."reminderId" = r."id"))
      FROM "CoworkerReminder" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND EXISTS (SELECT 1 FROM "CoworkerReminderDate" d WHERE d."reminderId" = r."id" AND d."state" IN ('open','told'))`,
 ]
 
@@ -124,7 +124,7 @@ export async function wipeWorkEnded(q: Query, who: Who, marks: (since: Date | nu
   }
   for (const r of await q<{ id: string; title: string; draft: string | null; waitPerson: string | null; waitSubject: string | null }>(`SELECT "id","title","draft","waitPerson","waitSubject" FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, over.reminders)) {
     await q(`UPDATE "CoworkerReminder" SET "title" = $2, "draft" = $3, "waitPerson" = $4, "waitSubject" = $5 WHERE "id" = $1`, r.id, own(r.title), own(r.draft), own(r.waitPerson), own(r.waitSubject))
-    for (const d of await q<{ id: string; what: string; quote: string | null }>(`SELECT "id","what","quote" FROM "CoworkerReminderDate" WHERE "reminderId" = $1`, r.id)) await q(`UPDATE "CoworkerReminderDate" SET "what" = $2, "quote" = $3 WHERE "id" = $1`, d.id, own(d.what), own(d.quote))
+    for (const d of await q<{ id: string; what: string; quote: string | null; changeQuote: string | null }>(`SELECT "id","what","quote","changeQuote" FROM "CoworkerReminderDate" WHERE "reminderId" = $1`, r.id)) await q(`UPDATE "CoworkerReminderDate" SET "what" = $2, "quote" = $3, "changeQuote" = $4 WHERE "id" = $1`, d.id, own(d.what), own(d.quote), own(d.changeQuote))
   }
 }
 

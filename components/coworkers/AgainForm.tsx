@@ -4,6 +4,7 @@ import { cn } from '@/components/ui/cn'
 import type { RepeatForm } from '@/lib/coworkers/repeat-job'
 
 import { api, sendFile } from './api'
+import BlankInput from './BlankInput'
 import { Plain, Trouble, useAct, useLoad } from './bits'
 import css from './coworkers.module.css'
 
@@ -29,11 +30,11 @@ export default function AgainForm({ jobId, projects, onJob, onClose }: { jobId: 
   return (
     <form aria-label="Do this again" className={cn(css.card, css.come, 'mt-3 flex flex-col gap-3.5')} onSubmit={(e) => { e.preventDefault(); start() }}>
       <div><h2 className="font-semibold">Do this again</h2><p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[color:var(--soft)]"><Plain text={form.goal} /></p>{form.skill && <p className="text-[13px] text-[color:var(--soft)]">Skill: <Plain text={form.skill} /></p>}</div>
-      {form.values.map((v) => {
+      {form.values.map((v, i) => {
         const same = v.kind !== 'blank' && now[v.was] === v.was
         return (
           <div key={`${v.kind}:${v.was}`} className="flex flex-wrap items-end gap-x-3 gap-y-1.5">
-            <label className={cn(css.label, 'flex-1 basis-52')}><span>{KIND[v.kind]}: <span className="text-[color:var(--ink)]"><Plain text={v.was} /></span></span><input required maxLength={500} readOnly={same} className={css.field} value={now[v.was] ?? ''} placeholder={v.kind === 'blank' ? '' : 'What is it this time?'} onChange={(e) => setNow({ ...now, [v.was]: e.target.value })} /></label>
+            <label className={cn(css.label, 'flex-1 basis-52')}><span>{KIND[v.kind]}: <span className="text-[color:var(--ink)]"><Plain text={v.was} /></span></span><BlankInput field={form.fields[i]} readOnly={same} value={now[v.was] ?? ''} hint={v.kind === 'blank' ? '' : 'What is it this time?'} onChange={(x) => setNow({ ...now, [v.was]: x })} /></label>
             {v.kind !== 'blank' && <label className="flex min-h-[42px] items-center gap-2 text-sm"><input type="checkbox" className={css.box2} style={{ marginTop: 0 }} aria-label={`${v.was}: the same`} checked={same} onChange={(e) => setNow({ ...now, [v.was]: e.target.checked ? v.was : '' })} />The same</label>}
           </div>
         )

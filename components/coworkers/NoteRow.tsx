@@ -35,6 +35,8 @@ export default function NoteRow({ note: n, project, only, busy, act, onEdit }: N
       </li>
     )
   }
+  const [then, setThen] = useState<string | null>(null)
+  const showDay = async (day: string) => { if (!day) return setThen(null); const r = await api<{ version: Sent<NoteVersion> | null }>('notes/look', { id: n.id, what: 'day', day }).catch(() => null); setThen(r?.version?.text ?? 'Nothing is known for that day.') }
   const showPast = async () => { if (past) return setPast(null); const r = await api<{ versions: Array<Sent<NoteVersion>> }>('notes/look', { id: n.id, what: 'history' }).catch(() => null); setPast(r?.versions ?? []) }
   return (
     <li className="border-b border-[color:var(--line)] py-4">
@@ -55,6 +57,7 @@ export default function NoteRow({ note: n, project, only, busy, act, onEdit }: N
             <Small onClick={() => void showPast()}>{past ? 'Hide what it was' : 'What it was before'}</Small>
           </p>
           {past && (past.length === 0 ? <p className={`mt-2 ${SOFT}`}>There is nothing older.</p> : <ol aria-label={`${n.topic} before`} className="mt-2 flex flex-col gap-1.5">{past.map((v) => <li key={v.id} className="break-words"><Plain text={v.text} /><span className={`block ${SOFT}`}>{v.state === 'corrected' ? 'Was a mistake' : spanOf(v.from, v.until)}</span></li>)}</ol>)}
+          {past && past.length > 0 && <label className={`mt-2 flex flex-wrap items-center gap-2 ${SOFT}`}>What was true on<input type="date" className={css.chip} onChange={(e) => void showDay(e.target.value)} />{then && <span role="status" className="break-words text-[color:var(--ink)]"><Plain text={then} /></span>}</label>}
           {n.canChange && (
             <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); change({ do: 'end', ...(last ? { day: last } : {}) }) }}>
               <label className={css.label}>Last day it is true<input type="date" className={css.field} value={last} onChange={(e) => setLast(e.target.value)} /></label>

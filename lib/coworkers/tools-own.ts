@@ -9,6 +9,7 @@ import { jobFiles, keep, shortName } from './files'
 import { labelRank } from './labels'
 import { forTalk } from './model-choice'
 import type { Notes, NoteResult } from './notes'
+import { changeActions } from './schedule-change'
 import type { Schedules, ScheduleView } from './schedules'
 import { blanksIn } from './blanks'
 import { ownWords } from './own-words'
@@ -51,9 +52,9 @@ const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().m
 
 /** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
 const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
-  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf, s.extras.mostRupees, s.extras.mostMinutes]) })
+  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf, s.extras.mostRupees, s.extras.mostMinutes, s.extras.folder ?? null]) })
 /** Is this the job that was asked for? How often it still runs goes down by itself, so it is not compared. */
-const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf, a.mostRupees, a.mostMinutes]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf, b.mostRupees, b.mostMinutes])
+const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf, a.mostRupees, a.mostMinutes, a.folder ?? null]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf, b.mostRupees, b.mostMinutes, b.folder ?? null])
 /** What somebody changed since the coworker's own change, or null. A watch only says that it was on. */
 function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   if (!s) return 'it is not there any more.'
@@ -170,7 +171,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
             if (s.name !== a.skill.name) throw new NotDoneError('name-does-not-match')
             if (!(await o.db.tx((q) => mayLoad(q, c, c, s, new Date())))) throw new NotDoneError('three-skills-are-the-most: more at once make the work worse. Go on with those you have')
             const files = s.from === 'forge' ? [] : await o.db.tx((q) => skillFiles(q, c, s.name))
-            return { result: { name: s.name, steps: s.steps, files: files.map((f) => f.name), blanks: blanksIn(s.steps) }, label: s.label, outsideText: s.fromOutside }
+            return { result: { name: s.name, steps: s.steps, files: files.map((f) => f.name), blanks: blanksIn(s.steps) }, label: s.label, outsideText: s.fromOutside, agreed: true }
           },
         }),
         file: defineAction({
@@ -234,6 +235,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
           },
           check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule) && sameSettings(s.extras, extrasFrom(a.settings))), c),
         }),
+        ...changeActions({ db: o.db, now: () => o.schedules.time(), scheduleOf, listOf: (c) => o.schedules.list(c), filesOf, asItIs, sinceThen }),
         pause: defineAction({
           returns: all({ paused: YES }),
           risk: 'C', describe: 'Pause a repeating job.', args: oneSchedule, summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,

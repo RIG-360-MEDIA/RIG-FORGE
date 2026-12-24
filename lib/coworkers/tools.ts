@@ -30,6 +30,8 @@ export interface ToolOutcome {
   label?: Label
   /** True when the result holds text written by someone outside the firm. Missing counts as true. */
   outsideText?: boolean
+  /** A person of this firm has read exactly this text and said yes to it as orders for their coworkers (a skill). The fixed rules still clean it; no model is asked which of its lines give orders, for all of them do. */
+  agreed?: true
   /** Addresses a search returned, which may be opened unchanged later. */
   known?: readonly string[]
   /** Files, emails or pages this step listed or opened, and how far. Counted by the program, never shown to the model as such. */
@@ -96,6 +98,8 @@ export interface ActionDef<A = unknown> {
   prepare?: (args: A, ctx: ToolContext) => Promise<A>
   /** The part of the details the person reads and judges. Figures nobody read are looked for only there. */
   told?: (args: A) => unknown
+  /** A draft that lasts after the job, such as rows in the person's own register. It runs without a card, and the person may still take it back. Only counts for risk D. */
+  lasting?: true
   /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
   before?: (args: A, ctx: BeforeContext) => Promise<Noted>
   /** Details that only say where something stood at that moment, such as the number of a window. Two requests that differ only there are the same. */

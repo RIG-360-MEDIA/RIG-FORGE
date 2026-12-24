@@ -12,7 +12,7 @@ import * as gmail from '@/lib/assistant/tools/gmail'
 import { getAuthorizedClient } from '@/lib/google/oauth'
 import { runWithOrg } from '@/lib/tenant-context'
 
-import { eventNow } from './google-event'
+import { eventNow, eventSeen, type EventSeen, type FileSeen } from './google-event'
 import { mailDoor, plainFault, SENT_WORDS, type Found } from './google-mail'
 import { LIST_MAX } from './look-back'
 import { NotDoneError } from './tools'
@@ -61,6 +61,11 @@ export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
       const all = Object.entries(r.data.calendars ?? {})
       return { busy: all.flatMap(([, c]) => (c.busy ?? []).flatMap((b) => (b.start && b.end ? [{ start: b.start, end: b.end }] : []))), unseen: a.people.filter((p) => { const c = all.find(([k]) => k.toLowerCase() === p.toLowerCase())?.[1]; return !c || (c.errors ?? []).length > 0 }) }
     }),
+    /** Events of this span. With `since` only those made, changed or cancelled after it, the oldest change first. */
+    seen: (w: GoogleWho, a: { from: string; to: string; since: string | null }) => use(w, 'calendar', async (): Promise<{ events: EventSeen[]; more: boolean }> => {
+      const r = await (await calendar(w)).events.list({ calendarId: 'primary', timeMin: a.from, timeMax: a.to, singleEvents: true, maxResults: 1000, ...(a.since ? { updatedMin: a.since, showDeleted: true, orderBy: 'updated' } : { orderBy: 'startTime' }) })
+      return { events: (r.data.items ?? []).map(eventSeen), more: Boolean(r.data.nextPageToken) }
+    }),
     get: (w: GoogleWho, id: string) => use(w, 'calendar', async () => {
       return eventNow((await (await calendar(w)).events.get({ calendarId: 'primary', eventId: id })).data)
     }),
@@ -75,6 +80,19 @@ export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
   drive: {
     search: (w: GoogleWho, words: string) => use(w, 'drive', () => drive.searchDrive(w.userId, { query: words, limit: LIST_MAX.drive })),
     list: (w: GoogleWho, folder: string) => use(w, 'drive', () => drive.listFolder(w.userId, { folderId: folder } as drive.ListFolderArgs)),
+    /** Files made or put there after `since`, the oldest first, with the name of the folder each lies in. */
+    fresh: (w: GoogleWho, since: string) => use(w, 'drive', async (): Promise<{ files: FileSeen[]; more: boolean }> => {
+      const api = google.drive({ version: 'v3', auth: await getAuthorizedClient(w.userId) })
+      const r = await api.files.list({
+        q: `createdTime > '${new Date(since).toISOString()}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, orderBy: 'createdTime', pageSize: 100, supportsAllDrives: true, includeItemsFromAllDrives: true,
+        fields: 'nextPageToken, files(id, name, createdTime, parents, owners(displayName))',
+      })
+      const files = r.data.files ?? []
+      const names = new Map<string, string | null>()
+      // A folder whose name cannot be read is shown without one.
+      for (const p of [...new Set(files.flatMap((f) => f.parents ?? []))].slice(0, 20)) names.set(p, await api.files.get({ fileId: p, fields: 'name', supportsAllDrives: true }).then((x) => x.data.name ?? null, () => null))
+      return { files: files.map((f) => ({ id: f.id ?? '', name: f.name ?? '(no name)', at: f.createdTime ?? '', folder: names.get(f.parents?.[0] ?? '') ?? null, by: f.owners?.[0]?.displayName ?? null })), more: Boolean(r.data.nextPageToken) }
+    }),
     read: (w: GoogleWho, id: string) => use(w, 'drive', () => drive.getFile(w.userId, { fileId: id })),
     folder: (w: GoogleWho, a: { name: string; parent: string | null }) => use(w, 'drive', () => drive.createFolder(w.userId, { name: a.name, parentFolderId: a.parent ?? undefined })),
     doc: (w: GoogleWho, a: { name: string; text: string; parent: string | null }) => use(w, 'drive', () => drive.createDoc(w.userId, { name: a.name, content: a.text, format: 'gdoc', parentFolderId: a.parent ?? undefined })),

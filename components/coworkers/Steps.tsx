@@ -4,11 +4,13 @@ import { Check, ChevronRight, CircleHelp, Minus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
+import type { StepResult } from '@/lib/coworkers/step-result'
 import { stepsLine } from '@/lib/coworkers/steps-line'
 
 import { api, type Step } from './api'
 import { Plain, useAct } from './bits'
 import css from './coworkers.module.css'
+import FileChanges from './FileChanges'
 import Meeting from './Meeting'
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
@@ -17,10 +19,11 @@ const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', '
 const short = (t: string): string => (t.length > 240 ? `${t.slice(0, 240)}…` : t)
 
 function CameBack({ id }: { id: string }) {
-  const [got, setGot] = useState<{ text: string; more: boolean; hidden: boolean } | null>(null)
+  const [got, setGot] = useState<Pick<StepResult, 'text' | 'more' | 'hidden' | 'changes'> | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => { api<{ text: string; more: boolean; hidden: boolean }>(`steps/${encodeURIComponent(id)}`).then(setGot, (e: unknown) => setError(e instanceof Error ? e.message : 'This could not be opened.')) }, [id])
+  useEffect(() => { api<StepResult>(`steps/${encodeURIComponent(id)}`).then(setGot, (e: unknown) => setError(e instanceof Error ? e.message : 'This could not be opened.')) }, [id])
   if (error) return <p role="alert" className="ml-6 py-1 text-[13px] text-[color:var(--bad)]">{error}</p>
+  if (got?.changes) return <div className="ml-6 pb-2"><FileChanges changes={got.changes} /></div>
   return (
     <div role="region" aria-label="What came back" tabIndex={0} className={css.back}>
       {got === null ? 'Opening' : got.text.trim() === '' ? 'Nothing came back.' : <Plain text={got.text} />}

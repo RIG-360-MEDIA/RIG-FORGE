@@ -42,11 +42,11 @@ const WRITTEN: readonly Written[] = [
 5. Make a one-page Word checklist: item, status, what to do, who. Put missing items first.`,
   },
   {
-    id: 'k03', name: 'Drawing issue and register', useWhen: 'Drawings are ready to go out and the register must be updated', coworker: 'w01', uses: ['files.read', 'files.list', 'docs.excel', 'team.ask', 'mail.send'],
+    id: 'k03', name: 'Drawing issue and register', useWhen: 'Drawings are ready to go out and the register must be updated', coworker: 'w01', uses: ['files.read', 'files.list', 'registers.find', 'team.ask', 'mail.send'],
     check: 'Before it is sent, the number of drawings is the same in the files, the register and the transmittal, and each revision is the same in all three.',
     steps: `1. List the drawings: number, title, revision, date, from the file names and title blocks. If a name and its title block disagree, show it and stop for an answer.
-2. Compare with the last register. Every revision must be newer than the last one issued. Show any that go backwards or skip one.
-3. Make the new register in Excel: number, title, revision, date, issued to, purpose. Keep all old rows.
+2. Open the project's register "Drawing register" with registers__find. If there is none, begin it with registers__share for the project (registers__make when the job has no project): number (key), title, revision, date, issued to, purpose. If the person gives the last register as a file, put its rows in first. Every revision must be newer than the last one issued. Show any that go backwards or skip one.
+3. Put this issue into the register with registers__putshared, all drawings in one call. No row is deleted; one that is no longer used is closed. Then write it to Excel with registers__write.
 4. Write the transmittal: who it goes to, purpose (for approval, for construction, for information), and the drawing list. Copy the list from the register, not from memory.
 5. Ask Email and calendar to send it with the drawings. The person sees the exact email and files first.`,
   },

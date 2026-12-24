@@ -349,6 +349,9 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
   // Long things it read can be read by the leader too, without asking or doing them again.
   const read = await q<{ requestKey: string; summary: string }>(
     `SELECT "requestKey","summary" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" IN ('plan','person','results','team','skills','memory') AND length("result"::text) > 400 ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
+  // What it looked at is said by the record, so the leader's last check does not take a right answer for a made-up one.
+  const looked = await q<{ tool: string; action: string; summary: string }>(
+    `SELECT "tool","action","summary" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" IN ('plan','person','results','team','skills','memory','job') ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT 10`, child.organizationId, child.id)
   return {
     coworker: child.coworkerId, name: nameOf(child.coworkerId), finished: child.status === 'done',
     ...(child.status !== 'done' ? { whyNot: child.statusReason === STOPPED_BY_PERSON ? 'The person stopped it. Do not ask for the same again.' : child.statusReason ?? 'unknown' } : {}),
@@ -357,6 +360,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     ...(missing.length > 0 ? { askedButNotGiven: missing } : {}),
     ...(assumed.length > 0 ? { assumed } : {}),
     ...(read.length > 0 ? { sources: read.reverse().map((r) => `${r.requestKey}: ${r.summary.slice(0, 120)}`) } : {}),
+    ...(looked.length > 0 ? { looked: looked.reverse().map((r) => `${r.tool}.${r.action} ${bareAddress(r.summary).slice(0, 120)}`) } : {}),
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),
     ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: bareAddress(s.summary).slice(0, 160), why: s.reason, ...(s.risk === 'S' ? { to: peopleIn(s.args).slice(0, 50) } : {}) })) } : {}),
     answer: child.answer ?? 'No answer.',

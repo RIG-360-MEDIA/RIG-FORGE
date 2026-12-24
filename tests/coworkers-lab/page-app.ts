@@ -50,6 +50,8 @@ export class PageApp {
   look: { fit: string; why: string } = { fit: 'fits', why: '' }
   /** The short title the model gives the next jobs. Empty: it gives none, and the first words stand there. */
   title = ''
+  /** Pretend tools of one test file, set before `start`. */
+  more: ToolDef[] = []
   /** What the mailbox says when it took an email. */
   proof: string | null = null
   /** The tasks as they stand, which the coworkers can change and take back. */
@@ -123,7 +125,7 @@ export class PageApp {
     await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('lake','firm-a','Lake House','ACTIVE','MEDIUM','asha',now())`)
     await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true),('*','paid','Paid','q','https://x',false,60000,4000,3000000,15000000,'{tools}',true)`)
     const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
-    const registry = new ToolRegistry([...this.tools(), ...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf), planTool(t.db), personTool()])
+    const registry = new ToolRegistry([...this.tools(), ...this.more, ...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf), planTool(t.db), personTool()])
     const door: ModelDoor = new ModelDoor({ db: t.db, keys, call: (_m, ask) => this.answer(ask) })
     const secondLook = { strict: false, ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal) }
     const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, secondLook, stillHere: staffOf(['firm-a', 'firm-b']) })
