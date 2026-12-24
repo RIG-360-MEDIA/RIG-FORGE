@@ -49,7 +49,7 @@ export function recipeFrom(rows: readonly DoneStep[], changing: Readonly<Record<
     if (r.action === 'open') steps = [{ do: 'open', address: text(r.args.address).split('#')[0]! }]
     else if (r.action === 'type') steps = [...steps, { do: 'type', fields: Array.isArray(r.result.typed) ? r.result.typed.map(text) : fieldsOf(r.args), at: placeOf(here) }]
     // Ready steps cannot choose in lists that hang on each other yet: better none than wrong ones.
-    else if (r.action === 'choose' || r.action === 'escape' || r.action === 'here') return { ok: false, why: 'not-one-way' }
+    else if (r.action === 'pressat' || r.action === 'choose' || r.action === 'escape' || r.action === 'here') return { ok: false, why: 'not-one-way' }
     else if (r.action === 'back') {
       const last = steps.map((s) => ['press', 'next', 'search'].includes(s.do)).lastIndexOf(true)
       if (last < 0) return { ok: false, why: 'not-one-way' }

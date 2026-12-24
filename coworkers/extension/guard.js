@@ -655,7 +655,8 @@ async function click(tabId, selector) {
 }
 /** 'missed': nothing on the page heard it. 'half': the right thing was pressed, but something else heard it too. */
 async function clickOnce(tabId, selector) {
-  const { x, y } = await box(tabId, selector)
+  // A place of the page instead of a thing: it is pressed exactly there.
+  const { x, y } = selector.place ? (await at(tabId, selector, `void (globalThis.forge.aim = ${elementOf(selector)})`), selector.place) : await box(tabId, selector)
   const frames = await framesOf(tabId)
   const mine = typeof selector === 'string' ? frames[0].id : selector.frame.id
   const tell = (f, code) => inFrame(f, code).catch(() => null)

@@ -16,6 +16,7 @@ import { openFile } from './files'
 import { all, maybe, N, T, YES } from './gives'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { pictureActions, type Eyes } from './tools-site-picture'
 
 const address = z.string().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v), 'a full web address').describe('Full web address, starting with https://')
 const page = z.string().regex(PAGE).describe('The page name from your last look, such as o-p4k2x')
@@ -39,7 +40,7 @@ const tableShape = z.object({ columns: z.array(z.string()), rows: z.array(z.arra
 const isSecret = (label: string): boolean => fieldKind({ label, type: 'text' }) !== 'ordinary'
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
-export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: readonly string[] }): ToolDef[] {
+export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: readonly string[]; /** A model of our own that can see. */ look?: Eyes }): ToolDef[] {
   if (p.forgeHosts.length === 0) throw new Error("Forge's own addresses are needed, so coworkers can be kept off them")
   const refusePage = (a: string): RefusalId | null => pageRefusal(a, p.forgeHosts)
   const see = new SiteAnswers(p)
@@ -47,6 +48,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
   return [{
     id: 'site', name: 'Websites', about: 'work through a website: open, read, press, fill in, send, get files', oneAtATime: true,
     actions: {
+      ...(p.look ? pictureActions({ hands: p.hands, db: p.db, see, look: p.look }) : {}),
       open: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ address, browser: z.enum(['own', 'person']).optional().describe('own: your own browser (normal). person: their Chrome, only when their sign-ins there are needed') }),
         describe: 'Open a page to work on it. You get its text; what can be pressed or filled has a number in front.',

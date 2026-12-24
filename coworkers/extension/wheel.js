@@ -90,6 +90,14 @@ export async function picture({ job }) {
 /** What the page of the person says about files: one is wanted, and what the site gave so far. The bytes stay here. */
 const filesOf = (t) => ({ ...(t?.wants ? { wantsFile: { many: t.wants.many } } : {}), ...(t?.files?.length > 0 ? { got: t.files.map((f) => ({ name: f.name, kept: !f.why })).slice(-20) } : {}) })
 
+/** The page for the coworker itself, secrets covered as in the live picture. Never while the person has the wheel. */
+export async function shotOf(tab) {
+  const before = await secretPlaces(tab)
+  const { data } = await send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 70 })
+  const places = [...before, ...(await secretPlaces(tab))]
+  return places.length > 0 ? cover(data, places, 0.7) : data
+}
+
 /** Every filled secret field in the window, frames too. When a part cannot be asked, it is covered whole. */
 async function secretPlaces(tab) {
   const out = []
@@ -102,14 +110,14 @@ async function secretPlaces(tab) {
   return out
 }
 
-async function cover(data, places) {
+async function cover(data, places, quality = 0.45) {
   const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }))
   const canvas = new OffscreenCanvas(picture.width, picture.height)
   const draw = canvas.getContext('2d')
   draw.drawImage(picture, 0, 0)
   draw.fillStyle = '#333'
   for (const r of places) draw.fillRect(Math.floor(r.x) - 2, Math.floor(r.y) - 2, Math.ceil(r.width) + 4, Math.ceil(r.height) + 4)
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.45 })).arrayBuffer())
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality })).arrayBuffer())
   let text = ''
   for (let i = 0; i < bytes.length; i += 32_768) text += String.fromCharCode(...bytes.subarray(i, i + 32_768))
   return btoa(text)

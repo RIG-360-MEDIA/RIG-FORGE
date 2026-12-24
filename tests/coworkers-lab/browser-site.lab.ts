@@ -329,6 +329,32 @@ test('Enter in a search field, Esc for a box over the page, a list that grows on
   assert.deepEqual(portal.changes, [])
 })
 
+test('a drawn plan: a picture with the password covered, what stands at a place, and a press exactly there', { timeout: 150_000 }, async () => {
+  const w = worker()
+  portal.setPage('/plan', '<body style="margin:0"><canvas id=c width=800 height=400></canvas><p id=got>no plot chosen</p><button>Print</button><label>Password <input type=password value="Lotus99" style="position:absolute;left:100px;top:430px;background:#0f0;width:300px;height:60px"></label><script>const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,800,400);g.fillStyle="#f00";g.fillRect(600,200,100,100);c.onclick=(e)=>{got.textContent=e.offsetX>600&&e.offsetX<700&&e.offsetY>200&&e.offsetY<300?"plot 7 chosen":"empty ground";fetch("/save?via=plan",{method:"POST",body:"x"})}</script>')
+  portal.changes.length = 0
+  await w.open('/plan')
+  const s = (await w.raw('see', { page: w.now().page })).result as { picture: string; spot: string }
+  const tab = (await kit.program.browsers.find(w.who))!.ctx.pages().find((p) => p.url().endsWith('/plan'))!
+  const got = await tab.evaluate(async (b64) => {
+    const p = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob())
+    const c = new OffscreenCanvas(p.width, p.height).getContext('2d')!
+    c.drawImage(p, 0, 0)
+    return { size: [p.width, p.height], dots: [[650, 250], [100, 100], [200, 460]].map(([x, y]) => [...c.getImageData(x!, y!, 1, 1).data].slice(0, 3)) }
+  }, s.picture)
+  assert.deepEqual(got.size, [1280, 800])
+  const [red, white, box] = got.dots as [number[], number[], number[]]
+  assert.ok(red[0]! > 200 && red[1]! < 60, String(red))
+  assert.ok(white.every((v) => v > 230), String(white))
+  assert.ok(box.every((v) => v < 90), `the password box is covered: ${String(box)}`)
+  const near = async (x: number, y: number) => (await w.raw('near', { page: w.now().page, spot: s.spot, x: Math.round((x / 1280) * 1000), y: Math.round((y / 800) * 1000) })).result as { n: number | null; name: string | null }
+  assert.equal((await near(650, 250)).n, null)
+  const pressed = await w.go('pressat', { page: w.now().page, spot: s.spot, x: Math.round((650 / 1280) * 1000), y: Math.round((250 / 800) * 1000) }, true)
+  assert.match(pressed.text, /plot 7 chosen/)
+  assert.equal(portal.changes.length, 0, 'what the press wanted to send was stopped')
+  assert.ok((pressed as unknown as { stopped?: object }).stopped)
+})
+
 test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {
   const w = worker()
   portal.setPage('/rows', '<form method=post action="/save?row=1"><label>Rate <input name=a></label><button>Save row</button></form><form method=post action="/save?row=2"><label>Rate <input name=b></label><button>Save row</button></form>')

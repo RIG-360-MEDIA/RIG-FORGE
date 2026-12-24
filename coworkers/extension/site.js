@@ -9,6 +9,7 @@ import * as guard from './guard.js'
 import { newLines, partOf } from './excerpt.js'
 import { pressKey } from './keys.js'
 import { leave, takeOffered } from './open-tab.js'
+import { seeOf, standsAt } from './picture.js'
 import { readSite, readTable, restOf } from './page-code.js'
 
 const MAX_TEXT = 200_000
@@ -404,6 +405,25 @@ export async function searchOn({ job, page, values, n, name, most }) {
   if (item.kind !== 'field') return after(s, item, await pressIt(s, item, 1_000), most)
   await pressKey(s.tab, 'Enter', item)
   return after(s, item, [], most)
+}
+
+/** A picture for the coworker: for what is only drawn. */
+export async function seeOn({ job, page, n }) {
+  const s = await of(job, page, true)
+  return { ...(await seeOf(s.tab, n === undefined ? null : itemOf(s, n))), title: s.title, address: s.address }
+}
+export async function nearOn({ job, page, spot, x, y }) {
+  const s = await of(job, page, true)
+  const { n, name, kind } = await standsAt(s.tab, s.items, spot, x, y)
+  return { n, name, kind }
+}
+/** After the person's yes to this place. The guard still stops whatever would change something on the site. */
+export async function pressAt({ job, page, spot, x, y, most }) {
+  const s = await of(job, page)
+  const { n, at } = await standsAt(s.tab, s.items, spot, x, y)
+  if (n !== null) throw stop('it-has-a-number')
+  guard.takeNews(s.tab)
+  return after(s, { name: 'the marked place', kind: 'button' }, await guard.press(s.tab, at, 250, 1_000), most)
 }
 
 /** Esc, for a box that lies over the page. */
