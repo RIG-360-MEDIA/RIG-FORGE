@@ -47,6 +47,24 @@ test('finished when: what a coworker wrote for itself is not told to the person 
   assert.doesNotMatch(mixed, /No email sent/)
 })
 
+test('stuck: a no of the person to one part is no failure of the job, anything else that is open is', async () => {
+  const run = async (notDone: string, more: Array<[string, unknown]> = [], tool?: (name: string) => unknown): Promise<string> => {
+    const w = new World((a) => (a.n === 1 ? [['mail.send', { id: 'ravi' }], ['mail.send', { id: 'sunita' }], ...more] : { text: 'Ravi has the message.', calls: [['job.finish', { state: 'stuck', notDone }]] }), tool)
+    // The cards may come together or one after the other: the first gets a yes, every later one a no.
+    let r = await w.run()
+    for (let i = 0; r.state === 'waiting' && i < 5; i++) {
+      for (const k of [...w.waiting]) { if (w.ran.includes('mail.send')) w.no(k); else await w.yes([k]) }
+      r = await w.run()
+    }
+    assert.equal(w.ran.filter((x) => x === 'mail.send').length, 1)
+    assert.match((r as { answer: string }).answer, /Not done:\n- /)
+    return r.state
+  }
+  assert.equal(await run('Sunita: you said no to it'), 'done')
+  assert.equal(await run('Which Sunita do you mean?'), 'stopped', 'a question waits for the person')
+  assert.equal(await run('Sunita, and the notice could not be opened', [['web.read', { id: 'notice' }]], (name) => { if (name === 'web.read') throw new Error('timeout'); return { ok: true } }), 'stopped')
+})
+
 test('finished when: a job that only read is sent back too, once', async () => {
   const only = { steps: [{ what: 'Read the tender' }], finishedWhen: ['The closing date is checked on the notice'] }
   const w = new World((a) => (a.n === 1 ? [['plan.set', only]] : a.n === 2 ? [['web.read', { id: 'notice' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It closes on Friday.', calls: [fin()] }))

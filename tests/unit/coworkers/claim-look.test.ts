@@ -50,6 +50,16 @@ test('it sees the sentence, what ran and the request, and not the rest of the an
   assert.deepEqual(asked[0]!.ask.tools, [])
 })
 
+test('that an older doing shows no newer one is told only where it is the question', async () => {
+  const more = { since: 1, lastAsked: 'Now also send Ravi the list of drawings.', asked: ['Tell Ravi about the visit.', 'Now also send Ravi the list of drawings.'] }
+  const old = await look('I have sent it to Ravi.', [mail('ravi@x.example')], [says(true, false)], more)
+  assert.equal(old.asked.length, 1)
+  assert.match(old.asked[0]!.ask.messages.at(-1)!.text, /A step "for an earlier request" shows a sentence/)
+  assert.notEqual(old.wrong, '')
+  const other = await look(OPEN, ELSE, [says(true, true)])
+  assert.ok(!other.asked[0]!.ask.messages.some((m) => m.text.includes('for an earlier request" shows')), 'beside another question it only confuses')
+})
+
 test('rubbish is asked for once more, then the words decide and it is said with care', async () => {
   const saved = await look(PLAIN, [], ['I think it is fine!', says(false)])
   assert.deepEqual([saved.wrong, saved.asked.map((a) => a.key)], ['', ['c4', 'c4r']])

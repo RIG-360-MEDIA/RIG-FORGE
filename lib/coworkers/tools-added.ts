@@ -10,6 +10,7 @@ import type { WithKey } from './sign-in-run'
 import { proofOf } from './proof-of'
 import { closedFor } from './rights'
 import { openedFor } from './to-open'
+import type { Shelf } from './tool-shelf'
 import { defineAction, NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
 
 const VERB: Record<'R' | 'C' | 'S' | 'X', string> = { R: 'read', C: 'change', S: 'send', X: 'remove' }
@@ -115,6 +116,21 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
       remove: use('X', 'Delete something with an added tool. Find it first.'),
     },
   }]
+}
+
+/** So many are named; the rest is only counted. */
+const NAMED = 10
+/** The connected tools this person may use, by the names an admin gave them. Never their own descriptions: those come from outside. */
+export async function addedNames(db: CoworkerDb, plugins: Plugins, who: { orgId: string; userId: string }): Promise<string[]> {
+  const closed = await db.tx((q) => closedFor(q, who))
+  return (await plugins.usable(who.orgId)).filter((p) => p.kind !== 'social' && !closed.includes(`added:${p.id}`) && p.actions.some((a) => a.on)).map((p) => p.name)
+}
+/** Asked for "the tool Stock list", a coworker that sees only "tools the company connected" looks everywhere else first. */
+export function withAdded<D extends { shelf?: Shelf; tools: ReadonlyArray<{ gateName: string }> }>(def: D, names: readonly string[]): D {
+  const about = def.shelf?.about.added
+  if (!about || names.length === 0 || !def.tools.some((t) => t.gateName.startsWith('added.'))) return def
+  const line = `${about.about}: ${names.slice(0, NAMED).map((n) => `"${n}"`).join(', ')}${names.length > NAMED ? ` and ${names.length - NAMED} more` : ''}`
+  return { ...def, shelf: { ...def.shelf!, about: { ...def.shelf!.about, added: { ...about, about: line } } } }
 }
 
 /** Looks at newly added tool servers, so the admin can read what they offer. */

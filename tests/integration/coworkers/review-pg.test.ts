@@ -7,7 +7,9 @@ import { FRESH_RULES } from '../../../lib/coworkers/fresh-look'
 import type { ModelAsk, ModelReply } from '../../../lib/coworkers/model-door'
 import { keep } from '../../../lib/coworkers/files'
 import { defineAction, type ToolDef } from '../../../lib/coworkers/tools'
+import { planTool } from '../../../lib/coworkers/plan'
 import { reviewTool } from '../../../lib/coworkers/tools-review'
+import { personName, whoseNote } from '../../../lib/coworkers/whose'
 import { z } from 'zod'
 import { addModel, crew, reply } from './crew'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -33,7 +35,7 @@ const docs: ToolDef = { id: 'docs', name: 'Papers', actions: { word: defineActio
   return { result: { file: k.file.id }, label: 'private', outsideText: false }
 } }) } }
 const world = () => crew({
-  t, site, now: () => now, review: true, more: (ask) => [docs, reviewTool({ db: t.db, ask, words: async (_c, id) => TEXTS.get(id)!, now: () => now })],
+  t, site, now: () => now, review: true, more: (ask) => [docs, planTool(t.db), reviewTool({ db: t.db, ask, words: async (_c, id) => TEXTS.get(id)!, now: () => now })],
   say: (a) => {
     asked.push(a)
     if (a.messages[0]!.text !== FRESH_RULES) return say(a.messages.filter((m) => m.role === 'assistant').length + 1, a)
@@ -99,6 +101,22 @@ test('a coworker is told from the first question on whose it is, and that is no 
   const [j] = await t.q<{ remembered: string; label: number }>(`SELECT "remembered","label" FROM "CoworkerJob" WHERE "id" = $1`, id)
   assert.equal(j!.remembered, '', 'it is no memory')
   assert.equal(j!.label, 1, 'a name makes no job private')
+  const job = { id, organizationId: 'firm-a', userId: 'asha' }
+  const note = (more: { checkId?: string } = {}): Promise<string> => personName((s, ...v) => t.q(s, ...v), { ...job, ...more }).then(whoseNote)
+  assert.ok((await note()).includes(name))
+  assert.equal(await note({ checkId: 'c1' }), '', 'two models that are compared hear the question and nothing else')
+  assert.equal(whoseNote(await personName((s, ...v) => t.q(s, ...v), { ...job, userId: 'ravi' })), '')
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = false, "address" = 'https://outside.example' || "address" WHERE "isPrivate"`)
+  try { assert.equal(await note(), '', 'a model outside hears no name that nobody wrote to it') } finally { await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = true, "address" = substr("address", 24) WHERE "address" LIKE 'https://outside.example%'`) }
+})
+
+test('the program knows the name as well: "Tell Asha" in her own job is no message that must be sent', { skip }, async () => {
+  say = (n) => (n === 1 ? reply('', [['plan__set', { steps: [{ what: 'Tell Asha that the page is open', needs: 'nothing' }] }]]) : n === 2 ? reply('', [['plan__tick', { step: 1, state: 'done' }]]) : reply('The page is open.'))
+  await t.q(`INSERT INTO "User" ("id","organizationId","name","isActive") VALUES ('asha','firm-a','Asha Rao',true) ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name"`)
+  assert.equal((await run('Open the page for me')).status, 'done')
+  const all = asked.map(lastOf).join('\n')
+  assert.match(all, /Tell Asha that the page is open/)
+  assert.doesNotMatch(all, /Not marked as done/)
 })
 
 test('a file that came from the person is not looked at as if it were finished work', { skip }, async () => {

@@ -840,8 +840,8 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
 
 const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
 
-/** The answer as it stands in the coworker's talk. */
-const inTalk = (a: ActionRow): GateAnswer => (a.asideAt ? { status: 'waiting', actionId: a.id, why: a.reason ?? 'waiting', aside: true } : answerOf(a))
+/** The answer as it stands in the coworker's talk. Of a card that was set aside the reason of now is never told here: it changes when the person answers. */
+const inTalk = (a: ActionRow): GateAnswer => (a.asideAt ? { status: 'waiting', actionId: a.id, why: 'needs-a-yes', aside: true } : answerOf(a))
 
 function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt' | 'fitWhy' | 'edited' | 'args'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null; stepsLeft?: number | null }): GateAnswer {
   // What the coworker was told once stays so in its talk.

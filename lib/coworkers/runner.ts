@@ -27,7 +27,7 @@ import type { Lack } from './nearby'
 import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
 import { withOpenParts } from './turns'
-import { whoseNote } from './whose'
+import { personName, whoseNote } from './whose'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { setAsideLate } from './card-aside'
 import { CAN_GO_ON, FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
@@ -241,10 +241,12 @@ export class Runner {
     const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
       instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined }, lacks: def.lacks,
     }, new Date(this.now())))
+    const whose = await this.cfg.db.tx((q) => personName(q, job))
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId,
-      more: (await this.cfg.db.tx((q) => whoseNote(q, job))) + methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + momentNote(remembered) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
+      personName: whose,
+      more: whoseNote(whose) + methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + momentNote(remembered) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.

@@ -37,12 +37,12 @@ export class ProgressWatch {
     return fresh.length > 0 && fresh.length * 3 >= lines.length
   }
 
-  /** A result that changes counts as progress. `each`: what one call for many things brought, one by one. Returns a hint for the model, or null. */
-  note(name: string, args: string, result: string, ok: boolean, each?: ReadonlyArray<{ name: string; result: string }>): string | null {
+  /** A result that changes counts as progress. `each`: what one call for many things brought, one by one. `known`: the tool itself says that nothing changed. Returns a hint for the model, or null. */
+  note(name: string, args: string, result: string, ok: boolean, each?: ReadonlyArray<{ name: string; result: string }>, known = false): string | null {
     const same = `${name}\n${args}\n${result}`
     const times = (this.seen.get(same) ?? 0) + 1
     this.seen.set(same, times)
-    const fresh = ok && !this.results.has(`${name}\n${result}`)
+    const fresh = ok && !known && !this.results.has(`${name}\n${result}`)
     this.results.add(`${name}\n${result}`)
     if (fresh) this.row.clear()
     this.row.set(same, (this.row.get(same) ?? 0) + 1)
