@@ -26,7 +26,7 @@ export const GROUPS = [
   { id: 'added', name: 'Tools your company added', tools: ['added.*'] },
 ] as const
 export type GroupId = (typeof GROUPS)[number]['id']
-const ALWAYS = ['pictures.*', 'memory.*', 'knowledge.*', 'skills.*', 'schedules.*', 'math.sum', ...WORKING]
+const ALWAYS = ['pictures.*', 'memory.*', 'knowledge.*', 'skills.*', 'library.*', 'schedules.*', 'math.sum', ...WORKING]
 export const MAX_MATES = 30
 
 export interface MateView { id: string; name: string; does: string; instructions: string; tools: GroupId[]; /** Ready to be started by the person, until this coworker had its first job. */ firstTask?: string | null }

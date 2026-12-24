@@ -100,7 +100,7 @@ export interface EngineDoors {
 }
 
 export type EngineResult =
-  | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Which step shows which line of "finished when". */ shownBy?: Array<{ what: string; step: string }> }
+  | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Something that was asked is not done. */ left?: true; /** Which step shows which line of "finished when". */ shownBy?: Array<{ what: string; step: string }> }
   | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true }
   | { state: 'waiting-helper'; jobIds: string[] }
   | { state: 'later'; why: 'model-away' }
@@ -634,10 +634,11 @@ class Run {
         return null
       }
     }
-    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
+    const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
+    const answer = withNotDone(text, left, wrong, [countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     const shownBy = this.shownBy()
-    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
+    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
 
   /** Figures it states that stand in nothing it was given or has read. Without any reading, only rules, rates and prices are asked for a source. */
@@ -941,7 +942,9 @@ class Run {
     const helper = HELP_TOOLS.includes(tool.gateName) && answer.status === 'done' ? String((answer.result as { jobId?: unknown }).jobId) : undefined
     if (helper) this.shelf.need('team.again', 'team.stop')
     const byPerson = answer.status === 'refused' && answer.why === 'done-by-person'
-    const did: Step = { step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: byPerson ? 'done' : answer.status, about: `${middle(about, 160)}${byPerson ? ' (the person did it)' : ''}`, why: 'why' in answer ? answer.why : null, ...(tool.risk === 'S' ? { to: peopleIn(args) } : {}) }
+    // The record of what ran holds what went out, not what was asked for before the person changed it.
+    const went = answer.status === 'done' && answer.changed && isRecord(args) ? sortedJson({ ...args, ...answer.changed }) : about
+    const did: Step = { step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: byPerson ? 'done' : answer.status, about: `${middle(went, 160)}${byPerson ? ' (the person did it)' : ''}`, why: 'why' in answer ? answer.why : null, ...(tool.risk === 'S' ? { to: peopleIn(args) } : {}) }
     this.stepsLeft(answer)
     if (helper && isRecord(args)) this.helpers.set(helper, { coworker: String(args.coworker), task: middle(String(args.task ?? args.change), 160) })
     return {
@@ -1107,7 +1110,7 @@ async function together<T>(work: ReadonlyArray<Promise<T>>): Promise<T[]> {
   return all.map((x) => { if (x.status === 'rejected') throw x.reason; return x.value })
 }
 
-const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team)\./.test(s.gateName)
+const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team|standing)\./.test(s.gateName)
 const oneLine = (s: Step): string => `${s.gateName} ${s.about}: ${s.state}${s.why && s.state !== 'done' ? ` (${s.why})` : ''}`
 
 /** What stays undone, or was claimed without being so, is said by the program, whatever the model wrote. */

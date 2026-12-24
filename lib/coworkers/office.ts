@@ -69,11 +69,13 @@ export class Office {
       const timer = setTimeout(() => end({ ok: false, why: 'took-too-long' }), this.cfg.timeoutMs ?? 30_000)
       if (signal?.aborted) return stop()
       signal?.addEventListener('abort', stop, { once: true })
-      child.once('message', (m) => end(m as OfficeAnswer))
-      // Ran out of memory, or could not start.
-      child.once('error', () => end({ ok: false, why: 'cannot-be-opened' }))
-      child.once('exit', () => end({ ok: false, why: 'cannot-be-opened' }))
-      child.send(work, (e) => { if (e) end({ ok: false, why: 'cannot-be-opened' }) })
+      let up = false
+      // Before it says that it is ready, the program itself could not start. After that, the file was too much for it.
+      const broke = (): void => end({ ok: false, why: up ? 'cannot-be-opened' : 'office-not-working' })
+      child.on('message', (m) => { if (m === 'ready') up = true; else end(m as OfficeAnswer) })
+      child.once('error', broke)
+      child.once('exit', broke)
+      child.send(work, (e) => { if (e) broke() })
     })
   }
 }

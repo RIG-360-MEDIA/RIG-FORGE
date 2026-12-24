@@ -45,7 +45,7 @@ test('the mark of the program follows its files, not the line ends or the clock'
 
 test('a job keeps the version that began it, and a changed ask is written down once', { skip }, async () => {
   const s = await setup(t)
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','drift','d','d','http://x',true,60000,4000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','drift','d','d','http://x',true,60000,4000,0,0,'{chat,tools}',true) ON CONFLICT DO NOTHING`)
   const heard: Array<[string, boolean]> = []
   const door = (version?: string): ModelDoor => new ModelDoor({ db: t.db, keys, now: () => s.clock.ms, version, onDrift: (_job, step, fresh) => { heard.push([step, fresh]) }, call: async () => ({ text: 'fine', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 }) })
   const who = await s.job()

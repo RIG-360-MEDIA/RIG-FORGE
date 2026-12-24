@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx'
 
 import { cleanName, typeOf } from '../../../lib/coworkers/files'
 import { Office, type OfficeWork } from '../../../lib/coworkers/office'
+import { nextMove } from '../../../lib/coworkers/words'
 
 const root = process.cwd()
 export const officeConfig = { box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.join(root, p, '*'), path.join(realpathSync(path.join(root, p)), '*')]) }
@@ -172,4 +173,16 @@ test('a file is what its bytes say, and its name can do no harm', () => {
   assert.deepEqual([t('a.pdf', b('MZ\0\0')), t('a.txt', b('\xd0\xcf\x11\xe0')), t('a.docx', b('PK\x03\x04 word/document.xml word/vbaProject.bin')), t('a.docx', b('PK\x03\x04 other')), t('plan.csv', b('a,b')), t('run.bat', b('del')), t('x', Buffer.alloc(0)), t('x.txt', b('\xff\xfea\0')), t('x.txt', b('caf\xe9')), t('x', Buffer.alloc(20 * 1024 * 1024 + 1, 97))],
     ['unknown-type', 'old-or-locked', 'has-macros', 'unknown-type', 'csv', 'txt', 'empty', 'txt', 'unknown-type', 'too-big'])
   for (const [from, type, to] of [['..\\..\\Start\\run.bat', 'txt', 'run.bat.txt'], ['invoice\u202Efdp.exe', 'pdf', 'invoicefdp.exe.pdf'], ['con.txt', 'txt', 'file con.txt'], ['  .. ', 'pdf', 'file.pdf'], ['a:b*?.docx', 'docx', 'ab.docx'], ['नक्शा.pdf', 'pdf', 'नक्शा.pdf'], ['x'.repeat(300), 'pdf', `${'x'.repeat(100)}.pdf`]] as const) assert.equal(cleanName(from, type), to)
+})
+
+test('when the program itself is broken it says so, and never blames the file or the words', async () => {
+  const spec = { title: 'Letter', letterhead: null, blocks: [{ kind: 'text', text: 'Hello' }] }
+  const make = { do: 'make', type: 'word', spec } as never
+  // It is not there; it may not read its own parts; it may not read what it makes Word files with.
+  for (const cfg of [{ box: path.join(root, 'coworkers/office/nothing.mjs'), readable: [path.join(root, 'coworkers/office/*')] }, { box: path.join(root, 'coworkers/office/box.mjs'), readable: [path.join(root, 'nowhere/*')] }, { box: path.join(root, 'coworkers/office/box.mjs'), readable: [path.join(root, 'coworkers/office/*')] }])
+    assert.deepEqual(await new Office(cfg).open(make), { ok: false, why: 'office-not-working' })
+  assert.match(nextMove('office-not-working'), /not running right now/)
+  assert.match(nextMove('could-not-be-made'), /plainer content/)
+  const made = await office.open({ do: 'make', type: 'word', spec: { ...spec, blocks: null } } as never)
+  assert.deepEqual(made, { ok: false, why: 'could-not-be-made' })
 })

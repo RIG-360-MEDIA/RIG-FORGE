@@ -42,7 +42,7 @@ export const today = (now = Date.now()): string => new Date(now + 330 * 60_000).
 
 /** The model as the list of models has it. Both exams have a row of their own, and one part sets another room for it. */
 async function setModel(lane: Lane, m: RealModel): Promise<void> {
-  for (const [id, marks] of [[MODEL, '{tools,pictures}'], ['book', '{tools}']]) await lane.q(
+  for (const [id, marks] of [[MODEL, '{chat,tools,pictures}'], ['book', '{chat,tools}']]) await lane.q(
     `INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled","settings") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,$5::text[],true,$4::jsonb)
      ON CONFLICT ("organizationId","id") DO UPDATE SET "contextTokens" = $2::int, "maxOutput" = $3::int, "settings" = $4::jsonb`, id, m.reads, m.writes, JSON.stringify(m.settings), marks)
 }

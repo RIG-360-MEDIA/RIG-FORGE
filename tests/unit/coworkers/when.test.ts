@@ -25,6 +25,17 @@ test('the next time, in Indian time', () => {
   for (const [r, after, want] of cases) assert.equal(next(r, after), want, `${JSON.stringify(r)} after ${after}`)
 })
 
+test('every second week, counted from the week it began in, over a new year too', () => {
+  const rule: Rule = { every: 'week', days: [2, 4], time: '09:00', weeks: 2, from: '2026-12-24' }
+  const got: string[] = []
+  for (let at = '2026-12-22T10:00'; got.length < 6;) { const t = next(rule, at)!; got.push(t); at = t.replace(' ', 'T') }
+  assert.deepEqual(got.map((t) => t.slice(0, 10)), ['2026-12-24', '2027-01-05', '2027-01-07', '2027-01-19', '2027-01-21', '2027-02-02'])
+  assert.equal(next({ ...rule, from: '2027-01-14' }, '2026-12-22T10:00'), '2026-12-29 09:00', 'a day later on counts back too')
+  assert.equal(ruleInWords(rule), 'Every second week on Tuesday and Thursday at 9 am')
+  assert.equal(ruleSchema.safeParse({ every: 'week', days: [1], time: '09:00', weeks: 3 }).success, false)
+  assert.equal(ruleSchema.safeParse({ every: 'happening' }).success, false, 'a coworker cannot set this')
+})
+
 test('for four years of days: always later, always the right clock time and weekday, never one skipped', () => {
   const rule: Rule = { every: 'week', days: [1, 3, 5], time: '09:30' }
   let at = new Date('2026-12-22T00:00:00+05:30')

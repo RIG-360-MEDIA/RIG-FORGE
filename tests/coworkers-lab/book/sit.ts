@@ -64,7 +64,7 @@ async function sitBack(t: TestDb, job: Job, back: NonNullable<Job['back']>, call
 
 const orgFor = (job: Job): string => `book-${job.id}-${Date.now()}-${Math.floor(Math.random() * 1e9)}`
 const bookModel = (t: TestDb): Promise<unknown> => t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
-             VALUES ('*','book','book','qwen','http://book',true,1000000,100000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
+             VALUES ('*','book','book','qwen','http://book',true,1000000,100000,0,0,'{chat,tools}',true) ON CONFLICT DO NOTHING`)
 
 export async function sit(t: TestDb, job: Job, call: ModelCaller, o: SitOptions = {}): Promise<Sitting> {
   const orgId = orgFor(job)

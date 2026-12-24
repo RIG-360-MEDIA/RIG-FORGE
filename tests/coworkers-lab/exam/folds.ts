@@ -38,7 +38,7 @@ const EMPTY = '## What was asked\nRead all minutes.\n## Done so far\nSome.\n## F
 interface Kept { talk: ModelAsk; folds: number; tokens: number; orgId: string; jobId: string; errors: string[] }
 /** The job itself always follows the same script, so the talk and its facts are known. Only the folding is the worker's own. */
 async function sitTalk(lane: Lane, t: Talk, today: string, contextTokens: number, worker: FoldWorker, model: ModelCaller | null): Promise<Kept> {
-  await lane.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,'{tools,pictures}',true) ON CONFLICT ("organizationId","id") DO UPDATE SET "contextTokens" = $2::int`, MODEL, contextTokens, MARKS.maxOutput)
+  await lane.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,'{chat,tools,pictures}',true) ON CONFLICT ("organizationId","id") DO UPDATE SET "contextTokens" = $2::int`, MODEL, contextTokens, MARKS.maxOutput)
   let turn = 0
   let folds = 0
   let last: ModelAsk | null = null

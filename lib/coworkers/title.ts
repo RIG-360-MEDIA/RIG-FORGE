@@ -1,5 +1,5 @@
 /** A short title for a job, so a list of jobs can be read. Made once, by the job's own model; the person can change it. */
-import type { CoworkerDb } from './db'
+import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import type { Person } from './passkeys'
@@ -35,6 +35,10 @@ export function readTitle(said: DoorAnswer): string | null {
   const t = lines[0] ?? ''
   return lines.length === 1 && t.length >= 3 && t.length <= TITLE_CHARS + 20 && !/https?:|[<>{}]/i.test(t) ? t : null
 }
+
+/** What Forge starts by itself gets a better title than its first words, at once: no model is asked for it, every morning anew. */
+export const nameJob = (q: Query, orgId: string, jobId: string, title: string): Promise<unknown> =>
+  q(`UPDATE "CoworkerJob" SET "title" = $3, "titleBy" = 'words' WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, firstWords(title))
 
 /** The person's own title. It is never written over. */
 export async function rename(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date()): Promise<boolean> {

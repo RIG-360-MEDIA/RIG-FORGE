@@ -35,5 +35,5 @@ export const direct = (m: RealModel): ModelCaller => (row, ask, signal) => m.cal
 /** For questions outside a job, where no database row stands behind the model. */
 export const bareRow = (settings: ModelSettings = {}): ModelRow => ({
   organizationId: '*', id: 'exam', name: 'Exam', remoteModel: 'exam', address: 'http://exam.local', keyRef: null, isPrivate: true, workAllowed: true, paidNoTraining: false,
-  contextTokens: MARKS.contextTokens, maxOutput: MARKS.maxOutput, inMicros: BigInt(0), outMicros: BigInt(0), marks: ['tools'], settings,
+  contextTokens: MARKS.contextTokens, maxOutput: MARKS.maxOutput, inMicros: BigInt(0), outMicros: BigInt(0), marks: ['chat', 'tools'], settings,
 } as unknown as ModelRow)
