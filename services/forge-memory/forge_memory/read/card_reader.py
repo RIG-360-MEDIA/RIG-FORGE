@@ -9,16 +9,19 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import queue
 import sys
 import threading
 import time
+from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .numbers import Line, PictureReader
 
 MOST = 400_000_000  # bytes of one picture
-PATIENCE, SLOW = 240, 3
+PATIENCE = 900  # seconds; reading the page alone on the processor takes much longer when the computer is full
+TELL = 60
 
 
 def to_plain(lines: list[Line]) -> list:
@@ -44,13 +47,46 @@ def ask(address: str, pixels: Any) -> list[Line] | None:
         line.close()
 
 
+class Desk:
+    """Pages are read in the order they come in. A lock would let some wait for minutes while others go past them."""
+
+    def __init__(self, engines: int) -> None:
+        self.waiting: queue.Queue[tuple[Any, Future]] = queue.Queue()
+        self.done, self.took, self.since = 0, 0.0, time.monotonic()
+        self.lock = threading.Lock()
+        for _ in range(engines):
+            threading.Thread(target=self._work, daemon=True).start()
+
+    def read(self, pixels: Any) -> list[Line]:
+        answer: Future = Future()
+        self.waiting.put((pixels, answer))
+        return answer.result()
+
+    def _work(self) -> None:
+        reader = PictureReader()
+        reader._shared = ""
+        while True:
+            pixels, answer = self.waiting.get()
+            start = time.monotonic()
+            try:
+                answer.set_result(reader.here(pixels))
+            except Exception as problem:  # noqa: BLE001  the one who asked reads the page itself
+                answer.set_exception(problem)
+            self._tell(time.monotonic() - start)
+
+    def _tell(self, took: float) -> None:
+        with self.lock:
+            self.done, self.took = self.done + 1, self.took + took
+            if (gone := time.monotonic() - self.since) < TELL:
+                return
+            print(f"{self.done} pictures in {gone:.0f}s, {self.took / self.done:.2f}s each, {self.waiting.qsize()} waiting", flush=True)
+            self.done, self.took, self.since = 0, 0.0, time.monotonic()
+
+
 def serve(port: int, engines: int) -> ThreadingHTTPServer:
     import numpy
 
-    free: list[PictureReader] = [PictureReader() for _ in range(engines)]
-    for reader in free:
-        reader._shared = ""
-    turn, lock = threading.Semaphore(engines), threading.Lock()
+    desk = Desk(engines)
 
     class Door(BaseHTTPRequestHandler):
         def log_message(self, *_: object) -> None:
@@ -63,17 +99,7 @@ def serve(port: int, engines: int) -> ThreadingHTTPServer:
                 if size != high * wide * 3 or not 0 < size <= MOST:
                     raise ValueError(self.path)
                 pixels = numpy.frombuffer(self.rfile.read(size), dtype=numpy.uint8).reshape(high, wide, 3)
-                with turn:
-                    with lock:
-                        reader = free.pop()
-                    try:
-                        start = time.monotonic()
-                        body, status = json.dumps(to_plain(reader.here(pixels))).encode(), 200
-                        if time.monotonic() - start > SLOW:
-                            print(f"slow: {high} x {wide} dots, {time.monotonic() - start:.1f}s", flush=True)
-                    finally:
-                        with lock:
-                            free.append(reader)
+                body, status = json.dumps(to_plain(desk.read(pixels))).encode(), 200
             except Exception as problem:  # noqa: BLE001  the one who asks reads the page itself
                 body, status = type(problem).__name__.encode(), 500
                 print(f"not read: {type(problem).__name__}", flush=True)

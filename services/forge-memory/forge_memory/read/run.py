@@ -63,6 +63,7 @@ def main() -> int:
     parser.add_argument("--threads", type=int, default=6)
     parser.add_argument("--again", action="store_true")
     parser.add_argument("--small-first", action="store_true", help="many papers soon, the long ones at the end")
+    parser.add_argument("--as-listed", action="store_true", help="in the order of --only")
     parser.add_argument("--only", nargs="*", default=[], help="beginnings of fingerprints")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
@@ -71,6 +72,9 @@ def main() -> int:
     jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)
             if not args.only or found.fingerprint.startswith(tuple(args.only))]
     jobs.sort(key=lambda job: job[2].file.stat().st_size * (1 if args.small_first else -1))
+    if args.as_listed:
+        place = {start: n for n, start in reversed(list(enumerate(args.only)))}
+        jobs.sort(key=lambda job: min(place[start] for start in args.only if job[2].fingerprint.startswith(start)))
     failed = 0
     # Reading needs only the processor, but the layout library still opens a graphics card it can see. On a shared computer
     # start this in a service without that device (systemd: PrivateDevices=yes); hiding it by a setting is not enough.

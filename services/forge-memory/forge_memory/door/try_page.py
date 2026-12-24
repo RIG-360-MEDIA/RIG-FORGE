@@ -53,11 +53,11 @@ class Caller:
         return got
 
 
-def create_page(caller: Caller, groups: Sequence[str] = (), entry: str = "") -> FastAPI:
-    if groups and len(entry) < SHORTEST_KEY:
-        raise ValueError("a page that finds office files needs an entry key")
+def guarded(entry: str) -> FastAPI:
+    """A page that opens only for a browser that came with the entry key. An empty key: open to everybody on this computer."""
+    if entry and len(entry) < SHORTEST_KEY:
+        raise ValueError("the entry key is too short")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    readers = [{"user": caller.user, **({"groups": list(groups)} if groups else {})}]
 
     @app.middleware("http")
     async def only_with_key(request: Request, go_on: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -68,6 +68,15 @@ def create_page(caller: Caller, groups: Sequence[str] = (), entry: str = "") -> 
             got.set_cookie(COOKIE, entry, httponly=True, samesite="strict")
             return got
         return PlainTextResponse("Please open this page with its start file.", 403)
+
+    return app
+
+
+def create_page(caller: Caller, groups: Sequence[str] = (), entry: str = "") -> FastAPI:
+    if groups and len(entry) < SHORTEST_KEY:
+        raise ValueError("a page that finds office files needs an entry key")
+    app = guarded(entry)
+    readers = [{"user": caller.user, **({"groups": list(groups)} if groups else {})}]
 
     @app.get("/")
     def page() -> HTMLResponse:
