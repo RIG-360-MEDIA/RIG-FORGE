@@ -8,6 +8,12 @@ export function rowsShown(details: unknown): Record<string, unknown> | null {
   return shown
 }
 
+/** The card of ready steps: which ones, on which website, with what. Null when the program did not put the name in. */
+export function stepsShown(details: unknown): Record<string, unknown> | null {
+  const d = recordOf(details)
+  if (wordsOf(d.steps) === '' || wordsOf(d.site) === '') return null
+  return { 'Ready steps': d.steps, Website: d.site, ...(Object.keys(recordOf(d.values)).length > 0 ? { 'What is filled in': d.values } : {}) }
+}
 /**
  * The card of a button on a website, in the order a person checks it: where, as whom, which button, then every value and
  * file. `page`, `n` and `hidden` are only for the program. Null when the page was not read: then all of it is shown raw.

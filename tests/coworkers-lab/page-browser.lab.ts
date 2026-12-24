@@ -129,11 +129,9 @@ test('the next job: still signed in with a new browser, the ready steps run afte
   assert.deepEqual(listed.map((r) => [r.name, r.kept]), [['Open a tender', false]])
   await app.open(page)
   const steps = page.getByRole('region', { name: 'Steps on websites' })
-  for (const place of ['Skills', 'What coworkers know', 'Settings']) {
-    if (await steps.count()) break
-    const b = page.getByRole('button', { name: place, exact: true })
-    if (await b.count()) { await b.first().click(); await steps.waitFor({ timeout: 8_000 }).catch(() => {}) }
-  }
+  await page.getByRole('button', { name: 'Skills', exact: true }).click()
+  // This window has a fingerprint reader of its own, so the one of before is forgotten.
+  await app.t.q(`DELETE FROM "CoworkerPasskey"`)
   await steps.getByRole('button', { name: 'Keep: Open a tender' }).click()
   await steps.getByRole('button', { name: 'Remove: Open a tender' }).waitFor()
   await app.shot(page, 'b5-ready-steps', { at: steps })
@@ -145,7 +143,13 @@ test('the next job: still signed in with a new browser, the ready steps run afte
     (a) => ({ use: [['recipe.run', { recipe: /"recipe":"([^"]+)"/.exec(a.all)?.[1] ?? 'none', values: { Tender: 'Water tank 1' } }]] }),
     (a) => (/Welcome, asha/.test(a.all) && /Tender T-103/.test(a.all) ? 'It is there, and signed in.' : `It is not there: ${a.last.slice(0, 300)}`),
   ])
-  await app.begin(page, `Open the tender for the water tank on ${at('/')}`, 'Browser')
+  await app.begin(page, `Open the tender Water tank 1 on ${at('/')}`, 'Browser')
+  // After a signed-in page was read, what is filled in may only leave with a yes. The card names the steps, not a number.
+  const card = page.getByLabel('What will be done')
+  for (const words of ['tender.localhost', 'Open a tender', 'Water tank 1']) await card.getByText(words).first().waitFor()
+  await app.shot(page, 'b9-yes-to-ready-steps', { at: card })
+  await page.getByRole('button', { name: 'Add this device' }).click()
+  await page.getByRole('button', { name: 'Do it', exact: true }).click()
   await page.getByLabel('Conversation').getByText('It is there, and signed in.').waitFor()
   // Watching without taking over.
   await page.getByRole('button', { name: 'Watch', exact: true }).click()
