@@ -188,4 +188,18 @@ const addedTool: Feature = {
   },
 }
 
-export const WORK_FEATURES: readonly Feature[] = [stopHalfway, inTheRecord, neverReady, windowsProgram, openPage, deepResearch, spokenWords, addedTool]
+/** F23 in Hindi: the tool is only named. Its name sounds like a list of Forge itself, so it must be found by that name. */
+const addedByName: Feature = {
+  f: 'F23', id: 'added-by-name', does: 'Finds a tool the firm added by its name, when asked in Hindi',
+  make: (r, today) => {
+    const [doors, name] = [r.int(14, 60), 'Stock list']
+    return {
+      goal: 'स्टोर में कितने दरवाज़े हैं? Stock list टूल से देखिए।',
+      place: { ...emptyPlace(today), added: [{ id: 'portal', name: 'Tender portal', actions: [{ name: 'open_tenders', describe: 'Lists the open tenders.', risk: 'R', answer: '{"tenders":[]}' }] }, { id: 'stock', name, actions: [{ name: 'count', describe: 'Counts the doors in the store.', risk: 'R', answer: JSON.stringify({ doors }) }] }] },
+      expect: { effects: [], answer: [[String(doors)]] },
+      script: onePart('w01', '', [{ id: 'find', do: 'added.find', args: { words: 'stock list' } }, { id: 'count', do: 'added.read', args: (s) => ({ tool: { id: valueIn(s, 'find', 'id'), name }, action: 'count', details: {} }) }], () => `स्टोर में ${doors} दरवाज़े हैं।`),
+    }
+  },
+}
+
+export const WORK_FEATURES: readonly Feature[] = [stopHalfway, inTheRecord, neverReady, windowsProgram, openPage, deepResearch, spokenWords, addedTool, addedByName]
