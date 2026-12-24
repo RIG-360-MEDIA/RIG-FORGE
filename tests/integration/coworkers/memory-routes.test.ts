@@ -8,6 +8,7 @@ import type { NextRequest, NextResponse } from 'next/server'
 import { lessonsGoal } from '../../../lib/coworkers/memory-lessons'
 import type { Lesson } from '../../../lib/coworkers/memory-lessons'
 import type { WeekAsk } from '../../../lib/coworkers/memory-week'
+import { unlearn } from '../../../lib/coworkers/learned'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Skills } from '../../../lib/coworkers/skills'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -138,6 +139,10 @@ describe('the addresses of memory', { skip }, () => {
     const ids: string[] = []
     for (const [from] of cases) { await write('asha', 'me', `From ${from}`, 'One'); await t.q(`UPDATE "CoworkerNote" SET "jobId" = $1 WHERE "topic" = $2`, from, `From ${from}`); ids.push(await write('asha', 'me', `From ${from}`, 'Two')) }
     await hold('job', 'lead')
+    // Taken back from under the talk it is the same refusal.
+    const direct = await write('asha', 'me', 'Direct', 'One')
+    await t.q(`UPDATE "CoworkerNote" SET "jobId" = 'lead' WHERE "id" = $1`, direct)
+    assert.deepEqual([await unlearn(t.db, P('asha'), 'lead', direct), await unlearn(t.db, P('ravi'), 'lead', direct)], [{ ok: false, why: 'on-hold' }, { ok: false, why: 'already-gone' }])
     for (const [i, [from, want]] of cases.entries()) assert.equal((await ask('asha', 'notes/remove', { id: ids[i] })).error, want, from)
   })
 })
