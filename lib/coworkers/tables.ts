@@ -51,6 +51,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerNoteUse: { person: 'none', talk: 'with', files: INSIDE },
   CoworkerCueTold: { person: 'none', talk: 'with', files: INSIDE },
   CoworkerJobCard: { person: 'gone', talk: 'with', files: PRIVATE },
+  CoworkerPromiseLook: { person: 'gone', talk: 'with', files: INSIDE },
   CoworkerLearn: { person: 'gone', talk: 'with', files: INSIDE },
   CoworkerModelChange: { person: 'firm', talk: 'with', files: INSIDE },
   CoworkerMoneyAsk: { person: 'gone', talk: 'with', files: 'rows' },
