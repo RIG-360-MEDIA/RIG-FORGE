@@ -2,7 +2,7 @@
 // for the screens to look after coworkers. All firms, people and texts are made up.
 import '../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -13,6 +13,7 @@ import bcrypt from 'bcryptjs'
 import { Alerts } from '../../lib/coworkers/alerts'
 import { House } from '../../lib/coworkers/house'
 import { adminWorld, type AdminWorld } from '../integration/coworkers/admin-world'
+import { startNext } from './next-app'
 import { hardToRead } from './readable'
 
 const FIRMS = [['firm-a', 'Asha & Sons'], ['firm-b', 'Zoya Builders'], ['firm-r', 'Rigo Works']] as const
@@ -50,11 +51,7 @@ export class AdminApp {
     this.house = new House({ db, version: '1.4.2', canLook: () => false, watch: () => alerts.look(), onError: (part, e) => this.problems.push(`${part}: ${String(e)}`) })
     await this.house.start()
     this.working = this.house.keepGoing()
-    this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
-      // A group of its own on Linux, so its helpers can be stopped with it.
-      detached: process.platform !== 'win32',
-      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: FIRMS.map(([id]) => id).join(','), COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_RIG_PEOPLE: 'firm-r:rigo' },
-    })
+    this.app = await startNext(this.port, { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: FIRMS.map(([id]) => id).join(','), COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_RIG_PEOPLE: 'firm-r:rigo' })
     this.app.stdout?.on('data', (d) => (this.log += d))
     this.app.stderr?.on('data', (d) => (this.log += d))
     for (let i = 0; i < 400; i++) {
