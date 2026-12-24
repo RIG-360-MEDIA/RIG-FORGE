@@ -98,10 +98,11 @@ def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = ""
                 tuple([*notes, *({"kind": "warning", "words": words} for words in told)]))
 
 
-def load(settings: Settings, database: str, rows: Sequence[Mapping[str, Any]], by: str, warnings: Mapping[str, Sequence[str]] | None = None) -> tuple[int, list[str]]:
-    """rows: the cards of one state. warnings: by paper id. Returns how many papers have a card now, and the ids that are not in the library."""
+def load(settings: Settings, database: str, rows: Sequence[Mapping[str, Any]], by: str, warnings: Mapping[str, Sequence[str]] | None = None,
+         among: Sequence[Mapping[str, Any]] = ()) -> tuple[int, list[str]]:
+    """rows: cards of one state. among: all cards of that state, when rows are only some of them. warnings: by paper id. Returns how many papers have a card now, and the ids that are not in the library."""
     state = state_name(rows[0]["state"])
-    short, newer = len(rows[0]["id"]), older_editions(rows)
+    short, newer = len(rows[0]["id"]), older_editions(among or rows)
     with login(settings, database, "worker", autocommit=True) as con:
         full = {h[:short]: h for (h,) in con.execute("SELECT DISTINCT hash FROM reading WHERE live")}
         texts = {row["id"]: page_texts(con, full[row["id"]]) for row in rows if row["id"] in full}

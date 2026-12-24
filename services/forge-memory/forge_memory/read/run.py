@@ -6,6 +6,7 @@ import argparse
 import logging
 import multiprocessing as mp
 import os
+import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
@@ -16,9 +17,24 @@ from ..db import login
 from . import save
 from .cut import cut, keep_lost_text
 from .paper import READER, READER_VERSION, read_pdf
-from .vault import Found, papers
+from .vault import Found, files_of, papers
 
 log = logging.getLogger("forge.read")
+
+
+PICTURES = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
+SHEET = 842  # points: the long side of an A4 page
+
+
+def as_pdf(picture: Path, folder: Path) -> Path:
+    """A paper that was put on the site as a photo or a scan. It is read as a page of paper like any other scan."""
+    from PIL import Image, ImageOps, ImageSequence
+
+    with Image.open(picture, formats=("JPEG", "PNG", "TIFF")) as opened:
+        pages = [ImageOps.exif_transpose(page).convert("RGB") for page in ImageSequence.Iterator(opened)]
+    out = folder / "paper.pdf"
+    pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=max(max(pages[0].size) * 72 / SHEET, 36))
+    return out
 
 
 def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
@@ -35,9 +51,11 @@ def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
                            (file_hash, READER, READER_VERSION)).fetchone()
         if done and not again:
             return f"skipped {file_hash[:10]} already read"
-        if found.file.suffix.lower() != ".pdf":
+        kind = found.file.suffix.lower()
+        if kind != ".pdf" and kind not in PICTURES:
             return f"FAILED {file_hash[:10]} not a PDF: {found.file.suffix}"
-        paper = read_pdf(found.file, threads=threads)
+        with tempfile.TemporaryDirectory() as folder:
+            paper = read_pdf(found.file if kind == ".pdf" else as_pdf(found.file, Path(folder)), threads=threads)
         pieces, share = keep_lost_text(cut(paper.blocks), {page.n: page.text for page in paper.pages})
         save.save_reading(con, file_hash, paper.pages, pieces)
     low = [n for n, kept in share.items() if kept < 0.85]
@@ -69,7 +87,8 @@ def main() -> int:
     logging.basicConfig(level=logging.WARNING)
     settings, vault = Settings.from_env(), Path(os.environ["FORGE_PAPERS_DIR"])
     extra = [Path(p) for p in os.environ.get("FORGE_PAPERS_MORE", "").split(":") if p]
-    jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)
+    held = files_of((vault, *extra))
+    jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, held=held)
             if not args.only or found.fingerprint.startswith(tuple(args.only))]
     jobs.sort(key=lambda job: job[2].file.stat().st_size * (1 if args.small_first else -1))
     if args.as_listed:
