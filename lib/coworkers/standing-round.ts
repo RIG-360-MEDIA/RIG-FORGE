@@ -9,6 +9,7 @@ import { stillAlive, watchOver, WATCH_EVERY_MS } from './overseer'
 import { ringDue } from './reminders'
 import { HOURLY_MS, skillRound } from './skill-round'
 import { wakeByWhatCame } from './wake-when'
+import { weekRound } from './week-round'
 
 export function standingRound(db: CoworkerDb, stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>, onError: (part: string, error: unknown) => void, now: () => number = Date.now, words?: Words, mayWork: () => Promise<boolean> = async () => true): () => Promise<void> {
   const worker = randomUUID()
@@ -22,7 +23,7 @@ export function standingRound(db: CoworkerDb, stillHere: (q: Query, orgId: strin
     const at = new Date(now())
     const parts: Array<[string, () => Promise<unknown>]> = [['alive', () => stillAlive(db, worker, at)], ['look again', () => wakeDue(db, at, stillHere)], ['woken by what came', () => wakeByWhatCame(db, at, stillHere)], ['reminders', () => ringDue(db, at, stillHere)], ['work boards', () => boardRound(db, at, stillHere)]]
     if (at.getTime() - watched >= WATCH_EVERY_MS) { watched = at.getTime(); parts.push(['watch', () => watchOver(db, at)]) }
-    if (at.getTime() - hourly >= HOURLY_MS) { hourly = at.getTime(); parts.push(['skills', () => skillRound(db, at, stillHere, onError)]) }
+    if (at.getTime() - hourly >= HOURLY_MS) { hourly = at.getTime(); parts.push(['skills', () => skillRound(db, at, stillHere, onError)], ['the round of the week', () => weekRound(db, at, stillHere)]) }
     // Taking the words out of a long file takes a while, and the other parts must not wait for it.
     if (words && !reading) {
       reading = true

@@ -40,9 +40,9 @@ export interface WaitInput {
   jobId?: string | null
 }
 export type WaitFailure = 'not-in-the-persons-words' | 'name-not-in-the-sentence' | 'subject-not-in-the-sentence' | 'not-an-address' | 'already-past' | 'too-many'
-export interface Awaited { id: string; name: string; address: string; about: string; quote: string; until: Date | null; state: 'waiting' | 'came' | 'over'; late: boolean; /** Theirs, word for word. */ sentence: string | null; /** Only where a yes is awaited, and only a hint. */ hint: Hint | null; cameAt: Date | null; mailId: string | null; /** An email in this name came that Google could not confirm. */ doubt: Date | null }
+export interface Awaited { id: string; name: string; address: string; about: string; quote: string; until: Date | null; state: 'waiting' | 'came' | 'over'; late: boolean; /** Theirs, word for word. */ sentence: string | null; /** Only where a yes is awaited, and only a hint. */ hint: Hint | null; cameAt: Date | null; mailId: string | null; /** An email in this name came that Google could not confirm. */ doubt: Date | null; /** The job that writes a reminder to them. */ nudge: string | null }
 export interface MailFrom { from: (w: MailWho, address: string, since: Date, most: number) => Promise<RawMail[]>; get: (w: MailWho, id: string, full: boolean) => Promise<RawMail> }
-interface Row { id: string; name: string; address: string; about: string; quote: string; until: Date | null; state: Awaited['state'] | 'stopped'; since: Date; lateAt: Date | null; sentence: string | null; hint: Hint | null; cameAt: Date | null; mailId: string | null; doubtAt: Date | null; createdAt: Date }
+interface Row { id: string; name: string; address: string; about: string; quote: string; until: Date | null; state: Awaited['state'] | 'stopped'; since: Date; lateAt: Date | null; sentence: string | null; hint: Hint | null; cameAt: Date | null; mailId: string | null; doubtAt: Date | null; createdAt: Date; nudgeJobId: string | null }
 
 const flat = (s: string): string => s.normalize('NFC').toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim()
 /** "Q-184", "Q184" and "q 184" are one; "Q-1840" and "FAQ-184" are others. */
@@ -81,7 +81,7 @@ export async function waitForReply(q: Query, who: Person, a: WaitInput, own: rea
   return { ok: true, id }
 }
 
-const view = (r: Row): Awaited => ({ id: r.id, name: r.name, address: r.address, about: r.about, quote: r.quote, until: r.until, state: r.state as Awaited['state'], late: r.lateAt !== null && r.state !== 'came', sentence: r.sentence, hint: wantsYes(r.quote) ? r.hint : null, cameAt: r.cameAt, mailId: r.mailId, doubt: r.doubtAt })
+const view = (r: Row): Awaited => ({ id: r.id, name: r.name, address: r.address, about: r.about, quote: r.quote, until: r.until, state: r.state as Awaited['state'], late: r.lateAt !== null && r.state !== 'came', sentence: r.sentence, hint: wantsYes(r.quote) ? r.hint : null, cameAt: r.cameAt, mailId: r.mailId, doubt: r.doubtAt, nudge: r.nudgeJobId })
 /** What the person waits for, and answers of the last days. */
 export async function awaited(q: Query, who: Person, now: Date): Promise<Awaited[]> {
   return (await q<Row>(`SELECT * FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND ("state" = 'waiting' OR ("state" IN ('came','over') AND "changedAt" > $3::timestamptz)) ORDER BY "until" NULLS LAST, "createdAt", "id" LIMIT 100`, who.orgId, who.userId, new Date(now.getTime() - 3 * DAY).toISOString())).map(view)
