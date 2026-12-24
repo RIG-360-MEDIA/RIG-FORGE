@@ -73,7 +73,7 @@ async function rowOf(table: string, jobId: string, over: Record<string, unknown>
     CoworkerMessage: { role: 'person' }, CoworkerAction: { risk: 'R', status: 'done', args: {}, tool: 'web', action: 'open', requestKey: 't1c0', hash: 'a'.repeat(64) }, CoworkerModelCall: { status: 'done' }, CoworkerLimit: {}, CoworkerRefused: { requestKey: 't1c0', why: 'bad-args' },
     CoworkerMailSeen: { mailId: n, state: 'started' }, CoworkerMailAnswer: { mailId: n, state: 'taken' },
     CoworkerCommand: { status: 'done', actionId: n }, CoworkerJobCard: { endedAt: iso() }, CoworkerKeptPage: { no: 1, asked: 'https://a.example/', address: 'https://a.example/' }, CoworkerLookOver: { kind: 'answer', status: 'done', target: n }, CoworkerReport: { status: 'done' }, CoworkerTable: { columns: [], rows: [], actionId: n, part: 0 },
-    CoworkerOffer: { kind: 'work', source: `s-${n}`, body: {} }, CoworkerMoneyAsk: { scope: 'job' }, CoworkerCompare: { leftJob: n, rightJob: 'other-side', leftModel: 'a', rightModel: 'b' }, CoworkerAside: {}, CoworkerProblem: { status: 'closed', sent: {} }, CoworkerHold: { scope: 'job', target: n, byUserId: 'asha', byAdmin: false, endedAt: iso() }, CoworkerMark: { messageId: `m-${n}`, good: false },
+    CoworkerOffer: { kind: 'work', source: `s-${n}`, body: {} }, CoworkerMoneyAsk: { scope: 'job' }, CoworkerCompare: { leftJob: n, rightJob: 'other-side', leftModel: 'a', rightModel: 'b' }, CoworkerAside: { status: 'done' }, CoworkerProblem: { status: 'closed', sent: {} }, CoworkerHold: { scope: 'job', target: n, byUserId: 'asha', byAdmin: false, endedAt: iso() }, CoworkerMark: { messageId: `m-${n}`, good: false },
   }
   if (table === 'CoworkerCompare') await t.q(`INSERT INTO "CoworkerJob" SELECT (jsonb_populate_record(j, '{"id":"other-side","goal":"Do it","checkId":"cmp"}'::jsonb)).* FROM "CoworkerJob" j WHERE j."id" = $1 ON CONFLICT DO NOTHING`, n)
   if (table === 'CoworkerMark') await put('CoworkerMessage', { id: `m-${n}`, jobId: n, organizationId: 'firm-a', role: 'coworker' })
@@ -158,7 +158,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
     CoworkerSkillFile: async (n) => { await put('CoworkerSkill', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', topic: n }); return { skillId: `of-${n}` } },
     CoworkerBookPart: async (n) => { await put('CoworkerBook', { id: `of-${n}`, ...who(), scope: 'me' }); return { bookId: `of-${n}`, no: 1 } },
     CoworkerRegisterRow: async (n) => { await put('CoworkerRegister', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', nameKey: n }); return { registerId: `of-${n}`, state: 'open', byUserId: 'asha', changedByUserId: 'asha' } },
-    CoworkerRegisterChange: async (n) => { await put('CoworkerRegister', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', nameKey: n }); return { registerId: `of-${n}`, kind: 'added', byUserId: 'asha' } },
+    CoworkerRegisterChange: async (n) => { await put('CoworkerRegister', { id: `of-${n}`, ...who(), scope: 'me', state: 'in-use', nameKey: n }); return { registerId: `of-${n}`, rowId: n, kind: 'added', byUserId: 'asha' } },
     CoworkerBoardCard: async (n) => { await put('CoworkerBoard', { id: `of-${n}`, ...who(), state: 'paused' }); return { boardId: `of-${n}`, no: 1 } },
     CoworkerReminder: async (n) => { later.push(n); return {} },
     CoworkerReminderDate: async (n) => { await put('CoworkerReminder', { id: `of-${n}`, ...who() }); return { reminderId: `of-${n}`, state: 'told' } },
@@ -168,7 +168,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   const places = Object.entries(OWN).flatMap(([table, x]) => x.columns.map((c) => ({ table, c, ends: x.ends })))
   await job('made-it')
   for (const [i, { table, c }] of places.entries()) {
-    const ids = Object.fromEntries(Object.entries({ id: `${table === 'CoworkerMate' ? 'own-' : ''}${table}.${c}`, jobId: 'made-it', addressHash: `h${i}`, thing: `t${i}`, topic: `t${i}`, publicKey: `k${i}` }).filter(([k]) => hasColumn(table, k)))
+    const ids = Object.fromEntries(Object.entries({ id: `${table === 'CoworkerMate' ? 'own-' : ''}${table}.${c}`, jobId: 'made-it', addressHash: `h${i}`, thing: `t${i}`, topic: `t${i}`, nameKey: `t${i}`, publicKey: `k${i}` }).filter(([k]) => hasColumn(table, k)))
     const under = (await UNDER[table]?.(`${table}.${c}`)) ?? {}
     await put(table, Object.fromEntries(Object.entries({ ...ids, ...who(), ...FIT[table], ...under, [c]: planted(table, c) }).filter(([k]) => hasColumn(table, k))))
   }

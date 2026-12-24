@@ -76,6 +76,8 @@ const fromWorker = reached(WORKER, lib)
 
 /** Reached by neither, on purpose, and why. */
 const NOT_YET: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(['list', 'open', 'story', 'make', 'put', 'change', 'agree', 'delete', 'download'].map((m) => [`register-page.ts#RegisterPage.${m}`, 'the page for registers is built after this'])),
+  'register-store.ts#acceptRegister': 'the page for registers is built after this', 'register-store.ts#deleteRegister': 'the page for registers is built after this',
 }
 
 test('every function made for a person is reached by the page or by a coworker’s tool', () => {

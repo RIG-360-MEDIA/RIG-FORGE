@@ -25,6 +25,7 @@ export const LISTS: Readonly<Record<string, readonly [string, string]>> = {
   CoworkerProblem: ['problems told to RIG', 'What people sent to RIG about a job'], CoworkerRigAccess: ['times RIG could look', 'When RIG was let into a job, by whom and why'], CoworkerAlertTo: ['who is told', 'Who was told when something was wrong'],
   CoworkerKeep: ['how long things were kept', 'The times the firm chose'], CoworkerHold: ['kept on purpose', 'What was not to be deleted'], CoworkerRecordStart: ['start of the record', 'From where the record is still there'],
   CoworkerRecord: ['record', 'Every line of the record, each chained to the one before'], CoworkerSwitch: ['switches', 'What was turned off'], CoworkerBoard: ['boards', 'Boards of cards'], CoworkerSkill: ['skills', 'Written ways of working'], CoworkerSkillVersion: ['earlier skills', 'Earlier versions of ways of working'],
+  CoworkerRegister: ['registers', 'Lists of projects and of the firm that lived on, with their columns. Private ones are not here'], CoworkerRegisterRow: ['rows of registers', 'Every row of those lists, who put it in and who changed it last'], CoworkerRegisterChange: ['changes in registers', 'What each row was before a change'],
 }
 /** What hangs on a row and has no list of its own. */
 const ALSO: Readonly<Record<string, string>> = { CoworkerBoard: `|| jsonb_build_object('cards', (SELECT COALESCE(jsonb_agg(to_jsonb(c) - 'boardId' ORDER BY c."place"), '[]'::jsonb) FROM "CoworkerBoardCard" c WHERE c."boardId" = x."id"))` }
