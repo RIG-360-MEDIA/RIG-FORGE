@@ -33,6 +33,8 @@ export interface StandingRow {
 export interface Told { kind: 'run'; due: string; started: string; first: boolean; doneWhen: string | null; notes: string; notesNo: number; lastGoodAt: string | null; hidden: string[]; /** What happened in Forge and started it. */ things?: string[]; /** It only writes what it would do. */ trying?: boolean; /** One run may use so much. */ most?: string }
 interface FromCard { kind: 'card'; source: string | null }
 interface Aside { kind: 'learn' | 'trial' | 'wording' | 'book' }
+/** "Write a reminder" on an answer that did not come. */
+interface ForLate { kind: 'nudge'; address: string }
 
 // --- when it may run ---------------------------------------------------------------------------------------------------
 
@@ -99,11 +101,12 @@ function boardNote(t: BoardTold): string {
 /** What stands under the person's words when the job is told what to do. */
 export function standingNote(job: { standing: unknown; mode: JobMode | null; parentJobId: string | null }): string {
   if (job.parentJobId) return ''
-  const t = job.standing as Told | FromCard | Aside | BoardTold | null
+  const t = job.standing as Told | FromCard | Aside | ForLate | BoardTold | null
   const mode = job.mode ? `\n\n${MODE_LINE[job.mode]}` : ''
   if (!t) return mode
   if (t.kind === 'card') return `\n\nA coworker wrote this task while it did other work, and the person pressed Start. It had read: ${asData(t.source ?? 'not known')}\nLook that up first. If the task does not fit what you find there, say so.${mode}`
   if (t.kind === 'board') return `\n\n${boardNote(t)}${mode}`
+  if (t.kind === 'nudge') return `\n\nThe answer was awaited from this address: ${asData(t.address)}\nThe draft goes to it and to nobody else. If you find no email to it about this, write no draft: put the text in your answer and say that you did not find the email. If an answer came meanwhile, write no draft and say what it says.${mode}`
   // A try-out, or writing a skill down: all of it stands in the task.
   if (t.kind !== 'run') return t.kind === 'wording' || t.kind === 'book' ? '' : mode
   const [due, started] = [new Date(t.due), new Date(t.started)]
