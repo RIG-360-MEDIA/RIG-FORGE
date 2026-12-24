@@ -16,7 +16,7 @@ after(async () => { if (!skip) await t.close() })
 const chrome = { send: async () => ({ sent: true, text: 'Opening hours 10 to 5' }) } as unknown as CommandSender
 const form = (check: string, values: Record<string, string>) => ({ address: 'https://office.example/write', sendsTo: 'https://office.example/save', button: 'Send', values, check: check.repeat(32) })
 
-test('a no holds when the page only looks a little different; after it was sent, a changed page is a new question; the same person twice is told', { skip }, async () => {
+test('a no holds when the page only looks a little different; after it was sent it is not sent again, also from a changed page; the same person twice is told', { skip }, async () => {
   const one = { To: 'ravi@x.example', Text: 'one' }
   const turns = [form('a', one), form('b', one), form('b', { ...one, Text: 'two' }), form('b', { ...one, Text: 'two' }), form('c', { ...one, Text: 'two' }), form('c', { To: 'meena@x.example', Text: 'two' })]
   const w = await makeWorld(t, (h) => (turns[h.turn - 1] ? [['forms.submit', turns[h.turn - 1]]] : 'end'), { more: () => browserTools(chrome, ['forge.example']) })
@@ -28,6 +28,6 @@ test('a no holds when the page only looks a little different; after it was sent,
   for (let i = 0; i < 4; i++) { await w.drain(); await w.sayYes() }
   const rows = await t.q<{ requestKey: string; status: string; reason: string }>(`SELECT "requestKey","status","reason" FROM "CoworkerAction" WHERE "jobId" = $1 ORDER BY "requestKey"`, jobId)
   assert.deepEqual(rows.map((a) => [a.requestKey, a.status, a.reason]), [
-    ['t1c0', 'rejected', 'rejected'], ['t2c0', 'refused', 'said-no'], ['t3c0', 'done', 'same-person'], ['t4c0', 'done', 'repeat'], ['t5c0', 'done', 'same-person'], ['t6c0', 'done', 'send'],
+    ['t1c0', 'rejected', 'rejected'], ['t2c0', 'refused', 'said-no'], ['t3c0', 'done', 'same-person'], ['t4c0', 'refused', 'done-already'], ['t5c0', 'refused', 'done-already'], ['t6c0', 'done', 'send'],
   ])
 })
