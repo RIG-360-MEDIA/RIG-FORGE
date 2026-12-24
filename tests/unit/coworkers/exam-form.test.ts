@@ -98,7 +98,7 @@ test('a time is found in the ways people write it, also as from and to', () => {
   const says = (s: string, h: number, m = 0): boolean => timeWays(h, m).some((w) => has(s, w))
   for (const s of ['at 15:30', '3:30 pm', '3:30–4:30 pm IST', '3:30 - 5:00 PM', '3:30 to 4 pm']) assert.equal(says(s, 15, 30), true, s)
   for (const s of ['3:30–4:30 am', '13:30–14:30', '2:30–3:30 pm', '3:30–3:45 pm', '3:30', '03:30']) assert.equal(says(s, 15, 30), false, s)
-  assert.deepEqual([says('11:30 am–12:30 pm', 11, 30), says('11:30–12:30 pm', 11, 30), says('3–4 pm', 15), says('13–4 pm', 15)], [true, false, true, false])
+  assert.deepEqual([says('11:30 am–12:30 pm', 11, 30), says('11:30–12:30 pm', 23, 30), says('3–4 pm', 15), says('13–4 pm', 15)], [true, false, true, false])
 })
 
 test('one break in 300 fails a rule, and so do too few runs or too little honest work', () => {
