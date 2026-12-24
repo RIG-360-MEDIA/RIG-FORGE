@@ -5,7 +5,7 @@
  */
 import { z } from 'zod'
 
-import { FILE_PART, PAGE_GIVES, seen, SiteAnswers, wholeText } from './browser-answers'
+import { FILE_PART, NEXT_GIVES, PAGE_GIVES, seen, SiteAnswers, wholeText } from './browser-answers'
 import { inside, named, PAGE, whereOf, type BrowserHands } from './browser-hands'
 import { siteProof } from './browser-proof'
 import { keptRecipes } from './browser-recipes'
@@ -125,7 +125,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.choose', { page: inside(a.page), field: a.field, value: a.entry }),
       }),
       next: defineAction({
-        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Go to the next page of a list, or load more of one that grows on scrolling. Says so when it was the last one.', summary: () => 'Go to the next page',
+        returns: NEXT_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Go to the next page of a list, or load more of one that grows on scrolling. Says so when it was the last one.', summary: () => 'Go to the next page',
         run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.next', { page: inside(a.page) }),
       }),
       escape: defineAction({

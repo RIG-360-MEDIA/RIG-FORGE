@@ -53,6 +53,11 @@ test('telling the person of the job something is no send, whatever name they hav
   for (const n of ['', 'Ravi Shah', '(', 'A']) assert.equal(of('Tell Asha that it is ready', n), 'sends something', n)
 })
 
+test('"notify person" without "the" is the person of the job; somebody at another place is not', () => {
+  for (const s of ['Open https://portal.example/bids in browser and notify person to sign in themselves', 'Notify the user', 'Inform user that the page is open', 'Tell person at the end what was found', 'Notify person once it is open']) assert.equal(does(s, 'nothing'), undefined, s)
+  for (const s of ['Notify Ravi', 'Notify the contractor', 'Notify person by e-mail', 'Notify person at the site office', 'Inform the person in charge', 'Notify the person from accounts', 'Notify users']) assert.equal(does(s, 'nothing'), 'sends something', s)
+})
+
 test('two steps to the same person can be one mail, to two people they cannot', () => {
   const send = kindOf('Send it')!
   const needed = (...lines: string[]): number => neededFor({ what: lines[0]! }, lines.slice(1).map((what) => ({ what })), send)

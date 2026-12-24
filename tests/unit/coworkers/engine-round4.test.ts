@@ -282,3 +282,21 @@ test('the person was asked and the page is still shut: it is said once more, not
   assert.equal(told(w), 1)
   assert.deepEqual(w.ran, ['site.open', 'person.help', 'site.look'])
 })
+
+test('told, asked, and still shut: told again; asked and not looked at since: nothing is said', async () => {
+  const again = new World((a) => (a.n === 1 ? [['site.open', { id: 'portal' }]] : a.n === 3 ? [['person.help', { id: 'portal' }]] : a.n === 4 ? [['site.look', { id: 'portal' }]] : { text: 'Still shut.', calls: [FIN] }), pages(['sign-in', 'sign-in']), { tools: [...SITE, HELP] })
+  await again.end()
+  assert.equal(told(again), 2)
+  const asked = new World((a) => (a.n === 1 ? [['site.open', { id: 'portal' }]] : a.n === 2 ? [['person.help', { id: 'portal' }]] : { text: 'You are signed in.', calls: [FIN] }), pages(['sign-in']), { tools: [...SITE, HELP] })
+  await asked.end()
+  assert.equal(told(asked), 0)
+})
+
+test('a tick that is refused twice says how a step that sends nothing can be written', async () => {
+  const w = new World((a) => (a.n === 1 ? [['plan.set', { steps: [{ what: 'Inform the client of the date' }, { what: 'Read it' }] }]] : a.n <= 3 ? [['plan.tick', { step: 1, state: 'done' }]] : { text: 'Not sent.', calls: [['job.finish', { state: 'stuck' }]] }))
+  await w.end()
+  const refused = w.asks.at(-1)!.ask.messages.map((m) => m.text).filter((l) => /Not marked as done/.test(l))
+  assert.equal(refused.length, 2)
+  assert.doesNotMatch(refused[0]!, /in other words/)
+  assert.match(refused[1]!, /sends nothing to anybody outside, write the plan again with that step in other words/)
+})

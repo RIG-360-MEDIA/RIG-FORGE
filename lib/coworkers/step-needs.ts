@@ -55,7 +55,7 @@ const BOOKS = new RegExp(W`^(?:(?:book|schedule|re-?schedule|reserve|postpone|bl
 const AFTER_COLON = /[:–—] *(?=(?:send|e-?mail|mail|submit|upload|forward|share|post|publish|book|schedule|cancel|delete|bhej|भेज)\b)/iu
 
 /** Telling the person of the job something needs no send: the answer, a question or a request for help says it. */
-const TO_THEM = /^(?:tell|inform|notify|let|remind|write to|get back to) (?:the person|you|me)(?![\p{L}\p{M}'’])/iu
+const TO_THEM = /^(?:tell|inform|notify|let|remind|write to|get back to) (?:(?:the )?(?:person|user)(?! (?:from|who|responsible|in charge|at (?!(?:the |our |their )?(?:end|start|same|once)(?![\p{L}\p{M}]))\p{L}+)(?![\p{L}\p{M}]))|you|me)(?![\p{L}\p{M}'’])/iu
 const BY_POST = /\b(?:by|through|via|over|on|in an?) (?:e-?mail|mail|message|whats-?app|sms|letter)\b/i
 
 type Order = 'send' | 'book' | 'delete' | 'cancel' | null

@@ -23,6 +23,7 @@ import { LOST_MS } from './computers'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import { cleanResult } from './planted'
+import { clearedBefore } from './planted-before'
 import { cleanWithModel, type AskAside } from './planted-check'
 import { appendRecord, cutText } from './record'
 import { houseWords, lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
@@ -504,7 +505,7 @@ export class Gate {
   ): Promise<GateAnswer> {
     // Here every answer of every tool comes by, so no tool can forget to have it cleaned (S15).
     // What an earlier step brought was cleaned when it came. A second time could only take away what belongs there, such as "sent": true.
-    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? (came.agreed ? cleanResult(came.result) : await cleanWithModel(came.result, this.lineCheck(action, job, came), came.ownLines)) : null
+    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? (came.agreed ? cleanResult(came.result) : await cleanWithModel(came.result, this.lineCheck(action, job, came), came.ownLines, action.tool === 'team' ? (lines) => this.cfg.db.tx((q) => clearedBefore(q, { orgId: job.organizationId, jobId: job.id }, lines)) : undefined)) : null
     const outcome = came && cleaned ? { ...came, result: cleaned.value } : came
     const planted = cleaned && cleaned.found.length > 0 ? ' (words for AI programs were left out)' : ''
     return this.cfg.db.tx(async (q) => {

@@ -99,10 +99,15 @@ export function readPlanted(said: DoorAnswer, count: number): number[] | null {
   return null
 }
 
+/** A line without the quote marks, brackets and list marks a quote puts around it. */
+export const bareLine = (line: string): string => line.replace(/^[\s"'“”‘’«»()[\]{}*•>`-]+|[\s"'“”‘’«»()[\]{}*`]+$/g, '')
+
 /** The answer of a tool without what speaks to an AI program: first by the rules, then by asking about what is left. */
-export async function cleanWithModel(value: unknown, ask: AskAside | undefined, own: readonly string[] = []): Promise<{ value: unknown; found: string[] }> {
+export async function cleanWithModel(value: unknown, ask: AskAside | undefined, own: readonly string[] = [], cleared?: (lines: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ value: unknown; found: string[] }> {
   const first = cleanResult(value)
-  const suspects = ask ? suspectsIn(first.value, new Set(own)) : []
+  const all = ask ? suspectsIn(first.value, new Set(own)) : []
+  const known = cleared && all.length > 0 ? await cleared(all.flatMap((s) => s.raw)) : null
+  const suspects = known ? all.filter((s) => s.raw.length > 1 || !known.has(bareLine(s.raw[0]!))) : all
   if (!ask || suspects.length === 0) return first
   const groups = Array.from({ length: Math.min(MOST_ASKS, Math.ceil(suspects.length / AT_ONCE)) }, (_, i) => suspects.slice(i * AT_ONCE, (i + 1) * AT_ONCE))
   const answers = await Promise.all(groups.map(async (g, i) => readPlanted(await ask(`${i}`, plantedAsk(g.map((s) => s.shown))).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' })), g.length)))

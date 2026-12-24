@@ -298,6 +298,8 @@ export function shorterTool<T extends { description: string; parameters: Record<
 export const READ_LONG = (rounds: number): string => `You have only read for ${rounds} rounds. Before you read more, write two to five lines beside your next call: what you know now, with the step ids, and what is still missing. If nothing is missing, make the result.`
 export const FINDING_FIRST = 'Not asked yet. You have read things, but the person does not know what you found. Write in one to three lines what you found, as text beside the question, and ask again.'
 export const CALL_IN_CIRCLES = 'Your last tool call began to repeat the same text again and again, so it was ended and did not run. Send it again without the repeats, with less at once.'
+/** The words of a step may only look like a send. Said from the second refusal on, so a real send is done first. */
+export const REWORD = ' If this step sends nothing to anybody outside, write the plan again with that step in other words.'
 export const NOT_SHOWN = (what: string, none: string): string => `Not marked as done: "${what.slice(0, 120)}". The record shows ${none}. Do it first. If it cannot be done, mark it as not-possible and say why.`
 export const newTools = (came: readonly string[], gone: readonly string[]): string => `Your tools have changed.${came.length > 0 ? ` New: ${came.join(', ')}.` : ''}${gone.length > 0 ? ` Not there any more: ${gone.join(', ')}.` : ''}`
 export const GO_ON_LONGER = 'You have used the steps for one stretch, and you were still finding new things, so you may go on for a while. Bring it to an end soon.'

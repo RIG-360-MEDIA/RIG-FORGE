@@ -29,7 +29,7 @@ import { ProgressWatch, readsText, type Stuck } from './watch'
 import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
-import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
+import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -959,6 +959,7 @@ class Run {
   /** Steps marked as done in this round: the plan itself changes only at its end. */
   private ticked = new Set<number>()
 
+  private readonly refusedTicks = new Map<string, number>()
   /** Null when the record shows a step of the kind `what` needs, besides those the `others` already stand for. */
   private notShown(step: NeedsLine, others: readonly NeedsLine[]): string | null {
     const read = (l: NeedsLine): NeedsLine => ({ ...l, what: this.theirs(l.what) })
@@ -967,7 +968,9 @@ class Run {
     const shows = [...this.steps, ...this.now].filter((s) => s.state === 'done' && kind.holds(s))
     // One without known addresses may have reached any number of people.
     if (shows.some((s) => !s.to?.length) || reached(shows) >= neededFor(read(step), others.map(read), kind)) return null
-    return NOT_SHOWN(step.what, shows.length > 0 ? 'fewer such steps than you have marked' : kind.none) + WAY_OUT(read(step).what)
+    const before = this.refusedTicks.get(step.what) ?? 0
+    this.refusedTicks.set(step.what, before + 1)
+    return NOT_SHOWN(step.what, shows.length > 0 ? 'fewer such steps than you have marked' : kind.none) + (WAY_OUT(read(step).what) || (before > 0 && kind.none === 'nothing that was sent' ? REWORD : ''))
   }
 
   /** Null when nothing it knows comes near. */

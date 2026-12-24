@@ -2,12 +2,12 @@
 import { z } from 'zod'
 
 import { inside, named, type BrowserHands, type Where } from './browser-hands'
-import { compare, sameWords, saidDone, seenBefore, timesSame } from './browser-memory'
+import { compare, sameWords, saidDone, seenBefore, stopWaiting, timesSame } from './browser-memory'
 import { NOTHING_CHANGED, STOPPED } from './browser-steps'
 import { faultNote } from './browser-words'
 import type { CoworkerDb } from './db'
 import { keep } from './files'
-import { all, maybe, N, T } from './gives'
+import { all, maybe, N, T, YES } from './gives'
 import { kindNote, pageKind } from './page-kind'
 import { ours } from './planted'
 import type { ToolContext, ToolOutcome } from './tools'
@@ -24,6 +24,8 @@ export const seen = z.object({
 })
 export type Seen = z.infer<typeof seen>
 export const PAGE_GIVES = all({ page: T, address: T, title: T, kind: T, text: T, next: maybe(N), notes: z.array(T) })
+/** Of a list that may be at its end. */
+export const NEXT_GIVES = z.union([PAGE_GIVES, all({ last: YES, notes: z.array(T) })])
 export const FILE_PART = 256 * 1024
 
 /** The start, what was left out with its headings, and the end, as one text. The program writes the two lines in brackets. */
@@ -84,11 +86,14 @@ export class SiteAnswers {
     const files = await this.takeFiles(ctx, where, s.files)
     const before = more.from === undefined && s.address !== '' ? await this.p.db.tx((q) => seenBefore(q, ctx, s.address)) : null
     const news = before && compare(before.text, text, before.size === s.size)
+    const same = more.from === undefined && s.address !== '' && (!before || news === 'same') ? await this.p.db.tx((q) => timesSame(q, ctx, s.address, { text, size: s.size })) : 0
+    // The first look of this job, at a page another one of them waited for.
+    const stands = before ? null : stopWaiting(same)
     return {
       result: {
         ...more, page: s.page ? named(where, s.page) : null, address: s.address, title: s.title, kind,
-        ...(before && news === 'same' ? { sameAs: before.step, text: sameWords(before.step, s.next === null, await this.p.db.tx((q) => timesSame(q, ctx, before.step))) } : { ...(before && news ? { newSince: { step: before.step, lines: news } } : {}), text }),
-        next: s.next, size: s.size, notes, ...(files.length > 0 ? { files } : {}),
+        ...(before && news === 'same' ? { sameAs: before.step, text: sameWords(before.step, s.next === null, same) } : { ...(before && news ? { newSince: { step: before.step, lines: news } } : {}), text }),
+        next: s.next, size: s.size, notes: stands ? [stands, ...notes] : notes, ...(files.length > 0 ? { files } : {}),
       },
       label: where === 'own' && !personal ? 'public' : 'private', outsideText: true, known: [...s.links, ...(s.address ? [s.address] : [])],
       ...(s.address ? { cover: { opened: spansOf(s, Number(more.from ?? 0)).map((span) => ({ id: s.address, name: s.title || s.address, kind: 'page' as const, span })) } } : {}),

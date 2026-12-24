@@ -3,6 +3,7 @@
  * what is new. Also when the person last said "done" to a request for help.
  */
 import type { Query } from './db'
+import { JOB_FAMILY } from './job-family'
 import { LEFT_OUT, ours, withoutOrders } from './planted'
 
 interface Of { orgId: string; jobId: string }
@@ -35,13 +36,25 @@ export function compare(before: string, now: string, sameSize = false): 'same' |
   return fresh.length > 0 && fresh.length <= MOST_NEW && fresh.length * 3 <= lines.length ? fresh.map((l) => l.slice(0, 500)) : null
 }
 
-/** How often in a row this page came back as it was, with no other page read in between. */
-export async function timesSame(q: Query, of: Of, step: string): Promise<number> {
-  const rows = await q<{ same: string | null }>(
-    `SELECT "result"->>'sameAs' AS same FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'site' AND "status" = 'done' AND "result"->>'text' IS NOT NULL
-     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${ENOUGH}`, of.orgId, of.jobId)
-  const other = rows.findIndex((r) => r.same !== step)
-  return other < 0 ? rows.length : other
+/**
+ * How often in a row this page came back as it was, over the person's job and all its helpers, since the person last wrote.
+ * A second helper that is sent to the same page goes on counting. Who went to another page in between did not wait for this one.
+ */
+export async function timesSame(q: Query, of: Of, address: string, now: { text: string; size: number }): Promise<number> {
+  const rows = await q<{ job: string; address: string | null; again: boolean; text: string; size: number }>(
+    `${JOB_FAMILY} SELECT a."jobId" AS job, a."result"->>'address' AS address, a."result"->>'sameAs' IS NOT NULL AS again, COALESCE(f."result"->>'text', a."result"->>'text') AS text, COALESCE((a."result"->>'size')::int, 0) AS size
+     FROM "CoworkerAction" a LEFT JOIN "CoworkerAction" f ON f."organizationId" = a."organizationId" AND f."jobId" = a."jobId" AND f."requestKey" = a."result"->>'sameAs'
+     WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = 'site' AND a."status" = 'done' AND a."result"->>'text' IS NOT NULL
+       AND a."finishedAt" >= COALESCE((SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person'), '-infinity')
+     ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 40`, of.orgId, of.jobId)
+  let [count, last] = [0, of.jobId]
+  for (const r of rows) {
+    if (r.address !== address) { if (r.job === last) break; continue }
+    if (compare(r.text, now.text, r.size === now.size) !== 'same') break
+    if (r.again) count += 1
+    last = r.job
+  }
+  return count
 }
 /** This many times the same, and waiting on does not help. The number stands in the words below too. */
 const ENOUGH = 3
@@ -52,8 +65,16 @@ const STOP_WAITING = [
   ours('This page has now come back unchanged more than 3 times in a row. Do not open it or wait for it again: do the rest of the work, then say what the page shows and what is missing.'),
 ]
 
-/** `whole`: the page was shown to its end. Of what was never shown nothing may be said. `before`: how often it had come back the same already. */
-export const sameWords = (step: string, whole: boolean, before = 0): string => `${before + 1 >= ENOUGH ? `${STOP_WAITING[before + 1 > ENOUGH ? 1 : 0]}\n` : ''}Same as in step ${step}: ${whole ? 'nothing on it changed' : 'the part you saw has not changed; the rest was not compared'}. The numbers there still hold. To read it again use results__read with step ${step}.`
+/** `before`: how often it had come back the same already. */
+export const stopWaiting = (before: number): string | null => (before + 1 >= ENOUGH ? STOP_WAITING[before + 1 > ENOUGH ? 1 : 0]! : null)
+/** `whole`: the page was shown to its end. Of what was never shown nothing may be said. */
+export const sameWords = (step: string, whole: boolean, before = 0): string => `${stopWaiting(before) ? `${stopWaiting(before)}\n` : ''}Same as in step ${step}: ${whole ? 'nothing on it changed' : 'the part you saw has not changed; the rest was not compared'}. The numbers there still hold. To read it again use results__read with step ${step}.`
+
+/** For who gave the work to a helper that waited for such a page: asked again, the next helper would begin to wait anew. */
+export const PAGE_STANDS = ours('A page this coworker opened came back unchanged again and again. Do not have it opened again now, and do not look for it another way: say what the page shows and what is missing.')
+export async function waitedInVain(q: Query, of: Of): Promise<boolean> {
+  return (await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'site' AND "status" = 'done' AND strpos("result"::text, 'This page has now come back unchanged') > 0 LIMIT 1`, of.orgId, of.jobId)).length > 0
+}
 
 /** The person's latest "done" to a request for help in this job. */
 export async function saidDone(q: Query, of: Of): Promise<string | null> {
