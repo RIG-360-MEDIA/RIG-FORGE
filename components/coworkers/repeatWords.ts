@@ -6,7 +6,7 @@ const WHY: Record<string, string> = {
   'failed-many-times': 'It failed several times in a row, so it is paused.', 'stuck-many-times': 'It ran, but did not finish the work several times in a row, so it is paused.', 'results-not-read': 'You have not opened the last results, so it is paused. Turn it on again if you still need it.',
   'quiet-hours': 'It waits until your quiet hours are over.', 'its-last-day': 'Its last day has come.', 'done-so-often': 'It has run as many times as you asked.', 'goal-reached': 'You said the goal is reached.', 'could-not-be-read': 'Forge can no longer read when it should run. Remove it and make it again.',
   'could-not-start': 'It could not be started. Switch it on to try again.', 'trying-again': 'The last run broke at the start. It is tried again by itself.', 'nothing-new-yet': 'Nothing new has come in.', 'enough-for-today': 'It ran 10 times today. It goes on tomorrow.',
-  'switched-off': 'An admin has turned this off for now.', 'closed-for-you': 'An admin has closed this for you.',
+  'said-to-end': 'You asked a coworker to end it.', 'switched-off': 'An admin has turned this off for now.', 'closed-for-you': 'An admin has closed this for you.',
 }
 /** Why one that runs by itself stands as it does. An unknown word is never shown raw. */
 export const whyRepeat = (reason: string | null, status: string): string | null => (reason === null ? null : WHY[reason] ?? (status === 'paused' ? 'Paused.' : null))
@@ -19,4 +19,4 @@ export function whyWatch(reason: string | null, status: string, broken: { since:
 }
 
 export const MODES: Array<['' | 'watch' | 'prepare' | 'look', string]> = [['', 'As usual: it asks before it changes or sends anything'], ['watch', 'Only look and tell me'], ['prepare', 'Make drafts, send nothing'], ['look', 'Only look, and put up cards for what it finds']]
-export const HAPPENS: Array<['new-file' | 'proposal-reply' | 'question', string]> = [['new-file', 'A new file in one of my projects'], ['proposal-reply', 'An answer to a proposal'], ['question', 'Somebody asks for help in a project']]
+export const HAPPENS: Array<['new-file' | 'proposal-reply' | 'question' | 'event' | 'drive-file', string]> = [['new-file', 'A new file in one of my projects'], ['proposal-reply', 'An answer to a proposal'], ['question', 'Somebody asks for help in a project'], ['event', 'An event in my calendar is new, moved or cancelled'], ['drive-file', 'A new file in my Google Drive']]

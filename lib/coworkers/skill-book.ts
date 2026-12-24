@@ -3,6 +3,7 @@
  * version can be put back. Counts come from what jobs really did with it, never from a coworker's word.
  */
 import type { CoworkerDb, Query } from './db'
+import { cleanResult } from './planted'
 import { coworkerFor } from './mates'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
@@ -132,7 +133,7 @@ export async function proposals(q: Query, who: Person): Promise<Proposal[]> {
     const made = { name: n.topic, useWhen: n.useWhen ?? '', steps: n.text }
     return {
       id: n.id, ...made, says: n.says ?? [], why: n.why, fromOutside: n.fromOutside, jobId: n.jobId, learnedFrom: n.jobAt && `Learned from ${n.shown ? 'what you showed on' : 'the job of'} ${stamp(n.jobAt).slice(0, 10)}`,
-      replaces: now?.from ?? null, changed: now ? changedLines(now.steps, n.text) : [], lost: now && rulesLost(now.steps, n.text), muchShorter: now !== null && lostTooMuch(now.steps, n.text), hints: hints(made, { was: now, lacks: lacking(tools.get(n.coworkerId ?? '') ?? null) }),
+      replaces: now?.from ?? null, changed: now ? changedLines(now.steps, n.text) : [], lost: now && rulesLost(now.steps, n.text), muchShorter: now !== null && lostTooMuch(now.steps, n.text), hints: [...cleanResult(n.text).found.slice(0, 2).map((l) => `Forge leaves this line out, because it is written like a trick: “${l.slice(0, 200)}”`), ...hints(made, { was: now, lacks: lacking(tools.get(n.coworkerId ?? '') ?? null) })],
     }
   })
 }

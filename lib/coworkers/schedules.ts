@@ -72,6 +72,9 @@ export class Schedules {
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, error: unknown) => void }) { this.now = cfg.now ?? Date.now }
 
+  /** Its own clock, for who changes a job through it. */
+  time(): number { return this.now() }
+
   async list(who: Person): Promise<ScheduleView[]> {
     const { rows, nameOf, lacks } = await this.cfg.db.tx(async (q) => { const rows = await q<Row & { jobId: string | null; jobStatus: string | null; jobWhy: string | null; jobOutcome: string | null; fault: string | null; files: string[]; news: Array<{ at: string; line: string; jobId: string | null }> | null }>(
       `SELECT s.*, COALESCE(s."lastFault", s."runFault") AS "fault", j."id" AS "jobId", j."status" AS "jobStatus", j."statusReason" AS "jobWhy", j."outcome" AS "jobOutcome",
@@ -114,7 +117,7 @@ export class Schedules {
       const files = a.files && a.files.length > 0 ? await keepWithSchedule(q, who, id, a.files, now) : null
       if (files && !files.ok) throw new TakenBack(files.why === 'too-many-files' || files.why === 'too-big' ? files.why : 'files-not-found')
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
-      return { ok: true as const, id, nextAt, missing: await missingNow(q, who, { kind: a.kind, goal, coworkerId: a.coworkerId, needsComputer: a.needsComputer }) }
+      return { ok: true as const, id, nextAt, missing: await missingNow(q, who, { kind: a.kind, goal, coworkerId: a.coworkerId, needsComputer: a.needsComputer, onlyIf: a.extras?.onlyIf ?? null }) }
     }).catch((e: unknown) => { if (e instanceof TakenBack) return { ok: false as const, why: e.why }; throw e })
   }
 

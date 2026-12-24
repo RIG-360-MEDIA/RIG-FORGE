@@ -22,7 +22,7 @@ const open: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const c of open.splice(0)) await c().catch(() => {}) })
 
 interface Shown { page: string; text: string; address: string }
-interface Pic { open: boolean; no: number; passing?: string | null; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
+interface Pic { closesInSeconds?: number; wantsFile?: { many: boolean }; got?: Array<{ name: string; kept: boolean }>; open: boolean; no: number; passing?: string | null; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
 const at = (path: string): string => `http://tender.localhost:${portal.port}${path}`
 const why = (e: unknown): string => (e as { why?: string }).why ?? String(e)
 const refusal = async (p: Promise<unknown>): Promise<string> => p.then(() => 'went through', why)
@@ -272,6 +272,71 @@ test('a page that waits for the person to sign in is still there an hour later; 
   await j.open('/login')
   await later(121)
   assert.equal(await there(), false)
+})
+
+test('while the person drives: a file from their own computer goes into the box they press, and a file the site gives is kept for the job', { timeout: 120_000 }, async () => {
+  portal.setPage('/upload', '<form method=post action="/save?via=files" enctype="multipart/form-data"><label>Receipt <input type=file name=receipt id=receipt></label><button>Hand in</button></form><p id=now></p><a href="/file/T-100.pdf" id=here>Papers</a> <a href="/file/T-100.pdf" target=_blank id=apart>Papers in a window</a><script>receipt.onchange=()=>{now.textContent=[...receipt.files].map(f=>f.name+":"+f.size).join()}</script>')
+  const j = job()
+  await j.open('/upload')
+  const input = (events: Array<Record<string, unknown>>) => j.hands(l, { do: 'input', events })
+  const l = await j.line('drive')
+  await j.take(l)
+  const p = await j.window()
+  await j.click(l, '#receipt')
+  assert.ok(await until(async () => (await j.look(l)).wantsFile !== undefined, 8_000), 'the page of the person hears that a file is wanted')
+  assert.deepEqual((await j.look(l)).wantsFile, { many: false })
+  const data = Buffer.from('a receipt of 10 rupees')
+  await input([{ kind: 'file', name: 'receipt.txt', type: 'text/plain', part: 0, parts: 2, data: data.subarray(0, 9).toString('base64') }])
+  await input([{ kind: 'file', name: 'receipt.txt', type: 'text/plain', part: 1, parts: 2, data: data.subarray(9).toString('base64') }])
+  assert.ok(await until(async () => (await p.locator('#now').innerText()) === `receipt.txt:${data.length}`, 8_000), await p.locator('#now').innerText())
+  assert.equal((await j.look(l)).wantsFile, undefined)
+  await j.click(l, '#here')
+  assert.ok(await until(async () => ((await j.look(l)).got)?.length === 1, 10_000), 'the file is told to the person')
+  await j.click(l, '#apart')
+  assert.ok(await until(async () => ((await j.look(l)).got)?.length === 2, 10_000), 'also one in a window of its own')
+  await j.hands(l, { do: 'give' })
+  const after = (await j.say('look')).result as unknown as { files: Array<{ name: string; size?: number }> }
+  assert.equal(after.files.length, 2)
+  assert.ok(after.files.every((f) => f.name.endsWith('.pdf') && f.size! > 0), JSON.stringify(after.files))
+})
+
+test('while the person drives an ordinary page it is not closed under their hands, and nobody else gets its place; the last two minutes are said', { timeout: 120_000 }, async (t) => {
+  const j = job({ userId: 'slow-writer' })
+  portal.setPage('/letter', '<form method=post action="/save?via=form"><label>Letter <input name=letter></label><button>Hand in</button></form>')
+  await j.open('/letter')
+  const b = (await kit.program.browsers.find(j.who))!
+  const l = await j.line('drive')
+  await j.take(l)
+  await j.click(l, 'input')
+  await j.type(l, 'Dear')
+  const start = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now: start })
+  // Twenty minutes, one word every five.
+  for (let i = 1; i <= 4; i++) {
+    t.mock.timers.setTime(start + i * 5 * 60_000)
+    await kit.program.browsers.tidy()
+    assert.equal(b.closed, null, `after ${i * 5} minutes`)
+    assert.equal(b.mayGo(), false, 'nobody else gets it')
+    const again = await j.line('drive')
+    assert.equal((await j.look(again)).closesInSeconds, undefined)
+    await j.type(again, ' sir')
+  }
+  assert.equal(await (await j.window()).locator('input').inputValue(), 'Dear sir sir sir sir')
+  // The person only reads: the open window counts, but after ten minutes without a touch another person may have the place.
+  t.mock.timers.setTime(start + 29 * 60_000)
+  const reading = await j.line('drive')
+  await j.look(reading)
+  t.mock.timers.setTime(start + 38 * 60_000)
+  await kit.program.browsers.tidy()
+  assert.deepEqual([b.closed, b.mayGo()], [null, true])
+  // Given back and left alone: said two minutes before, then closed.
+  await j.hands(await j.line('drive'), { do: 'give' })
+  t.mock.timers.setTime(start + 46.5 * 60_000)
+  const said = (await j.look(await j.line('watch'))).closesInSeconds
+  assert.ok(said !== undefined && said > 60 && said <= 120, String(said))
+  t.mock.timers.setTime(start + 49 * 60_000)
+  await kit.program.browsers.tidy()
+  assert.equal(b.closed, 'not-used')
 })
 
 test('a page with a card that waits for a yes is still there an hour later', { timeout: 90_000 }, async () => {

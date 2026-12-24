@@ -12,7 +12,7 @@ export async function workersOf(q: Query, who: Person, jobId: string): Promise<W
   const rows = await q<Omit<WorkerLine, 'coworker'>>(
     `WITH RECURSIVE tree AS (
        SELECT j."id", 0 AS "depth", ARRAY[extract(epoch FROM j."createdAt")::float8] AS "path" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 AND j."userId" = $3 AND j."parentJobId" IS NULL
-       UNION ALL SELECT c."id", t."depth" + 1, t."path" || extract(epoch FROM c."createdAt")::float8 FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1 AND t."depth" < 6)
+       UNION ALL SELECT c."id", t."depth" + 1, t."path" || extract(epoch FROM c."createdAt")::float8 FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1 AND NOT c."quiet" AND t."depth" < 6)
      SELECT j."id" AS "jobId", t."depth", j."coworkerId", j."goal" AS "task", j."status", j."statusReason" AS "reason", s."summary" AS "lastStep", s."at" AS "lastAt", j."steps",
        (SELECT count(*)::int FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."status" = 'waiting' AND a."tool" <> 'team') AS "needsYes"
      FROM tree t JOIN "CoworkerJob" j ON j."organizationId" = $1 AND j."id" = t."id"

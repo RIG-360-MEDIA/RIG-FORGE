@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 
 import { fillBlanks } from './blanks'
 import { addMessage } from './chat'
-import { typedAddresses } from './coverage'
 import type { Query } from './db'
 import { attach } from './files'
 import { rememberKnown } from './gate'
@@ -18,7 +17,7 @@ import { shownFor } from './shown'
 import { stepWords } from './step-words'
 import { partsOf } from './memory-typed'
 import { skillFor } from './skills'
-import { typedWords } from './typed-words'
+import { knownFrom } from './typed-known'
 import { firstWords } from './title'
 
 export const MAX_GOAL = 8000
@@ -95,7 +94,7 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
   if (parts !== undefined) await q(`UPDATE "CoworkerJob" SET "goalParts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, JSON.stringify(parts))
   for (const line of model.fell) await addMessage(q, who.orgId, id, 'note', `${line} ${model.name} does this job.`, null, now)
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
-  if (!input.notTyped) await rememberKnown(q, who.orgId, id, [...typedAddresses(goal), ...typedWords(goal)])
+  if (!input.notTyped) await rememberKnown(q, who.orgId, id, knownFrom(goal, input.by || input.turn ? null : parts ?? null))
   await appendRecord(q, { orgId: who.orgId, event: input.by ? `job-started-by-${input.by}` : input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
   return { ok: true, id }
 }

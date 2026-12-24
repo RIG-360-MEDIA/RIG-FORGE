@@ -4,7 +4,6 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { typedAddresses } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import type { Said } from './engine'
 import { attach, filesNote, givenFiles } from './files'
@@ -19,7 +18,7 @@ import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
 import { wakeStanding } from './stand-still'
-import { typedWords } from './typed-words'
+import { knownFrom } from './typed-known'
 import { setAside, tellAside } from './card-aside'
 import { FINISHED, wake, wakeLead, UNREAD } from './wake'
 
@@ -65,8 +64,10 @@ async function sayIn(q: Query, who: Person, jobId: string, raw: string, now: Dat
   const messageId = await addMessage(q, who.orgId, jobId, 'person', text, reopened ? readAt(job) : null, now, drops)
   if (aloud) await q(`UPDATE "CoworkerMessage" SET "aloud" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, aloud)
   if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
-  await rememberKnown(q, who.orgId, jobId, [...typedAddresses(text), ...typedWords(text)])
-  if (parts !== undefined) await q(`UPDATE "CoworkerMessage" SET "parts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, JSON.stringify(partsOf(raw, parts)))
+  const own = parts === undefined ? null : partsOf(raw, parts)
+  const known = knownFrom(text, own)
+  await rememberKnown(q, who.orgId, jobId, known)
+  if (parts !== undefined) await q(`UPDATE "CoworkerMessage" SET "parts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, JSON.stringify(own))
   await atMessage(q, who, jobId, messageId, text, now)
   await q(
     `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
@@ -77,7 +78,7 @@ async function sayIn(q: Query, who: Person, jobId: string, raw: string, now: Dat
      WHERE "organizationId" = $1 AND "id" = $2`,
     who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
   )
-  const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
+  const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops, known)
   // It stands still for money or for its model. It looks again, and says so again when nothing changed.
   await wakeStanding(q, { orgId: who.orgId, jobIds: [jobId, ...team] }, now)
   // The new words come first; the answer to them is read again before the job is done.
@@ -107,7 +108,7 @@ async function cutOff(q: Query, orgId: string, jobId: string, heardTo: number): 
  * What the person writes goes to everyone who is still working, not only to the one that leads. They all see the same
  * words, marked as sent to the whole team.
  */
-async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: string, text: string, now: Date, drops: readonly string[]): Promise<string[]> {
+async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: string, text: string, now: Date, drops: readonly string[], known: readonly string[]): Promise<string[]> {
   const helpers = await q<{ id: string }>(
     `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2
        UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
@@ -116,7 +117,7 @@ async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: st
   for (const h of helpers) {
     await addMessage(q, orgId, h.id, 'person', `The person wrote this to the whole team while you were working. Follow it where it touches your part:\n${text}${files}`, null, now, drops)
     await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", (SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $3)) WHERE "organizationId" = $1 AND "id" = $2`, orgId, h.id, jobId)
-    await rememberKnown(q, orgId, h.id, [...typedAddresses(text), ...typedWords(text)])
+    await rememberKnown(q, orgId, h.id, known)
     await giveSteps(q, orgId, jobId, h.id)
   }
   return helpers.map((h) => h.id)

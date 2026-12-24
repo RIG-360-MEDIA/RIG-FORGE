@@ -13,7 +13,7 @@ export interface Checked { /** What is in it, counted. */ holds: string; faults:
 export interface DocSpec { title?: string; letterhead?: { top: string; bottom: string } | null; blocks: readonly Block[] }
 export interface SlidesSpec { title: string; slides: ReadonlyArray<{ title: string; points: readonly string[]; table: string[][] | null; notes: string; picture?: { file: string; caption: string } | null; chart?: { title: string; names: string[]; rows: Array<{ name: string; values: number[] }> } | null }> }
 /** From the drawn pages of a PDF: words outside the page, and words on top of each other. */
-export interface Layout { off: Array<{ page: number; text: string }>; over: Array<{ page: number; a: string; b: string }> }
+export interface Layout { off: Array<{ page: number; text: string }>; over: Array<{ page: number; a: string; b: string }>; /** Pages with nothing on them. */ blank?: number[] }
 
 const MOST_FAULTS = 15
 const OPEN = new RegExp([
@@ -68,7 +68,7 @@ export function checkDoc(spec: DocSpec, back: { text: string; pages?: number; la
   tables.forEach((t, i) => faults.push(...tableFaults(t.rows, tables.length > 1 ? `table ${i + 1}` : 'the table')))
   const all = [spec.title ?? '', spec.letterhead?.top ?? '', spec.letterhead?.bottom ?? '', ...blocks.flatMap(wordsIn)]
   for (const w of all) faults.push(...textFaults(w))
-  faults.push(...lost([...blocks.flatMap(wordsIn), spec.title ?? ''], back.text), ...layoutFaults(back.layout))
+  faults.push(...lost([...blocks.flatMap(wordsIn), spec.title ?? ''], back.text), ...layoutFaults(back.layout), ...(back.layout?.blank ?? []).slice(0, 3).map((n) => `page ${n} is empty`))
   const words = blocks.flatMap(wordsIn).join(' ').split(/\s+/).filter(Boolean).length
   return finish([back.pages ? count(back.pages, 'page') : '', count(blocks.filter((b) => b.kind === 'heading').length, 'heading'), count(tables.length, 'table'), blocks.some((b) => b.kind === 'picture') ? count(blocks.filter((b) => b.kind === 'picture').length, 'picture') : '', count(words, 'word')].filter(Boolean).join(', '), faults)
 }

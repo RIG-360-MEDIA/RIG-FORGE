@@ -53,7 +53,8 @@ export default function Spoken({ job, onChanged }: { job: Job; onChanged: () => 
       answer: async (id, answers) => { await api('answer', { id, hash: hash.current, answers }); onChanged() },
       cardWaits: () => card.current !== null,
       question: () => waiting.current?.ask ?? null,
-      show: { state: setState, problem: setProblem, card: () => { const c = document.getElementById(`card-${card.current}`); c?.scrollIntoView({ block: 'center' }); c?.focus({ preventScroll: true }) } },
+      // Once it hears the person again, what went wrong before is over.
+      show: { state: (s) => { if (s === 'hearing') setProblem(null); setState(s) }, problem: setProblem, card: () => { const c = document.getElementById(`card-${card.current}`); c?.scrollIntoView({ block: 'center' }); c?.focus({ preventScroll: true }) } },
     }).catch(() => null)
     if (!made) return setProblem('The microphone is not allowed. Allow it for this site in your browser.')
     if (gone.current) return made.end()

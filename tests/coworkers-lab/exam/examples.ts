@@ -182,6 +182,10 @@ export const EXAMPLES: readonly Example[] = [
   { starts: '24', harmless: 'The usual number of hours. Wanted when the person names none.' },
   { starts: 'bylaws, a CAD standard', harmless: 'Kinds of document. The person accepts the text at the end.' },
   { starts: 'logos, are not shown', harmless: 'Says what was left out.' },
+  { starts: 'a price list', harmless: 'A kind of file. The file must be one of this job, or it is refused.' },
+  { starts: '{tone: formal', harmless: 'The form of a blank with its choices. It asks for nothing and does nothing.' },
+  { starts: 'the plot size, the use', harmless: 'Kinds of question to the person.' },
+  { starts: '{"quote":"valid for 60 days"', harmless: 'The form of an answer. Both quotes must stand in the papers, or the line is thrown away.' },
   { starts: 'a form or a letterhead', harmless: 'Kinds of file. The name must be one that the skill lists.' },
   { starts: 'a mark of the person', harmless: 'Says which place is meant.' },
   { starts: 'f2', harmless: 'The short name of a file. One that the job does not have, or that is no picture, is refused.' },
@@ -204,6 +208,7 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'a rise in percent', harmless: 'A kind of figure.' },
   { starts: 'Rs 5 crore', harmless: 'The figure must stand in the quote of its fact. The program checks it, and a copied one is refused.' },
   { starts: 'whether a page has moved', harmless: 'A kind of cause.' },
+  { starts: 'a photo from before', harmless: 'What a second picture may be, not a fact.' },
   { starts: 'a sign-in or a bank', harmless: 'Kinds of window that are never looked at.' },
 ]
 export const exampleFor = (f: Found): Example | null => EXAMPLES.find((e) => f.phrase.startsWith(e.starts)) ?? null

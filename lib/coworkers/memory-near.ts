@@ -22,7 +22,7 @@ export const ruleLine = (n: { topic: string; text: string }): string => `- ${`${
 export interface NearNote { id: string; topic: string; text: string }
 
 const sameWord = (a: string, b: string): boolean => a === b || sameSound(soundKey(a), soundKey(b)) >= 0.8 || (meaningOf(a) !== null && meaningOf(a) === meaningOf(b))
-const shared = (a: readonly string[], b: readonly string[]): number => a.filter((x) => b.some((y) => sameWord(x, y))).length
+export const shared = (a: readonly string[], b: readonly string[]): number => a.filter((x) => b.some((y) => sameWord(x, y))).length
 
 /** Notes that are about the same thing under another name. */
 export function nearNotes(topic: string, text: string, notes: readonly NearNote[]): NearNote[] {
@@ -39,9 +39,10 @@ export function nearNotes(topic: string, text: string, notes: readonly NearNote[
 const numbers = (s: string): string => (s.match(/\d+(?:[.,]\d+)*/g) ?? []).sort().join(' ')
 /** The same thing in nearly the same words, with the same numbers. */
 export function sameFact(a: string, b: string): boolean {
+  if (numbers(a) !== numbers(b)) return false
   const [x, y] = [subjectOf(a), subjectOf(b)]
   const [less, more] = x.length <= y.length ? [x, y] : [y, x]
-  return numbers(a) === numbers(b) && less.length > 0 && shared(less, more) >= Math.ceil(less.length * 0.8) && more.length - less.length <= 2
+  return less.length > 0 && shared(less, more) >= Math.ceil(less.length * 0.8) && more.length - less.length <= 2
 }
 export const shareWord = (a: string, b: string): boolean => shared(subjectOf(a), subjectOf(b)) > 0
 

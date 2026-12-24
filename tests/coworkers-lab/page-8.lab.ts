@@ -1,0 +1,105 @@
+// What is still open once a week, a reminder for an answer that is late, and the calendar or Google Drive starting a job;
+// then the card of a changed repeating job. The real page, server, worker and database; the model and the tool are played.
+//   node --import tsx --test tests/coworkers-lab/page-8.lab.ts
+import './plain-ok'
+import assert from 'node:assert/strict'
+import { after, afterEach, before, test } from 'node:test'
+import type { Page } from '@playwright/test'
+import { z } from 'zod'
+
+import { defineAction } from '../../lib/coworkers/tools'
+import { skip } from '../integration/coworkers/harness'
+import { PageApp } from './page-app'
+
+const app = new PageApp(4391, '.next-suite-dev-page2')
+app.more = [{ id: 'schedules', name: 'Repeating jobs', about: 'jobs that repeat', actions: {
+  change: defineAction({
+    risk: 'C', describe: 'Change one.', args: z.strictObject({ schedule: z.strictObject({ id: z.string(), goal: z.string() }), goal: z.string().nullable(), rule: z.unknown(), said: z.array(z.string()) }), summary: (a) => `Change "${a.schedule.goal}"`,
+    before: async () => ({ notes: [{ kind: 'info', text: 'Until now: Every day at 8 am' }] }), run: async () => ({ result: { changed: true }, label: 'work', outsideText: false }),
+  }),
+} }]
+before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
+after(async () => { if (!skip) await app.stop() })
+
+const go = async (page: Page, at: string): Promise<void> => { await page.goto(`${app.origin}/dashboard/coworkers${at}`, { timeout: 120_000 }) }
+const come = async (id: string): Promise<Page> => { const who = await app.signIn(id); await app.call(who, 'post', 'welcome', {}); return who.page }
+
+test('the bell of the week opens what is still open, and it can be turned off', { skip, timeout: 400_000 }, async () => {
+  await app.t.q(`INSERT INTO "CoworkerWeekRound" ("organizationId","userId","week","lines") VALUES ('firm-a','asha','2026-12-21',$1::jsonb)`, JSON.stringify([
+    { key: 'a', kind: 'question', text: 'A question waits for you since 4 days: Which door?', link: '/dashboard/coworkers?repeats=1' },
+    { key: 'b', kind: 'answer', text: 'Ravi has not answered about Q-184.', link: 'https://elsewhere.example/' },
+    { key: 'c', kind: 'tip', text: 'You can hand a repeating job to a colleague.', link: '/dashboard/coworkers' },
+  ]))
+  const page = await come('asha')
+  await go(page, '?week=1')
+  const open = page.getByRole('list', { name: 'Still open' })
+  await open.getByRole('link', { name: /Which door/ }).waitFor()
+  assert.equal(await open.getByRole('link', { name: /Ravi/ }).count(), 0, 'nothing leads out of Forge')
+  await app.shot(page, '130-this-week')
+  const on = page.getByRole('switch', { name: 'Tell me once a week what is still open' })
+  assert.equal(await on.isChecked(), true)
+  await on.click()
+  await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('input[role=switch]')?.checked)
+  assert.deepEqual(await app.t.q(`SELECT "off" FROM "CoworkerWeekRound" WHERE "userId" = 'asha'`), [{ off: true }])
+  const other = await come('ravi')
+  await go(other, '?week=1')
+  await other.getByText('Nothing is open.').waitFor()
+  assert.deepEqual(app.problems, [])
+})
+
+test('an answer that is late: one press writes a reminder, and then the list leads to it', { skip, timeout: 400_000 }, async () => {
+  app.play = () => 'The reminder is ready as a draft. Nothing was sent.'
+  await app.t.q(`INSERT INTO "CoworkerReplyWait" ("id","organizationId","userId","name","address","about","quote","until","state","since","lateAt","createdAt","changedAt") VALUES ('w1','firm-a','asha','Ravi','ravi@build.example','the drawings','Tell me when Ravi answers about the drawings',now() - interval '1 day','waiting',now() - interval '5 days',now(),now(),now())`)
+  const page = await come('asha')
+  await go(page, '?awaited=w1')
+  await page.getByText('The day has passed and no answer was seen. Nothing was sent.').waitFor()
+  await app.shot(page, '131-late-answer')
+  await page.getByRole('button', { name: 'Write a reminder' }).click()
+  await page.getByLabel('Conversation').getByText('The reminder is ready as a draft.').waitFor()
+  await go(page, '?awaited=w1')
+  await page.getByRole('button', { name: 'Open the reminder' }).click()
+  await page.getByLabel('Conversation').getByText('The reminder is ready as a draft.').waitFor()
+  assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerJob" WHERE "title" = 'Reminder to Ravi: the drawings'`)).length, 1)
+  assert.deepEqual(app.sent, [])
+  assert.deepEqual(app.problems, [])
+})
+
+test('a new file in one folder of Google Drive starts a job, and says that Google is not joined yet', { skip, timeout: 400_000 }, async () => {
+  const page = await come('asha')
+  await go(page, '?watch=1')
+  await page.getByRole('button', { name: /New repeating job/ }).click()
+  await page.getByLabel('What should get done?').fill('Read the new tender papers')
+  await page.getByLabel('How often').selectOption('happening')
+  await page.getByLabel('What must come in').selectOption('drive-file')
+  await page.getByLabel(/^Only this folder/).fill('Tenders')
+  await app.shot(page, '132-drive-starts-it', { at: page.getByLabel(/^Only this folder/) })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText(/in the folder "Tenders"/).first().waitFor()
+  assert.deepEqual(await app.t.q(`SELECT "onlyIf","folder" FROM "CoworkerSchedule"`), [{ onlyIf: 'drive-file', folder: 'Tenders' }])
+  await app.shot(page, '133-drive-in-the-list')
+  assert.deepEqual(app.problems, [])
+})
+
+test('a coworker changes a repeating job: the card shows the new time as a sentence and what it was until now', { skip, timeout: 400_000 }, async () => {
+  app.look = { fit: 'fits', why: '' }
+  app.play = ({ turn }) => (turn === 0 ? { use: [['schedules.change', { schedule: { id: 's1', goal: 'Look for tenders' }, goal: null, rule: { every: 'day', time: '09:00' }, said: ['make it nine'] }]] } : 'It runs at nine from now on.')
+  const page = await come('asha')
+  await app.begin(page, 'Look for tenders comes too early, make it nine')
+  const card = page.getByRole('region', { name: 'Needs your OK' })
+  await card.getByText('Every day at 9 am', { exact: true }).waitFor()
+  await card.getByText('Until now: Every day at 8 am').waitFor()
+  assert.doesNotMatch(await card.innerText(), /"every"|09:00/)
+  await app.shot(page, '134-changed-repeat', { at: card })
+  await card.getByRole('button', { name: 'Do it', exact: true }).click()
+  await page.getByLabel('Conversation').getByText('It runs at nine from now on.').waitFor()
+  await page.getByRole('button', { name: 'More for this talk' }).click()
+  await page.getByRole('button', { name: 'Go on when something comes' }).click()
+  const form = page.getByRole('form', { name: 'Go on when something comes' })
+  await form.getByLabel('What must come').selectOption('event')
+  assert.equal(await form.locator('label', { hasText: /^Project/ }).count(), 0)
+  await app.shot(page, '135-go-on-calendar')
+  assert.deepEqual(app.problems, [])
+})
+
+test('nothing on these pages is too faint to read', { skip }, () => { assert.deepEqual([...new Set(app.faint)], []) })

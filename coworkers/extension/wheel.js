@@ -19,11 +19,52 @@ async function front(tab) {
     if (!t.kidsOpen?.has(kid)) {
       await chrome.debugger.attach({ tabId: kid }, '1.3').catch(() => {})
       await send(kid, 'Page.enable').catch(() => {})
+      await ready(kid)
       t.kidsOpen = (t.kidsOpen ?? new Set()).add(kid)
     }
     return kid
   }
   return tab
+}
+
+/** While the person drives: a page that wants a file asks them, and a file the site gives in a window of its own is kept. */
+async function ready(tab) {
+  await send(tab, 'Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {})
+  await send(tab, 'Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Response', resourceType: 'Document' }] }).catch(() => {})
+}
+const ownerOf = (tab) => stateOf(tab) ?? [...owners].map(stateOf).find((t) => t?.kids?.includes(tab))
+/** Tabs whose person has the wheel. */
+const owners = new Set()
+chrome.debugger.onEvent.addListener((from, method, p) => {
+  if (method !== 'Page.fileChooserOpened' || p.backendNodeId === undefined) return
+  const t = ownerOf(from.tabId)
+  if (t?.state === 'hands') t.wants = { at: { tabId: from.tabId, ...(from.sessionId ? { sessionId: from.sessionId } : {}) }, node: p.backendNodeId, many: p.mode === 'selectMultiple', parts: [], files: [] }
+})
+chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => {
+  if (owners.has(sourceTabId) && stateOf(sourceTabId)?.state === 'hands') setTimeout(() => void front(sourceTabId).catch(() => {}), 0)
+})
+
+const MOST_FILE = 20 * 1024 * 1024
+/** One part of a file from the person's own computer, for the box they pressed. The last part of the last file puts all in. */
+async function fromPerson(t, e) {
+  const w = t.wants
+  if (!w) throw stop('no-box-waits-for-a-file')
+  if (e.cancel === true) { t.wants = null; return }
+  if (e.part === 0) w.parts = []
+  if (w.parts.length !== e.part || typeof e.data !== 'string') throw stop('file-parts-lost')
+  w.parts.push(e.data)
+  if ([...w.files.flatMap((f) => f.parts), ...w.parts].reduce((n, p) => n + p.length * 0.75, 0) > MOST_FILE) { t.wants = null; throw stop('file-too-big') }
+  if (e.part + 1 < e.parts) return
+  w.files.push({ name: String(e.name).slice(0, 200), type: String(e.type ?? '').slice(0, 100), parts: w.parts })
+  w.parts = []
+  if (e.more === true && w.many) return
+  t.wants = null
+  const { object } = await send(w.at, 'DOM.resolveNode', { backendNodeId: w.node }).catch(() => { throw stop('page-moved') })
+  await send(w.at, 'Runtime.callFunctionOn', {
+    objectId: object.objectId, arguments: [{ value: w.files }],
+    functionDeclaration: `function (files) { const d = new DataTransfer(); for (const f of files) d.items.add(new File(f.parts.map((p) => Uint8Array.from(atob(p), (c) => c.charCodeAt(0))), f.name, { type: f.type }));
+      this.files = d.files; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })) }`,
+  })
 }
 
 /** One small picture of the page as it is now. */
@@ -34,7 +75,7 @@ export async function picture({ job }) {
   const person = h.byHand || h.state === 'hands'
   const asks = stateOf(h.tab)?.asks ?? null
   const { title = '', url = '' } = await chrome.tabs.get(tab)
-  const about = { open: true, title: title.slice(0, 200), address: url.slice(0, 2000), hands: person ? 'person' : 'coworker', asks }
+  const about = { open: true, title: title.slice(0, 200), address: url.slice(0, 2000), hands: person ? 'person' : 'coworker', asks, ...(person ? filesOf(stateOf(h.tab)) : {}) }
   // A page with an open box stands still and cannot be drawn: the box itself is shown instead.
   if (asks) return about
   const shot = async () => (await send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 45, optimizeForSpeed: true })).data
@@ -44,6 +85,17 @@ export async function picture({ job }) {
   const data = await shot()
   const places = [...before, ...(await secretPlaces(tab))]
   return { ...about, picture: places.length > 0 ? await cover(data, places) : data }
+}
+
+/** What the page of the person says about files: one is wanted, and what the site gave so far. The bytes stay here. */
+const filesOf = (t) => ({ ...(t?.wants ? { wantsFile: { many: t.wants.many } } : {}), ...(t?.files?.length > 0 ? { got: t.files.map((f) => ({ name: f.name, kept: !f.why })).slice(-20) } : {}) })
+
+/** The page for the coworker itself, secrets covered as in the live picture. Never while the person has the wheel. */
+export async function shotOf(tab) {
+  const before = await secretPlaces(tab)
+  const { data } = await send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 70 })
+  const places = [...before, ...(await secretPlaces(tab))]
+  return places.length > 0 ? cover(data, places, 0.7) : data
 }
 
 /** Every filled secret field in the window, frames too. When a part cannot be asked, it is covered whole. */
@@ -58,14 +110,14 @@ async function secretPlaces(tab) {
   return out
 }
 
-async function cover(data, places) {
+async function cover(data, places, quality = 0.45) {
   const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }))
   const canvas = new OffscreenCanvas(picture.width, picture.height)
   const draw = canvas.getContext('2d')
   draw.drawImage(picture, 0, 0)
   draw.fillStyle = '#333'
   for (const r of places) draw.fillRect(Math.floor(r.x) - 2, Math.floor(r.y) - 2, Math.ceil(r.width) + 4, Math.ceil(r.height) + 4)
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.45 })).arrayBuffer())
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality })).arrayBuffer())
   let text = ''
   for (let i = 0; i < bytes.length; i += 32_768) text += String.fromCharCode(...bytes.subarray(i, i + 32_768))
   return btoa(text)
@@ -88,7 +140,8 @@ export async function input({ job, events }) {
       if (!['down', 'up'].includes(e.type)) throw stop('bad-input')
       const text = e.type === 'down' && typeof e.text === 'string' ? e.text.slice(0, 4) : undefined
       await send(tab, 'Input.dispatchKeyEvent', { type: e.type === 'up' ? 'keyUp' : text ? 'keyDown' : 'rawKeyDown', key: String(e.key).slice(0, 40), code: String(e.code ?? '').slice(0, 40), windowsVirtualKeyCode: num(e.number ?? 0, 255), modifiers: num(e.modifiers ?? 0, 15), ...(text ? { text } : {}) })
-    } else if (e.kind === 'text') await send(tab, 'Input.insertText', { text: String(e.text).slice(0, 20_000) })
+    } else if (e.kind === 'file') await fromPerson(stateOf(h.tab), e)
+    else if (e.kind === 'text') await send(tab, 'Input.insertText', { text: String(e.text).slice(0, 20_000) })
     else if (e.kind === 'answer') { const t = stateOf(h.tab); if (t.asks) { t.asks = null; await send(t.asksAt, 'Page.handleJavaScriptDialog', { accept: e.yes === true, promptText: typeof e.text === 'string' ? e.text.slice(0, 2_000) : undefined }) } }
     else throw stop('bad-input')
   }
@@ -104,7 +157,10 @@ export async function state({ job }) {
 }
 
 export async function take(args) {
-  return takeWheel(args)
+  const out = await takeWheel(args)
+  const h = await handsOf(args)
+  if (h.tab !== null) { owners.add(h.tab); await send(h.tab, 'Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {}) }
+  return out
 }
 
 /** The coworker may go on. Windows the person's sign-in opened are closed: the coworker works in one. */
@@ -114,7 +170,9 @@ export async function give({ job }) {
   const t = stateOf(h.tab)
   if (t?.asks) { t.asks = null; await send(t.asksAt, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {}) }
   for (const kid of t?.kids ?? []) await chrome.tabs.remove(kid).catch(() => {})
-  if (t) { t.kids = []; t.kidsOpen = undefined }
+  if (t) { t.kids = []; t.kidsOpen = undefined; t.wants = null }
+  owners.delete(h.tab)
+  await send(h.tab, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {})
   await giveWheel({ job })
   const { url = '' } = await chrome.tabs.get(h.tab)
   return { address: url }

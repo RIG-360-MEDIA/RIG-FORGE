@@ -9,12 +9,12 @@ export type Every = Rule['every']
 export interface Draft {
   id: string | null; kind: Repeat['kind']; goal: string; coworkerId: string; projectId: string; /** Empty: the usual one. */ modelId: string
   every: Every; days: number[]; date: number; /** "The second Tuesday" in place of a date. Empty: the date counts. */ nth: '' | '1' | '2' | '3' | '4' | 'last'; nthDay: string; /** Every so many weeks or months, counted from `from`. */ each: number; from: string; on: string; time: string; needsComputer: boolean
-  mode: '' | NonNullable<Extras['mode']>; doneWhen: string; endsOn: string; quietFrom: string; quietTo: string; onlyIf: NonNullable<Extras['onlyIf']>; times: string
+  mode: '' | NonNullable<Extras['mode']>; doneWhen: string; endsOn: string; quietFrom: string; quietTo: string; onlyIf: NonNullable<Extras['onlyIf']>; /** Of Google Drive, by its name. */ folder: string; times: string; /** Limits of each run. */ rupees: string; minutes: string
   tryUntil: string | null | undefined
 }
 export const EMPTY: Draft = {
   id: null, kind: 'job', goal: '', coworkerId: '', projectId: '', modelId: '', every: 'week', days: [1], date: 1, nth: '', nthDay: '1', each: 1, from: '', on: '', time: '09:00', needsComputer: false,
-  mode: '', doneWhen: '', endsOn: '', quietFrom: '', quietTo: '', onlyIf: 'new-file', times: '', tryUntil: undefined,
+  mode: '', doneWhen: '', endsOn: '', quietFrom: '', quietTo: '', onlyIf: 'new-file', folder: '', times: '', rupees: '', minutes: '', tryUntil: undefined,
 }
 
 const LAST_DAY = 'working'
@@ -47,7 +47,7 @@ export function extrasOf(d: Draft): Extras {
   const once = d.every === 'once'
   return {
     mode: d.mode || null, doneWhen: d.doneWhen.trim() || null, endsOn: once ? null : d.endsOn || null, quiet: d.quietFrom && d.quietTo && d.quietFrom !== d.quietTo ? { from: d.quietFrom, to: d.quietTo } : null,
-    onlyIf: d.every === 'happening' ? d.onlyIf : null, times: once || d.times.trim() === '' ? null : Number(d.times), ...(d.tryUntil === undefined ? {} : { tryUntil: d.tryUntil }),
+    onlyIf: d.every === 'happening' ? d.onlyIf : null, ...(d.every === 'happening' && d.onlyIf === 'drive-file' ? { folder: d.folder.trim() || null } : {}), times: once || d.times.trim() === '' ? null : Number(d.times), mostRupees: d.rupees.trim() === '' ? null : Number(d.rupees), mostMinutes: d.minutes.trim() === '' ? null : Number(d.minutes), ...(d.tryUntil === undefined ? {} : { tryUntil: d.tryUntil }),
   }
 }
 
@@ -57,7 +57,7 @@ export function ofRule(rule: Rule): Partial<Draft> {
   return { every: rule.every, time: rule.time, ...(rule.every === 'week' ? { days: rule.days, each: rule.weeks ?? 1, from: rule.from ?? '' } : rule.every === 'month' ? { ...(rule.nth ? { nth: String(rule.nth) as Draft['nth'], nthDay: String(rule.day) } : { nth: '' as const, date: rule.date ?? 1 }), each: rule.months ?? 1, from: rule.from ?? '' } : rule.every === 'once' ? { on: rule.on } : {}) }
 }
 export const ofExtras = (x: Partial<Extras>): Partial<Draft> => ({
-  mode: x.mode ?? '', doneWhen: x.doneWhen ?? '', endsOn: x.endsOn ?? '', quietFrom: x.quiet?.from ?? '', quietTo: x.quiet?.to ?? '', onlyIf: x.onlyIf ?? 'new-file', times: x.times ? String(x.times) : '', tryUntil: x.tryUntil,
+  mode: x.mode ?? '', doneWhen: x.doneWhen ?? '', endsOn: x.endsOn ?? '', quietFrom: x.quiet?.from ?? '', quietTo: x.quiet?.to ?? '', onlyIf: x.onlyIf ?? 'new-file', folder: x.folder ?? '', times: x.times ? String(x.times) : '', rupees: x.mostRupees ? String(x.mostRupees) : '', minutes: x.mostMinutes ? String(x.mostMinutes) : '', tryUntil: x.tryUntil,
 })
 /** A watch looks every few hours and has no form. */
 export const draftOf = (s: Repeat): Draft => ({ ...EMPTY, ...(s.rule && s.rule.every !== 'hours' ? ofRule(s.rule) : {}), ...ofExtras(s.extras), id: s.id, kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, needsComputer: s.needsComputer })

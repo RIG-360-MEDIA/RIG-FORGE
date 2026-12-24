@@ -5,16 +5,21 @@ import { useState } from 'react'
 import { cn } from '@/components/ui/cn'
 
 import { api, type Choices, type Repeat } from './api'
-import { SOFT, Small, useShowOnce, type Loaded } from './bits'
+import { Plain, SOFT, Small, useShowOnce, type Loaded } from './bits'
 import css from './coworkers.module.css'
 import Face from './Face'
 import { lastRun } from './lastRun'
 import { changed, dayFromNow, draftOf, EMPTY, extrasOf, ruleOf, type Draft } from './repeatDraft'
 import RepeatForm, { at } from './RepeatForm'
+import RepeatFiles, { NewFiles } from './RepeatFiles'
 import RepeatNotes from './RepeatNotes'
+import RepeatRuns from './RepeatRuns'
 import { whyRepeat } from './repeatWords'
 
 interface JobsProps { choices: Choices; list: Loaded<{ schedules: Repeat[] }>; first?: string; /** A form already filled in, from a finished job. */ start?: Partial<Draft> | null; onJob: (id: string) => void }
+
+/** Where a missing sign-in or PC is put right. Forge itself keeps the Google sign-in. */
+const CONNECT = [['google', 'Connect Google', '/dashboard/profile'], ['computer', 'Add your PC', '/dashboard/coworkers?open=computers']] as const
 
 /** Jobs that start by themselves: what, who, when; pause, change, run now, and what happened last time. */
 export default function RepeatJobs({ choices, list, first, start, onJob }: JobsProps) {
@@ -22,7 +27,9 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
   const none = choices.models.length === 0
   const empty = (): Draft => ({ ...EMPTY, coworkerId: choices.coworkers[0]?.id ?? '' })
   const [draft, setDraft] = useState<Draft | null>(start ? { ...empty(), ...start } : null)
-  const [notes, setNotes] = useState<string | null>(null)
+  /** What is open under one of them. */
+  const [under, setUnder] = useState<{ id: string; what: 'notes' | 'runs' | 'files' } | null>(null)
+  const [files, setFiles] = useState<Array<{ id: string; name: string }>>([])
   /** The one just saved: it may run once to be tried. */
   const [saved, setSaved] = useState<string | null>(null)
   const jobs = data?.schedules.filter((s) => s.kind === 'job' || s.kind === 'deadlines') ?? []
@@ -36,9 +43,10 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
       if (Object.keys(what).length === 0 || (await act(() => api('schedules/change', { id: d.id, change: what })))) setDraft(null)
       return
     }
-    if (await act(async () => setSaved((await api<{ id: string }>('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId || null, projectId: d.projectId || null, rule: ruleOf(d), needsComputer: d.needsComputer, extras: extrasOf(d) })).id))) setDraft(null)
+    if (await act(async () => setSaved((await api<{ id: string }>('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId || null, projectId: d.projectId || null, rule: ruleOf(d), needsComputer: d.needsComputer, extras: extrasOf(d), ...(files.length > 0 ? { files: files.map((f) => f.id) } : {}) })).id))) { setDraft(null); setFiles([]) }
   }
-  const form = (d: Draft) => <RepeatForm draft={d} choices={choices} busy={busy} onChange={setDraft} onSave={() => void save(d)} onCancel={() => setDraft(null)} />
+  const form = (d: Draft) => <RepeatForm draft={d} choices={choices} busy={busy} onChange={setDraft} onSave={() => void save(d)} onCancel={() => { setDraft(null); setFiles([]) }}>{d.id === null && <NewFiles files={files} onChange={setFiles} />}</RepeatForm>
+  const open = (id: string, what: 'notes' | 'runs' | 'files') => setUnder(under?.id === id && under.what === what ? null : { id, what })
   const row = (s: Repeat) => {
     if (draft?.id === s.id) return <li key={s.id} className="border-b border-[color:var(--line)] pb-4">{form(draft)}</li>
     const last = lastRun(s.lastJob)
@@ -56,6 +64,8 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
           {facts.length > 0 && <p className={SOFT}>{facts.join(' · ')}</p>}
           {last && <p className={cn('text-[13px]', last.needs ? 'font-medium' : 'text-[color:var(--soft)]')}>{last.text}</p>}
           {why && <p className={SOFT}>{why}</p>}
+          {s.files.length > 0 && <p className={SOFT}>With each run: <Plain text={s.files.join(', ')} /></p>}
+          {s.missing.length > 0 && <div className={css.warn}><span><strong className="font-semibold">Cannot run yet.</strong> {s.missing.map((m) => m.says).join(' ')}</span>{CONNECT.filter(([to]) => s.missing.some((m) => m.connect === to)).map(([to, name, href]) => <a key={to} className={css.pill} href={href}>{name}</a>)}</div>}
           {trying && (
             <div className={css.warn}><span>For now it only writes what it would do, until {day(trying)}. Nothing is sent or changed.</span>
               <span className="flex flex-wrap gap-2"><button type="button" className={css.pill} disabled={busy} onClick={() => change(s.id, { tryUntil: null })}>Let it work now</button><button type="button" className={css.pill} disabled={busy} onClick={() => change(s.id, { tryUntil: dayFromNow(14, Date.parse(`${trying}T06:00:00Z`)) })}>Two weeks more</button></span>
@@ -65,11 +75,11 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
             {s.lastJob && <Small onClick={() => onJob(s.lastJob!.id)}>See the last one</Small>}
             {s.status !== 'ended' && s.kind === 'job' && <Small off={busy} onClick={() => run(s.id, false)}>Run now</Small>}
             {s.status !== 'ended' && s.rule !== null && <Small off={busy} onClick={() => setDraft(draftOf(s))}>Change</Small>}
-            {s.kind === 'job' && <Small onClick={() => setNotes(notes === s.id ? null : s.id)}>Its notes</Small>}
+            {s.kind === 'job' && <><Small onClick={() => open(s.id, 'runs')}>All runs</Small><Small onClick={() => open(s.id, 'files')}>Files</Small><Small onClick={() => open(s.id, 'notes')}>Its notes</Small></>}
             {s.status !== 'ended' && x.doneWhen && <Small off={busy} sure="Is the goal reached? Then it ends for good." onClick={() => void act(() => api('schedules/end', { id: s.id }))}>The goal is reached</Small>}
             <Small off={busy} sure="Remove this repeating job?" onClick={() => void act(() => api('schedules/remove', { id: s.id }))}>Remove</Small>
           </span>
-          {notes === s.id && <RepeatNotes id={s.id} />}
+          {under?.id === s.id && (under.what === 'notes' ? <RepeatNotes id={s.id} /> : under.what === 'runs' ? <RepeatRuns id={s.id} onJob={onJob} /> : <RepeatFiles id={s.id} onChanged={() => void list.act(async () => {})} />)}
         </div>
         {s.status !== 'ended' && <input type="checkbox" role="switch" aria-label={`Run: ${s.goal}`} className={css.switch} checked={s.status === 'on'} disabled={busy} onChange={(e) => void act(() => api('schedules/turn', { id: s.id, on: e.target.checked }))} />}
       </li>

@@ -47,11 +47,12 @@ export function LookLine({ look, onWords }: { look: Look; onWords?: (text: strin
         {look.checks.map((c) => (
           <li key={c.id} className="break-words">
             <span className="font-medium"><Plain text={c.name} /></span> · {STATE[c.state]}
-            {c.faults.map((f, i) => <span key={i} className="block">{f.place && <><Plain text={f.place} />: </>}&ldquo;<Plain text={f.quote} />&rdquo; <Plain text={f.why} /></span>)}
+            {c.faults.map((f, i) => <span key={i} className="block">{f.place && <><Plain text={f.place} />: </>}&ldquo;<Plain text={f.quote} />&rdquo; <Plain text={f.why} />{f.other && <span className="block text-[color:var(--soft)]">In <Plain text={f.other.name} />{f.other.place && <>, <Plain text={f.other.place} /></>}: &ldquo;<Plain text={f.other.quote} />&rdquo;</span>}</span>)}
             {c.missing && <span className="block">The reader did not find: <Plain text={c.missing} /></span>}
           </li>
         ))}
       </ul>
+      {look.papers.length > 0 && <p className="pt-2 text-[color:var(--soft)]">Compared with: <Plain text={look.papers.join(', ')} /></p>}
       {look.ask && onWords && <button type="button" className={cn(css.pill, 'mt-2.5')} onClick={() => onWords(look.ask!)}>Ask to put it right</button>}
     </details>
   )

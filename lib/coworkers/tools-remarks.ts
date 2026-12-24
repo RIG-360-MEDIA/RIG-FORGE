@@ -76,7 +76,7 @@ export function remarkActions(cfg: RemarksConfig): Record<string, ActionDef<neve
         return giveMade(cfg, ctx, a.name, Buffer.from(r.bytes), () => ({
           holds: `${changed.length} settled, ${r.open === 0 ? 'no tracked change left open' : `${r.open} tracked change${r.open === 1 ? '' : 's'} left open`}, everything else as it was in ${shortName(f)}`,
           faults: [...a.answers.flatMap((x) => (x.text ? textFaults(x.text) : [])), ...r.notes].slice(0, 15),
-        }), { outOf: [shortName(f)], outside: true, more: { changed: changed.slice(0, MOST_SHOWN), ...(changed.length > MOST_SHOWN ? { changedInAll: changed.length } : {}), stillOpen: [] } })
+        }), { before: f.bytes, outOf: [shortName(f)], outside: true, more: { changed: changed.slice(0, MOST_SHOWN), ...(changed.length > MOST_SHOWN ? { changedInAll: changed.length } : {}), stillOpen: [] } })
       },
     }),
   }

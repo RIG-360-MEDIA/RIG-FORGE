@@ -29,8 +29,12 @@ export type OfficeWork =
   | { do: 'change'; kind: 'word' | 'sheet' | 'slides'; bytes: Uint8Array; what: unknown }
   /** The picture of a scanned page, as a person sees it. */
   | { do: 'page'; bytes: Uint8Array; page: number }
+  /** What a person would see at once on opening it: cut off, unreadable, out of shape, empty pages. Names places, never words of the file. */
+  | { do: 'look'; kind: 'word' | 'sheet' | 'slides'; bytes: Uint8Array }
   /** A picture the right way up, and no longer than `most` points on its long side. */
   | { do: 'picture'; bytes: Uint8Array; most?: number }
+  /** Two to four pictures on one sheet, each with its number. */
+  | { do: 'beside'; pictures: Uint8Array[] }
   /** Comments and tracked changes of a Word file; and some of them settled. */
   | { do: 'remarks'; bytes: Uint8Array }
   | { do: 'settle'; bytes: Uint8Array; what: { accept: string[]; refuse: string[]; answers: Array<{ comment: string; text: string | null; close: boolean }>; remove: string[]; at: string } }

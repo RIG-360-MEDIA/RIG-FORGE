@@ -32,6 +32,13 @@ const WORDS: Record<string, string> = {
   'too-many': 'RIG may look at 20 jobs already. End one first.',
   'check-failed': 'Your device could not confirm that it was you. Nothing was done.',
   restoring: 'An older copy of Forge is being put right. Try again in a few minutes.',
+  empty: 'Fill in every field.',
+  'hidden-letters': 'There are hidden letters in this. Type it by hand.',
+  'no-program-path': 'This is not the place of a program. It begins with C:\\ and ends with .exe.',
+  'not-in-program-files': 'Only programs under C:\\Program Files can be added. There only an administrator of the PC can change them.',
+  'never-a-program': 'This program can never be used by a coworker. Browsers, consoles, settings, remote control and password managers are closed to them.',
+  'known-already': 'This program is on the list already.',
+  'too-many-programs': 'There are 30 programs already. Take one away first.',
   'firm-leaves': 'Everything of your company is being deleted, so nothing new is taken.',
 }
 /** The same way to the server as the page has, with the words of these screens. */

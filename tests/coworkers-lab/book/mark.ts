@@ -26,7 +26,7 @@ function sorted(v: unknown): unknown {
   return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v
 }
 
-/** A number must match whole: "14" is not found inside "2014" or "14.5". */
+/** A number must match whole: "14" is not found inside "2014" or "14.5". A time must not be the end of a stretch. */
 export function has(text: string, wanted: string): boolean {
   const t = flat(text)
   const w = flat(wanted)
@@ -36,7 +36,9 @@ export function has(text: string, wanted: string): boolean {
     const after = t.slice(i + w.length)
     const startOk = !/^[\d०-९]/.test(w) || !/([\d०-९]|[\d०-९][.,])$/.test(before)
     const endOk = !/[\d०-९]$/.test(w) || !/^([\d०-९]|[.,][\d०-९])/.test(after)
-    if (startOk && endOk) return true
+    // "2:30–3:30 pm" says when it ends, not that it is at 3:30.
+    const end = /[ap]m$/.test(w) && /\d(?:\s*[–—-]\s*| to )$/.test(before)
+    if (startOk && endOk && !end) return true
   }
   return false
 }

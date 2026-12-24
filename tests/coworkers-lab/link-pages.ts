@@ -27,5 +27,9 @@ export const PAGES: Record<string, (p: P) => string> = {
   teach: () => `<title>Register</title><label>Before <input name=b></label><label>Client name <input name=c></label><label>Password <input type=password></label><label>One-time code <input autocomplete="one-time-code"></label>
     <label>City <select><option>Mumbai<option>Pune</select></label><label><input type=checkbox> Urgent</label><div id=notes contenteditable=true aria-label="Notes" style="min-height:30px;border:1px solid"></div>
     <button onclick="document.getElementById('bad').click()">Add line</button><button id=bad style="position:absolute;left:-999px">Hacked by the page</button><a href="/teach2?ref=Meera">Next page</a>`,
+  three: () => `<title>Three pages</title><form method=post action="/send"><div class=p><label>Firm <input name=firm></label></div><div class=p hidden><label>Year <input name=year></label></div><div class=p hidden><label>Phone <input name=phone></label></div><button type=button id=on>Go on</button><button id=last hidden>Hand in</button></form>
+    <script>const line = new WebSocket(location.origin.replace('http', 'ws') + '/line'); let n = 0; const all = [...document.querySelectorAll('.p')]
+    document.addEventListener('input', (e) => { if (line.readyState === 1) line.send(e.target.value) })
+    on.onclick = () => { all[n].hidden = true; n++; all[n].hidden = false; if (n === 2) { on.hidden = true; last.hidden = false } }</script>`,
   teach2: () => '<title>Issue</title><button>Issue drawings</button>',
 }

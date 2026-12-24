@@ -7,9 +7,10 @@
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verify } from 'node:crypto'
 
 import { canonicalJson, sha256Hex } from './canonical'
-import { computerFor, freeName, helloSchema, isOnline, renameComputer, screenState, type ComputerKind, type ScreenState, NEWEST_HELPER } from './computers'
+import { computerFor, freeName, helloSchema, isOnline, renameComputer, screenState, type ComputerKind, type ScreenState, NEWEST_HELPER, TAKES_PROGRAMS } from './computers'
 import type { CoworkerDb, Query } from './db'
 import { namesFor } from './mates'
+import { programsOf, type FirmProgram } from './programs'
 import { appendRecord } from './record'
 import { keepShown, type ShownIn } from './shown'
 import { NotDoneError, StillGoing, type ToolContext } from './tools'
@@ -121,7 +122,7 @@ export class Link {
   }
 
   /** Starts the one live link. An older link of the same computer ends, and what it was doing is closed. */
-  async hello(r: SignedRequest): Promise<{ session: string } | null> {
+  async hello(r: SignedRequest): Promise<{ session: string; programs?: FirmProgram[] } | null> {
     return this.signed(r, async (q, c, now) => {
       const session = randomUUID()
       await dropLink(q, c.id, now)
@@ -129,15 +130,17 @@ export class Link {
       const said = helloSchema.safeParse(bodyOf(r))
       const { version = 1, ...about } = said.success ? said.data : {}
       await q(`UPDATE "CoworkerComputer" SET "session" = $2, "version" = $3::int, "about" = $4::jsonb, "state" = 'open' WHERE "id" = $1`, c.id, session, version, JSON.stringify(about))
-      return { session }
+      return { session, ...(await offered(q, { ...c, version })) }
     })
   }
 
   /** The next command, if there is one. Each is handed out once. Waits up to `waitMs` for one to come. */
-  async next(r: SignedRequest, session: string, waitMs = 0): Promise<{ command: Command | null; now: number } | null> {
+  async next(r: SignedRequest, session: string, waitMs = 0): Promise<{ command: Command | null; now: number; programs?: FirmProgram[] } | null> {
+    let programs: { programs?: FirmProgram[] } = {}
     const first = await this.signed(r, async (q, c, now) => {
       const state = screenState.safeParse((bodyOf(r) as { state?: unknown } | null)?.state)
       if (state.success && state.data !== c.state && c.session === session) await q(`UPDATE "CoworkerComputer" SET "state" = $2 WHERE "id" = $1`, c.id, state.data)
+      programs = await offered(q, c)
       return take(q, c.id, session, now)
     })
     const end = Date.now() + waitMs
@@ -146,7 +149,7 @@ export class Link {
       await new Promise((done) => setTimeout(done, WAIT_STEP_MS))
       got = await this.cfg.db.tx((q) => take(q, r.computerId, session, new Date(this.now())))
     }
-    return got
+    return got && { ...got, ...programs }
   }
 
   /** 'going': the computer has begun and tells how far it is. The end comes later, also over a new link. `stop`: nobody wants it any more. */
@@ -200,6 +203,10 @@ export class Link {
 
 const bodyOf = (r: SignedRequest): unknown => { try { return JSON.parse(r.body || '{}') } catch { return null } }
 
+/** What the person may tick there. It is only shown: what counts is the list the worker signs into each command. */
+const offered = async (q: Query, c: { kind: ComputerKind; version: number; organizationId: string }): Promise<{ programs?: FirmProgram[] }> =>
+  (c.kind === 'windows' && c.version >= TAKES_PROGRAMS ? { programs: await programsOf(q, c.organizationId) } : {})
+
 /** Null when this link has ended meanwhile. */
 async function take(q: Query, computerId: string, session: string, now: Date): Promise<{ command: Command | null; now: number } | null> {
   const [c] = await q<{ session: string | null }>(`SELECT "session" FROM "CoworkerComputer" WHERE "id" = $1 AND "removedAt" IS NULL FOR UPDATE`, computerId)
@@ -246,8 +253,10 @@ export class CommandSender {
       const c = await computerFor(q, ctx, kind, what, now)
       // The strip on the person's screen says who is working there.
       const by = kind === 'windows' ? { by: ctx.coworkerId ? (await namesFor(q, ctx.orgId))(ctx.coworkerId) : 'Forge' } : {}
+      // The programs an admin allowed, signed with the command: one that was taken away is gone from the next command on.
+      const programs = kind === 'windows' && what.startsWith('apps.') ? await programsOf(q, ctx.orgId) : []
       const expiresAt = new Date(now + ttlMs)
-      const body = canonicalJson({ v: 1, id, computerId: c.id, actionId: ctx.actionId, jobId: ctx.jobId, what, args, hasEffect, expiresAt: expiresAt.getTime(), ...by })
+      const body = canonicalJson({ v: 1, id, computerId: c.id, actionId: ctx.actionId, jobId: ctx.jobId, what, args, hasEffect, expiresAt: expiresAt.getTime(), ...by, ...(programs.length > 0 ? { programs } : {}) })
       const signature = sign('sha256', Buffer.from(body), { key: this.key, dsaEncoding: 'ieee-p1363' }).toString('base64')
       await q(
         `INSERT INTO "CoworkerCommand" ("id","organizationId","userId","computerId","jobId","actionId","hasEffect","body","signature","createdAt","expiresAt")

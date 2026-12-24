@@ -73,8 +73,9 @@ export default function LiveView({ job, asksHelp }: { job: Job; asksHelp: boolea
             {/* eslint-disable-next-line @next/next/no-img-element -- a private picture that is stored nowhere */}
             {live.src ? <img src={live.src} alt={`What the coworker sees${site ? ` on ${site}` : ''}`} /> : <p role="status" className={own.empty}>{live.away ? NO_ANSWER : drives ? 'You have this browser open in another window.' : 'Opening the picture'}</p>}
           </div>
+          {live.away && live.src && <p role="status" className="mt-2 text-sm text-[color:var(--soft)]">{NO_ANSWER} This is the last picture.</p>}
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <button type="button" className={cn(css.pill, asksHelp && css.solid)} disabled={busy || mine || !live.line} onClick={() => void begin()}>{mine && !drives ? 'Wait a moment' : 'Take over'}</button>
+            <button type="button" className={cn(css.pill, asksHelp && css.solid)} disabled={busy || mine || live.away || !live.line} onClick={() => void begin()}>{mine && !drives ? 'Wait a moment' : 'Take over'}</button>
             <span className="text-[13px] text-[color:var(--faint)]">{mine && !drives ? 'The coworker is finishing one step.' : 'You get its mouse and keys. It waits for you.'}</span>
           </div>
         </>

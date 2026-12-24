@@ -103,7 +103,7 @@ export function changeActions(cfg: ChangeConfig): Record<string, ActionDef<never
     })
     // The old words come out of the file, so they are words from outside.
     return giveMade(cfg, ctx, called, Buffer.from(figures.bytes), look, {
-      outOf: [shortName(f)], uses: from, outside: true,
+      before: f.bytes, outOf: [shortName(f)], uses: from, outside: true,
       more: { changed: r.changed.slice(0, MOST_SHOWN), ...(r.changed.length > MOST_SHOWN ? { changedInAll: r.changed.length } : {}), stillOpen: r.left.slice(0, MOST_SHOWN).map((b) => `${b.id} ${b.label}`.trim()) },
     })
   }

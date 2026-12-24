@@ -21,7 +21,9 @@ export const LOST_MS = 10 * 60_000
 /** What an older helper cannot do. Anything else works with every one. */
 const NEEDS: Readonly<Record<string, number>> = { 'pc.replace': 2, 'pc.kept': 2, 'pc.now': 2, 'pc.back': 2, 'apps.picture': 2, 'apps.near': 2, 'apps.pressat': 2, 'pc.inside': 3 }
 /** A helper before this one should be updated. */
-export const NEWEST_HELPER = 3
+export const NEWEST_HELPER = 4
+/** From this one on it takes the firm's own list of programs. */
+export const TAKES_PROGRAMS = 4
 const SHUT: Readonly<Record<Exclude<ScreenState, 'open'>, string>> = { locked: 'pc-is-locked', permission: 'windows-asks-something', paused: 'paused-by-person' }
 /** Tools that work on a computer. Their open cards belong to the one the person saw. */
 const ON_A_COMPUTER = ['pc', 'apps', 'undo', 'forms', 'page']

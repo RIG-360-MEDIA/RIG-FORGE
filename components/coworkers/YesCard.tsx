@@ -11,6 +11,8 @@ import css from './coworkers.module.css'
 import FileCard from './FileCard'
 import { LookLine, useLooks } from './Looks'
 import PressAt, { placeOf } from './PressAt'
+import { repeatShown } from './repeatCard'
+import { siteShown } from './siteCard'
 import Warnings from './Warnings'
 
 const VERB: Record<string, string> = { S: 'Send it', X: 'Delete it', C: 'Do it', D: 'Save it', R: 'Open it' }
@@ -23,8 +25,8 @@ const named = (v: unknown): { id: string; name: string } | null => {
 }
 
 /** The database keeps the parts in no useful order. People read who, then what about, then the text. */
-const FIRST = ['to', 'cc', 'bcc', 'subject', 'title', 'name', 'date', 'start', 'end']
-const LAST = ['text', 'body', 'message', 'files']
+const FIRST = ['Website', 'Signed in as', 'Button', 'What is sent', 'Repeating job', 'From now on', 'When', 'New task', 'Task', 'to', 'cc', 'bcc', 'subject', 'title', 'name', 'date', 'start', 'end']
+const LAST = ['text', 'body', 'message', 'files', 'Page address', 'Goes to']
 const rank = (k: string): number => (FIRST.includes(k) ? FIRST.indexOf(k) : LAST.includes(k) ? 100 + LAST.indexOf(k) : 50)
 const isEmpty = (v: unknown): boolean => v === null || v === '' || (Array.isArray(v) && v.length === 0)
 const isPlain = (v: unknown): boolean => v !== null && (typeof v !== 'object' || named(v) !== null)
@@ -112,7 +114,7 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
       <Warnings card={card} />
       {card.computer && <p className="mt-1 text-[13px] text-[color:var(--soft)]">On <Plain text={card.computer} /></p>}
       {place && <PressAt place={place} onSeen={setSeen} />}
-      <div className="mt-2.5" aria-label="What will be done"><Editing.Provider value={{ may: card.mayEdit, words: edit, begin: beginEdit, set: (k, v) => setEdit({ ...edit, [k]: v }) }}><Details value={card.details} /></Editing.Provider></div>
+      <div className="mt-2.5" aria-label="What will be done"><Editing.Provider value={{ may: card.mayEdit, words: edit, begin: beginEdit, set: (k, v) => setEdit({ ...edit, [k]: v }) }}><Details value={(card.tool === 'site' && siteShown(card.details)) || (card.tool === 'schedules' && repeatShown(card.action, card.details)) || card.details} /></Editing.Provider></div>
       {card.edited.length > 0 && !edit && <p className="mt-2 text-[13px] text-[color:var(--soft)]">{card.colleague === null ? 'You changed this.' : 'Changed by the person who asks.'}</p>}
       {files.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
       {looks.filter((l) => files.some((f) => f.id === l.target)).map((l) => <LookLine key={l.id} look={l} />)}
