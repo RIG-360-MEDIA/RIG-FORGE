@@ -151,12 +151,14 @@ export class PageApp {
     if (this.shots) mkdirSync(this.shots, { recursive: true })
   }
 
+  private bad = 0
   /** What the page and the database said, when something fails. Then every window is closed. */
   async afterEach(error: unknown): Promise<void> {
     if (error && this.shots) {
-      for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${i}.png`) }).catch(() => {})
+      this.bad++
+      for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${this.bad}-${i}.png`) }).catch(() => {})
       const [rows, acts] = await Promise.all([this.t.q(`SELECT "goal","coworkerId","status","statusReason","answer" FROM "CoworkerJob" ORDER BY "createdAt"`), this.t.q(`SELECT "tool","action","status","reason" FROM "CoworkerAction" ORDER BY "createdAt"`)])
-      writeFileSync(path.join(this.shots, 'failed.txt'), JSON.stringify({ rows, acts, problems: this.problems }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
+      writeFileSync(path.join(this.shots, `failed-${this.bad}.txt`), JSON.stringify({ rows, acts, problems: this.problems }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
     }
     for (const h of this.holds.values()) h.open()
     await Promise.all(this.browser.contexts().map((c) => c.close()))

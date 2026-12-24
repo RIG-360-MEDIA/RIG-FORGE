@@ -34,6 +34,7 @@ export class Sites {
       this.tabs.set(job, s)
       return this.seen(this.go(s, String(a.address)), a)
     }
+    if (what === 'site.here') throw new No('no-page-offered')
     const s = this.tabs.get(job)
     if (what === 'site.close') { this.tabs.delete(job); return {} }
     if (!s) throw new No('no-page-open')
@@ -41,8 +42,16 @@ export class Sites {
     switch (what) {
       case 'site.look': { this.show(s, s.address, true); return this.seen(s, a) }
       case 'site.press': return this.press(s, a)
-      case 'site.search': { this.type(s, a.values as Record<string, string>); return this.press(s, a) }
+      case 'site.search': { this.type(s, a.values as Record<string, string>); return this.press(s, this.enter(s, a)) }
       case 'site.type': { this.type(s, a.values as Record<string, string>); return { page: s.page, typed: Object.keys(a.values as object), wrong: [], changed: false, sendsWhileTyping: false } }
+      case 'site.choose': {
+        if (!s.view.items.find((x) => x.name.toLowerCase() === squash(String(a.field)).toLowerCase())?.options) throw new No('no-such-field')
+        this.type(s, { [String(a.field)]: String(a.value) })
+        return this.seen(s, a)
+      }
+      case 'site.escape': return this.seen(s, a)
+      // These pages are text through and through. There is nothing that is only drawn.
+      case 'site.see': throw new No('no-picture-here')
       case 'site.next': return { page: s.page, last: true }
       case 'site.back': { const to = s.before.pop(); if (!to) throw new No('no-page-before'); this.show(s, to); return this.seen(s, a) }
       case 'site.table': return this.table(s, Number(a.table), Number(a.from ?? 0))
@@ -106,6 +115,11 @@ export class Sites {
     if (i.kind === 'field') throw new No('this-is-a-field')
     return i
   }
+  /** Enter in a field is the same as the button of its form. */
+  private enter(s: Tab, a: Args): Args {
+    const button = s.view.items.find((x) => x.kind === 'button')
+    return button && s.view.items.find((x) => x.n === a.n)?.kind === 'field' ? { ...a, n: button.n, name: button.name } : a
+  }
   private press(s: Tab, a: Args): object {
     const i = this.item(s, a)
     if (i.to) return this.seen(this.go(s, i.to), a, { moved: true })
@@ -130,7 +144,7 @@ export class Sites {
     if (!form || i.kind !== 'button' || form.button !== i.name) throw new No(s.view.password ? 'person-sends-this' : 'nothing-would-be-sent')
     const values = Object.fromEntries(form.fields.map((f) => [f.label, s.values[f.label] ?? f.value ?? '']).filter(([, v]) => v !== ''))
     if (form.fields.some((f) => f.required && !values[f.label])) throw new No('nothing-was-sent')
-    return { site: hostOf(s.address), address: s.address, account: null, button: i.name, nth: 0, of: 1, method: 'POST', to: form.sendsTo, values, files: [], hidden: 'none' }
+    return { site: hostOf(s.address), address: s.address, account: null, button: i.name, nth: 0, of: 1, list: false, method: 'POST', to: form.sendsTo, values, files: [], hidden: 'none' }
   }
   private sameCard(s: Tab, card: unknown): boolean {
     const button = s.view.items.find((i) => i.kind === 'button')
