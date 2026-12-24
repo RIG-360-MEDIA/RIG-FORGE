@@ -9,9 +9,11 @@ export function siteShown(details: unknown): Record<string, unknown> | null {
   const c = recordOf(recordOf(details).card)
   if (wordsOf(c.site) === '' || wordsOf(c.button) === '') return null
   const nth = typeof c.nth === 'number' ? c.nth : 0
+  const button = `${wordsOf(c.button)}${nth > 0 ? ` (number ${nth + 1} with this name)` : ''}`
   const files = Array.isArray(c.files) ? c.files.map(recordOf) : []
   return {
-    Website: c.site, 'Signed in as': wordsOf(c.account) || NOBODY, Button: `${wordsOf(c.button)}${nth > 0 ? ` (number ${nth + 1} with this name)` : ''}`,
+    Website: c.site, 'Signed in as': wordsOf(c.account) || NOBODY, // The site wants to be told as soon as something is chosen in this list: no button is pressed.
+    ...(c.list ? { 'Your choice in the list': button } : { Button: button }),
     ...(Object.keys(recordOf(c.values)).length > 0 ? { 'What is sent': c.values } : {}),
     ...(files.length > 0 ? { files: files.map((f) => `${wordsOf(f.name)}${wordsOf(f.field) ? `, for "${wordsOf(f.field)}"` : ''}`) } : {}),
     'Page address': c.address, ...(wordsOf(c.to) !== '' && c.to !== c.address ? { 'Goes to': c.to } : {}),

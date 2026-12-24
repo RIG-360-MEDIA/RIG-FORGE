@@ -38,7 +38,7 @@ async function world(script: Script, eyes: (question: string) => string, o: { se
   const look = (c: ToolContext, ask: ModelAsk) => box.door!.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, clock.now()), `look:${c.actionId}`, ask)
   const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? (shown.length > 0 && shown.at(-1)!.question === h.brief ? eyes(h.brief) : 'A short title') : script(h)), {
     saw: (model, ask) => { for (const m of ask.messages) if (m.role === 'user' && m.image) shown.push({ model, question: m.text, picture: Buffer.from(m.image.data, 'base64') }) },
-    more: (now) => { clock.now = now; return [...appTools(l.sender, windowActions({ db: t.db, sender: l.sender, look })), ...pictureTools({ db: t.db, look })] },
+    more: (now) => { clock.now = now; return [...appTools(l.sender, windowActions({ db: t.db, sender: l.sender, look })), ...pictureTools({ db: t.db, look, office: { open: async () => ({ ok: false, why: 'not-here' }) } })] },
   })
   box.door = w.door
   if (o.sees !== 'nobody') await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','eyes','e','e','https://x.example',$1,true,true,100000,4000,0,0,'{pictures}',true)`, o.sees !== 'outside')

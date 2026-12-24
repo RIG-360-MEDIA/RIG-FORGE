@@ -20,6 +20,8 @@ export const handsEvent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('key'), type: z.enum(['down', 'up']), key: z.string().max(40), code: z.string().max(40).optional(), number: z.number().int().min(0).max(255).optional(), text: z.string().max(4).optional(), modifiers }),
   z.strictObject({ kind: z.literal('text'), text: z.string().max(20_000) }),
   z.strictObject({ kind: z.literal('answer'), yes: z.boolean(), text: z.string().max(2_000).optional() }),
+  /** The website asked for a file, and the person has none for it. The files themselves come as bytes: `file` below. */
+  z.strictObject({ kind: z.literal('file'), cancel: z.literal(true) }),
 ])
 export type HandsEvent = z.infer<typeof handsEvent>
 export interface HandsAsk { line: string; do: 'take' | 'give' | 'input'; /** Text the coworker typed and nobody approved: keep it (it is then the person's own) or throw it away. */ keep?: boolean; keepSignIn?: boolean; events?: HandsEvent[] }
@@ -30,9 +32,15 @@ const lineShape = z.object({ line: z.string(), mode: z.enum(['watch', 'drive']),
 const pictureShape = z.object({
   open: z.boolean(), no: z.number(), picture: z.string().optional(), title: z.string().optional(), address: z.string().optional(), hands: z.enum(['person', 'coworker']).optional(),
   asks: z.object({ type: z.string(), text: z.string() }).nullable().optional(), passing,
+  closesInSeconds: z.number().optional(), wantsFile: z.object({ many: z.boolean() }).optional(), got: z.array(z.object({ name: z.string(), kept: z.boolean() })).optional(),
 })
 const stateShape = z.object({ open: z.boolean(), passing, hands: z.enum(['person', 'coworker']).optional(), address: z.string().optional() })
 const handsOut = z.object({ waiting: z.boolean().optional(), signIn: z.looseObject({ site: z.string().min(1).max(300) }).nullable().optional() })
+
+const FILE_PART = 768 * 1024
+const TYPES: Readonly<Record<string, string>> = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+/** Sites look at the kind as well as the name. */
+const typeOf = (name: string): string => TYPES[/\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''] ?? ''
 
 export type KeptWord = 'kept' | 'nothing-to-keep' | 'no-key' | 'too-big' | 'too-many'
 
@@ -76,6 +84,18 @@ export class BrowserView {
     if (!a.keepSignIn) return { ok: true }
     if (!out.signIn) return { ok: true, signIn: 'nothing-to-keep' }
     return { ok: true, site: out.signIn.site, signIn: await this.d.signIns.keep(who, out.signIn.site, out.signIn) }
+  }
+
+  /** A file from the person's own device for the box they pressed. It passes through here in parts and is kept nowhere. */
+  async file(who: Viewer, job: string, line: string, f: { name: string; more: boolean }, bytes: Buffer): Promise<{ ok: true } | null> {
+    const w = await this.mine(who, job)
+    if (!w) return null
+    const parts = Math.max(1, Math.ceil(bytes.length / FILE_PART))
+    for (let part = 0; part < parts; part++) {
+      const event = { kind: 'file', name: f.name, type: typeOf(f.name), part, parts, more: f.more, data: bytes.subarray(part * FILE_PART, (part + 1) * FILE_PART).toString('base64') }
+      await this.door.json(w, 'hands', { line, do: 'input', events: [event] }, { timeoutMs: 25_000 })
+    }
+    return { ok: true }
   }
 
   /** The browser may still know it, so that is closed too. When it cannot be reached, the page can say so. */

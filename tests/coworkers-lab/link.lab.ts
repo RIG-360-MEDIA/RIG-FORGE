@@ -70,6 +70,7 @@ function spokenFile(to: string): string {
 }
 const text = (req: http.IncomingMessage) => new Promise<string>((r) => { let s = ''; req.on('data', (d) => (s += d)); req.on('end', () => r(s)) })
 
+let overLine = 0
 const asked: Array<Promise<void>> = []
 before(async () => {
   if (skip) return
@@ -107,6 +108,12 @@ before(async () => {
     served += 1
     res.end(PAGES[u.pathname.slice(1)]?.({ far, n: served, cookie: req.headers.cookie ?? '' }) ?? '<p>none</p>')
   })())
+  // A page may keep a line open all the time. What comes over it is counted.
+  site.on('upgrade', (req, socket) => {
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(`${String(req.headers['sec-websocket-key'])}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`)
+    socket.on('data', (d: Buffer) => { overLine += d.length })
+    socket.on('error', () => {})
+  })
   await new Promise<void>((r) => site.listen(0, '127.0.0.1', r))
   const port = (site.address() as AddressInfo).port
   at = `http://127.0.0.1:${port}`
@@ -295,6 +302,42 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
   await page.close()
 })
 
+test('showing how over several tabs: the mail, the portal in a new tab, and back; the written reason in its place; no password', { skip, timeout: 120_000 }, async () => {
+  const mail = await ctx.newPage()
+  await mail.goto(`${at}/teach`)
+  await popup.reload(); await mail.bringToFront()
+  await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /do your work/.test(document.getElementById('said')!.textContent ?? ''))
+  await mail.getByRole('button', { name: 'Add line' }).click()
+  const opens = ctx.waitForEvent('page')
+  await mail.getByRole('link', { name: 'Next page' }).click({ modifiers: ['ControlOrMeta', 'Shift'] })
+  const portal = await opens
+  await portal.waitForURL(/teach2/)
+  await portal.waitForTimeout(600)
+  await portal.getByRole('button', { name: 'Issue drawings' }).click()
+  await portal.waitForTimeout(300)
+  await popup.reload()
+  await popup.locator('#reason').fill('Because the client signs only issued drawings')
+  await popup.getByRole('button', { name: 'Note it' }).click()
+  await popup.waitForFunction(() => /Noted/.test(document.getElementById('said')!.textContent ?? ''))
+  assert.match(await popup.locator('#count').innerText(), /and 1 more tab opened from it/)
+  await mail.bringToFront()
+  await mail.getByLabel('Password').fill('Lotus99')
+  await mail.getByLabel('Client name').fill('Meera Joshi')
+  await mail.getByLabel('Urgent').check()
+  // The portal is closed: what they show goes on in the mail.
+  await portal.close()
+  await mail.waitForTimeout(300)
+  await mail.getByRole('button', { name: 'Add line' }).click()
+  await mail.waitForTimeout(300)
+  await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''))
+  const [row] = await t.q<{ steps: Array<{ how: string; what: string; where: string }> }>(`SELECT "steps" FROM "CoworkerShown" ORDER BY "createdAt" DESC LIMIT 1`)
+  assert.deepEqual(row!.steps.map((s) => [s.how, s.what]), [['open', ''], ['press', 'Add line'], ['press', 'Next page'], ['open', ''], ['press', 'Issue drawings'], ['said', 'Because the client signs only issued drawings'], ['open', ''], ['fill', 'Client name'], ['tick', 'Urgent'], ['press', 'Add line']])
+  assert.doesNotMatch(JSON.stringify(row), /Lotus99|Meera|assword/)
+  await mail.close()
+})
+
 test('saying why while showing: the reason stands before what it explains, the sound is kept nowhere, and without a microphone it still watches', { skip, timeout: 120_000 }, async () => {
   const page = await ctx.newPage()
   await page.goto(`${at}/teach`)
@@ -404,6 +447,41 @@ test('working through a site in the person’s own Chrome: read, fill in, stoppe
   await new Promise((r) => setTimeout(r, 500))
   assert.match(why(await j.act('site', 'type', { page: again.page, values: { Find: 'x' } })), /person-is-using-it/)
   await tab.close()
+})
+
+test('help on the page that is open: the coworker goes on in the same tab, what the person typed stays, and nothing gets out before the yes', { skip, timeout: 180_000 }, async () => {
+  const mine = await ctx.newPage()
+  await mine.goto(`${at}/three`)
+  await mine.getByLabel('Firm').fill('Rao & Sons')
+  await mine.getByRole('button', { name: 'Go on' }).click()
+  await mine.getByLabel('Year').fill('2027')
+  await mine.getByRole('button', { name: 'Go on' }).click()
+  for (let i = 0; i < 50 && overLine === 0; i++) await mine.waitForTimeout(50)
+  assert.ok(overLine > 0, 'the page has a line open and uses it')
+  const j = await job()
+  assert.equal(why(await j.act('site', 'here', {})), 'no-page-offered')
+  await popup.reload(); await mine.bringToFront()
+  await popup.evaluate(() => (document.getElementById('offer') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /tell your coworker/.test(document.getElementById('said')!.textContent ?? ''))
+  const here = await j.act('site', 'here', {})
+  assert.equal(here.status, 'done', JSON.stringify(here))
+  const page = (here as { result: { page: string; text: string } }).result
+  assert.match(page.text, /Phone = ""/)
+  overLine = 0
+  const typed = await j.act('site', 'type', { page: page.page, values: { Phone: '98200 12345' } })
+  assert.equal(typed.status, 'done', JSON.stringify(typed))
+  await mine.waitForTimeout(800)
+  assert.equal(overLine, 0, 'nothing went over the line that was open')
+  assert.equal(got.length, 0)
+  const n = Number(/\[(\d+) button\] Hand in/.exec(page.text)![1])
+  const card = await j.act('site', 'send', { page: page.page, n, name: 'Hand in' })
+  assert.equal(card.status, 'waiting', JSON.stringify(card))
+  assert.equal(got.length, 0)
+  const sent = await j.yes(card)
+  assert.equal(sent.status, 'done', JSON.stringify(sent))
+  assert.deepEqual(got.map((g) => g.body), ['firm=Rao+%26+Sons&year=2027&phone=98200+12345'])
+  assert.equal(mine.isClosed(), false)
+  await mine.close()
 })
 
 test('commands that are not from Forge\'s worker, changed, repeated, late or for another computer do nothing', { skip, timeout: 90_000 }, async () => {

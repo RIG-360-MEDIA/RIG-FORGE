@@ -33,7 +33,7 @@ export function keeper(words, postal, autocomplete) {
       if (e.type === 'pointerdown' || (e.type === 'keydown' && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey)) globalThis.forgeByHand?.(e.type)
       return
     }
-    if (e.type === 'keydown') return
+    if (e.type === 'keydown' || x.key) return
     const path = e.composedPath()
     // A press on the button's own label or frame counts as on the button.
     if (x.el && (path.includes(x.el) || (path[0]?.contains?.(x.el) && path[0].closest?.('a,button,label,[role=button]')))) { if (e.type === 'click') f.heard = true; return }
@@ -89,7 +89,13 @@ export function readSite(first, maxText, maxItems) {
   const unique = (name) => { const base = name || 'no name'; const n = (used.get(base) ?? 0) + 1; used.set(base, n); return n === 1 ? base : `${base} (${n})` }
   const isField = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !['submit', 'button', 'image', 'reset'].includes(e.type) || (e.isContentEditable && !e.parentElement?.isContentEditable)
   const role = (e) => (e.getAttribute('role') ?? '').split(' ')[0]
-  const isPress = (e) => e.tagName === 'BUTTON' || (e.tagName === 'INPUT' && ['submit', 'button', 'image', 'reset'].includes(e.type)) || (e.tagName === 'A' && (e.hasAttribute('href') || e.hasAttribute('onclick'))) || e.tagName === 'SUMMARY' || ['button', 'link', 'tab', 'menuitem', 'option', 'checkbox', 'radio', 'switch', 'treeitem'].includes(role(e)) || e.hasAttribute('onclick')
+  const points = (e) => getComputedStyle(e).cursor === 'pointer'
+  // Newer sites draw their own lists and buttons: a plain box that opens on a press.
+  const isDrawnList = (e) => e.tagName !== 'INPUT' && (role(e) === 'combobox' || (e.getAttribute('aria-haspopup') ?? 'false') !== 'false')
+  const isDrawn = (e) => isDrawnList(e) || (!/^(LABEL|TR|TABLE|TBODY|BODY|UL|OL|FORM)$/.test(e.tagName) && !e.closest('label') && (e.tabIndex >= 0 || (points(e) && !points(e.parentElement ?? e))) && (e.innerText ?? '').trim() !== '' && e.innerText.length <= 120)
+  /** The words beside a drawn list say what it is for; the words in it say what is chosen. */
+  const listName = (e) => { const near = e.previousElementSibling; const own = labelOf(e), plain = own !== clean(e.id) ? own : ''; return plain || (near && !near.querySelector('input,select,textarea,button') && (near.innerText ?? '').length <= 60 ? clean(near.innerText).replace(/\s*[:*]+$/, '') : '') || own }
+  const isPress = (e) => e.tagName === 'BUTTON' || (e.tagName === 'INPUT' && ['submit', 'button', 'image', 'reset'].includes(e.type)) || (e.tagName === 'A' && (e.hasAttribute('href') || e.hasAttribute('onclick'))) || e.tagName === 'SUMMARY' || ['button', 'link', 'tab', 'menuitem', 'option', 'checkbox', 'radio', 'switch', 'treeitem'].includes(role(e)) || e.hasAttribute('onclick') || isDrawn(e)
   const isLink = (e) => e.tagName === 'A' && /^(https?|blob|data):/.test(e.href) && !/^(#|javascript:)/i.test(e.getAttribute('href') ?? '')
   const add = (e, kind, name, more = {}) => {
     if (items.length >= maxItems) { tooMany = true; return null }
@@ -104,17 +110,20 @@ export function readSite(first, maxText, maxItems) {
     const fixed = !!e.disabled || !!e.readOnly
     const value = secret ? (e.value ? '(filled)' : '') : valueOf(e)
     const options = e.tagName === 'SELECT' ? [...e.options].filter((o) => !o.disabled && !(o.value === '' && /^[-–—.\s]*$|^[-–—\s]*(please )?(select|choose|pick)\b|चुनें/i.test(o.text)) && o.text.trim() !== '').map((o) => clean(o.text)) : null
+    // A box that takes no typing but opens a calendar.
+    const calendar = !!e.readOnly && !e.disabled && e.tagName === 'INPUT' && /date|calendar|picker|\bdob\b|\bday\b|तारीख|दिनांक|तिथि/i.test(`${label} ${e.name} ${e.id} ${e.className} ${e.placeholder} ${e.getAttribute('aria-haspopup') ?? ''} ${e.parentElement?.className ?? ''}`)
     const required = !!e.required || e.getAttribute('aria-required') === 'true'
-    const it = add(e, 'field', name, { type, secret, fixed, required, value, ...(options ? { options } : {}) })
+    const it = add(e, 'field', name, { type, secret, fixed, required, value, ...(e.readOnly && !e.disabled ? { opens: true } : {}), ...(calendar ? { calendar } : {}), ...(options ? { options } : {}) })
     if (!it) return ''
-    const says = [required ? 'must be filled' : '', fixed ? 'cannot be changed' : '', secret ? 'only the person fills this' : ''].filter(Boolean).join(', ')
+    const says = [required ? 'must be filled' : '', calendar ? 'opens a calendar' : fixed ? 'cannot be changed' : '', secret ? 'only the person fills this' : ''].filter(Boolean).join(', ')
     const list = options ? ` choices: ${options.slice(0, 30).join(' / ')}${options.length > 30 ? ` … ${options.length - 30} more` : ''}` : ''
     return `[${it.n} ${type === 'choice' || type === 'tick' || type === 'file' ? type : 'field'}] ${name} = "${clean(value, 300)}"${says ? ` (${says})` : ''}${list}`
   }
   const press = (e) => {
-    const name = unique(words(e))
+    const shown = words(e), of = role(e) === 'combobox' || e.getAttribute('aria-haspopup') === 'listbox' ? listName(e) : '', drawn = of !== '' && of !== shown
+    const name = unique(drawn ? `${of}: ${shown}` : shown)
     const link = isLink(e)
-    const it = add(e, link ? 'link' : 'button', name, { off: !!e.disabled || e.getAttribute('aria-disabled') === 'true' })
+    const it = add(e, link ? 'link' : 'button', name, { off: !!e.disabled || e.getAttribute('aria-disabled') === 'true', ...(drawn ? { drawn: { of, value: /^[-–—.\s]*$|^[-–—\s]*(please )?(select|choose|pick)\b|चुनें/i.test(shown) ? '' : shown } } : {}) })
     if (!it) return name
     if (link && /^https?:/.test(e.href) && links.length < 400) links.push(e.href)
     const on = ['true', 'page'].includes(e.getAttribute('aria-selected') ?? '') || ['page', 'true'].includes(e.getAttribute('aria-current') ?? '')
@@ -129,7 +138,7 @@ export function readSite(first, maxText, maxItems) {
   }
   const line = (text) => out.push(text)
   const rowOf = (tr) => {
-    const cells = cellsOf(tr).filter(inSight).map((c) => { const at = out.length; for (const k of kids(c)) walk(k); return out.splice(at).join('').replace(/\s*\n\s*/g, ' ').trim() })
+    const cells = cellsOf(tr).filter(inSight).map((c) => { const at = out.length; if (isPress(c)) walk(c); else for (const k of kids(c)) walk(k); return out.splice(at).join('').replace(/\s*\n\s*/g, ' ').trim() })
     if (cells.every((c) => c === '')) return
     if (cells.filter((c) => c !== '').length >= 2 && !tr.querySelector('th[scope=col]') && !(tr.parentElement?.tagName === 'THEAD') && cellsOf(tr).some((c) => c.tagName !== 'TH')) rows++
     line(`\n| ${cells.join(' | ')} |`)
@@ -150,7 +159,7 @@ export function readSite(first, maxText, maxItems) {
     }
     if (n.type === 'hidden') return
     if (isField(n)) { line(`\n${field(n)}\n`); return }
-    if (isPress(n) && !(n.tagName !== 'A' && n.tagName !== 'BUTTON' && n.querySelector('a[href],button,input,select,textarea'))) { line(` ${press(n)} `); return }
+    if (isPress(n) && !(n.tagName !== 'A' && n.tagName !== 'BUTTON' && n.querySelector('a[href],button,input,select,textarea')) && !(isDrawn(n) && n.tagName !== 'BUTTON' && n.querySelector('li,[role=option],[role=menuitem],[role=button],[tabindex]'))) { line(` ${press(n)} `); return }
     if (n.tagName === 'BR') { line('\n'); return }
     if (n.tagName === 'IMG') { if (clean(n.alt)) line(` (picture: ${clean(n.alt)}) `); return }
     if (n.tagName === 'TABLE' && dataTable(n)) {

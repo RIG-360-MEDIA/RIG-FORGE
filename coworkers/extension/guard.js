@@ -88,11 +88,12 @@ function hostOf(url) {
   return new URL(url).hostname
 }
 
-/** Starts guarding a tab. Rules go in first; the reload closes live channels opened before. */
-export async function take(tabId) {
+/** Starts guarding a tab. Rules go in first; the reload closes live channels opened before. `asItIs`: open-tab.js closes them. */
+export async function take(tabId, asItIs = false) {
   await ready
   const tab = await chrome.tabs.get(tabId)
   await attach(tabId, hostOf(tab.url ?? ''))
+  if (asItIs) return void (tabs.get(tabId).lasting = true)
   const loaded = nextLoad(tabId)
   await send(tabId, 'Page.reload')
   await loaded
@@ -205,6 +206,8 @@ async function seal(tabId) {
   t.state = 'sealed'
 }
 
+/** Shuts the page before a date is chosen in its calendar, as before any typing. */
+export const shut = (tabId, said) => seal(tabId).then(() => active(tabId).typed.push(said))
 export async function typeText(tabId, selector, text) {
   const t = active(tabId)
   await seal(tabId)
@@ -288,11 +291,13 @@ export async function fileInto(tabId, selector, { name, type, mark, parts }) {
     e.files = d.files; e.dispatchEvent(new Event('input', {bubbles:true})); e.dispatchEvent(new Event('change', {bubbles:true})) })()`)
 }
 
+/** Tells the page that a list was changed, as a person's own choice does. */
+const tell = (tabId, selector) => at(tabId, selector, `for (const k of ['input', 'change']) ${elementOf(selector)}.dispatchEvent(new Event(k, { bubbles: true }))`)
 /** Presses something. Whatever it tries to send is stopped and returned as what needs a yes. */
-export async function press(tabId, selector, waitMs = 400, quickMs = SLOW_PRESS_MS) {
+export async function press(tabId, selector, waitMs = 400, quickMs = SLOW_PRESS_MS, list = false) {
   const t = active(tabId)
   const from = t.blocked.length
-  await click(tabId, selector)
+  await (list ? tell : click)(tabId, selector)
   // A slow PC may need longer before the attempt shows; once one shows, others may follow.
   for (let waited = 0; waited < quickMs && t.blocked.length === from; waited += 50) await new Promise((r) => setTimeout(r, 50))
   await new Promise((r) => setTimeout(r, waitMs))
@@ -316,7 +321,7 @@ export async function readForm(tabId) {
  * the same content; only fields named in `mayChange` (a site's one-time form token) may differ. One request
  * passes; then shut.
  */
-export async function release(tabId, selector, approved, mayChange = []) {
+export async function release(tabId, selector, approved, mayChange = [], list = false) {
   const t = active(tabId)
   if (t.release) return { sent: false, why: 'already-releasing' }
   // A caller that has compared the whole page itself says so with a null.
@@ -330,7 +335,7 @@ export async function release(tabId, selector, approved, mayChange = []) {
   t.state = 'releasing'
   // Everything else stays shut; only this exact address and method can get past the rules.
   await rules({ removeRuleIds: ids.release(tabId), addRules: [releaseRule(tabId, url, method)] })
-  await click(tabId, selector).catch((e) => t.release?.resolve({ sent: false, why: e.message }))
+  await (list ? tell : click)(tabId, selector).catch((e) => t.release?.resolve({ sent: false, why: e.message }))
   const result = await done
   const current = tabs.get(tabId)
   if (!current || current.state === 'locked') return result.sent ? result : { sent: false, why: 'guard-lost' }
@@ -427,7 +432,7 @@ export async function back(tabId) {
 
 async function onPaused(at, p) {
   const { tabId } = at
-  const t = tabs.get(tabId)
+  const t = tabs.get(tabId) ?? [...tabs.values()].find((x) => x.state === 'hands' && x.kids?.includes(tabId))
   const main = t && !at.sessionId && p.resourceType === 'Document' && !p.request.url.startsWith(DEAD_END) && p.frameId === t.mainFrame
   if (main && !t.gaveUp && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer, filtered)
   // From here until the site answers, no new page has come.
@@ -650,7 +655,8 @@ async function click(tabId, selector) {
 }
 /** 'missed': nothing on the page heard it. 'half': the right thing was pressed, but something else heard it too. */
 async function clickOnce(tabId, selector) {
-  const { x, y } = await box(tabId, selector)
+  // A place of the page instead of a thing: it is pressed exactly there.
+  const { x, y } = selector.place ? (await at(tabId, selector, `void (globalThis.forge.aim = ${elementOf(selector)})`), selector.place) : await box(tabId, selector)
   const frames = await framesOf(tabId)
   const mine = typeof selector === 'string' ? frames[0].id : selector.frame.id
   const tell = (f, code) => inFrame(f, code).catch(() => null)

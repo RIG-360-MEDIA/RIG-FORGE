@@ -12,7 +12,7 @@ interface Place { x: number; y: number; file: JobFile | null }
 /** A press at a marked place in a picture. Null for every other card. */
 export function placeOf(card: Waiting): Place | null {
   const d = card.details as { picture?: unknown; x?: unknown; y?: unknown } | null
-  if (card.tool !== 'apps' || typeof d?.picture !== 'string' || typeof d.x !== 'number' || typeof d.y !== 'number') return null
+  if (!['apps', 'site'].includes(card.tool) || typeof d?.picture !== 'string' || typeof d.x !== 'number' || typeof d.y !== 'number') return null
   return { x: d.x, y: d.y, file: card.facts?.files[0] ?? null }
 }
 

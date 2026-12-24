@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { oldSlides, oldWord } from './old-files.mjs'
 import { openDocument } from './open-document.mjs'
 import { no, openZip, Parts } from './parts.mjs'
-import { forReading, mostlyPicture } from './scan.mjs'
+import { forReading, hasPicture, mostlyPicture } from './scan.mjs'
 import { htmlTables, pdfTables, pipeTables, sheetTables, sheetText, slideTables, textTables } from './tables.mjs'
 import { zipList } from './unzip.mjs'
 
@@ -39,7 +39,13 @@ function layoutOf(pages) {
       }
     })
   }
-  return { off: off.slice(0, 20), over: over.slice(0, 20) }
+  return { off: off.slice(0, 20), over: over.slice(0, 20), blank: blanksOf(pages) }
+}
+/** Pages with nothing on them but what stands on every page: the letterhead, the foot, the number of the page. */
+function blanksOf(pages) {
+  const signs = pages.map((p) => new Set(p.items.filter((i) => i.text.trim() !== '').map((i) => `${i.text.replace(/\d+/g, '#').trim()}|${Math.round(i.y)}`)))
+  const bare = pages.map((p, n) => !p.picture && [...signs[n]].every((s) => signs.every((o) => o.has(s))))
+  return pages.length === 1 || bare.includes(false) ? bare.flatMap((b, n) => (b && (pages.length > 1 || signs[n].size === 0) ? [n + 1] : [])).slice(0, 20) : []
 }
 
 /** The slides in the order in which they are shown, which is not the order of their file names. */
@@ -70,7 +76,7 @@ export const READ = {
     const got = await parse(await forReading(bytes), {
       pagerender: async (page) => {
         const { items } = await page.getTextContent({ normalizeWhitespace: true })
-        if (layout) drawn.push({ view: page.view, items: placed(items) })
+        if (layout) drawn.push({ view: page.view, items: placed(items), picture: items.length < 60 && await hasPicture(page).catch(() => true) })
         let text = ''
         let last = null
         for (const i of items) { text += `${last === null ? '' : between(last, i, text)}${i.str}`; last = i }

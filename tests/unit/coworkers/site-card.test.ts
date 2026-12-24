@@ -17,6 +17,10 @@ test('a form that goes to another address says so, and one of many equal buttons
   const s = siteShown({ card: { ...card, account: 'asha@example.com', nth: 2, to: 'https://other.example/take' } })!
   assert.deepEqual([s['Goes to'], s.Button, s['Signed in as']], ['https://other.example/take', 'Submit (number 3 with this name)', 'asha@example.com'])
 })
+test('a choice in a list that the site wants to be told at once is not called a button', () => {
+  const s = siteShown({ card: { ...card, button: 'State', list: true } })!
+  assert.deepEqual([s['Your choice in the list'], 'Button' in s], ['State', false])
+})
 test('what cannot be read as such a card is not hidden: the page shows all of it', () => {
   for (const d of [null, {}, { card: null }, { card: { site: 'x' } }]) assert.equal(siteShown(d), null)
 })

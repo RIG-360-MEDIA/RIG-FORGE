@@ -37,6 +37,8 @@ export class PersonBrowser {
   closed: string | null = null
   /** A page waits for the person's yes: this browser is not closed for being quiet. */
   heldUntil = 0
+  /** The person has the wheel here: when they last touched it, or their window last looked. Zero: they do not drive. */
+  driven = 0
   /** Jobs whose page asks for a sign-in, a code or a robot check. The person may come an hour later to do it, so quiet alone does not close it. */
   private readonly forPerson = new Map<string, number>()
   /** Someone is or was signed in here, so what it shows may be private. */
@@ -120,7 +122,13 @@ export class PersonBrowser {
   }
 
   /** Until when being quiet is no reason to close it. It still gives its place when another person needs one, unless a card waits. */
-  get quietUntil(): number { return Math.max(this.heldUntil, this.lastUsed + this.s.limits.idleMinutes * 60_000, ...this.forPerson.values()) }
+  get quietUntil(): number { return Math.max(this.heldUntil, this.driven + this.s.limits.idleMinutes * 60_000, this.lastUsed + this.s.limits.idleMinutes * 60_000, ...this.forPerson.values()) }
+
+  /** When it will be closed if nothing happens any more. No browser is open for longer than its hours, whoever uses it. */
+  get closesAt(): number { return Math.min(this.quietUntil, this.startedAt + this.s.limits.hours * 3_600_000) }
+
+  /** May another person have this place? Not while a card waits, and not from under the hands of somebody who drives. */
+  mayGo(now = Date.now()): boolean { return !this.busy && now > this.heldUntil && now - this.lastUsed > (this.driven > 0 ? this.s.limits.idleMinutes * 60_000 : 60_000) }
 
   /** The live picture and the person's hands. They never wait behind a command of the coworker. */
   hands(what: string, args: unknown): Promise<{ ok: true; result: unknown } | { ok: false; why: string }> {

@@ -3,9 +3,13 @@
  * coworker's own browser. Reading and going to the next page run freely. Whatever would change something on the site is
  * stopped at once by the guard, shown, and done afresh after the yes.
  */
+import { pickDate, sameDate } from './calendar.js'
 import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
 import * as guard from './guard.js'
 import { newLines, partOf } from './excerpt.js'
+import { pressKey } from './keys.js'
+import { leave, takeOffered } from './open-tab.js'
+import { seeOf, standsAt } from './picture.js'
 import { readSite, readTable, restOf } from './page-code.js'
 
 const MAX_TEXT = 200_000
@@ -49,7 +53,7 @@ async function of(job, page, onlyReads = false) {
 async function drop(job) {
   const s = jobs.get(job)
   jobs.delete(job)
-  if (s) await guard.close(s.tab)
+  if (s) await (s.lent ? leave : guard.close)(s.tab)
 }
 
 /** Until a new page answers, Chrome answers no question about the old one either: we would hang for as long as the site does. */
@@ -176,7 +180,8 @@ export async function openSite({ job, address, most, done }) {
   alone(job, address)
   const old = jobs.get(job)
   await handedBack(old, done)
-  let s = old && guard.status(old.tab) && guard.status(old.tab).state !== 'locked' ? old : null
+  // The person's own tab is never sent somewhere else.
+  let s = old && !old.lent && guard.status(old.tab) && guard.status(old.tab).state !== 'locked' ? old : null
   if (old && !s) await drop(job)
   if (s) {
     await of(job)
@@ -191,10 +196,34 @@ export async function openSite({ job, address, most, done }) {
   return out
 }
 
-export async function lookSite({ job, page, from = 0, most, done }) {
+/** The tab the person offered, as it stands, with what they filled in. */
+export async function hereOn({ job, most, done }) {
   await handedBack(jobs.get(job), done)
+  const tab = await takeOffered((address) => alone(job, address))
+  await drop(job)
+  const s = { tab, files: new Map(), used: Date.now(), held: 0, lent: true }
+  jobs.set(job, s)
+  return look(s, most)
+}
+
+export async function lookSite({ job, page, from = 0, most, done, until }) {
+  await handedBack(jobs.get(job), done)
+  if (until) return waitFor(await of(job), until, most)
   if (from > 0) return show(await of(job, page, true), from, most)
   return look(await of(job), most)
+}
+
+const LONGEST_WAIT_MS = 55_000
+/** Until some words stand on the page: a report that is still being made, a list that is still loading. */
+async function waitFor(s, words, most) {
+  const want = squash(words).toLowerCase()
+  let there = false
+  for (const end = Date.now() + LONGEST_WAIT_MS; !there && Date.now() < end;) {
+    await readAll(s).catch(() => {})
+    there = squash(s.text).toLowerCase().includes(want)
+    if (!there) await wait(1_000)
+  }
+  return look(s, most, { note: there ? undefined : 'These words did not come within a minute. This is the page now.' })
 }
 
 /** The numbered thing, when it is still what the coworker saw. */
@@ -217,9 +246,12 @@ function fieldOf(s, key) {
 }
 
 /** Buttons can share a name. Then the place among them tells which one, also after the page was read again. */
-const twins = (s, name) => [...s.items.values()].filter((i) => i.kind !== 'field' && i.name === name)
-const nthOf = (s, item) => twins(s, item.name).findIndex((i) => i.n === item.n)
-const buttonAt = (s, name, nth) => twins(s, name)[nth]
+const twins = (s, name, list) => [...s.items.values()].filter((i) => (i.kind === 'field') === list && i.name === name)
+const isList = (item) => item.kind === 'field'
+const nthOf = (s, item) => twins(s, item.name, isList(item)).findIndex((i) => i.n === item.n)
+const buttonAt = (s, name, nth, list = false) => twins(s, name, list)[nth]
+/** How many have this name on the site itself. The reading numbers them: "Save", "Save (2)". */
+const alike = (s, item) => { const plain = (x) => x.replace(/ \(\d+\)$/, ''); return [...s.items.values()].filter((i) => isList(i) === isList(item) && plain(i.name) === plain(item.name)).length }
 
 const sameSite = (a, b) => { const [x, y] = [hostOf(a).split(':')[0], hostOf(b).split(':')[0]]; return x !== '' && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`)) }
 const changes = (t) => !['GET', 'HEAD', 'OPTIONS'].includes(t.method)
@@ -245,7 +277,7 @@ async function pressIt(s, item, quickMs) {
   await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
   const same = await guard.lookIn(s.tab, item.frame, `(() => { const e = globalThis.forge.items.get(${item.n}); return !!e && e.isConnected && globalThis.forge.names.get(${item.n}) === ${JSON.stringify(item.name)} && !e.disabled })()`)
   if (!same) throw stop('page-moved')
-  return guard.press(s.tab, sel, 250, quickMs)
+  return guard.press(s.tab, sel, 250, quickMs, item.type === 'choice')
 }
 
 /** After any press: where are we now, and was something stopped? */
@@ -273,9 +305,9 @@ async function after(s, item, tries, most) {
   const { one, many } = mainTry(wanted, s.address)
   if (!one) return many > 1 ? { ...out, stopped: { why: 'more-than-one', count: many } } : { ...out, quietly: wanted.length }
   // The numbers are new, so the button is looked up again by its name.
-  const again = buttonAt(s, item.name, nth)
-  s.stopped = { name: item.name, nth, request: { method: one.method, url: one.url, body: one.body } }
-  return { ...out, stopped: { button: item.name, n: again?.n ?? null, method: one.method, to: one.url.split(/[?#]/)[0], changes: changes(one) } }
+  const again = buttonAt(s, item.name, nth, isList(item))
+  s.stopped = { name: item.name, nth, list: isList(item), request: { method: one.method, url: one.url, body: one.body } }
+  return { ...out, stopped: { list: item.type === 'choice', button: item.name, n: again?.n ?? null, method: one.method, to: one.url.split(/[?#]/)[0], changes: changes(one) } }
 }
 
 function keepFiles(s, files) {
@@ -285,7 +317,7 @@ function keepFiles(s, files) {
 export async function pressOn({ job, page, n, name, most }) {
   const s = await of(job, page)
   const item = itemOf(s, n, name)
-  if (item.kind === 'field') throw stop('this-is-a-field')
+  if (item.kind === 'field' && !item.opens) throw stop('this-is-a-field')
   if (item.off) throw stop('is-off')
   if (ACCEPTS_COOKIES.test(item.name)) throw stop('cookies-not-accepted')
   guard.takeNews(s.tab)
@@ -310,14 +342,21 @@ async function fill(s, values, openly) {
   for (const { f, value } of list) {
     if (f.secret) throw stop('person-fills-this')
     if (f.type === 'file') throw stop('use-attach')
-    if (f.fixed) throw stop('field-cannot-change')
+    if (f.fixed && !f.calendar) throw stop('field-cannot-change')
     if (f.type === 'choice' && !f.options.some((o) => squash(o) === squash(value))) throw stop(`no-such-choice: ${near(f.options, value).join(' / ')}`)
     if (f.type === 'tick' && !['yes', 'no'].includes(value)) throw stop('write-yes-or-no')
   }
   for (const { f, value } of list) {
+    if (f.calendar) { await byCalendar(s, f, value, openly); continue }
     const v = f.type === 'choice' ? f.options.find((o) => squash(o) === squash(value)) : value
     if (f.type !== 'tick' || f.value !== v) await (openly ? guard.setOpenly : guard.setField)(s.tab, { n: f.n, frame: f.frame }, v)
   }
+}
+/** The page is shut before the first press, unless these words may go to this site. */
+async function byCalendar(s, f, value, openly) {
+  const at = (n) => ({ n, frame: f.frame })
+  if (!openly) await guard.shut(s.tab, value)
+  await pickDate({ press: (n) => guard.press(s.tab, at(n), 250, 400), set: (n, v) => (openly ? guard.setOpenly : guard.setField)(s.tab, at(n), v), look: (code) => guard.lookIn(s.tab, f.frame, code) }, f.n, value)
 }
 const near = (options, value) => { const v = squash(value).toLowerCase(); const hit = options.filter((o) => o.toLowerCase().includes(v) || v.includes(o.toLowerCase())); return (hit.length > 0 ? hit : options).slice(0, 8) }
 
@@ -335,9 +374,10 @@ export async function typeInto({ job, page, values, most }) {
   const same = JSON.stringify([...s.items.values()].map((i) => [i.kind, i.name])) === before
   if (!same) s.page = pageName()
   // On a page that kept its form, the number is surer than the name.
-  const valueOf = (w) => (same ? s.items.get(w.n) : [...s.items.values()].find((i) => i.kind === 'field' && i.name === w.name))?.value
-  const wrong = wanted.filter((w) => plain(valueOf(w)) !== plain(w.v)).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`)
-  return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map((w) => w.name), wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
+  const fieldNow = (w) => (same ? s.items.get(w.n) : [...s.items.values()].find((i) => i.kind === 'field' && i.name === w.name))
+  const valueOf = (w) => fieldNow(w)?.value
+  const wrong = wanted.filter((w) => plain(valueOf(w)) !== plain(w.v) && !(fieldNow(w)?.calendar && sameDate(valueOf(w), w.v))).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`)
+  return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map((w) => w.name), list: n.blocked.length > 0 ? wanted.map((w) => fieldNow(w)).filter((f) => f?.type === 'choice').map((f) => ({ n: f.n, name: f.name })).at(-1) : undefined, wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
 }
 
 /** Where are these fields and buttons? For ready steps: each must be there exactly once, by its whole name. */
@@ -359,8 +399,77 @@ export async function searchOn({ job, page, values, n, name, most }) {
   if (guard.status(s.tab).state === 'sealed') throw stop('typed-text-waiting')
   const item = itemOf(s, n, name)
   guard.takeNews(s.tab)
+  if (item.kind === 'field' && (item.secret || !/^(text|search)$/.test(item.type))) throw stop('this-is-a-field')
   await fill(s, values, true)
-  return after(s, item, await pressIt(s, item, 1_000), most)
+  // Many sites have no button for it: Enter in the field starts the search.
+  if (item.kind !== 'field') return after(s, item, await pressIt(s, item, 1_000), most)
+  await pressKey(s.tab, 'Enter', item)
+  return after(s, item, [], most)
+}
+
+/** A picture for the coworker: for what is only drawn. */
+export async function seeOn({ job, page, n }) {
+  const s = await of(job, page, true)
+  return { ...(await seeOf(s.tab, n === undefined ? null : itemOf(s, n))), title: s.title, address: s.address }
+}
+export async function nearOn({ job, page, spot, x, y }) {
+  const s = await of(job, page, true)
+  const { n, name, kind } = await standsAt(s.tab, s.items, spot, x, y)
+  return { n, name, kind }
+}
+/** After the person's yes to this place. The guard still stops whatever would change something on the site. */
+export async function pressAt({ job, page, spot, x, y, most }) {
+  const s = await of(job, page)
+  const { n, at } = await standsAt(s.tab, s.items, spot, x, y)
+  if (n !== null) throw stop('it-has-a-number')
+  guard.takeNews(s.tab)
+  return after(s, { name: 'the marked place', kind: 'button' }, await guard.press(s.tab, at, 250, 1_000), most)
+}
+
+/** Esc, for a box that lies over the page. */
+export async function escapeOn({ job, page, most }) {
+  const s = await of(job, page)
+  guard.takeNews(s.tab)
+  await pressKey(s.tab, 'Escape')
+  return after(s, { name: 'Esc', kind: 'button' }, [], most)
+}
+
+/** Some lists have no "next": they load more when one scrolls down. */
+async function scrolledOn(s, most) {
+  const before = s.text
+  await guard.lookIn(s.tab, (await guard.framesOf(s.tab))[0], `(() => { const boxes = [...document.querySelectorAll('*')].filter((e) => e.clientHeight > 150 && e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)); for (const b of [document.scrollingElement, ...boxes]) if (b) b.scrollTop = b.scrollHeight })()`)
+  for (let i = 0; i < 8; i++) {
+    await wait(500)
+    await rest(s.tab)
+    await readAll(s)
+    if (s.text.length > before.length + 20) break
+  }
+  s.page = pageName()
+  s.stopped = null
+  if (s.text.length <= before.length + 20) return { last: true, page: s.page }
+  // From where it differs, a line earlier: what was read before is not told again.
+  let i = 0
+  while (i < before.length && before[i] === s.text[i]) i++
+  return { ...show(s, Math.max(0, s.text.lastIndexOf('\n', i)), most), ...news(s), moved: true, note: 'More of the list was loaded. This is the new part.' }
+}
+
+/** Short entries without a letter could carry a secret out, digit by digit. A year is a year. */
+const TELLS = (v) => /\p{L}{2}/u.test(v) || /^(19|20)\d\d(\s?[-–/]\s?(\d\d|(19|20)\d\d))?$/.test(v)
+
+/**
+ * Chooses one of the site's own entries while the page is open, so the site can fill the list that hangs on it: State,
+ * then District. Only as long as nothing else was typed, for then the page could read that too. By reading alone; a site
+ * that wants the choice sent to it needs a yes.
+ */
+export async function chooseOn({ job, page, field, value, most }) {
+  const s = await of(job, page)
+  if (guard.status(s.tab).state === 'sealed') throw stop('typed-text-waiting')
+  const item = fieldOf(s, field)
+  if (item.type !== 'choice') throw stop('not-a-list')
+  if (!TELLS(squash(value))) throw stop('entry-needs-a-yes')
+  guard.takeNews(s.tab)
+  await fill(s, { [String(item.n)]: value }, true)
+  return after(s, item, [], most)
 }
 
 /** Everything the person is shown before a yes: read from the page now, not from what the coworker says about it. */
@@ -373,12 +482,18 @@ async function cardOf(s, item) {
     for (let i = 2; Object.hasOwn(shown, name); i++) name = `${f.name} (${i})`
     shown[name] = f.value
   }
+  // What was chosen in a list the site draws itself stands in no field.
+  for (const { drawn } of [...s.items.values()].filter((i) => i.drawn?.value)) {
+    let name = drawn.of
+    for (let i = 2; Object.hasOwn(shown, name); i++) name = `${drawn.of} (${i})`
+    shown[name] = drawn.value
+  }
   const files = []
   for (const f of fields.filter((x) => x.type === 'file' && x.value !== '')) {
     files.push(...(await guard.lookIn(s.tab, f.frame, `[...globalThis.forge.items.get(${f.n}).files].map((x) => ({ field: ${JSON.stringify(f.name)}, name: x.name, bytes: x.size, mark: String(x.lastModified) }))`)))
   }
   const r = s.stopped.request
-  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), of: twins(s, item.name).length, method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
+  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), of: alike(s, item), list: isList(item), method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
 }
 
 async function printOf(text) {
@@ -395,11 +510,11 @@ export function accountOf(text) {
 /** Before the question: presses once, while everything is shut, to see what would be sent. */
 export async function readyOn({ job, page, n, name }) {
   const s = await of(job, page)
-  const item = itemOf(s, n, name)
-  if (item.kind === 'field') throw stop('this-is-a-field')
-  if (item.off) throw stop('is-off')
+  const item = itemOf(s, n, name), list = isList(item)
+  if (list && (item.type !== 'choice' || item.value === '')) throw stop('this-is-a-field')
+  if (item.off || item.fixed) throw stop('is-off')
   const nth = nthOf(s, item)
-  if (s.stopped?.name !== item.name || s.stopped.nth !== nth) {
+  if (s.stopped?.name !== item.name || s.stopped.nth !== nth || s.stopped.list !== list) {
     guard.takeNews(s.tab)
     const at = s.address
     const tries = await pressIt(s, item, 1_500)
@@ -409,11 +524,11 @@ export async function readyOn({ job, page, n, name }) {
     if (s.address !== at) { s.page = pageName(); throw stop('it-only-went-on') }
     const { one, many } = mainTry(guard.status(s.tab).state === 'sealed' ? all : all.filter(changes), s.address)
     if (!one) throw stop(many > 1 ? 'more-than-one-request' : 'nothing-would-be-sent')
-    s.stopped = { name: item.name, nth, request: { method: one.method, url: one.url, body: one.body } }
+    s.stopped = { name: item.name, nth, list, request: { method: one.method, url: one.url, body: one.body } }
   }
   if (s.sum.robot) throw stop('robot-check')
   if ([...s.items.values()].some((i) => i.secret && i.value !== '')) throw stop('person-sends-this')
-  const now = buttonAt(s, item.name, nth)
+  const now = buttonAt(s, item.name, nth, list)
   if (!now) throw stop('page-moved')
   s.held = Date.now()
   return cardOf(s, now)
@@ -427,8 +542,8 @@ export async function sameOn({ job, card }) {
   await readAll(s)
   s.page = page
   s.stopped = stopped
-  const item = buttonAt(s, card.button, card.nth)
-  if (!item || !stopped || stopped.name !== card.button || stopped.nth !== card.nth) return { same: false }
+  const item = buttonAt(s, card.button, card.nth, card.list)
+  if (!item || !stopped || stopped.name !== card.button || stopped.nth !== card.nth || stopped.list !== card.list) return { same: false }
   return { same: JSON.stringify(sorted(await cardOf(s, item))) === JSON.stringify(sorted(card)) }
 }
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v)
@@ -438,13 +553,13 @@ export async function sendOn({ job, card, most }) {
   if (!(await sameOn({ job, card })).same) throw stop('changed-since-yes')
   const s = await of(job)
   alone(job, s.address)
-  const item = buttonAt(s, card.button, card.nth)
+  const item = buttonAt(s, card.button, card.nth, card.list)
   await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
   const { request } = s.stopped
   if (request.method !== card.method || request.url.split('#')[0] !== card.to) throw stop('changed-since-yes')
   s.stopped = null
   const before = s.text
-  const done = await guard.release(s.tab, { n: item.n, frame: item.frame }, { form: null, request }).finally(() => { s.held = 0 })
+  const done = await guard.release(s.tab, { n: item.n, frame: item.frame }, { form: null, request }, [], card.list).finally(() => { s.held = 0 })
   if (!done.sent) throw stop(done.why)
   try {
     await wait(600)
@@ -467,7 +582,8 @@ export async function nextOn({ job, page, most }) {
     if (n !== null) { hit = s.items.get(n); break }
   }
   hit ??= all.find((i) => NEXT.test(squash(i.name).replace(/\s*\(\d+\)$/, '').replace(/^[^\p{L}\d>›»→]+|[^\p{L}\d>›»→]+$/gu, '')))
-  if (!hit || hit.off) return { last: true, page: s.page }
+  if (!hit) return scrolledOn(s, most)
+  if (hit.off) return { last: true, page: s.page }
   guard.takeNews(s.tab)
   const before = s.text
   const out = await after(s, hit, await pressIt(s, hit, 600), most)
@@ -530,7 +646,7 @@ export async function filePart({ job, key, part, size }) {
 export async function forget(job) {
   const s = jobs.get(job)
   jobs.delete(job)
-  if (s) await chrome.tabs.remove(s.tab).catch(() => {})
+  if (s) await (s.lent ? leave(s.tab) : chrome.tabs.remove(s.tab)).catch(() => {})
 }
 
 export async function closeSite({ job }) {

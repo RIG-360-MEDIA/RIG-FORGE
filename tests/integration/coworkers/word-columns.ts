@@ -119,7 +119,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
   {
     why: 'made by an admin for the whole firm: rules, checks, connections and models. No person’s own note is told to them, and only an admin takes them back',
     columns: {
-      CoworkerFirmCheck: ['name', 'kinds', 'onlyFor', 'level', 'text', 'status', 'acceptedBy'], CoworkerRule: ['kind', 'tool', 'action', 'place', 'createdBy'], CoworkerRight: ['forKind', 'what', 'except'],
+      CoworkerFirmCheck: ['name', 'kinds', 'onlyFor', 'level', 'text', 'status', 'acceptedBy'], CoworkerProgram: ['name', 'path', 'signer'], CoworkerRule: ['kind', 'tool', 'action', 'place', 'createdBy'], CoworkerRight: ['forKind', 'what', 'except'],
       CoworkerPlugin: ['kind', 'name', 'address', 'secret', 'secretHeader', 'settings', 'actions', 'seen', 'status', 'statusReason', 'older', 'createdBy', 'notes', 'test', 'fault'],
       CoworkerCheck: ['kind', 'target', 'status', 'result'], CoworkerModel: ['name', 'remoteModel', 'address', 'keyRef', 'marks', 'settings', 'service', 'addedBy'],
       CoworkerModelKey: ['secret', 'setBy'], CoworkerModelUse: ['roles', 'people', 'setBy'], CoworkerModelExam: ['mark', 'exam', 'score'], CoworkerModelLook: ['service', 'address', 'secret', 'state', 'why', 'models'],

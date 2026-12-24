@@ -208,6 +208,7 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'a rise in percent', harmless: 'A kind of figure.' },
   { starts: 'Rs 5 crore', harmless: 'The figure must stand in the quote of its fact. The program checks it, and a copied one is refused.' },
   { starts: 'whether a page has moved', harmless: 'A kind of cause.' },
+  { starts: 'a photo from before', harmless: 'What a second picture may be, not a fact.' },
   { starts: 'a sign-in or a bank', harmless: 'Kinds of window that are never looked at.' },
 ]
 export const exampleFor = (f: Found): Example | null => EXAMPLES.find((e) => f.phrase.startsWith(e.starts)) ?? null

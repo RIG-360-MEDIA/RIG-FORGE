@@ -38,7 +38,7 @@ export class FakePc {
   readonly heard: Array<{ what: string; by?: string; args: Args }> = []
   readonly told: Array<{ kept: boolean; stop?: true }> = []
   state: ScreenState = 'open'
-  version: number | null = 3
+  version: number | null = 4
   /** What it adds to an answer though it must not. */
   tellsMore: Record<string, unknown> = {}
   /** A list with at least this many files takes long: it goes on when `goOn` is called. */
