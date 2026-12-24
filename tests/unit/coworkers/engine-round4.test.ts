@@ -8,7 +8,7 @@ import { factsIn, putAway, talkSize, type Line } from '@/lib/coworkers/fold'
 import { newInPlan, planAfter, planNote, planTool } from '@/lib/coworkers/plan'
 import { tidyReply } from '@/lib/coworkers/repair'
 import { CUT_NOTE, holdsCutNote, shortDetails } from '@/lib/coworkers/short-details'
-import { done, FIN, World, type Ask, type Out } from './engine-world'
+import { done, FIN, T, TOOLS, World, type Ask, type Out } from './engine-world'
 
 // --- "Finished when" ------------------------------------------------------------------------------------------------
 
@@ -245,4 +245,40 @@ test('finished when: a wrong step as proof of a send is told which send there wa
   const back = w.asks.at(-1)!.ask.messages.find((m) => /give in `proof`/.test(m.text))!.text
   assert.match(back, /1\. Ravi has the summary \(this needs a step that sends something; these were done already: t2c1 \(mail\.send\)[^)]*Do not do it again\)/)
   assert.doesNotMatch(back, /nothing that was sent/)
+})
+
+// --- A page only the person can open --------------------------------------------------------------------------------
+
+const SITE = [...TOOLS, T('site.open', 'R'), T('site.look', 'R')]
+const HELP = T('person.help', 'D')
+/** The kinds the pages have, one after the other. */
+const pages = (kinds: string[]) => (name: string): unknown => (name.startsWith('site.') ? { page: 'own:1', kind: kinds.shift() ?? 'page', text: 'x' } : { done: true })
+const told = (w: World): number => new Set(w.asks.flatMap((a) => a.ask.messages.map((m, i) => (/waits for the person: only they can sign in/.test(m.text) ? i : -1))).filter((i) => i >= 0)).size
+
+for (const from of ['person', 'coworker'] as const) test(`a page that wants a sign-in is not only written about: the person is asked (${from})`, async () => {
+  const w = new World((a) => (a.n === 1 ? [['site.open', { id: 'portal' }]] : /only they can sign in/.test(a.last) ? [['person.help', { id: 'portal' }]] : a.n === 4 ? [['site.look', { id: 'portal' }]] : { text: a.n === 2 ? 'The page is open, please sign in.' : 'The bid is 5 lakh.', calls: [FIN] }), pages(['sign-in', 'page']), { tools: [...SITE, HELP], from } as never)
+  const r = await w.end()
+  assert.deepEqual(w.ran, ['site.open', 'person.help', 'site.look'])
+  assert.equal(told(w), 1)
+  assert.match(String((r as { answer?: string }).answer), /5 lakh/)
+})
+
+test('it is said once, also when it gives up; a page that is open, or one opened after it, is no reason', async () => {
+  const quiet = new World((a) => (a.n === 1 ? [['site.open', { id: 'portal' }]] : { text: 'I am stuck at the sign-in.', calls: [['job.finish', { state: 'stuck' }]] }), pages(['robot-check']), { tools: [...SITE, HELP] })
+  await quiet.end()
+  assert.equal(told(quiet), 1)
+  assert.deepEqual(quiet.ran, ['site.open'])
+  const elsewhere = new World((a) => (a.n <= 2 ? [['site.open', { id: `p${a.n}` }]] : { text: 'Found elsewhere.', calls: [FIN] }), pages(['sign-in', 'page']), { tools: [...SITE, HELP] })
+  await elsewhere.end()
+  assert.equal(told(elsewhere), 0)
+  const nobody = new World((a) => (a.n === 1 ? [['site.open', { id: 'portal' }]] : { text: 'It wants a sign-in.', calls: [FIN] }), pages(['sign-in']), { tools: SITE })
+  await nobody.end()
+  assert.equal(told(nobody), 0, 'without a way to ask, nothing is said')
+})
+
+test('the person was asked and the page is still shut: it is said once more, not for ever', async () => {
+  const w = new World((a) => (a.n === 1 ? [['site.open', { id: 'portal' }]] : a.n === 2 ? [['person.help', { id: 'portal' }]] : a.n === 3 ? [['site.look', { id: 'portal' }]] : { text: 'Still shut.', calls: [FIN] }), pages(['sign-in', 'session-expired']), { tools: [...SITE, HELP] })
+  await w.end()
+  assert.equal(told(w), 1)
+  assert.deepEqual(w.ran, ['site.open', 'person.help', 'site.look'])
 })

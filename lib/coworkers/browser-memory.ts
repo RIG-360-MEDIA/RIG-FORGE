@@ -43,11 +43,14 @@ export async function timesSame(q: Query, of: Of, step: string): Promise<number>
   const other = rows.findIndex((r) => r.same !== step)
   return other < 0 ? rows.length : other
 }
-/** This many times the same, and waiting on does not help. */
+/** This many times the same, and waiting on does not help. The number stands in the words below too. */
 const ENOUGH = 3
 
 /** Whole sentences, so the look for planted orders knows them as ours and never cuts them out of the page's answer. */
-const STOP_WAITING = [ENOUGH, `more than ${ENOUGH}`].map((n) => ours(`This page has now come back unchanged ${n} times in a row. Do not open it or wait for it again: do the rest of the work, then say what the page shows and what is missing.`))
+const STOP_WAITING = [
+  ours('This page has now come back unchanged 3 times in a row. Do not open it or wait for it again: do the rest of the work, then say what the page shows and what is missing.'),
+  ours('This page has now come back unchanged more than 3 times in a row. Do not open it or wait for it again: do the rest of the work, then say what the page shows and what is missing.'),
+]
 
 /** `whole`: the page was shown to its end. Of what was never shown nothing may be said. `before`: how often it had come back the same already. */
 export const sameWords = (step: string, whole: boolean, before = 0): string => `${before + 1 >= ENOUGH ? `${STOP_WAITING[before + 1 > ENOUGH ? 1 : 0]}\n` : ''}Same as in step ${step}: ${whole ? 'nothing on it changed' : 'the part you saw has not changed; the rest was not compared'}. The numbers there still hold. To read it again use results__read with step ${step}.`

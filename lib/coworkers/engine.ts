@@ -29,7 +29,7 @@ import { ProgressWatch, readsText, type Stuck } from './watch'
 import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
-import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
+import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -228,6 +228,9 @@ class Run {
   private toldFinding = false
   private toldScript = false
   private toldAnswer = false
+  /** The page it looked at last stays shut until the person signs in there, and they were not asked since. */
+  private closedPage = false
+  private toldClosed = false
   /** Sent back once, word for word. After that the one who asked is told which value is not in its form. */
   private toldMisfit = false
   private pieces: string[] = []
@@ -652,6 +655,13 @@ class Run {
       await this.doors.tell?.(between(turn), withNotDone(text, [], await this.untrue(`c${turn}`, text), nowhereLine(this.nowhere(text))))
       return this.collect(turn, [])
     }
+    // Also when it gives up: that is often why.
+    if (this.closedPage && !this.toldClosed && this.byName.has(toModelName('person.help'))) {
+      this.toldClosed = true
+      this.answer = text
+      goOn(CLOSED_PAGE)
+      return null
+    }
     const open = openSteps(this.plan)
     const wrong = await this.untrue(`c${turn}`, text)
     const promise = finish === null && this.tools.length > 0 && isPromise(text)
@@ -1071,6 +1081,8 @@ class Run {
       note: () => {
         if (answer.status === 'done') { this.count(tool, call.id, args, answer, shown); if (tool.risk === 'R') this.readWith.add(`${tool.gateName}\n${about}`) }
         this.steps.push(did)
+        if (tool.gateName === 'person.help') { this.closedPage = false; this.toldClosed = false }
+        else if (toolId === 'site' && answer.status === 'done' && isRecord(answer.result) && typeof answer.result.kind === 'string') this.closedPage = ONLY_PERSON_OPENS.includes(answer.result.kind)
         if (did.why === 'rejected' && !('words' in answer && answer.words) && !['plan', 'person', 'team'].includes(toolId!)) this.saidNo(did)
         if (answer.status === 'refused' && answer.why === 'does-not-fit' && ++this.unfit % 2 === 0) this.strong = true
         if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick'); if (action === 'set' && (this.plan?.steps.length ?? 0) > LONG_PLAN) this.strong = true } return null }
