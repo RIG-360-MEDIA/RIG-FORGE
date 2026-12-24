@@ -6,11 +6,11 @@ import type { MeetingNotes } from '@/lib/coworkers/meeting-notes'
 import { api } from './api'
 import { Plain, Trouble } from './bits'
 import css from './coworkers.module.css'
+import { tasksOf } from './parts'
 
 const KINDS = [['decision', 'Decided'], ['action', 'To do'], ['question', 'Still open']] as const
 
 /** The words the person sends for the lines they ticked. Each task gets its own card. */
-export const tasksOf = (lines: MeetingNotes['lines']): string => `Make tasks of these actions:\n${lines.map((l) => `- ${l.what} (who: ${l.who ?? 'not said'}, by: ${l.by ?? 'not said'})`).join('\n')}`
 
 function Notes({ notes, onTell }: { notes: MeetingNotes; onTell?: (text: string) => void }) {
   const [ticked, setTicked] = useState<readonly number[]>([])

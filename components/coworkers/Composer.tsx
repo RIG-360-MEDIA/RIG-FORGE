@@ -10,7 +10,8 @@ import css from './coworkers.module.css'
 import { keepDraft, readDraft } from './drafts'
 import { Waiting } from './FileCard'
 import Mic from './Mic'
-import { isSound, sendRecording, SOUNDS } from './Recordings'
+import { isSound, SOUNDS } from './parts'
+import { sendRecording } from './Recordings'
 import ScreenPick, { takePicture } from './ScreenPick'
 
 interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; /** False while something must be settled first, such as what it costs. */ hold?: boolean; /** A long recording was sent to be written down. */ onRecording?: () => void; /** A file that is here already, to go with the next message. */ given?: { id: string; name: string } | null; children?: ReactNode | ((typed: { text: string; files: boolean }) => ReactNode) }

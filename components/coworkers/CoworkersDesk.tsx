@@ -231,7 +231,7 @@ export default function CoworkersDesk() {
               <Composer key="new" given={given} onRecording={choices?.canHear ? () => setSpoken((n) => n + 1) : undefined} label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={hold || (skill?.blanks ?? []).some((b) => !blanks[b]?.trim())} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
                 {(typed) => choices && who && <JobOptions choices={choices} value={options} coworkerId={who.id} typed={typed} skillId={skill?.id} onHold={setHold} onChange={setOptions} />}
               </Composer>
-              <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.{choices && <WhenStuck choices={choices} value={options} onChange={setOptions} />}</p>
+              <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.{choices && <WhenStuck choices={choices} value={options} onChange={setOptions} />}{choices && choices.models.length > 0 && <button type="button" className={css.text} onClick={() => { setAt(NOTHING); setView('boards') }}>Too big for one job?</button>}</p>
             </>
           )}
         </footer>

@@ -6,6 +6,7 @@ import type { RightAsk, RightsView } from '@/lib/coworkers/rights'
 import { api, type Sent } from './api'
 import { Plain, Small, SOFT, Trouble, useLoad } from './bits'
 import css from './coworkers.module.css'
+import { LostDevice } from './Devices'
 
 const KIND: Record<RightsView['things'][number]['kind'], string> = { coworker: 'Coworkers', tools: 'What they can do', added: 'Added tools' }
 interface Draft { who: string; what: string; except: string[] }
@@ -40,6 +41,7 @@ export default function Rights() {
         <button type="submit" className={cn(css.pill, css.solid, 'self-start')} disabled={busy || !tried}>Close it</button>
       </form>
       <ul className="mt-4">{data.rules.map((r) => <li key={r.id} className="flex items-center gap-3 border-b border-[color:var(--line)] py-3"><span className="min-w-0 flex-1"><span className="block break-words font-medium"><Plain text={r.what} /></span><span className={SOFT}>Closed for: <Plain text={r.for} />{r.except.length > 0 && <>, but not for <Plain text={r.except.join(', ')} /></>} · by <Plain text={r.by} /></span></span><Small off={busy} label={`Open ${r.what} again`} onClick={() => void act(() => api('rights', { what: 'open', id: r.id }))}>Open again</Small></li>)}</ul>
+      <LostDevice people={data.people} />
     </>
   )
 }

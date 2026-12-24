@@ -7,22 +7,10 @@ import type { SignInView } from '@/lib/coworkers/sign-in'
 import { api, type AddedTool, type Sent } from './api'
 import { Plain, Small, SOFT, when } from './bits'
 import css from './coworkers.module.css'
+import { detailsOf, fieldsOf, type ToolAction as Action } from './parts'
 
-type Action = AddedTool['actions'][number]
 export interface Trial { action: string; details: Record<string, unknown> }
-/** The details an action asks for, as the simple fields of its form. */
-export const fieldsOf = (a: Action | undefined): string[] => Object.keys((a?.schema.properties as Record<string, unknown> | undefined) ?? {}).slice(0, 12)
 const must = (a: Action | undefined, field: string): boolean => Array.isArray(a?.schema.required) && (a.schema.required as unknown[]).includes(field)
-/** What was typed, in the kind the form asks for. Empty fields are left out. */
-export function detailsOf(a: Action, typed: Readonly<Record<string, string>>): Record<string, unknown> {
-  const kinds = (a.schema.properties ?? {}) as Record<string, { type?: unknown }>
-  return Object.fromEntries(fieldsOf(a).filter((f) => (typed[f] ?? '').trim() !== '').map((f) => {
-    const [kind, text] = [kinds[f]?.type, typed[f]!.trim()]
-    if ((kind === 'number' || kind === 'integer') && Number.isFinite(Number(text))) return [f, Number(text)]
-    if (kind === 'boolean' && /^(?:yes|no|true|false)$/i.test(text)) return [f, /^(?:yes|true)$/i.test(text)]
-    return [f, text]
-  }))
-}
 
 /** One look, chosen by the admin, that shows whether the connection works. */
 export function TrialForm({ actions, busy, onTry, onCancel }: { actions: readonly Action[]; busy: boolean; onTry: (t: Trial) => void; onCancel: () => void }) {

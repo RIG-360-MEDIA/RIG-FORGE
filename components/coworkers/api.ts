@@ -202,6 +202,12 @@ export async function addDevice(): Promise<void> {
   await api('devices', { setupId: b.setupId, name: 'My device', answer: await askDevice('create', b.options), proof })
 }
 
+/** One device of the person's own takes another one off. */
+export async function removeDevice(id: string): Promise<void> {
+  const b = await api<{ setupId: string; options: unknown }>('devices/remove/begin', {})
+  await api('devices/remove', { id, setupId: b.setupId, assertion: await askDevice('get', b.options) })
+}
+
 /** Fingerprint, face or PIN, for exactly what was shown and nothing else. */
 export async function confirmed(shown: { id: string; hash: string }): Promise<{ stepUpId: string; assertion: unknown }> {
   const { stepUpId, options } = await api<{ stepUpId: string; options: unknown }>('yes/begin', { shown: [shown] })

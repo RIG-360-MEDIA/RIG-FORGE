@@ -3,11 +3,13 @@ import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 import type { CardView, WorkerLine } from '@/lib/coworkers/board-view'
+import { whyNot } from '@/lib/coworkers/why-not'
 
 import type { Choices, Sent } from './api'
 import { Plain, when } from './bits'
 import css from './coworkers.module.css'
 import Face from './Face'
+import { cardWhy } from './parts'
 
 export type Card = Sent<CardView>
 const STATE: Record<Card['state'], string> = { todo: 'To do', working: 'Working', check: 'Look at it', done: 'Done', stuck: 'Stuck', dropped: 'Left out' }
@@ -54,7 +56,7 @@ export default function BoardCard({ card: c, all, place, over, busy, coworkers, 
         <div className="min-w-0 flex-1">
           <h3 className="break-words font-semibold"><Plain text={c.title} /></h3>
           <p className={cn('text-[13px]', c.state === 'check' || c.state === 'stuck' ? 'font-medium' : 'text-[color:var(--soft)]')}>{[STATE[c.state], c.coworker, waits.length > 0 && `after: ${waits.join(', ')}`, c.state === 'todo' && c.notBefore && `not before ${when(`${c.notBefore}T06:00:00Z`).split(' ').slice(0, -2).join(' ')}`].filter(Boolean).join(' · ')}</p>
-          {c.why && <p className="mt-1 break-words text-sm"><Plain text={c.why} /></p>}
+          {c.why && <p className="mt-1 break-words text-sm"><Plain text={cardWhy(c.why)} /></p>}
           <Workers lines={c.workers} />
           {c.result && (c.state === 'check'
             ? <p className="mt-2 whitespace-pre-wrap break-words rounded-2xl bg-[color:var(--bubble)] px-4 py-3 text-sm"><Plain text={c.result} /></p>

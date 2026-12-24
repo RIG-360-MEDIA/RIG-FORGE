@@ -12,7 +12,7 @@ import { lastRun } from './lastRun'
 import { changed, dayFromNow, draftOf, EMPTY, extrasOf, ruleOf, type Draft } from './repeatDraft'
 import RepeatForm, { at } from './RepeatForm'
 import RepeatNotes from './RepeatNotes'
-import { MODES, whyRepeat } from './repeatWords'
+import { whyRepeat } from './repeatWords'
 
 interface JobsProps { choices: Choices; list: Loaded<{ schedules: Repeat[] }>; first?: string; /** A form already filled in, from a finished job. */ start?: Partial<Draft> | null; onJob: (id: string) => void }
 
@@ -45,7 +45,8 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
     const why = whyRepeat(s.reason, s.status)
     const x = s.extras
     const trying = s.status !== 'ended' && x.tryUntil ? x.tryUntil : null
-    const facts = [x.mode && MODES.find(([id]) => id === x.mode)?.[1], x.doneWhen && `Finished when: ${x.doneWhen}`, x.quiet && `Quiet from ${x.quiet.from} to ${x.quiet.to}`, x.times && s.status !== 'ended' && `${x.times} more ${x.times === 1 ? 'time' : 'times'}`, x.endsOn && s.status !== 'ended' && `Last day ${day(x.endsOn)}`].filter(Boolean)
+    // The last line is the time of trying, which has a place and buttons of its own.
+    const facts = s.status === 'ended' ? [] : x.tryUntil ? s.settings.slice(0, -1) : s.settings
     return (
       <li key={s.id} id={`at-${s.id}`} className="flex items-start gap-3 border-b border-[color:var(--line)] py-4">
         <Face id={s.coworkerId} size={40} />

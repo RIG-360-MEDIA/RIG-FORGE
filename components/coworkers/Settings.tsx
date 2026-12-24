@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/cn'
 import type { Choices, Switch } from './api'
 import Costs from './Costs'
 import css from './coworkers.module.css'
+import Devices from './Devices'
 import FirmChecks from './FirmChecks'
 import Models from './Models'
 import Notices from './Notices'
@@ -20,8 +21,8 @@ import Troubles from './Troubles'
 import Usage from './Usage'
 import VoiceWords from './VoiceWords'
 
-type Tab = 'models' | 'notices' | 'usage' | 'record' | 'stop' | 'tools' | 'rules' | 'ask' | 'checks' | 'words' | 'rights' | 'health'
-const TABS: Array<[Tab, string]> = [['notices', 'Notices'], ['models', 'AI models'], ['ask', 'Ask me first'], ['checks', 'Checks'], ['words', 'Words'], ['usage', 'Usage'], ['record', 'Record'], ['stop', 'Stop']]
+type Tab = 'models' | 'notices' | 'usage' | 'record' | 'stop' | 'tools' | 'rules' | 'ask' | 'checks' | 'words' | 'rights' | 'health' | 'devices'
+const TABS: Array<[Tab, string]> = [['notices', 'Notices'], ['models', 'AI models'], ['ask', 'Ask me first'], ['checks', 'Checks'], ['words', 'Words'], ['devices', 'Devices'], ['usage', 'Usage'], ['record', 'Record'], ['stop', 'Stop']]
 const FOR_ADMINS: Array<[Tab, string]> = [['tools', 'Tools'], ['rules', 'Rules'], ['rights', 'Rights'], ['health', 'What fails']]
 interface SettingsProps { start?: string; /** How a sign-in to a tool went. */ said?: string; choices: Choices; off: Switch[]; onChanged: () => void; onAddDevice: () => void; onJob: (id: string) => void }
 
@@ -42,6 +43,7 @@ export default function Settings({ start, said, choices, off, onChanged, onAddDe
         {tab === 'models' && <Models coworkers={choices.coworkers} start={start === 'models' ? 'money' : undefined} />}
         {tab === 'usage' && <><Usage />{choices.isAdmin && <Costs />}</>}
         {tab === 'ask' && <OwnRules projects={choices.projects} />}
+        {tab === 'devices' && <Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} />}
         {tab === 'checks' && <FirmChecks />}
         {tab === 'words' && <VoiceWords isAdmin={choices.isAdmin} />}
         {tab === 'record' && <RecordList projects={choices.projects} onJob={onJob} />}

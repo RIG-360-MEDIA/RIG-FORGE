@@ -6,6 +6,7 @@ import type { BoardLine, BoardView } from '@/lib/coworkers/board-view'
 import { api, type Choices, type Sent } from './api'
 import { LINE, Plain, SOFT, Trouble, useLoad } from './bits'
 import BoardCard, { CardForm } from './BoardCard'
+import BoardMake from './BoardMake'
 import css from './coworkers.module.css'
 
 const STATE: Record<BoardLine['state'], string> = { proposed: 'Waits for your start', on: 'At work', paused: 'Paused', ready: 'All cards are done', done: 'Finished', stopped: 'Stopped' }
@@ -53,16 +54,18 @@ function counted(b: Sent<BoardLine>): string {
 /** Big work laid out as cards, one job for each. The person looks at every result. */
 export default function Boards({ first, choices, onJob }: { first?: string; choices: Choices; onJob: (id: string) => void }) {
   const [id, setId] = useState<string | null>(first ?? null)
+  const [make, setMake] = useState(false)
   const { data, error, load } = useLoad<{ boards: Sent<BoardLine>[] }>('boards')
   return (
     <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>
       {id !== null ? <Board key={id} id={id} coworkers={choices.coworkers} onJob={onJob} onBack={() => { setId(null); void load().catch(() => {}) }} /> : (
         <>
           <h2 className="text-[1.6rem] font-medium tracking-tight">Big work</h2>
-          <p className="mt-2 text-sm text-[color:var(--soft)]">Work that is too big for one job. Ask a coworker: &ldquo;Lay this out as a board: …&rdquo;. Nothing begins before you press Start.</p>
+          <p className="mt-2 text-sm text-[color:var(--soft)]">Work that is too big for one job, cut into parts. Each part becomes a job, and you look at every result. You can also ask a coworker: &ldquo;Lay this out as a board&rdquo;.</p>
+          {make ? <BoardMake choices={choices} onMade={(made) => { setMake(false); setId(made) }} onCancel={() => setMake(false)} /> : <button type="button" className={cn(css.pill, css.solid, 'mt-5')} disabled={choices.models.length === 0} onClick={() => setMake(true)}>Lay out big work</button>}
           <Trouble words={error} />
           <ul className="mt-3">{data?.boards.map((b) => <li key={b.id} className={LINE}><button type="button" className="block w-full text-left" onClick={() => setId(b.id)}><span className="block break-words font-semibold"><Plain text={b.goal} /></span><span className={cn('block text-sm', b.toCheck + b.stuck > 0 ? 'font-medium' : 'text-[color:var(--soft)]')}>{counted(b)}</span></button></li>)}</ul>
-          {data?.boards.length === 0 && <p className="mt-4 text-[color:var(--soft)]">Nothing here yet.</p>}
+          {data?.boards.length === 0 && !make && <p className="mt-4 text-[color:var(--soft)]">Nothing here yet.</p>}
         </>
       )}
     </div>

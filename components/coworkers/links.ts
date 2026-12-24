@@ -5,7 +5,7 @@ export interface Opened { view: View | null; job: string | null; tab?: string; i
 
 export const NOTHING: Opened = { view: null, job: null }
 /** Places a guide may send an admin to. */
-const PLACES: Readonly<Record<string, string>> = { models: 'models', rules: 'rules', tools: 'tools', rights: 'rights' }
+const PLACES: Readonly<Record<string, string>> = { models: 'models', rules: 'rules', tools: 'tools', rights: 'rights', devices: 'devices' }
 /** Only words we know lead anywhere. An id is only ever compared or put into an address of our own. */
 export function openedBy(search: string): Opened {
   const at = new URLSearchParams(search)
@@ -22,6 +22,7 @@ export function openedBy(search: string): Opened {
   if (at.get('document')) return { view: 'knows', job: null, tab: 'books', id: at.get('document')! }
   if (at.get('models')) return { view: 'settings', job: null, tab: 'models' }
   if (at.get('signed-in')) return { view: 'settings', job: null, tab: 'tools', said: at.get('signed-in')! }
-  const open = PLACES[at.get('open') ?? '']
+  const place = at.get('open') ?? ''
+  const open = Object.hasOwn(PLACES, place) ? PLACES[place] : undefined
   return open ? { view: 'settings', job: null, tab: open } : NOTHING
 }

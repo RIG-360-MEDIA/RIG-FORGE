@@ -12,12 +12,14 @@ import { api, type Choices } from './api'
 import css from './coworkers.module.css'
 import { nextTimes } from './lastRun'
 import ModelPick from './ModelPick'
-import { extrasOf, MISSING, ofExtras, ofRule, ofSentence, ruleOf, type Draft, type Every } from './repeatDraft'
+import { extrasOf, MISSING, ofExtras, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft } from './repeatDraft'
 import { HAPPENS, MODES } from './repeatWords'
 
 type Ready = Pick<(typeof READY_JOBS)[number], 'id' | 'name' | 'what' | 'asks' | 'needs'>
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const EVERY: Array<[Every, string]> = [['day', 'Every day'], ['week', 'Every week'], ['month', 'Every month'], ['once', 'Once'], ['happening', 'When something new comes in']]
+const EVERY: Array<[string, string]> = [['day', 'Every day'], ['week', 'Every week'], ['week-2', 'Every second week'], ['month', 'Every month'], ['month-2', 'Every second month'], ['month-3', 'Every 3 months'], ['month-6', 'Every 6 months'], ['month-12', 'Every year'], ['once', 'Once'], ['happening', 'When something new comes in']]
+const NTH: Array<[Draft['nth'], string]> = [['', 'On a date'], ['1', 'On the first'], ['2', 'On the second'], ['3', 'On the third'], ['4', 'On the fourth'], ['last', 'On the last']]
+const NTH_DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 export const at = (d: string): string => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** The next dates. Quiet hours move them, and only the server knows how; without them the page works them out at once. */
@@ -89,10 +91,12 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
       <div className="grid gap-3 sm:grid-cols-2">
         {d.kind === 'job' && <label className={css.label}>Who<select className={css.field} value={d.coworkerId} onChange={(e) => set({ coworkerId: e.target.value })}>{choices.coworkers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
         {d.id === null && choices.projects.length > 0 && <label className={css.label}>Project<select className={css.field} value={d.projectId} onChange={(e) => set({ projectId: e.target.value })}><option value="">No project</option>{choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-        <label className={css.label}>How often<select className={css.field} value={d.every} onChange={(e) => set({ every: e.target.value as Every }, 'when')}>{EVERY.filter(([id]) => d.kind === 'job' || id !== 'happening').map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label className={css.label}>How often<select className={css.field} value={oftenOf(d)} onChange={(e) => set(often(d, e.target.value), 'when')}>{EVERY.filter(([id]) => d.kind === 'job' || id !== 'happening').map(([id, name]) => <option key={id} value={id}>{name}</option>)}{!EVERY.some(([id]) => id === oftenOf(d)) && <option value={oftenOf(d)}>Every {d.each} months</option>}</select></label>
         {d.every === 'happening' && <label className={css.label}>What must come in<select className={css.field} value={d.onlyIf} onChange={(e) => set({ onlyIf: e.target.value as Draft['onlyIf'] })}>{HAPPENS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
         {d.every === 'once' && <label className={css.label}>Date<input required type="date" className={css.field} value={d.on} onChange={(e) => set({ on: e.target.value }, 'date')} /></label>}
-        {d.every === 'month' && <label className={css.label}>Day of the month<input required type="number" min={1} max={31} className={css.field} value={d.date} onChange={(e) => set({ date: Number(e.target.value) }, 'date')} /></label>}
+        {d.every === 'month' && <label className={css.label}>Which day<select className={css.field} value={d.nth} onChange={(e) => set({ nth: e.target.value as Draft['nth'] }, 'date')}>{NTH.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
+        {d.every === 'month' && d.nth !== '' && <label className={css.label}>Day of the week<select className={css.field} value={d.nthDay} onChange={(e) => set({ nthDay: e.target.value }, 'date')}>{NTH_DAY.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}<option value="working">Working day</option></select></label>}
+        {d.every === 'month' && d.nth === '' && <label className={css.label}>Day of the month<input required type="number" min={1} max={31} className={css.field} value={d.date} onChange={(e) => set({ date: Number(e.target.value) }, 'date')} /></label>}
         {d.every !== 'happening' && <label className={css.label}>Time<input required type="time" className={css.field} value={d.time} onChange={(e) => set({ time: e.target.value.slice(0, 5) }, 'time')} /></label>}
       </div>
       {d.every === 'week' && (

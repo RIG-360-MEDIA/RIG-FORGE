@@ -9,6 +9,7 @@ import type { DateView, ReminderView } from '@/lib/coworkers/reminders'
 import { api, type Sent } from './api'
 import { LINE, Plain, SOFT, Small, Trouble, useLoad, when } from './bits'
 import css from './coworkers.module.css'
+import ReminderForm from './ReminderForm'
 
 interface Data { reminders: ReminderView[]; looks: Array<Sent<AgainView>>; waiting: Array<{ id: string; person: string; subject: string; since?: string }> }
 const day = (d: DateView): string => `${new Date(`${d.on}T06:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${d.time}`
@@ -18,6 +19,7 @@ const STATE: Record<DateView['state'], string> = { open: '', told: 'You were tol
 export default function Reminders({ onJob }: { onJob: (id: string) => void }) {
   const { data, busy, error, act } = useLoad<Data>('reminders')
   const [move, setMove] = useState<{ id: string; on: string; time: string } | null>(null)
+  const [make, setMake] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const mark = (id: string, state: 'open' | 'done' | 'dropped') => void act(() => api('reminders', { what: 'mark', id, state }))
   const date = (d: DateView) => (
@@ -39,8 +41,9 @@ export default function Reminders({ onJob }: { onJob: (id: string) => void }) {
   )
   return (
     <>
-      <p className="mt-3 text-sm text-[color:var(--soft)]">Say to a coworker: “Remind me of the dates in this tender.” Nothing here sends anything.</p>
+      <p className="mt-3 text-sm text-[color:var(--soft)]">You can also say to a coworker: “Remind me of the dates in this tender.” Nothing here sends anything.</p>
       <Trouble words={error} />
+      {make ? <ReminderForm busy={busy} onCancel={() => setMake(false)} onSave={(r) => void act(() => api('reminders', { what: 'make', ...r })).then((ok) => { if (ok) setMake(false) })} /> : <button type="button" className={cn(css.pill, css.solid, 'mt-5')} onClick={() => setMake(true)}>New reminder</button>}
       <ul className="mt-2 flex flex-col">
         {data?.reminders.map((r) => (
           <li key={r.id} className={LINE}>
@@ -60,7 +63,7 @@ export default function Reminders({ onJob }: { onJob: (id: string) => void }) {
           </li>
         ))}
       </ul>
-      {data && data.reminders.length + data.looks.length === 0 && <p className="mt-4 text-[color:var(--soft)]">No reminders yet.</p>}
+      {data && data.reminders.length + data.looks.length === 0 && !make && <p className="mt-4 text-[color:var(--soft)]">No reminders yet.</p>}
     </>
   )
 }

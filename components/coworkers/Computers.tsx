@@ -5,10 +5,8 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { api, type Computers as Data } from './api'
 import css from './coworkers.module.css'
+import { stateOf } from './parts'
 
-type One = Data['computers'][number]
-/** What stands in the way there, if anything does. */
-export const stateOf = (c: Pick<One, 'online' | 'state' | 'kind'>): string => (!c.online ? (c.kind === 'chrome' ? 'not open' : 'off or not connected') : { open: 'connected', locked: 'the screen is locked', permission: 'Windows is asking something there', paused: 'you paused it there' }[c.state])
 
 /** The person's own Chrome: whether a coworker can reach it now, a code to connect one, and Remove. */
 export default function Computers() {

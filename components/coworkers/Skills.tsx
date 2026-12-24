@@ -18,8 +18,8 @@ import SkillMore from './SkillMore'
 import SkillWaits from './SkillWaits'
 import { broughtWords, countWords, type ShelfData, type ShelfRow, STATE } from './skillWords'
 
-interface Draft { name: string; useWhen: string; steps: string; old: boolean; scope: 'me' | 'firm' }
-const EMPTY: Draft = { name: '', useWhen: '', steps: '', old: false, scope: 'me' }
+interface Draft { name: string; useWhen: string; steps: string; /** One line each. */ says: string; old: boolean; scope: 'me' | 'firm' }
+const EMPTY: Draft = { name: '', useWhen: '', steps: '', says: '', old: false, scope: 'me' }
 
 /** Ways of working: Forge's, the person's and the company's. Pick one to start a job with it. */
 export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly Line[]; onUse: (s: ChosenSkill) => void; onMake: (s: ShownRow) => void; onJob: (id: string) => void }) {
@@ -49,7 +49,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
   }
   const change = (id: string, what: 'keep' | 'drop' | 'undo' | 'remove', seen: string) => void act(() => api('skills/change', { id, what, seen }))
   const save = (d: Draft) => act(async () => {
-    const r = await api<{ status: string }>('skills', { scope: d.scope, name: d.name, useWhen: d.useWhen, steps: d.steps })
+    const r = await api<{ status: string }>('skills', { scope: d.scope, name: d.name, useWhen: d.useWhen, steps: d.steps, ...(d.says.trim() ? { says: d.says.split('\n').map((s) => s.trim()).filter(Boolean) } : {}) })
     setDraft(null)
     if (r.status === 'proposed') setSaid('Sent to your admin. The company can use it once they accept it.')
   })
@@ -88,7 +88,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
             setBrought([])
             if (/\.zip$/i.test(f.name)) return bring(f)
             if (f.size > 100_000) return setError('This file is too long for a skill.')
-            void f.text().then((t) => setDraft({ ...EMPTY, ...readSkillFile(t) }), () => setError('This file could not be read.'))
+            void f.text().then((t) => { const f1 = readSkillFile(t); setDraft({ ...EMPTY, ...f1, says: f1.says.join('\n') }) }, () => setError('This file could not be read.'))
           }} />
         </div>
       )}
@@ -97,6 +97,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
           <label className={css.label}>Name<input autoFocus={!draft.old} required readOnly={draft.old} maxLength={MAX_TOPIC} className={css.field} value={draft.name} placeholder="Issue drawings" onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
           <label className={css.label}>When to use it<input required maxLength={MAX_WHEN} className={css.field} value={draft.useWhen} placeholder="Drawings are ready to go to site" onChange={(e) => setDraft({ ...draft, useWhen: e.target.value })} /></label>
           <label className={css.label}>Steps<textarea required maxLength={MAX_SKILL} rows={9} className={css.field} value={draft.steps} placeholder={'1. Check every revision is newer than the last.\n2. Update the register.\n3. Ask me before sending.'} onChange={(e) => setDraft({ ...draft, steps: e.target.value })} /></label>
+          {!draft.old && <label className={css.label}>What people say when they want it, one line each (may stay empty)<textarea rows={2} maxLength={800} className={css.field} value={draft.says} placeholder={'Send out the drawings\nIssue the new set'} onChange={(e) => setDraft({ ...draft, says: e.target.value })} /></label>}
           {!draft.old && <label className="flex items-center gap-3 text-sm"><input type="checkbox" role="switch" className={css.switch} checked={draft.scope === 'firm'} onChange={(e) => setDraft({ ...draft, scope: e.target.checked ? 'firm' : 'me' })} />Share with my company{data && !data.isAdmin && ' (an admin checks it first)'}</label>}
           <span className="flex gap-2"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy}>Save</button><button type="button" className={css.pill} onClick={() => setDraft(null)}>Cancel</button></span>
         </form>
@@ -125,7 +126,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
               {under(s.id, s.canChange)}
               {s.canChange && (
                 <span className="flex gap-4 text-[13px]">
-                  <button type="button" className={css.text} onClick={() => setDraft({ name: s.topic, useWhen: s.useWhen ?? '', steps: s.text, old: true, scope: s.scope === 'firm' ? 'firm' : 'me' })}>Change</button>
+                  <button type="button" className={css.text} onClick={() => setDraft({ name: s.topic, useWhen: s.useWhen ?? '', steps: s.text, says: '', old: true, scope: s.scope === 'firm' ? 'firm' : 'me' })}>Change</button>
                   {s.canUndo && <button type="button" className={css.text} disabled={busy} onClick={() => change(s.id, 'undo', '')}>Undo last change</button>}
                   <button type="button" className={css.text} disabled={busy} onClick={() => { if (window.confirm(`Delete "${s.topic}" for good?`)) change(s.id, 'remove', '') }}>Delete</button>
                 </span>

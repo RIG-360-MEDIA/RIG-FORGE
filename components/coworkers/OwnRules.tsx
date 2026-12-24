@@ -6,19 +6,17 @@ import type { OwnRuleView, OwnTrial } from '@/lib/coworkers/own-rules'
 import { api, type Choices, type Sent } from './api'
 import { Plain, Small, SOFT, Trouble, useLoad, when } from './bits'
 import css from './coworkers.module.css'
+import { ownRuleOf, type OwnDraft as Draft } from './parts'
 
 interface Data { rules: Sent<OwnRuleView>[]; things: Array<{ id: string; name: string; folder: boolean }>; folders: string[] }
-interface Draft { thing: string; kind: '' | 'project' | 'folder'; place: string }
 const EMPTY: Draft = { thing: '', kind: '', place: '' }
-/** Null while something is missing. */
-export const ruleOf = (d: Draft): { thing: string; place: { kind: 'project' | 'folder'; id: string } | null } | null => (!d.thing || (d.kind !== '' && d.place.trim() === '') ? null : { thing: d.thing, place: d.kind === '' ? null : { kind: d.kind, id: d.place.trim() } })
 
 /** "Always ask me before …". A person's own rules, which only ever add a question. */
 export default function OwnRules({ projects }: { projects: Choices['projects'] }) {
   const { data, busy, error, act } = useLoad<Data>('own-rules')
   const [d, setD] = useState<Draft>(EMPTY)
   const [tried, setTried] = useState<Sent<OwnTrial> | null>(null)
-  const rule = ruleOf(d)
+  const rule = ownRuleOf(d)
   const asked = JSON.stringify(rule)
   useEffect(() => {
     setTried(null)

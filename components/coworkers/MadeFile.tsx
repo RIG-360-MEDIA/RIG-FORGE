@@ -3,19 +3,9 @@ import { Plain } from './bits'
 import css from './coworkers.module.css'
 import FileCard from './FileCard'
 import { type Look, LookLine } from './Looks'
+import type { Made } from './parts'
 
-type Made = NonNullable<NonNullable<Job['steps'][number]['seen']>['made']>
 
-/** Which step made which file: the newest file of a name belongs to the newest step with that name, and so on back. */
-export function madeBy(job: Pick<Job, 'steps' | 'team' | 'files'>): Map<string, Made> {
-  const steps = [...job.steps, ...job.team.flatMap((h) => h.steps)].filter((s) => s.seen?.made).sort((a, b) => b.at.localeCompare(a.at)).map((s) => s.seen!.made!)
-  const out = new Map<string, Made>()
-  for (const f of job.files.filter((x) => x.source === 'coworker').sort((a, b) => b.at.localeCompare(a.at))) {
-    const i = steps.findIndex((m) => m.name === f.name)
-    if (i >= 0) out.set(f.id, steps.splice(i, 1)[0]!)
-  }
-  return out
-}
 
 /** A file a coworker made: what is in it, and what to look at before it is used. */
 export default function MadeFile({ file, made, looks, onOpen, onWords }: { file: JobFile; made: Made | undefined; looks: readonly Look[]; onOpen: (f: JobFile) => void; onWords: (text: string) => void }) {

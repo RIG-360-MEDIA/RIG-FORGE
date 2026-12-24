@@ -6,13 +6,10 @@ import type { Recording } from '@/lib/coworkers/recordings'
 import { api, ApiError, sendBytes, type Sent } from './api'
 import { Plain, Small, SOFT, Trouble, useLoad } from './bits'
 import css from './coworkers.module.css'
+import { howFar } from './parts'
 
-export const SOUNDS = '.mp3,.m4a,.wav,.ogg,.oga,.opus,.webm,.flac,.aac'
 export const MEETING = 'Make notes of this meeting'
 const MOST = 60 * 1024 * 1024
-export const isSound = (name: string): boolean => SOUNDS.split(',').some((end) => name.toLowerCase().endsWith(end))
-/** "12 of 58 minutes written down". Before the length is known, nothing is guessed. */
-export const howFar = (r: Pick<Recording, 'doneTo' | 'of'>): string => (r.of === 0 ? 'Waiting to be written down' : `${Math.floor(r.doneTo / 60)} of ${Math.max(1, Math.ceil(r.of / 60))} minutes written down`)
 
 export async function sendRecording(f: File): Promise<void> {
   if (f.size > MOST) throw new ApiError('recording-too-big', 413)
