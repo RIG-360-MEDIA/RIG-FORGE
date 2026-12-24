@@ -64,3 +64,16 @@ def test_an_old_text_is_set_aside_only_when_the_new_one_is_here():
     assert newer.overtaken(RULES, cards, held=[ids("e")]) == []
     assert newer.overtaken(RULES, cards, held=[ids("e"), ids("a")]) == [{"id": "e" * 10, "replaced_by": "Northtown Building Rules, 2020"}]
     assert cards[ids("e")]["replaced_by"] == ""
+
+
+def test_a_rule_that_says_nothing_about_its_certainty_is_not_sure():
+    rule = {k: v for k, v in RULES["Kerala"]["current"][0].items() if k != "sure"}
+    rows, _ = newer.rows_from_rules({ids("a"): label("a")}, {"Kerala": {"current": [rule], "replaced": []}}, {})
+    assert rows[ids("a")]["sure"] is False
+
+
+@pytest.mark.parametrize(("topic", "place"), [("fire", ""), ("a new subject", ""), ("towns", "municipal areas"), ("Bikaner", "Bikaner")])
+def test_only_a_town_is_a_place(topic, place):
+    rule = {**RULES["Kerala"]["current"][0], "topic": topic}
+    rows, _ = newer.rows_from_rules({ids("a"): label("a")}, {"Kerala": {"current": [rule], "replaced": []}}, {})
+    assert rows[ids("a")]["place"] == place

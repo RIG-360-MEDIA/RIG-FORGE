@@ -28,8 +28,7 @@ Row = dict[str, Any]
 SHORT, CARD = 8, 10  # letters of a fingerprint in the collectors' lists, and in ours
 LAW = ("final", "both final and draft parts")
 # Subjects of the collectors that name no town. For the others the subject is the town.
-NO_TOWN = {"building rules, whole state": "", "planning law": "", "fire safety": "", "energy code": "", "other": "", "towns": "municipal areas",
-           "villages": "village areas", "industrial areas": "industrial areas"}
+AREAS = {"towns": "municipal areas", "villages": "village areas", "industrial areas": "industrial areas"}
 DAY = re.compile(r"\b\d{4}-\d\d-\d\d\b")
 OLDER = re.compile(r"^OLDER TEXT: the newer one is (?P<by>.+?)(?:\s*\([0-9a-f]{8}\))?\.\s")
 FULL = re.compile(r"consolidated|as amended|amended (?:up ?)?to|updated|up to date|incorporat", re.I)
@@ -39,6 +38,11 @@ OPEN = re.compile(r"\bmay\b|unconfirmed|not confirmed|so far as|if still|not yet
 
 def _day(text: str | None) -> str:
     return text if text and DAY.fullmatch(text) else ""
+
+
+def _place(topic: str) -> str:
+    """The list names a town with a capital letter; every other word is a subject, and new subjects come without a warning."""
+    return AREAS.get(topic, topic if topic[:1].isupper() else "")
 
 
 def _role(name: str, role: str) -> str:
@@ -75,8 +79,8 @@ def rows_from_rules(labels: Mapping[str, Mapping[str, Any]], rules: Mapping[str,
     for state in rules.values():
         for rule in state["current"]:
             ours = next((cards[i] for i in rule["ids"] if i in cards), None)
-            law, place = (ours["law"], ours["place"]) if ours else (rule["name"], NO_TOWN.get(rule["topic"], rule["topic"]))
-            sure = rule["sure"] == "yes"
+            law, place = (ours["law"], ours["place"]) if ours else (rule["name"], _place(rule["topic"]))
+            sure = rule.get("sure") == "yes"  # a rule added by hand may say nothing: then it is not sure
             for paper in rule["ids"]:
                 add(paper, law, place, "main", rule["date"], sure, rule["number"])
                 if paper in new and (OPEN.search(rule["covers"]) or (not ours and rule["topic"] == "other")):
