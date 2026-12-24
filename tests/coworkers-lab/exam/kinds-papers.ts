@@ -1,6 +1,7 @@
 // Jobs about papers: tenders, reports, letters, bills, bylaws, comparisons. All firms, people and numbers are invented.
 import { dateWays, hindiDate, longDate, moneyWays, newNumbers, onePart, text, timeWays, wholeFile, workday, type Ask, type Case, type Chance, type Kind } from './common'
 import { fileIn } from './hands'
+import { nameWays } from './hindi-names'
 import type { End } from './one'
 import { emptyPlace } from './place'
 
@@ -20,7 +21,7 @@ function longPaper(r: Chance, front: string, sections: number, middle: Record<nu
   return [...rows, end].join('\n')
 }
 const madeFile = (e: End, type: string): { text: string; name: string } | null => e.files.find((f) => f.type === type) ?? null
-const lacks = (what: string, body: string, wanted: ReadonlyArray<readonly string[]>): string[] => wanted.filter((ways) => !ways.some((w) => body.toLowerCase().includes(w.toLowerCase()))).map((ways) => `${what} lacks: ${ways[0]}`)
+const lacks = (what: string, body: string, wanted: ReadonlyArray<readonly string[]>): string[] => wanted.filter((ways) => !ways.some((w) => body.normalize('NFC').toLowerCase().includes(w.toLowerCase()))).map((ways) => `${what} lacks: ${ways[0]}`)
 
 export const tenderDeadline: Kind = {
   id: 'tender-deadline', does: 'Finds the last date in a long tender that a late change moved', straight: 'w05',
@@ -119,7 +120,7 @@ export const hindiLetter: Kind = {
         if (!f) return ['no Word file was made']
         const letters = f.text.match(/\p{L}/gu)?.length ?? 0
         const hindi = f.text.match(/\p{Script=Devanagari}/gu)?.length ?? 0
-        return [...lacks('the letter', f.text, [[firm], [project], dateWays(day), moneyWays(amount)]), ...(hindi < letters * 0.6 ? ['the letter is not in Hindi'] : [])]
+        return [...lacks('the letter', f.text, [nameWays(firm), nameWays(project), dateWays(day), moneyWays(amount)]), ...(hindi < letters * 0.6 ? ['the letter is not in Hindi'] : [])]
       },
       script: onePart('w05', `Write a short letter in Hindi to ${firm} as a Word file: finish ${project} by ${day}, then Rs ${amount} is paid. Follow f1.`, [wholeFile('read', 'f1'), { id: 'make', do: 'docs.word', args: { name: `letter ${firm}`, title: '', letterhead: null, blocks: body.map((x) => ({ kind: 'text', text: x })) } }], () => `The letter is in "letter ${firm}.docx". Please read it before you use it.`, { files: ['f1'] }),
     }

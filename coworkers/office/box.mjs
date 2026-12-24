@@ -6,132 +6,26 @@
 import { Buffer } from 'node:buffer'
 import { fileURLToPath } from 'node:url'
 
-import { fits, htmlTables, markOpen, OPEN, pdfTables, slideTables, textTables, xlsxTables } from './tables.mjs'
+import { change, places, remarksOf, settle } from './change.mjs'
+import { COLOURS, putCharts } from './charts.mjs'
+import { no, openZip, Say } from './parts.mjs'
+import { READ, TABLES } from './read.mjs'
+import { pagePicture, upright } from './scan.mjs'
+import { putAnswers } from './sheet-answers.mjs'
+import { OUTSIDE } from './sheet-change.mjs'
+import { fits } from './tables.mjs'
+import { unpackZip } from './unzip.mjs'
 
 const MAX_TEXT = 2_000_000
-const MAX_UNPACKED = 200 * 1024 * 1024
-const MAX_PARTS = 20_000
-class Say extends Error {}
-const no = (why) => { throw new Say(why) }
 const cut = (t) => (t.length > MAX_TEXT ? no('too-much-text') : t)
 
-/** Word, Excel and PowerPoint files are zips. What they claim to unpack to is checked before anything is unpacked. */
-async function openZip(bytes) {
-  const { default: JSZip } = await import('jszip')
-  const zip = await JSZip.loadAsync(bytes).catch(() => no('cannot-be-opened'))
-  const parts = Object.values(zip.files)
-  const size = parts.reduce((n, p) => n + (p._data?.uncompressedSize ?? 0), 0)
-  if (parts.length > MAX_PARTS || size > MAX_UNPACKED) no('too-big-inside')
-  return zip
-}
-const xmlText = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&')
-
-/** Where each piece of text stands on its page, measured in points from the bottom left. Turned text is left out. */
-const placed = (items) => items.filter((i) => i.str.trim() !== '' && Math.abs(i.transform[1]) < 0.01).map((i) => ({ text: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) }))
-/** What stands between two pieces of text: a new line, the edge of a cell, a blank, or nothing. Without it "10" and "450" would be read as 10450. */
-function between(a, b, text) {
-  if (Math.abs(a.transform[5] - b.transform[5]) >= 2) return '\n'
-  if (/\s$/.test(text) || /^\s/.test(b.str) || b.str === '') return ''
-  const high = Math.abs(b.transform[3]) || Math.abs(b.transform[0]) || 10
-  const gap = b.transform[4] - (a.transform[4] + a.width)
-  return gap > high * 1.2 || gap < -high * 2 ? ' | ' : gap > high * 0.12 ? ' ' : ''
-}
-/** Text that runs off its page, and two texts on top of each other. */
-function layoutOf(pages) {
-  const off = []
-  const over = []
-  for (const [n, { view, items }] of pages.entries()) {
-    const [x0, y0, x1, y1] = view
-    for (const i of items) if (i.x + i.w > x1 + 2 || i.x < x0 - 2 || i.y + i.h > y1 + 2 || i.y < y0 - 2) off.push({ page: n + 1, text: i.text.slice(0, 200) })
-    const rows = [...items].sort((a, b) => b.y - a.y).slice(0, 5000)
-    rows.forEach((a, k) => {
-      for (let j = k + 1; j < rows.length && a.y - rows[j].y < a.h; j++) {
-        const b = rows[j]
-        const wide = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
-        const high = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
-        // On one line the vowel signs of Hindi are drawn over their letters: there only longer pieces count.
-        const least = Math.abs(a.y - b.y) < 1 ? 4 : 2
-        if (Math.min(a.text.trim().length, b.text.trim().length) >= least && wide > 3 && wide > 0.15 * Math.min(a.w, b.w) && high > 0.45 * Math.min(a.h, b.h) && !over.some((o) => o.page === n + 1 && [o.a, o.b].some((t) => t === a.text.slice(0, 200) || t === b.text.slice(0, 200)))) over.push({ page: n + 1, a: a.text.slice(0, 200), b: b.text.slice(0, 200) })
-      }
-    })
-  }
-  return { off: off.slice(0, 20), over: over.slice(0, 20) }
-}
-
-const READ = {
-  async pdf(bytes, { layout } = {}) {
-    const { default: parse } = await import('pdf-parse/lib/pdf-parse.js')
-    const pages = []
-    const drawn = []
-    // A plain array, not a Buffer: this reader cuts Buffers wrongly and then calls good files broken.
-    const got = await parse(new Uint8Array(bytes), {
-      pagerender: async (page) => {
-        const { items } = await page.getTextContent({ normalizeWhitespace: true })
-        if (layout) drawn.push({ view: page.view, items: placed(items) })
-        let text = ''
-        let last = null
-        for (const i of items) { text += `${last === null ? '' : between(last, i, text)}${i.str}`; last = i }
-        pages.push(text)
-        return ''
-      },
-    }).catch(() => no('cannot-be-opened'))
-    const empty = pages.filter((p) => p.trim() === '').length
-    return { text: pages.map((p, n) => `[page ${n + 1}]\n${p.trim() || '(no text on this page: a scan or a drawing)'}`).join('\n\n'), pages: got.numpages, notes: empty > 0 ? [`${empty} of ${pages.length} pages hold no text, only pictures.`] : [], ...(layout ? { layout: layoutOf(drawn) } : {}) }
-  },
-  async docx(bytes) {
-    const zip = await openZip(bytes)
-    const { default: mammoth } = await import('mammoth')
-    const { value } = await mammoth.convertToHtml({ buffer: Buffer.from(bytes) }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) }).catch(() => no('cannot-be-opened'))
-    const text = value.replace(/<\/(td|th)>\s*<(td|th)[^>]*>/g, ' | ').replace(/<li[^>]*>/g, '\n- ').replace(/<h(\d)[^>]*>/g, (_, n) => `\n${'#'.repeat(+n)} `).replace(/<br\s*\/?>|<\/(p|tr|h\d|table)>/g, '\n').replace(/<[^>]+>/g, '')
-    const main = await zip.file('word/document.xml')?.async('string') ?? ''
-    const notes = [/<w:(ins|del)\b/.test(main) ? 'This document has tracked changes that are not settled.' : '', /<w:vanish\s*\/>/.test(main) ? 'This document has hidden text.' : '', zip.file('word/comments.xml') ? 'This document has comments.' : ''].filter(Boolean)
-    return { text: xmlText(text).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(), notes }
-  },
-  async xlsx(bytes) {
-    const zip = await openZip(bytes)
-    const X = await import('xlsx')
-    let book
-    try { book = X.read(await markOpen(zip, bytes), { type: 'array', cellFormula: true, cellHTML: false, sheetStubs: true, sheetRows: 20_000 }) } catch { no('cannot-be-opened') }
-    const notes = []
-    const text = book.SheetNames.map((name, n) => {
-      if (book.Workbook?.Sheets?.[n]?.Hidden) notes.push(`The sheet "${name}" is hidden.`)
-      const s = book.Sheets[name]
-      const rows = new Map()
-      for (const [at, c] of Object.entries(s)) {
-        if (at.startsWith('!') || c.v === undefined && !c.f) continue
-        const { r } = X.utils.decode_cell(at)
-        rows.set(r, [...(rows.get(r) ?? []), `${at}: ${c.v === OPEN ? '(not worked out yet)' : c.w ?? c.v ?? ''}${c.f ? ` (=${c.f})` : ''}`])
-      }
-      return `[sheet ${name}]\n${[...rows.values()].map((r) => r.join(' | ')).join('\n')}`
-    }).join('\n\n')
-    return { text, notes }
-  },
-  async pptx(bytes) {
-    const zip = await openZip(bytes)
-    const number = (f) => +/(\d+)\.xml$/.exec(f)[1]
-    const words = (x) => x.split(/<\/a:p>/).map((p) => [...p.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => xmlText(m[1])).join('')).filter(Boolean).join('\n')
-    const slides = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => number(a) - number(b))
-    if (slides.length === 0) no('cannot-be-opened')
-    const out = []
-    for (const [n, f] of slides.entries()) {
-      const notes = zip.file(`ppt/notesSlides/notesSlide${number(f)}.xml`)
-      const said = notes ? words(await notes.async('string')).replace(/^\d+$/m, '').trim() : ''
-      out.push(`[slide ${n + 1}]\n${words(await zip.file(f).async('string'))}${said ? `\n[notes] ${said}` : ''}`)
-    }
-    return { text: out.join('\n\n'), pages: slides.length, notes: [] }
-  },
-  async txt(bytes) {
-    const wide = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8'
-    return { text: new TextDecoder(wide).decode(bytes), notes: [] }
-  },
-}
-
-/** Formulas that fetch, start or reach outside the file. */
-const OUTSIDE = /\b(WEBSERVICE|FILTERXML|HYPERLINK|IMAGE|RTD|CALL|REGISTER(\.ID)?|EXEC|DDE\w*|IMPORT\w+|SQL\.REQUEST|STOCKHISTORY|PY|COPILOT)\s*\(|\||\[|!\s*['"]?\w:\\|\\\\/i
 const NAVY = '1F2937'
+/** As large as it is, but not over the room there is. `size`: how much room one point of the picture takes. */
+const within = (p, wide, high, size) => { const w = Math.min(wide, p.width * size, (p.width / p.height) * high); return [w, (w * p.height) / p.width] }
+const pictureOf = (pictures, id) => pictures?.[id] ?? no(`no-such-picture: ${String(id).slice(0, 40)}`)
 
 const MAKE = {
-  async word({ title, blocks, letterhead }) {
+  async word({ title, blocks, letterhead, pictures }) {
     const d = await import('docx')
     const para = (text, o = {}) => new d.Paragraph({ ...o, children: text.split('\n').flatMap((t, i) => [...(i ? [new d.TextRun({ break: 1 })] : []), new d.TextRun(t)]) })
     const line = { style: d.BorderStyle.SINGLE, size: 4, color: 'BFBFBF' }
@@ -140,6 +34,14 @@ const MAKE = {
       if (b.kind === 'text') return [para(b.text)]
       if (b.kind === 'list') return b.items.map((t) => para(t, b.numbered ? { numbering: { reference: 'n', level: 0, instance: blocks.indexOf(b) } } : { bullet: { level: 0 } }))
       if (b.kind === 'page-break') return [new d.Paragraph({ children: [new d.PageBreak()] })]
+      if (b.kind === 'picture') {
+        const p = pictureOf(pictures, b.file)
+        const [width, height] = within(p, b.width === 'half' ? 310 : 620, 760, 1).map(Math.round)
+        return [
+          new d.Paragraph({ keepNext: b.caption !== '', children: [new d.ImageRun({ type: p.type, data: p.bytes, transformation: { width, height }, altText: { name: b.caption || 'Picture', title: b.caption, description: b.caption || 'Picture' } })] }),
+          ...(b.caption ? [new d.Paragraph({ children: [new d.TextRun({ text: b.caption, italics: true, size: 18, color: '555555' })] })] : []),
+        ]
+      }
       return [new d.Table({
         width: { size: 100, type: d.WidthType.PERCENTAGE },
         borders: { top: line, bottom: line, left: line, right: line, insideHorizontal: line, insideVertical: line },
@@ -170,6 +72,7 @@ const MAKE = {
   async excel({ sheets }) {
     const X = await import('xlsx')
     const book = X.utils.book_new()
+    const wide = []
     /** Formulas whose answer nobody worked out: whoever opens the file does it. */
     const open = sheets.map(() => new Set())
     for (const [n, s] of sheets.entries()) {
@@ -192,6 +95,7 @@ const MAKE = {
       w['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(s.rows.length - 1, 0), c: Math.max(cols - 1, 0) } })
       w['!cols'] = Array.from({ length: cols }, (_, c) => ({ wch: Math.min(60, Math.max(9, ...s.rows.slice(0, 500).map((r) => String(typeof r[c] === 'object' ? '' : r[c] ?? '').length + 2))) }))
       X.utils.book_append_sheet(book, w, s.name)
+      wide.push({ cols, charts: s.charts })
     }
     // The writer knows no styles: a bold first row that stays in view, and "work everything out when opened", are added here.
     const zip = await openZip(X.write(book, { type: 'array', bookType: 'xlsx' }))
@@ -205,9 +109,10 @@ const MAKE = {
       .replace(/(<c r="([A-Z]+\d+)"[^>]*><f>[^<]*<\/f>)<v>[^<]*<\/v>/g, (all, head, at) => (open[n - 1].has(at) ? head : all)) // no made-up answer
       .replace(/<row r="1"[\s\S]*?<\/row>/, (r) => r.replace(/<c r="/g, `<c s="${bold}" r="`)))
     await edit('xl/workbook.xml', (x) => (/<calcPr/.test(x) ? x.replace(/<calcPr[^>]*\/>/, '<calcPr fullCalcOnLoad="1"/>') : x.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>')))
+    await putCharts(zip, wide)
     return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
   },
-  async slides({ title, slides }) {
+  async slides({ title, slides, pictures }) {
     const { default: P } = await import('pptxgenjs')
     const p = new (P.default ?? P)()
     p.layout = 'LAYOUT_WIDE'
@@ -218,13 +123,29 @@ const MAKE = {
       const n = p.addSlide()
       n.addText(s.title, { x: 0.6, y: 0.4, w: 12.1, h: 0.9, fontSize: 28, bold: true, color: NAVY, fontFace: 'Calibri', fit: 'shrink', valign: 'middle' })
       const table = s.table?.length > 0
-      if (s.points.length > 0) n.addText(s.points.map((text) => ({ text, options: { bullet: true, breakLine: true } })), { x: 0.6, y: 1.5, w: table ? 5.2 : 12.1, h: 5.4, fontSize: table ? 16 : 20, color: '333333', fontFace: 'Calibri', valign: 'top', fit: 'shrink', paraSpaceAfter: 8 })
+      const beside = table || s.picture || s.chart
+      if (s.points.length > 0) n.addText(s.points.map((text) => ({ text, options: { bullet: true, breakLine: true } })), { x: 0.6, y: 1.5, w: beside ? 5.2 : 12.1, h: 5.4, fontSize: beside ? 16 : 20, color: '333333', fontFace: 'Calibri', valign: 'top', fit: 'shrink', paraSpaceAfter: 8 })
       if (table) n.addTable(s.table.map((r, i) => r.map((text) => ({ text, options: { bold: i === 0, fill: i === 0 ? { color: 'F2F2F0' } : undefined } }))), { x: s.points.length > 0 ? 6.1 : 0.6, y: 1.5, w: s.points.length > 0 ? 6.6 : 12.1, fontSize: 13, fontFace: 'Calibri', color: '333333', border: { type: 'solid', pt: 0.75, color: 'BFBFBF' }, autoPage: false })
+      const [left, room] = s.points.length > 0 ? [6.1, 6.6] : [0.6, 12.1]
+      if (s.picture) {
+        const p = pictureOf(pictures, s.picture.file)
+        const [w, h] = within(p, room, s.picture.caption ? 4.9 : 5.4, 1 / 60)
+        n.addImage({ data: `data:image/${p.type === 'png' ? 'png' : 'jpeg'};base64,${Buffer.from(p.bytes).toString('base64')}`, x: left + (room - w) / 2, y: 1.5, w, h, altText: s.picture.caption || 'Picture' })
+        if (s.picture.caption) n.addText(s.picture.caption, { x: left, y: 1.5 + h + 0.05, w: room, h: 0.4, fontSize: 12, italic: true, color: '555555', fontFace: 'Calibri', align: 'center', valign: 'top', fit: 'shrink' })
+      }
+      if (s.chart) {
+        const pie = s.chart.kind === 'pie'
+        n.addChart(s.chart.kind === 'pie' ? p.ChartType.pie : s.chart.kind === 'line' ? p.ChartType.line : p.ChartType.bar, s.chart.rows.map((r) => ({ name: r.name, labels: s.chart.names, values: r.values })), {
+          x: left, y: 1.5, w: room, h: 5.4, barDir: s.chart.kind === 'bar' ? 'bar' : 'col', ...(s.chart.kind === 'bar' ? { catAxisOrientation: 'maxMin' } : {}),
+          showTitle: s.chart.title !== '', title: s.chart.title, titleFontSize: 14, titleColor: NAVY, chartColors: pie ? s.chart.names.map((_, i) => COLOURS[i % COLOURS.length]) : COLOURS.slice(0, s.chart.rows.length),
+          showLegend: pie || s.chart.rows.length > 1, legendPos: 'b', ...(pie ? { showPercent: true, dataLabelColor: 'FFFFFF' } : { showValue: s.chart.rows.length === 1 && s.chart.names.length <= 12, dataLabelFormatCode: '#,##0.##', valAxisLabelFormatCode: '#,##0.##' }),
+        })
+      }
       if (s.notes) n.addNotes(s.notes)
     }
     return p.write({ outputType: 'uint8array' })
   },
-  async pdf({ title, blocks, letterhead }) {
+  async pdf({ title, blocks, letterhead, pictures }) {
     const R = await import('@react-pdf/renderer')
     const { createElement: h } = await import('react')
     const font = (n) => fileURLToPath(new URL(`../../lib/fonts/poppins/${n}`, import.meta.url))
@@ -239,6 +160,11 @@ const MAKE = {
       if (b.kind === 'heading') return h(R.Text, { key: k, style: { fontSize: size[b.level], fontWeight: 600, lineHeight: 1.3, marginTop: 14, marginBottom: 8 }, minPresenceAhead: 40 }, b.text)
       if (b.kind === 'text') return h(R.Text, { key: k, style: { marginBottom: 8 }, minPresenceAhead: 40 }, b.text)
       if (b.kind === 'page-break') return h(R.View, { key: k, break: true })
+      if (b.kind === 'picture') {
+        const p = pictureOf(pictures, b.file)
+        const [width, height] = within(p, b.width === 'half' ? 243 : 487, 600, 0.75)
+        return h(R.View, { key: k, wrap: false, style: { marginBottom: 10 } }, h(R.Image, { src: { data: Buffer.from(p.bytes), format: p.type }, style: { width, height } }), b.caption ? T({ fontSize: 8.5, color: '#555555', marginTop: 3 }, b.caption) : null)
+      }
       if (b.kind === 'list') return h(R.View, { key: k, style: { marginBottom: 8 } }, b.items.map((t, i) => h(R.View, { key: i, style: { flexDirection: 'row', marginBottom: 3 } }, T({ width: 22 }, b.numbered ? `${i + 1}.` : '•'), T({ flex: 1 }, t))))
       return h(R.View, { key: k, style: { marginBottom: 12, borderTop: '0.75 solid #BFBFBF', borderLeft: '0.75 solid #BFBFBF' } }, b.rows.map((r, i) => h(R.View, { key: i, wrap: false, style: { flexDirection: 'row', backgroundColor: i === 0 ? '#F2F2F0' : '#FFFFFF' } }, r.map((t, c) => h(R.View, { key: c, style: { flex: 1, padding: 5, borderRight: '0.75 solid #BFBFBF', borderBottom: '0.75 solid #BFBFBF' } }, T({ fontSize: 9, fontWeight: i === 0 ? 600 : 400 }, t))))))
     }
@@ -252,29 +178,6 @@ const MAKE = {
         h(R.Text, { style: { width: 60, fontSize: 8, color: '#666666', textAlign: 'right' }, render: ({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}` })),
     )))
   },
-}
-
-/** The tables of a file, as rows of cells. */
-const TABLES = {
-  xlsx: async (bytes) => { const zip = await openZip(bytes); return xlsxTables(zip, bytes).catch(() => no('cannot-be-opened')) },
-  async docx(bytes) {
-    await openZip(bytes)
-    const { default: mammoth } = await import('mammoth')
-    return htmlTables((await mammoth.convertToHtml({ buffer: Buffer.from(bytes) }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) }).catch(() => no('cannot-be-opened'))).value)
-  },
-  async pptx(bytes) {
-    const zip = await openZip(bytes)
-    const number = (f) => +/(\d+)\.xml$/.exec(f)[1]
-    const slides = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => number(a) - number(b))
-    return (await Promise.all(slides.map(async (f, n) => slideTables(await zip.file(f).async('string'), n + 1)))).flat()
-  },
-  async pdf(bytes) {
-    const { default: parse } = await import('pdf-parse/lib/pdf-parse.js')
-    const pages = []
-    await parse(new Uint8Array(bytes), { pagerender: async (page) => { pages.push(placed((await page.getTextContent({ normalizeWhitespace: true })).items)); return '' } }).catch(() => no('cannot-be-opened'))
-    return pdfTables(pages)
-  },
-  txt: async (bytes) => textTables((await READ.txt(bytes)).text),
 }
 
 async function loadPdf(bytes) {
@@ -381,6 +284,14 @@ async function run(m) {
   if (m.do === 'make') return { bytes: new Uint8Array(await MAKE[m.type](m.spec)) }
   if (m.do === 'pdf') return { bytes: new Uint8Array(await PDF[m.what](m.files, m.options)) }
   if (m.do === 'fields') return { fields: await fieldsOf(m.bytes) }
+  if (m.do === 'places') { const r = await places(m.kind, m.bytes); cut(r.lines.join('\n')); return r }
+  if (m.do === 'change') return change(m.kind, m.bytes, m.what)
+  if (m.do === 'answers') return { bytes: await putAnswers(m.bytes, m.answers) }
+  if (m.do === 'page') return pagePicture(m.bytes, m.page)
+  if (m.do === 'picture') return upright(m.bytes, m.most)
+  if (m.do === 'remarks') return remarksOf(m.bytes)
+  if (m.do === 'settle') return settle(m.bytes, m.what)
+  if (m.do === 'unpack') return unpackZip(m.bytes, m.only)
   if (m.do === 'compare') return { changes: compare(m.a, m.b) }
   return no('unknown')
 }

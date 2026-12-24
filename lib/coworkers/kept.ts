@@ -127,6 +127,16 @@ const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, 40
 /** The site wrote it, so nothing in it may work as a link or as a mark in the answer. */
 const titleOf = (t: string): string => { const s = t.replace(/https?:\S*/gi, ' ').replace(/[[\]()<>*_`|#]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); return s ? `${s}, ` : '' }
 
+const whenRead = (r: { readAt: Date; goneAt: Date | null }): string => (r.goneAt ? `this page no longer opens; it was read on ${dayInWords(r.readAt)}` : `read on ${dayInWords(r.readAt)}`)
+/** The pages a text names by their marks, such as [P1] or [P2, P3]. */
+export const namedPages = (text: string): number[] => [...new Set([...text.matchAll(/\[\s*(p\d{1,4}(?:\s*[,;&]\s*p\d{1,4})*)\s*\]/gi)].flatMap((m) => m[1]!.match(/\d+/g)!.map(Number)))].sort((a, b) => a - b)
+/** The same pages as lines for the list in a made file. Null when the job read no page at all: then the marks mean something else. */
+export async function pageLines(q: Query, orgId: string, rootId: string, named: readonly number[]): Promise<Array<{ page: string; about: string; address: string }> | null> {
+  const rows = await q<{ no: number; address: string; title: string; readAt: Date; goneAt: Date | null }>(`SELECT "no","address","title","readAt","goneAt" FROM "CoworkerKeptPage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "no"`, orgId, rootId)
+  if (rows.length === 0) return null
+  return rows.filter((r) => named.includes(r.no)).map((r) => ({ page: `P${r.no}`, about: `${titleOf(r.title)}${whenRead(r)}:`, address: r.address }))
+}
+
 /**
  * The list of sources under an answer, written by the program from what was really read: the right address, the right
  * date, and an honest word when a page is gone or was never opened. Only for a job that read pages.
@@ -134,12 +144,12 @@ const titleOf = (t: string): string => { const s = t.replace(/https?:\S*/gi, ' '
 export async function withSources(q: Query, orgId: string, jobId: string, answer: string): Promise<string> {
   const rows = await q<Omit<Row, 'text' | 'links' | 'notes' | 'textHash'>>(`SELECT "no","asked","address","title","readAt","goneAt" FROM "CoworkerKeptPage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "no"`, orgId, jobId)
   if (rows.length === 0) return answer
-  const named = [...new Set([...answer.matchAll(/\[\s*(p\d{1,4}(?:\s*[,;&]\s*p\d{1,4})*)\s*\]/gi)].flatMap((m) => m[1]!.match(/\d+/g)!.map(Number)))].sort((a, b) => a - b)
+  const named = namedPages(answer)
   const seen = new Set(rows.flatMap((r) => [addressHash(r.asked), addressHash(r.address)]))
   const lines = named.map((n) => {
     const r = rows.find((x) => x.no === n)
     if (!r) return `P${n}: no page with this name was read. Do not rely on it.`
-    return `P${n}: ${titleOf(r.title)}${r.address} (${r.goneAt ? `this page no longer opens; it was read on ${dayInWords(r.readAt)}` : `read on ${dayInWords(r.readAt)}`})`
+    return `P${n}: ${titleOf(r.title)}${r.address} (${whenRead(r)})`
   })
   const unsure = await doubts(q, orgId, jobId, named)
   const unopened = typedAddresses(answer).filter((a) => !seen.has(addressHash(a))).slice(0, 10)

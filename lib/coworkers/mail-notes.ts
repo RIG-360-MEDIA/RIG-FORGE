@@ -198,8 +198,8 @@ export class MailNotes {
     const empty = said === '' && below < 0 && ids.length === 0 && left.length === 0
     await this.cfg.db.tx(async (q) => {
       if (!(await this.keep(q, who, note, { id: mailId, at: mail.at, from }, 'taken', null, now))) return
-      // In this same step, so that a crash leaves either both or nothing.
-      const r: SayResult = empty ? { ok: false, why: 'empty' } : await say({ tx: (fn) => fn(q) }, who, note.jobId, text, now, ids)
+      // In this same step, so that a crash leaves either both or nothing. An email was not typed in Forge: nothing is remembered from it without a yes.
+      const r: SayResult = empty ? { ok: false, why: 'empty' } : await say({ tx: (fn) => fn(q) }, who, note.jobId, text, now, ids, [], null, [{ from: 0, to: text.length, how: 'pasted' }])
       if (!r.ok) {
         if (r.why === 'files-not-found') throw new Error('the files of an answer by email could not be joined to the job')
         await q(`UPDATE "CoworkerMailAnswer" SET "state" = 'refused', "why" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "mailId" = $3`, who.orgId, who.userId, mailId, r.why)
@@ -232,7 +232,7 @@ export class MailNotes {
 }
 
 const WHY: Record<string, string> = { empty: 'Forge found no words of yours in it.', 'too-old': 'This job can no longer go on.', 'too-many-jobs': 'You have too many open jobs.', 'too-many-messages': 'This job has too many messages.', 'no-such-job': 'This job is gone.' }
-const NOT_TAKEN: Record<string, string> = { empty: 'empty', 'too-big': 'too big', 'unknown-type': 'a kind Forge does not open', 'old-or-locked': 'old or locked', 'has-macros': 'has macros', 'too-many-files': 'too many files' }
+const NOT_TAKEN: Record<string, string> = { empty: 'empty', 'too-big': 'too big', 'unknown-type': 'a kind Forge does not open', locked: 'locked with a password', 'other-packing': 'packed as RAR or 7-Zip', 'too-many-files': 'too many files' }
 /** The questions as the card shows them. */
 function questionLines(args: unknown, summary: string): string[] {
   const all = (args as { questions?: Array<{ question?: unknown; choices?: unknown }> } | null)?.questions

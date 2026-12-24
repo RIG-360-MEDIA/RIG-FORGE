@@ -8,6 +8,7 @@ import { z } from 'zod'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
+import { fillOf } from './fill'
 import { lockJob, type JobRow } from './gate'
 import { JOB_FAMILY } from './job-family'
 import { LABELS } from './labels'
@@ -128,6 +129,7 @@ const DEFAULT_TIMEOUT_MS = 12 * 60 * 1000
 /** How long a question may stand in the waiting line. Leaving it early would only put the job at the end again. */
 const MOST_WAIT_MS = 2 * 60 * 60 * 1000
 const ACTIVE = ['planning', 'working']
+const BESIDE = [...ACTIVE, 'queued', 'waiting', 'paused']
 /** A title is made when the person has their answer already. Not after a Stop: then nothing more runs. */
 const FOR_TITLE = [...ACTIVE, 'queued', 'waiting', 'done']
 /** A model that did not answer, and has a spare, is left alone for this long: else every step waits for it first. */
@@ -307,7 +309,9 @@ export class ModelDoor {
       const now = new Date(this.now())
       const job = (await lockJob(q, c.orgId, c.jobId)) as AskingJob | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
-      if (!(requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
+      // A side question of the person may be answered while the job itself waits. Only for a question that is really stored.
+      const beside = requestKey.startsWith('aside:') && (await q(`SELECT 1 AS x FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'waiting'`, c.orgId, job.id, requestKey.slice(6))).length === 1
+      if (!(beside ? BESIDE : requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       if (c.run !== undefined && job.runs !== c.run) return no('job-taken-over')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
       // A step keeps its first answer, whichever model gave it: the person may have changed the model since.
@@ -369,9 +373,9 @@ export class ModelDoor {
         c.orgId, job.id, requestKey, model.id,
       )
       await q(
-        `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reservedMicros","createdAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz)`,
-        callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
+        `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reservedMicros","createdAt","fill")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz,$10::jsonb)`,
+        callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(), JSON.stringify(fillOf(ask)),
       )
       await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : other === 'strong' ? ', the stronger one' : other === 'before' ? ', the one before' : ''}`, contentHash: requestHash }, now)
       return { callId, maxOutput, model, job, near: money.near, strong, spare: failed !== null }

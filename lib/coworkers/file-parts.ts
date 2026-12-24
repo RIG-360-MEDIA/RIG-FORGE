@@ -1,4 +1,5 @@
 /** Cuts the words of a file into small parts that know their page, and finds the parts where an answer may stand. Plain counting: no model, no clock, no chance. */
+import { familyOf } from './file-kinds'
 import { plainWords } from './quotes'
 import { partEnd } from './words'
 
@@ -10,18 +11,24 @@ const PART_CHARS = 1000
 /** An answer that stands over the edge of two parts is then whole in one of them. */
 const OVERLAP = 160
 /** Written by our own reader of the file (coworkers/office/box.mjs), in this order, one for each page. */
-const MARK: Record<string, RegExp> = { pdf: /^\[page (\d+)\]$/gm, pptx: /^\[slide (\d+)\]$/gm, xlsx: /^\[sheet (.+)\]$/gm }
+const MARK: Record<string, RegExp> = { pdf: /^\[page (\d+)\]$/gm, slides: /^\[slide (\d+)\]$/gm, sheet: /^\[sheet (.+)\]$/gm }
 export const NO_TEXT = '(no text on this page: a scan or a drawing)'
+export const PART_TEXT = '(most of this page is a picture that is not read yet)'
+/** Written over these two when the page was looked at (scans.ts). */
+export const SCANNED = '(read from a scan: a figure or a name may be wrong)'
+export const LINES_ONLY = '(a drawing made of lines: words on it cannot be read here)'
+export const NO_OPEN = '(the picture of this page cannot be opened)'
 
 /** The pages, slides or sheets of a file; for Word the parts under each heading; for plain text one part. */
 export function sectionsOf(f: FileText): Section[] {
-  const mark = MARK[f.type]
-  if (!mark) return f.type === 'docx' || f.type === 'md' ? underHeadings(f.text) : [{ place: '', from: 0, to: f.text.length }]
-  const word = f.type === 'pdf' ? 'page' : f.type === 'pptx' ? 'slide' : 'sheet'
+  const family = familyOf(f.type) ?? ''
+  const mark = MARK[family]
+  if (!mark) return family === 'word' || f.type === 'md' ? underHeadings(f.text) : [{ place: '', from: 0, to: f.text.length }]
+  const word = family === 'pdf' ? 'page' : family === 'slides' ? 'slide' : 'sheet'
   const found: Array<{ place: string; at: number }> = []
   for (const m of f.text.matchAll(mark)) {
     // A line that only looks like a page mark, written inside the file, is not the next page.
-    if (f.type !== 'xlsx' && Number(m[1]) !== found.length + 1) continue
+    if (family !== 'sheet' && Number(m[1]) !== found.length + 1) continue
     found.push({ place: `${word} ${m[1]!.slice(0, 60)}`, at: m.index })
   }
   return found.length === 0 ? [{ place: '', from: 0, to: f.text.length }] : found.map((x, i) => ({ place: x.place, from: x.at, to: found[i + 1]?.at ?? f.text.length }))
@@ -102,11 +109,11 @@ export class PartSearch {
   }
 }
 
-/** "3, 7 to 12": the pages that hold no words. */
-export function pagesWithoutText(f: FileText): string {
-  if (f.type !== 'pdf') return ''
-  const empty = sectionsOf(f).filter((s) => f.text.slice(s.from, s.to).includes(NO_TEXT)).map((s) => Number(s.place.slice(5)))
+/** The pages of a PDF on which one of these marks stands. */
+export const pagesWith = (f: Pick<FileText, 'type' | 'text'>, ...marks: readonly string[]): number[] => (f.type !== 'pdf' ? [] : sectionsOf({ id: '', name: '', ...f }).filter((s) => { const t = f.text.slice(s.from, s.to); return marks.some((m) => t.includes(m)) }).map((s) => Number(s.place.slice(5))))
+/** "3, 7 to 12" */
+export function pageRuns(pages: readonly number[]): string {
   const runs: Array<[number, number]> = []
-  for (const n of empty) { const last = runs.at(-1); if (last && last[1] === n - 1) last[1] = n; else runs.push([n, n]) }
+  for (const n of pages) { const last = runs.at(-1); if (last && last[1] === n - 1) last[1] = n; else runs.push([n, n]) }
   return runs.slice(0, 20).map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)).join(', ')
 }

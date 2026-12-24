@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import css from './coworkers.module.css'
 
 /** Only voices that work inside this computer: others send the words to an outside company. */
-const voiceFor = (text: string): SpeechSynthesisVoice | null => {
+export const voiceFor = (text: string): SpeechSynthesisVoice | null => {
   const lang = /\p{Script=Devanagari}/u.test(text) ? 'hi' : 'en'
   const own = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith(lang))
   return own.find((v) => v.lang === 'en-IN') ?? own[0] ?? null

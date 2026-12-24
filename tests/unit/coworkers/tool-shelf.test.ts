@@ -58,8 +58,8 @@ test('with any group open the list stays short, and every tool says what it is f
       const s = new ToolShelf(tools, d.shelf)
       s.need(...LATER)
       s.openGroup(g)
-      // The rarest case: a plan, a helper, a cut result and the largest group, all at the same time.
-      assert.ok(s.shown.length + 2 <= 28, `${c.name} with ${g}: ${s.shown.length + 2}`)
+      // The rarest case: a plan, a helper, a cut result, a card set aside and the largest group, all at the same time.
+      assert.ok(s.shown.length + 2 <= 29, `${c.name} with ${g}: ${s.shown.length + 2}`)
     }
   }
   for (const t of registry.list()) assert.ok(t.about && t.about.length <= 90, `${t.id} has no line that says what it is for`)

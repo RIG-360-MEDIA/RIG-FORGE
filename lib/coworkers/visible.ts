@@ -56,7 +56,7 @@ function words(text: string, add: (t: string, mark: boolean) => void): void {
 }
 
 /** What each action is, in words this code owns. The model never chooses them. */
-const ACTIONS: Record<string, string> = {
+export const ACTIONS: Readonly<Record<string, string>> = {
   'pc.save': 'Save a file on your PC', 'pc.copy': 'Copy files on your PC', 'pc.move': 'Move files on your PC', 'pc.folder': 'Make a folder on your PC', 'pc.bin': 'Put files in the bin',
   'projects.create': 'Create a project', 'projects.update': 'Change a project', 'projects.add-member': 'Add someone to a project', 'projects.archive': 'Archive a project',
   'tasks.create': 'Create a task', 'tasks.status': 'Change a task', 'tickets.create': 'Create a ticket', 'chats.send': 'Send a Forge message',
@@ -66,8 +66,15 @@ const ACTIONS: Record<string, string> = {
   'coworkers.create': 'Make a new coworker', 'added.read': 'Send details to an added tool', 'added.change': 'Change something with an added tool', 'added.send': 'Send something with an added tool', 'added.remove': 'Delete something with an added tool',
   'social.publish': 'Publish for everyone to see', 'social.reply': 'Answer a comment publicly', 'social.delete': 'Delete a post',
   'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program', 'apps.see': 'Take a picture of a window', 'apps.pressat': 'Press at a place in a picture', 'pc.replace': 'Write over a file on your PC', 'undo.back': 'Put things back on your PC', 'computers.use': 'Work on another computer',
-  'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'mailwatch.answer': 'Wait for an answer by email', 'mailwatch.start': 'Let emails from this sender start a job', 'mailwatch.stop': 'Stop waiting for an email', 'mailbox.draft': 'Write a draft email', 'mailbox.send': 'Send a draft email', 'mailbox.label': 'Change labels on emails', 'mailbox.archive': 'Take emails out of the inbox', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
+  'forms.submit': 'Submit a web form', 'site.send': 'Send something on a website', 'mail.send': 'Send an email', 'mailwatch.answer': 'Wait for an answer by email', 'mailwatch.start': 'Let emails from this sender start a job', 'mailwatch.stop': 'Stop waiting for an email', 'mailbox.draft': 'Write a draft email', 'mailbox.send': 'Send a draft email', 'mailbox.label': 'Change labels on emails', 'mailbox.archive': 'Take emails out of the inbox', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
 /** Is this one of the names above, and not one that an added tool brought along? */
 export const isOurName = (name: string): boolean => Object.values(ACTIONS).includes(name)
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`
+
+/** "sendAt" or "send_at" as a person would write it. What is no name from a program stays as it is. */
+export function labelOf(key: string): string {
+  if (!/^[A-Za-z][\w-]*$/.test(key)) return key
+  const w = key.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()
+  return w.charAt(0).toUpperCase() + w.slice(1)
+}

@@ -20,3 +20,5 @@ export function noHidden(text: string, instead: '' | ' ' = ''): string {
   })
 }
 const before = (s: string, at: number): string => [...s.slice(Math.max(0, at - 2), at)].at(-1) ?? ''
+/** Only to compare words, never to keep a text: some people write a word with a joiner and some without. */
+export const noJoiners = (text: string): string => text.replace(/[\u200C\u200D]/g, '')

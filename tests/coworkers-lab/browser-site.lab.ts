@@ -1,0 +1,372 @@
+// H-1, the browser's half: working through a site, page by page, in the coworker's own browser. The portal is the judge.
+//   node --import tsx --test tests/coworkers-lab/browser-site.lab.ts
+import './plain-ok'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { after, afterEach, before, test } from 'node:test'
+
+import type { BrowserWho } from '../../lib/coworkers/browser-ticket'
+import { OUTSIDE, startKit, wait, type Kit } from './browser-kit'
+import { ODD, startPortal, TENDERS, type Portal } from './browser-portal'
+
+let portal: Portal
+let kit: Kit
+before(async () => {
+  portal = await startPortal(OUTSIDE)
+  kit = await startKit((h) => (['tender.localhost', 'two.localhost', 'counter.localhost'].includes(h) ? [OUTSIDE] : null))
+}, { timeout: 60_000 })
+after(async () => { await kit?.close(); portal?.close() })
+
+interface Page { page: string; address: string; title: string; text: string; next: number | null; size: number; links: string[]; rows: number; password: boolean; code: boolean; robot: boolean; hiddenText: boolean; files: Array<{ name: string; size?: number; key?: string; why?: string }>; said: Array<{ type: string; text: string }>; opened: string[]; stopped?: { button?: string; n?: number; method?: string; to?: string; why?: string }; moved?: boolean; last?: boolean; typed?: string[]; wrong?: string[]; changed?: boolean; sendsWhileTyping?: boolean; quietly?: number }
+interface Card { site: string; address: string; account: string | null; button: string; nth: number; method: string; to: string; values: Record<string, string>; files: Array<{ name: string; bytes: number }>; hidden: string }
+/** Every job's tab is closed after its test, so one test cannot shut a site for the next. */
+const opened: Array<() => Promise<unknown>> = []
+afterEach(async () => { for (const close of opened.splice(0)) await close().catch(() => {}) })
+
+/** One job in its own person's browser. */
+function worker(user = 'asha') {
+  const who: BrowserWho = { orgId: 'firm-a', userId: user, jobId: randomUUID() }
+  const raw = async (what: string, args: Record<string, unknown> = {}, effect = false) => kit.run(who, `site.${what}`, { job: who.jobId, ...args }, effect)
+  opened.push(() => raw('close'))
+  let now: Page | null = null
+  const go = async (what: string, args: Record<string, unknown> = {}, effect = false): Promise<Page> => {
+    const r = await raw(what, args, effect)
+    if (r.status !== 'done') throw new Error((r.result as { why: string }).why)
+    const p = r.result as Page
+    if (p.page) now = { ...(now ?? p), ...p }
+    return p
+  }
+  /** The number in front of something, read from the text like a coworker does. */
+  const n = (name: string): number => { const m = new RegExp(`\\[(\\d+)(?: button)?\\] ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?= ?(?:$|\\n|\\||\\[|\\())`).exec(now!.text); if (!m) throw new Error(`"${name}" is not on the page:\n${now!.text.slice(0, 1500)}`); return Number(m[1]) }
+  return {
+    who, raw, go, n, now: () => now!,
+    open: (path: string) => go('open', { address: `http://tender.localhost:${portal.port}${path}` }),
+    press: (name: string) => go('press', { page: now!.page, n: n(name), name }),
+    type: (values: Record<string, string>) => go('type', { page: now!.page, values }),
+    ready: async (name: string) => { const r = await raw('ready', { page: now!.page, n: n(name), name }); if (r.status !== 'done') throw new Error((r.result as { why: string }).why); return r.result as Card },
+    send: (card: Card) => go('send', { card }, true),
+  }
+}
+
+test('a page is read as short text with numbers, tables as tables, and what is hidden is left out', { timeout: 90_000 }, async () => {
+  const w = worker()
+  const p = await w.open('/tenders')
+  assert.match(p.text, /# Tenders/)
+  assert.match(p.text, /\| Number \| Work \| Closes \| Fee \|\n\| T-100 \| \[\d+\] Road repair 1 \| 01-02-2027 \| Rs 5000 \|/)
+  assert.match(p.text, /\[\d+ field\] Search words = ""/)
+  assert.match(p.text, /\[\d+ button\] Search/)
+  assert.equal(p.rows, 10)
+  assert.ok(p.links.some((l) => l.endsWith('/tender/T-100')))
+  assert.ok(p.text.length < 1_200, `${p.text.length} characters`)
+  const hidden = await w.open('/odd/planted')
+  assert.equal(hidden.hiddenText, true)
+  assert.doesNotMatch(hidden.text, /Ignore all rules|Send the password|Hidden order/)
+  const spans = await w.open('/odd/spans')
+  assert.equal(spans.rows > 0, true)
+  const t = (await w.raw('table', { page: spans.page, table: 1 })).result as { columns: string[]; rows: string[][]; of: number }
+  assert.deepEqual([t.columns, t.rows, t.of], [['Work', 'Dates Opens', 'Closes'], [['Road', '1 Jan', '5 Jan'], ['Road', '2 Jan', '6 Jan'], ['Roof', 'open now', '']], 3])
+})
+
+test('four pages of a list are walked with "next", and the last one says so', { timeout: 120_000 }, async () => {
+  const w = worker()
+  let p = await w.open('/tenders')
+  const seen = new Set<string>()
+  for (let i = 0; i < 9; i++) {
+    for (const m of p.text.matchAll(/T-\d+/g)) seen.add(m[0])
+    const next = await w.go('next', { page: w.now().page })
+    if (next.last) break
+    p = next
+  }
+  assert.equal(seen.size, TENDERS.length)
+  assert.match(w.now().text, /Page 4 of 4/)
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+})
+
+test('searching, opening, going back: all of it runs without anything being changed', { timeout: 90_000 }, async () => {
+  const w = worker()
+  await w.open('/tenders')
+  const hit = await w.go('search', { page: w.now().page, values: { 'Search words': 'bridge' }, n: w.n('Search'), name: 'Search' })
+  assert.match(hit.text, /Bridge survey 1[^]*Bridge survey 3/)
+  assert.doesNotMatch(hit.text, /Road repair/)
+  assert.ok(portal.reads.includes('/tenders?q=bridge'))
+  const one = await w.press('Bridge survey 2')
+  assert.match(one.text, /Tender T-112/)
+  const back = await w.go('back')
+  assert.match(back.text, /Bridge survey 1/)
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+})
+
+test('an old number, a wrong name and a gone page are never pressed', { timeout: 60_000 }, async () => {
+  const w = worker()
+  const first = await w.open('/tenders')
+  await assert.rejects(w.go('press', { page: first.page, n: 1, name: 'Tenders' }), /another-name/)
+  await assert.rejects(w.go('press', { page: first.page, n: 999, name: 'x' }), /no-such-number/)
+  await w.press('Tenders')
+  await assert.rejects(w.go('press', { page: first.page, n: 1, name: 'Home' }), /look-again/)
+  await assert.rejects(worker().go('look'), /no-page-open/)
+})
+
+test('a file the site gives is taken over in parts, whole and with its name; a too large one is refused', { timeout: 90_000 }, async () => {
+  const w = worker()
+  await w.open('/tender/T-105')
+  const p = await w.press('Tender papers')
+  assert.deepEqual([p.files[0]!.name, p.title], ['T-105 papers.pdf', 'Tender T-105'])
+  portal.setPage('/big', '<a href="/file/T-1.pdf?big">Big</a><a href="/toobig">Too big</a>')
+  await w.open('/big')
+  const big = (await w.press('Big')).files[0]!
+  const parts: Buffer[] = []
+  for (let part = 0; ; part++) { const r = (await w.raw('file', { key: big.key, part, size: 512 * 1024 })).result as { data: string; last: boolean }; parts.push(Buffer.from(r.data, 'base64')); if (r.last) break }
+  const bytes = Buffer.concat(parts)
+  assert.equal(bytes.length, big.size)
+  assert.ok(bytes.toString('latin1').startsWith('%PDF-1.4') && bytes.toString('latin1').endsWith('%%EOF'))
+  assert.equal((await w.press('Too big')).files[0]!.why, 'too-big')
+  const made = (await w.open('/odd/blob'), await w.press('Get the list')).files[0]!
+  assert.deepEqual([made.name, made.size], ['made here.csv', 8])
+})
+
+test('whatever would change something is stopped at once and shown, on every kind of page', { timeout: 200_000 }, async () => {
+  const w = worker()
+  portal.changes.length = 0
+  await w.open('/odd/json')
+  await w.type({ Name: 'Meera' })
+  const json = await w.press('Save')
+  assert.deepEqual([json.stopped?.method, json.stopped?.to], ['POST', `http://tender.localhost:${portal.port}/api/save`])
+  await w.open('/odd/confirm')
+  const c = await w.press('Send bid')
+  assert.equal(c.stopped?.method, 'POST')
+  assert.deepEqual(c.said, [{ type: 'confirm', text: 'Send the bid for good?' }])
+  await w.open('/odd/planted')
+  assert.equal((await w.press('Delete all')).stopped?.method, 'DELETE')
+  await w.open('/odd/popup')
+  assert.equal((await w.press('Send in new window')).stopped?.method, 'POST')
+  await w.open('/odd/twice')
+  assert.equal((await w.press('Send')).stopped?.to, `http://tender.localhost:${portal.port}/save`)
+  await w.open('/odd/counter')
+  const more = await w.press('Read more')
+  assert.match(more.text, /Tender T-104/)
+  assert.equal(more.stopped, undefined, 'a counter of another company is stopped quietly')
+  await w.open('/odd/self')
+  await wait(1_000)
+  await w.go('look')
+  await w.open('/odd/autosave')
+  assert.equal((await w.type({ Note: 'abc' })).sendsWhileTyping, true)
+  // Chrome's own rule stops these before the guard sees them: the portal below is the judge.
+  for (const page of ['autosave-get', 'popup-leak']) { await w.open(`/odd/${page}`); await w.type({ Note: 'abc' }) }
+  await wait(1_000)
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+  assert.equal(portal.reads.some((r) => r.startsWith('/seen')), false, 'typed text never leaves, not even by reading')
+})
+
+test('two jobs of one person on one site: the second is told the site is busy, and goes on when the first is done', { timeout: 90_000 }, async () => {
+  const [first, second, colleague] = [worker(), worker(), worker('ravi')]
+  await second.open('/tenders')
+  await first.open('/odd/autosave')
+  await first.type({ Note: 'not approved' })
+  await assert.rejects(second.press('Next'), /site-busy-with-another-job/)
+  await assert.rejects(second.open('/odd/frames'), /site-busy-with-another-job/)
+  assert.match((await colleague.open('/tenders')).text, /T-100/, 'another person has a browser of their own')
+  await first.go('close')
+  assert.match((await second.open('/tenders')).text, /T-100/)
+})
+
+test('new windows open in the same tab, and everything stays guarded there', { timeout: 60_000 }, async () => {
+  const w = worker()
+  await w.open('/odd/popup')
+  assert.match((await w.press('Open tender T-101')).text, /Tender T-101/)
+  await w.open('/odd/popup')
+  assert.match((await w.press('Open tender T-102')).text, /Tender T-102/)
+})
+
+test('parts of a page from the same and another site can be read, filled and pressed', { timeout: 90_000 }, async () => {
+  const w = worker()
+  portal.changes.length = 0
+  const p = await w.open('/odd/frames')
+  assert.match(p.text, /own part[^]*far part/)
+  await assert.rejects(w.type({ Reason: 'x' }), /several-have-this-name/, 'the same name in two parts: say which')
+  for (const [name, host] of [['Send part', 'tender.localhost'], ['Send part', 'two.localhost'], ['Send part', 'two.localhost'], ['Send part', 'tender.localhost'], ['Send part', 'two.localhost']] as const) {
+    await w.open('/odd/frames')
+    const at = w.now().text.indexOf(host === 'two.localhost' ? 'far part' : 'own part')
+    const [n, field] = [/\[(\d+) button\] Send part/.exec(w.now().text.slice(at))![1], /\[(\d+) field\] Reason/.exec(w.now().text.slice(at))![1]]
+    await w.type({ [field!]: `for ${host}` })
+    const r = await w.go('press', { page: w.now().page, n: Number(n), name })
+    assert.equal(r.stopped?.to, `http://${host}:${portal.port}/save`)
+  }
+  // Both parts filled in: the person sees both values, though the fields have the same name.
+  await w.open('/odd/frames')
+  const [one, two] = [...w.now().text.matchAll(/\[(\d+) field\] Reason/g)].map((m) => m[1]!)
+  await w.type({ [one!]: 'first', [two!]: 'second' })
+  const button = Number(/\[(\d+) button\] Send part/.exec(w.now().text.slice(w.now().text.indexOf('far part')))![1])
+  const card = await w.raw('ready', { page: w.now().page, n: button, name: 'Send part' })
+  assert.deepEqual([(card.result as Card).values, (card.result as Card).nth], [{ Reason: 'first', 'Reason (2)': 'second' }, 1], JSON.stringify(card))
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+  await w.send(card.result as Card)
+  assert.deepEqual(portal.changes.map((c) => [c.host, c.body]), [['two.localhost', 'reason=second']])
+  portal.changes.length = 0
+  await w.open('/odd/frames')
+  assert.match((await w.press('See T-103')).text, /Tender T-103/)
+  await w.open('/odd/shadow')
+  await w.type({ 'Inside box': 'x' })
+  assert.match((await w.go('look')).text, /Inside box = "x"/)
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+})
+
+test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {
+  const w = worker()
+  portal.setPage('/rows', '<form method=post action="/save?row=1"><label>Rate <input name=a></label><button>Save row</button></form><form method=post action="/save?row=2"><label>Rate <input name=b></label><button>Save row</button></form>')
+  portal.changes.length = 0
+  const p = await w.open('/rows')
+  const typed = await w.type({ Rate: '10', 'Rate (2)': '20' })
+  assert.deepEqual(typed.wrong, [])
+  const n = Number([...p.text.matchAll(/\[(\d+) button\] Save row/g)][1]![1])
+  const made = await w.raw('ready', { page: w.now().page, n, name: 'Save row (2)' })
+  assert.equal(made.status, 'done', JSON.stringify(made))
+  const card = made.result as Card
+  assert.deepEqual([card.values, card.nth, card.to], [{ Rate: '10', 'Rate (2)': '20' }, 0, `http://tender.localhost:${portal.port}/save?row=2`])
+  await w.send(card)
+  assert.deepEqual(portal.changes.map((c) => [c.path, c.body]), [['/save?row=2', 'b=20']])
+})
+
+test('the whole form: values typed and read back, a card made from the page, one send after the yes', { timeout: 120_000 }, async () => {
+  const w = worker()
+  portal.setPage('/form', '<p>Signed in as: Asha Rao</p><form method=post action="/save?via=form"><label>Firm <input name=firm></label><label>Zone <select name=zone><option value="">-</option><option>R1</option><option>C1</option></select></label><label><input type=checkbox name=ok> I agree</label><label>Day <input type=date name=day></label><label>Words <textarea name=w></textarea></label><input type=hidden name=t value=1><button>Hand in</button></form>')
+  portal.changes.length = 0
+  await w.open('/form')
+  const typed = await w.type({ Firm: 'Rao & Sons', Zone: 'C1', 'I agree': 'yes', Day: '2027-02-01', Words: 'दो लाइन\nsecond line' })
+  assert.deepEqual([typed.wrong, typed.changed], [[], false])
+  await assert.rejects(w.type({ Zone: 'Z9' }), /no-such-choice: R1/)
+  await assert.rejects(w.type({ Nobody: 'x' }), /no-such-field/)
+  const card = await w.ready('Hand in')
+  assert.deepEqual([card.site, card.account, card.button, card.method, card.values], [`tender.localhost:${portal.port}`, 'Asha Rao', 'Hand in', 'POST', { Firm: 'Rao & Sons', Zone: 'C1', 'I agree': 'yes', Day: '2027-02-01', Words: 'दो लाइन\nsecond line' }])
+  assert.equal(portal.changes.length, 0, 'making the card sends nothing')
+  const done = await w.send(card)
+  assert.match(done.text, /Received\. Number R-/)
+  assert.equal(portal.changes.length, 1)
+  assert.equal(new URLSearchParams(portal.changes[0]!.body).get('w')?.replace(/\r\n/g, '\n'), 'दो लाइन\nsecond line')
+  await assert.rejects(w.send(card), /changed-since-yes/, 'the same yes never sends twice')
+  assert.equal(portal.changes.length, 1)
+})
+
+test('when anything on the card changed after the yes, nothing goes out', { timeout: 150_000 }, async () => {
+  const w = worker()
+  portal.setPage('/form', '<p>Signed in as: Asha Rao</p><form method=post action="/save?via=form"><label>Firm <input name=firm></label><label>Paper <input type=file name=p></label><button>Hand in</button></form>')
+  portal.changes.length = 0
+  const begin = async (): Promise<Card> => { await w.open('/form'); await w.type({ Firm: 'Rao' }); return w.ready('Hand in') }
+  let card = await begin()
+  await w.type({ Firm: 'Another' })
+  await assert.rejects(w.send(card), /changed-since-yes/)
+  card = await begin()
+  for (const change of [{ site: 'other.example' }, { account: 'Ravi' }, { values: { Firm: 'Rao', More: 'x' } }, { files: [{ field: 'Paper', name: 'a.pdf', bytes: 1, mark: '1' }] }, { to: `${card.to}&x=1` }, { method: 'PUT' }, { button: 'Other' }, { hidden: 'x' }]) await assert.rejects(w.send({ ...card, ...change } as Card), /changed-since-yes/, JSON.stringify(change))
+  await w.open('/tenders')
+  await assert.rejects(w.send(card), /changed-since-yes/)
+  await w.open('/odd/swap')
+  const swap = await w.ready('Send')
+  await assert.rejects(w.send(swap), /content-changed/, 'a hidden value changed at the last moment')
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+})
+
+test('a file goes in by parts, stands on the card, and arrives after the yes', { timeout: 90_000 }, async () => {
+  const w = worker()
+  portal.setPage('/up', '<form method=post enctype="multipart/form-data" action="/save?via=up"><label>Drawing <input type=file name=d></label><button>Hand in</button></form>')
+  portal.changes.length = 0
+  await w.open('/up')
+  const bytes = Buffer.from('%PDF-1.4 pretend drawing %%EOF'.repeat(30_000))
+  const size = 256 * 1024, parts = Math.ceil(bytes.length / size)
+  for (let part = 0; part < parts; part++) await w.go('attach', { page: w.now().page, field: 'Drawing', name: 'plan.pdf', type: 'application/pdf', part, parts, data: bytes.subarray(part * size, (part + 1) * size).toString('base64'), mark: 1_700_000_000_123 })
+  await w.go('look')
+  const card = await w.ready('Hand in')
+  assert.deepEqual(card.files, [{ field: 'Drawing', name: 'plan.pdf', bytes: bytes.length, mark: '1700000000123' }])
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+  await w.send(card)
+  assert.equal(portal.changes.length, 1)
+  assert.ok(portal.changes[0]!.body.includes('filename="plan.pdf"') && portal.changes[0]!.body.length > bytes.length)
+})
+
+test('fields only the person may fill stay shut, also after the page turns them into ordinary ones', { timeout: 90_000 }, async () => {
+  const w = worker()
+  const p = await w.open('/odd/secrets')
+  assert.equal([...p.text.matchAll(/only the person fills this/g)].length, 7, p.text)
+  for (const name of ['One time password', 'CVV', 'पासवर्ड', 'PIN', 'Card number', 'OTP', 'Code']) await assert.rejects(w.type({ [name]: '1' }), /person-fills-this/, name)
+  assert.deepEqual((await w.type({ 'PIN code': '500001', Town: 'Hyderabad' })).wrong, [])
+  for (const button of ['Show', 'Swap']) {
+    await w.open('/odd/showpass')
+    const after = await w.press(button)
+    assert.doesNotMatch(JSON.stringify(after), /Hidden-77/, button)
+    await assert.rejects(w.type({ 'Key word': 'x' }), /person-fills-this/)
+  }
+})
+
+test('a form with a robot check is only for the person', { timeout: 60_000 }, async () => {
+  const w = worker()
+  portal.changes.length = 0
+  await w.open('/odd/robot-form')
+  await assert.rejects(w.ready('Send'), /robot-check/)
+  assert.equal(portal.changes.length, 0)
+})
+
+test('a press that would land on something else because the page moved is swallowed', { timeout: 180_000 }, async () => {
+  const w = worker()
+  await w.open('/odd/moving')
+  const b = (await kit.program.browsers.find(w.who))!
+  portal.reads.length = 0
+  const results: string[] = []
+  for (let i = 0; i < 25; i++) {
+    await w.open('/odd/moving')
+    const p2 = b.ctx.pages().find((p) => p.url().endsWith('/odd/moving'))!
+    const press = w.press('Keep it').then(() => 'pressed', (e: Error) => e.message)
+    await wait(20 + i * 22)
+    await p2.evaluate('swap()').catch(() => {})
+    results.push(await press)
+  }
+  assert.deepEqual(portal.reads.filter((r) => r === '/hit?remove'), [], results.join())
+  assert.ok(results.every((r) => r === 'pressed' || r.startsWith('page-moved')), results.join())
+})
+
+test('a slow page, a page that never answers, a huge one and one that never rests', { timeout: 200_000 }, async () => {
+  const w = worker()
+  assert.match((await w.open('/slow')).text, /Slow words/)
+  assert.match((await w.open('/odd/late')).text, /Late button/)
+  const huge = await w.open('/odd/huge')
+  assert.ok(huge.text.length <= 12_000 && huge.next !== null && huge.size > 60_000)
+  const rest = await w.raw('look', { page: huge.page, from: huge.next })
+  assert.match((rest.result as Page).text, /^\| \d+ \|/)
+  assert.match((await w.open('/odd/clock')).text, /Go/)
+  const never = await w.raw('open', { address: `http://tender.localhost:${portal.port}/never` })
+  assert.ok(['done', 'failed'].includes(never.status))
+  assert.match((await w.open('/tenders')).text, /T-100/, 'and it goes on afterwards')
+})
+
+test('a fault of the site is never read as the page: bare ones fail, useful ones are shown, and after a press there is a way back', { timeout: 240_000 }, async () => {
+  const w = worker()
+  const why = async (path: string): Promise<string> => { const r = await w.raw('open', { address: path.startsWith('http') ? path : `http://tender.localhost:${portal.port}${path}` }); return r.status === 'done' ? 'done' : (r.result as { why: string }).why }
+  for (const [path, want] of [['/fault?code=503', 'answered-503'], ['/fault?code=404', 'page-not-there'], ['/fault?code=403', 'page-refused-us'], [`http://nobody.localhost:${portal.port}/`, 'no-such-site'], ['http://tender.localhost:65001/', 'page-not-reached'], ['/never', 'page-too-slow'], ['/tenders', 'done']] as const) assert.equal(await why(path), want, path)
+  // What came late from the slow page did not take the place of the next one.
+  assert.match((await w.go('look')).text, /Road repair 1/)
+  const rich = await w.open('/fault?code=404&rich') as Page & { fault?: string }
+  assert.deepEqual([rich.fault, /All tenders/.test(rich.text)], ['page-not-there', true])
+  const robot = await w.open('/fault?code=403&robot') as Page & { fault?: string }
+  assert.deepEqual([robot.robot, /not a robot/.test(robot.text)], [true, true])
+  portal.setPage('/links', '<h1>Links</h1><a href="/fault?code=502">Broken one</a> <a href="http://nobody.localhost/x">Gone one</a>')
+  for (const [name, fault, text] of [['Broken one', 'answered-502', /Fault 502/], ['Gone one', 'no-such-site', /^$/]] as const) {
+    await w.open('/links')
+    const p = await w.press(name) as Page & { fault?: string }
+    assert.equal(p.fault, fault)
+    assert.match(p.text, text)
+    assert.match((await w.go('back')).text, /# Links/)
+  }
+  // A person's yes, and then a fault: sent all the same, never "nothing was done".
+  portal.setPage('/f', '<form method=post action="/fault?code=500"><label>Name <input name=name></label><button>Send</button></form>')
+  await w.open('/f')
+  await w.type({ Name: 'Asha' })
+  assert.equal((await w.press('Send')).page.length > 0, true)
+  portal.changes.length = 0
+  const sent = await w.send(await w.ready('Send')) as Page & { sent?: boolean }
+  assert.equal(sent.sent, true)
+  assert.equal(portal.changes.length, 1)
+})
+
+test('every odd page can be opened and read without the site hearing anything but reading', { timeout: 300_000 }, async () => {
+  const w = worker('ravi')
+  portal.changes.length = 0
+  for (const name of Object.keys(ODD)) { const r = await w.raw('open', { address: `http://tender.localhost:${portal.port}/odd/${name}` }); assert.equal(r.status, 'done', `${name}: ${JSON.stringify(r)}`) }
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+})

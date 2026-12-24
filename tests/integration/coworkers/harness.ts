@@ -192,7 +192,7 @@ export async function setup(t: TestDb, opts: { toolTimeoutMs?: number; db?: Cowo
     t, gate, approvals, world, clock, shown, records,
     job: async (over = {}) => {
       const s: TicketSubject = {
-        orgId: over.orgId ?? 'firm-a', userId: over.userId ?? 'asha', projectId: over.projectId ?? 'p1', coworkerId: over.coworkerId ?? 'w03', jobId: over.jobId ?? randomUUID(),
+        orgId: over.orgId ?? 'firm-a', userId: over.userId ?? 'asha', projectId: over.projectId === undefined ? 'p1' : over.projectId, coworkerId: over.coworkerId ?? 'w03', jobId: over.jobId ?? randomUUID(),
       }
       const at = new Date(clock.ms)
       await t.q(

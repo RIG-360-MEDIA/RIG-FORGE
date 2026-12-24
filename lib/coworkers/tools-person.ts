@@ -7,12 +7,16 @@ import { z } from 'zod'
 import { defineAction, NotDoneError, type ActionDef, type ToolDef } from './tools'
 
 const line = (max: number) => z.string().trim().min(1).max(max)
+const show = line(80).optional()
+/** Plain words, or the words with what follows from them. */
+const choice = z.union([line(120), z.strictObject({ choice: line(120), means: line(200).optional().describe('What follows from it, in one line'), best: z.boolean().optional().describe('Only on the one you would pick yourself'), show })])
 const askArgs = z.strictObject({
   questions: z.array(z.strictObject({
     many: z.boolean().optional().describe('true: more than one of the choices can be right, and the person may tick several'),
     question: line(500),
-    choices: z.array(line(120)).min(2).max(5).optional().describe('Likely answers, best first. The person can always write their own'),
-  })).min(1).max(3),
+    choices: z.array(choice).min(2).max(5).optional().describe('Likely answers. The person can always write their own'),
+    show: show.describe('A file of this job to show with it: f3, or f3:12-16 for lines 12 to 16. Also in a choice'),
+  })).min(1).max(4),
   why: line(300).optional().describe('One line: what depends on it'),
 })
 const helpArgs = z.strictObject({ what: line(500).describe('What the person must do, step by step'), where: line(300).optional().describe('The page or program where they do it') })
@@ -26,7 +30,7 @@ export function personTool(more: Record<string, ActionDef<never>> = {}): ToolDef
     actions: {
       ask: defineAction({
         risk: 'D', waitsForAnswer: true, planFirst: 'open', args: askArgs,
-        describe: 'Ask the person up to three short questions, when the answer changes what you do and you cannot find it yourself. Look first. Ask everything at once, and write in the same message what you found that the question is about.',
+        describe: 'Ask the person up to four short questions, when the answer changes what you do and you cannot find it yourself. Look first. Ask everything at once, and write in the same message what you found that the question is about.',
         summary: (a) => `Question: ${a.questions.map((q) => q.question).join(' / ')}`, run: never,
       }),
       help: defineAction({

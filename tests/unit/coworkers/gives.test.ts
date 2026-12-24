@@ -23,6 +23,8 @@ import { pcTools } from '../../../lib/coworkers/tools-pc'
 import { personTool } from '../../../lib/coworkers/tools-person'
 import { pictureTools } from '../../../lib/coworkers/tools-pictures'
 import { resultTools } from '../../../lib/coworkers/tools-results'
+import { recipeTools } from '../../../lib/coworkers/tools-recipes'
+import { siteTools } from '../../../lib/coworkers/tools-site'
 import { socialTools } from '../../../lib/coworkers/tools-social'
 import { standingTools } from '../../../lib/coworkers/tools-standing'
 import { tableTools } from '../../../lib/coworkers/tools-tables'
@@ -34,7 +36,7 @@ import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworker
 const none = {} as never
 const one = (t: ToolDef | ToolDef[]): ToolDef[] => (Array.isArray(t) ? t : [t])
 const registry = new ToolRegistry([
-  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'], kept: none, ask: none, db: none } as never), ...watchTools({ forgeHosts: ['forge.example'], eyes: { folder: none, mail: none } } as never), ...browserTools(none, ['forge.example']), ...appTools(none, windowActions(none)), ...fileTools(none), ...tableTools(none), ...pcTools(none), ...pictureTools(none),
+  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'], kept: none, ask: none, db: none } as never), ...watchTools({ forgeHosts: ['forge.example'], eyes: { folder: none, mail: none } } as never), ...browserTools(none, ['forge.example']), ...siteTools({ hands: none, db: none, forgeHosts: ['forge.example'] }), ...recipeTools({ hands: none, db: none, recipes: none, forgeHosts: ['forge.example'] }), ...appTools(none, windowActions(none)), ...fileTools(none), ...tableTools(none), ...pcTools(none), ...pictureTools(none),
   ...forgeTools(none, none), ...googleTools(none, none, none), ...dayTools(none), ...mailWatchTools(none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool(suggestAction(none))), ...standingTools(none), ...one(resultTools(none)),
 ])
 const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`))

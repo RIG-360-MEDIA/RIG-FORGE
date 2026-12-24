@@ -128,6 +128,16 @@ export async function howFar(q: Query, who: Owner, jobId: string): Promise<Array
   return rows.map((r) => ({ actionId: r.actionId, done: Number(r.result?.done) || 0, of: Number(r.result?.of) || 0 }))
 }
 /** Both for the page, or null when the job is not theirs. */
+/** For a card: on which of several computers it happens. Null when there is only one, or it is no work on a computer. */
+export async function computerOnCard(q: Query, orgId: string, a: { tool: string; rootId: string; jobUserId: string }): Promise<string | null> {
+  if (!ON_A_COMPUTER.includes(a.tool)) return null
+  const [c] = await q<{ name: string; many: boolean }>(
+    `SELECT c."name", (SELECT count(*) FROM "CoworkerComputer" o WHERE o."organizationId" = $1 AND o."userId" = $3 AND o."kind" = c."kind" AND o."removedAt" IS NULL) > 1 AS "many"
+     FROM "CoworkerJobComputer" p JOIN "CoworkerComputer" c ON c."organizationId" = $1 AND c."id" = p."computerId" AND c."userId" = $3 WHERE p."organizationId" = $1 AND p."jobId" = $2 AND p."kind" = $4`,
+    orgId, a.rootId, a.jobUserId, ['forms', 'page'].includes(a.tool) ? 'chrome' : 'windows')
+  return c?.many ? c.name : null
+}
+
 export async function jobComputers(q: Query, who: Owner, jobId: string, now: number): Promise<{ computers: Choice[]; work: Array<{ actionId: string; done: number; of: number }> } | null> {
   const [job] = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, jobId, who.userId)
   return job ? { computers: await choices(q, { ...who, jobId }, now), work: await howFar(q, who, jobId) } : null

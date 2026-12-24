@@ -66,6 +66,9 @@ export async function hidden(q: Query, who: Person, kind: OfferKind, source: str
     who.orgId, who.userId, kind, source, new Date(now.getTime() - HIDDEN_DAYS * DAY).toISOString(), NEVER_AGAIN.includes(kind))).length > 0
 }
 
+/** What a person's own skill, document or reminder is called stays out of the firm's record: no line of it can ever be forgotten. */
+const onRecord = (o: { kind: OfferKind; title: string; label?: number }): string => ((o.label ?? 0) >= 2 || ['skill-change', 'skill-keep', 'skill-unused', 'own-word'].includes(o.kind) ? o.kind : `${o.kind}: ${o.title}`)
+
 export async function makeOffer(q: Query, who: Person, o: NewOffer, now: Date): Promise<{ ok: true; id: string } | { ok: false; why: NotOffered }> {
   await q(`SELECT pg_advisory_xact_lock(7241, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
   if (await hidden(q, who, o.kind, o.source, now)) return { ok: false, why: 'already-offered' }
@@ -76,7 +79,7 @@ export async function makeOffer(q: Query, who: Person, o: NewOffer, now: Date): 
     `INSERT INTO "CoworkerOffer" ("id","organizationId","userId","kind","jobId","scheduleId","source","sourceLine","coworkerId","title","why","body","fromOutside","label","createdAt")
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::boolean,$14::smallint,$15::timestamptz)`,
     id, who.orgId, who.userId, o.kind, o.jobId ?? null, o.scheduleId ?? null, o.source.slice(0, 500), o.sourceLine?.slice(0, 300) ?? null, o.coworkerId ?? null, cutText(o.title, 120), cutText(o.why, 600), JSON.stringify(o.body), o.fromOutside ?? false, o.label ?? 0, now.toISOString())
-  await appendRecord(q, { orgId: who.orgId, event: 'offered', jobId: o.jobId ?? null, actorId: o.coworkerId ?? 'forge', summary: `${o.kind}: ${o.title}` }, now)
+  await appendRecord(q, { orgId: who.orgId, event: 'offered', jobId: o.jobId ?? null, actorId: o.coworkerId ?? 'forge', summary: onRecord(o) }, now)
   return { ok: true, id }
 }
 
@@ -122,7 +125,7 @@ export class Offers {
 
   private async close(q: Query, who: Person, o: Offer, status: 'yes' | 'no', words: string | null, now: Date): Promise<void> {
     await q(`UPDATE "CoworkerOffer" SET "status" = $2, "words" = $3, "endedAt" = $4::timestamptz WHERE "id" = $1`, o.id, status, words, now.toISOString())
-    await appendRecord(q, { orgId: who.orgId, event: `offer-${status}`, jobId: o.jobId, actorId: who.userId, summary: `${o.kind}: ${o.title}` }, now)
+    await appendRecord(q, { orgId: who.orgId, event: `offer-${status}`, jobId: o.jobId, actorId: who.userId, summary: onRecord(o) }, now)
   }
 
   /** Kinds that went quiet, and why. */

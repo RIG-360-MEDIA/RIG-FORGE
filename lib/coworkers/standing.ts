@@ -197,6 +197,6 @@ export async function writeNotes(q: Query, who: Person, scheduleId: string, text
   // The person read and wrote it, so it is their word now, not a web page's. It stays private.
   await q(`UPDATE "CoworkerSchedule" SET "notes" = $3, "notesNo" = $4::int, "notesOutside" = false, "notesLabel" = GREATEST("notesLabel", $5::smallint) WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, scheduleId, text.trim(), seenNo + 1, labelRank('private'))
   await keepVersion(q, who.orgId, scheduleId, seenNo + 1, text.trim(), null, now)
-  await appendRecord(q, { orgId: who.orgId, event: 'schedule-notes-changed', jobId: null, actorId: who.userId, summary: text.trim().slice(0, 200) }, now)
+  await appendRecord(q, { orgId: who.orgId, event: 'schedule-notes-changed', jobId: null, actorId: who.userId, summary: `their version ${seenNo + 1}` }, now)
   return 'saved'
 }

@@ -70,7 +70,7 @@ test('a real 90 page PDF and a picture: the fact with its page, what could not b
   assert.equal(a.status, 'done', JSON.stringify(a))
   const r = (a as { result: Result }).result
   assert.deepEqual(r.answers.map((x) => [x.answer, x.file, x.place]), [['Rs 4.5 lakh, by bank guarantee', 'f1 Tender.pdf', 'page 73']])
-  assert.deepEqual(r.unread, [{ file: 'f2 site.png', why: 'a-picture-has-no-text' }, { file: 'f1 Tender.pdf', why: 'these pages are pictures without words: 80' }])
+  assert.deepEqual(r.unread, [{ file: 'f2 site.png', why: 'not-a-picture' }], 'page 80 is only empty: that is no page left unread')
   assert.match(r.next, /page behind each fact/)
   assert.equal(asked[0]!.ask.messages[1]!.text.split('Clause 1.0 ').length, 2, 'one file under two names is read once')
   assert.ok(asked.every((x) => x.ask.tools!.length === 0 && x.model === 'own'))

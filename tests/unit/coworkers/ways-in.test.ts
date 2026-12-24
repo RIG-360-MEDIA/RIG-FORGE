@@ -76,7 +76,6 @@ const fromWorker = reached(WORKER, lib)
 
 /** Reached by neither, on purpose, and why. */
 const NOT_YET: Readonly<Record<string, string>> = {
-  'chat.ts#dropLimit': 'its route jobs/[id]/limit is made with the page',
 }
 
 test('every function made for a person is reached by the page or by a coworker’s tool', () => {

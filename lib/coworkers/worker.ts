@@ -17,6 +17,8 @@ export interface WorkerConfig {
   watcher?: { kick(): void }
   /** Looks at tools an admin just added. */
   lookAtNew?: () => Promise<void>
+  /** What memory needs done: forgotten things wiped, finished jobs summed up. */
+  memory?: () => Promise<void>
   /** Small tidying, once an hour. */
   tidy?: () => Promise<void>
   /** One of several workers of the same program: it only runs jobs, and leaves the rest to the first one. */
@@ -97,6 +99,7 @@ export class Worker {
     await this.guard('standing work', async () => this.cfg.standing?.())
     await this.guard('watch', async () => this.cfg.watcher?.kick())
     await this.guard('look at new tools', async () => this.cfg.lookAtNew?.())
+    await this.guard('memory', async () => this.cfg.memory?.())
     if (this.now() - this.lastTidy >= 3_600_000) {
       this.lastTidy = this.now()
       await this.guard('tidy', async () => this.cfg.tidy?.())

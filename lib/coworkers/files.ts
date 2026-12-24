@@ -1,24 +1,23 @@
 /**
  * Files in a job. A file never changes once kept, so a yes to "send file X" covers exactly those bytes. Its type comes
- * from what is inside, never from its name. Nothing here opens a file: only the boxed program in office.ts does.
+ * from what is inside, never from its name (file-kinds.ts). Nothing here opens a file: only the boxed program in office.ts does.
  */
 import { createHash, randomUUID } from 'node:crypto'
 
 import type { Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { MAX_FILE, typeOf, withoutEnding, type FileProblem, type FileType } from './file-kinds'
 import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { shortName } from './words'
 
-export const MAX_FILE = 20 * 1024 * 1024
+export { MAX_FILE, typeOf, type FileProblem, type FileType }
 export const MAX_PER_MESSAGE = 10
 const MAX_FILES = 200
 const MAX_JOB_BYTES = 200 * 1024 * 1024
 const MAX_LOOSE = 30
 const LOOSE_HOURS = 24
 
-export type FileType = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'csv' | 'md' | 'json' | 'xml' | 'png' | 'jpg'
-export type FileProblem = 'empty' | 'too-big' | 'unknown-type' | 'old-or-locked' | 'has-macros' | 'too-many-files'
 export interface FileView { id: string; /** Its number in the job, from 1. Files in no job yet have none. */ no: number | null; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean }
 interface FileDb { id: string; no: number | null; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date; gone: boolean }
 const COLUMNS = `"id","no","name","type","size","source","messageId","createdAt",(("fleeting" OR "goneAt" IS NOT NULL) AND octet_length("bytes") = 0) AS "gone"`
@@ -26,37 +25,12 @@ const view = (f: FileDb): FileView => ({ id: f.id, no: f.no, name: f.name, type:
 
 /** What a coworker calls a file: `f1`, `f2` … Long random names are often copied wrong. It never changes and is never used again. */
 export { shortName }
+export const hashOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 const numberOf = (name: string): number | null => { const m = /^\s*f(\d{1,6})\s*$/i.exec(name); return m ? Number(m[1]) : null }
-
-const TEXTS = ['txt', 'csv', 'md', 'json', 'xml']
-const starts = (b: Buffer, ...head: number[]): boolean => head.every((x, i) => b[i] === x)
-
-/** What the bytes really are. */
-export function typeOf(name: string, b: Buffer): { type: FileType } | { why: FileProblem } {
-  if (b.length === 0) return { why: 'empty' }
-  if (b.length > MAX_FILE) return { why: 'too-big' }
-  if (b.subarray(0, 1024).includes('%PDF-')) return { type: 'pdf' }
-  if (starts(b, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return { type: 'png' }
-  if (starts(b, 0xff, 0xd8, 0xff)) return { type: 'jpg' }
-  // Old Office files, and new ones locked with a password.
-  if (starts(b, 0xd0, 0xcf, 0x11, 0xe0)) return { why: 'old-or-locked' }
-  if (starts(b, 0x50, 0x4b, 3, 4)) {
-    if (b.includes('vbaProject.bin')) return { why: 'has-macros' }
-    if (b.includes('word/document.xml')) return { type: 'docx' }
-    if (b.includes('xl/workbook.xml')) return { type: 'xlsx' }
-    if (b.includes('ppt/presentation.xml')) return { type: 'pptx' }
-    return { why: 'unknown-type' }
-  }
-  const wide = starts(b, 0xff, 0xfe) || starts(b, 0xfe, 0xff)
-  if (!wide && b.includes(0)) return { why: 'unknown-type' }
-  if (!wide && Buffer.from(b.toString('utf8'), 'utf8').length !== b.length) return { why: 'unknown-type' }
-  const ext = /\.([a-z]{2,4})$/i.exec(name)?.[1]?.toLowerCase() ?? ''
-  return { type: (TEXTS.includes(ext) ? ext : 'txt') as FileType }
-}
 
 /** A name safe to show and to save under, always ending in the true type. */
 export function cleanName(name: string, type: string): string {
-  const base = noHidden(name.normalize('NFC')).split(/[/\\]/).at(-1)!.replace(/[\p{Cc}<>:"|?*]/gu, '').replace(/\.(pdf|docx|xlsx|pptx|txt|csv|md|json|xml|png|jpe?g)$/i, '').replace(/^[\s.]+|[\s.]+$/g, '')
+  const base = withoutEnding(noHidden(name.normalize('NFC')).split(/[/\\]/).at(-1)!.replace(/[\p{Cc}<>:"|?*]/gu, '')).replace(/^[\s.]+|[\s.]+$/g, '')
   const short = [...base].slice(0, 100).join('').trim()
   return `${short === '' || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(short) ? `file ${short}`.trim() : short}.${type}`
 }
@@ -77,7 +51,7 @@ async function insert(q: Query, who: Person, f: NewFile, type: FileType, now: Da
   const made = await q<FileDb>(
     `INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","source","actionId","name","type","size","sha256","bytes","createdAt","fleeting","no")
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int,$10,$11,$12::timestamptz,$13::boolean, CASE WHEN $4::text IS NULL THEN NULL ELSE (SELECT COALESCE(max("no"), 0) + 1 FROM "CoworkerFile" WHERE "organizationId" = $2 AND "jobId" = $4) END) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
-    id, who.orgId, who.userId, f.jobId, f.source, f.actionId, cleanName(f.name, type), type, f.bytes.length, createHash('sha256').update(f.bytes).digest('hex'), f.bytes, now.toISOString(), f.fleeting ?? false,
+    id, who.orgId, who.userId, f.jobId, f.source, f.actionId, cleanName(f.name, type), type, f.bytes.length, hashOf(f.bytes), f.bytes, now.toISOString(), f.fleeting ?? false,
   )
   if (made[0]) return view(made[0])
   const [had] = await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "actionId" = $2`, who.orgId, f.actionId)

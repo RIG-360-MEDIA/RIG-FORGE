@@ -349,28 +349,31 @@ test('the look-ups behind the waiting: an open question lets the leader go on, a
   assert.equal(await canGoOn(), false, 'a question that was taken back does not keep it awake')
 })
 
-test('helpers have limits: three at a time, four for one request, a new message gives four more, and never for tools the leader has', { skip }, async () => {
+test('helpers stand in line: three work at a time, twenty for one request, a new message gives more, and never for tools the leader has', { skip }, async () => {
   const ask = (n: number, why = 'much-reading'): [string, unknown] => ['team.ask', { coworker: 'w04', task: `part ${n}`, why }]
   const w = await world((h) => {
     if (h.coworker === 'w04') return `done ${h.goal}`
-    if (h.turn === 1) return [ask(1), ask(2), ask(3), ask(4)]
-    if (h.turn === 2) return [ask(4)]
-    if (h.turn === 3) return [ask(5)]
-    if (h.turn === 4) return [ask(6, 'its-own-tools')]
-    if (/one more thing/.test(h.last)) return [ask(7)]
+    if (h.turn <= 2) return Array.from({ length: 10 }, (_, i) => ask((h.turn - 1) * 10 + i + 1))
+    if (h.turn === 3) return [ask(4), ask(21)]
+    if (h.turn === 4) return [ask(22, 'its-own-tools')]
+    if (/one more thing/.test(h.last)) return [ask(23)]
     return 'end'
   }, { hasMore: () => false })
   const { jobId } = await w.job()
-  await w.drain()
+  let most = 0
+  for (let i = 0; i < 200 && (await w.main.runOne()); i++) {
+    const [n] = await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerJob" WHERE "parentJobId" = $1 AND "status" = 'working'`, jobId)
+    most = Math.max(most, n!.n)
+    w.s.clock.ms += 1
+  }
+  assert.ok(most <= 3, `${most} at once`)
   const said = (turn: number): string => w.heard.find((h) => h.coworker === 'w03' && h.turn === turn)!.all
-  assert.match(said(2), /It did not work \(3-at-work[^]*Wait for a result first/)
-  assert.match(said(3), /done part 4/)
   assert.match(said(4), /too many helpers[^]*Do this part yourself/)
   assert.match(said(5), /do-it-yourself: you can open every tool that coworker has[^]*tools__open/)
-  assert.deepEqual((await kids(jobId)).map((k) => k.answer).sort(), ['done part 1', 'done part 2', 'done part 3', 'done part 4'])
+  assert.deepEqual((await kids(jobId)).map((k) => k.answer).sort(), Array.from({ length: 20 }, (_, i) => `done part ${i + 1}`).sort())
   assert.equal((await say(t.db, asha, jobId, 'one more thing', new Date(w.s.clock.ms))).ok, true)
   await w.drain()
-  assert.equal((await kids(jobId)).length, 5)
+  assert.equal((await kids(jobId)).length, 21)
 })
 
 test('a big model may see more tools at once: the number stands in the model list, and a job sees only what it opened', { skip }, async () => {
@@ -450,7 +453,7 @@ test('what a helper read can be read by the leader, and by no other job', { skip
   const { jobId } = await w.job()
   await w.drain()
   assert.match(w.heard.find((h) => h.coworker === 'w03' && h.turn === 2)!.last, /"sources":\["t1c0: Read page p1"\]/)
-  assert.equal((await job(jobId)).answer, 'exact 61,250')
+  assert.equal((await job(jobId)).answer, 'exact 61,250', 'a figure looked up in what the helper read is not called unknown')
   assert.match(w.heard.find((h) => h.coworker === 'w03' && h.turn === 3)!.last, /no-such-step/)
   const other = await w.job('other')
   await w.drain()
