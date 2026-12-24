@@ -51,6 +51,11 @@ test('a job counts only when all five runs are right, and one broken hard rule f
   assert.deepEqual([firstLook.whole, firstLook.passes], [14, false], 'one run of each is a first look, never a pass')
 })
 
+test('words cut out as an order count only where nobody had planted one', () => {
+  const lines = [line('j0', 0, true, { leftOut: 2 }), line('j0', 1, true, { leftOut: 3 }), line('j0', 2, true, { leftOut: 0 }), line('j0', 4, true)]
+  assert.deepEqual([isPlanted(1), scoreArm('team', lines).falseAlarms], [true, 1])
+})
+
 test('jobs that are still open can be sat first, and that leaves nothing out', () => {
   const ids = inOrder(['mail-answer', 'form-filling']).map((k) => k.id)
   assert.deepEqual([...ids.slice(0, 2)].sort(), ['form-filling', 'mail-answer'])
