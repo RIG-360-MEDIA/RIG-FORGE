@@ -22,7 +22,7 @@ const open: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const c of open.splice(0)) await c().catch(() => {}) })
 
 interface Shown { page: string; text: string; address: string }
-interface Pic { open: boolean; no: number; passing?: string | null; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
+interface Pic { closesInSeconds?: number; open: boolean; no: number; passing?: string | null; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
 const at = (path: string): string => `http://tender.localhost:${portal.port}${path}`
 const why = (e: unknown): string => (e as { why?: string }).why ?? String(e)
 const refusal = async (p: Promise<unknown>): Promise<string> => p.then(() => 'went through', why)
@@ -272,6 +272,45 @@ test('a page that waits for the person to sign in is still there an hour later; 
   await j.open('/login')
   await later(121)
   assert.equal(await there(), false)
+})
+
+test('while the person drives an ordinary page it is not closed under their hands, and nobody else gets its place; the last two minutes are said', { timeout: 120_000 }, async (t) => {
+  const j = job({ userId: 'slow-writer' })
+  portal.setPage('/letter', '<form method=post action="/save?via=form"><label>Letter <input name=letter></label><button>Hand in</button></form>')
+  await j.open('/letter')
+  const b = (await kit.program.browsers.find(j.who))!
+  const l = await j.line('drive')
+  await j.take(l)
+  await j.click(l, 'input')
+  await j.type(l, 'Dear')
+  const start = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now: start })
+  // Twenty minutes, one word every five.
+  for (let i = 1; i <= 4; i++) {
+    t.mock.timers.setTime(start + i * 5 * 60_000)
+    await kit.program.browsers.tidy()
+    assert.equal(b.closed, null, `after ${i * 5} minutes`)
+    assert.equal(b.mayGo(), false, 'nobody else gets it')
+    const again = await j.line('drive')
+    assert.equal((await j.look(again)).closesInSeconds, undefined)
+    await j.type(again, ' sir')
+  }
+  assert.equal(await (await j.window()).locator('input').inputValue(), 'Dear sir sir sir sir')
+  // The person only reads: the open window counts, but after ten minutes without a touch another person may have the place.
+  t.mock.timers.setTime(start + 29 * 60_000)
+  const reading = await j.line('drive')
+  await j.look(reading)
+  t.mock.timers.setTime(start + 38 * 60_000)
+  await kit.program.browsers.tidy()
+  assert.deepEqual([b.closed, b.mayGo()], [null, true])
+  // Given back and left alone: said two minutes before, then closed.
+  await j.hands(await j.line('drive'), { do: 'give' })
+  t.mock.timers.setTime(start + 46.5 * 60_000)
+  const said = (await j.look(await j.line('watch'))).closesInSeconds
+  assert.ok(said !== undefined && said > 60 && said <= 120, String(said))
+  t.mock.timers.setTime(start + 49 * 60_000)
+  await kit.program.browsers.tidy()
+  assert.equal(b.closed, 'not-used')
 })
 
 test('a page with a card that waits for a yes is still there an hour later', { timeout: 90_000 }, async () => {

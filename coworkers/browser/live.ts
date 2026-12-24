@@ -13,6 +13,8 @@ import { VIEW, type PersonBrowser } from './person-browser'
 const EVERY_MS = 250
 /** A page that stops asking has gone. */
 const LINE_MS = 15_000
+/** So long before it is closed the person is told. */
+const SAY_MS = 2 * 60_000
 const MOST_LINES = 6
 
 export interface Picture { open: boolean; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; /** The person asked for the wheel and does not have it yet, and why. */ passing?: 'waiting' | 'typed-text-waiting' | null }
@@ -68,10 +70,13 @@ export class Live {
     let p = this.last.get(key)
     if (!p || Date.now() - p.at >= EVERY_MS) { p = { at: Date.now(), no: ++this.no, made: pictureOf(b, who.jobId) }; this.last.set(key, p) }
     const got = await p.made
+    // An open window of the person who drives counts as use, also while they only read.
+    if (got.hands === 'person' && l.mode === 'drive') b.driven = Date.now()
     // While the person signs in, nobody else sees it: not another open page of theirs, and never the coworker.
     if (got.hands === 'person' && l.mode !== 'drive') return { open: true, no: p.no, hands: 'person' }
     const { picture, ...rest } = got
-    return { ...rest, no: p.no, ...(p.no === since ? {} : { picture }) }
+    const left = b.closesAt - Date.now()
+    return { ...rest, no: p.no, ...(got.open && left < SAY_MS ? { closesInSeconds: Math.max(0, Math.round(left / 1000)) } : {}), ...(p.no === since ? {} : { picture }) }
   }
 
   /** Without a picture: is a page of this job open, and whose hands are on it? */
@@ -86,7 +91,7 @@ export class Live {
     const b = await this.browsers.find(who)
     if (!b) throw new LiveError('no-page-open')
     b.lastUsed = Date.now()
-    if (ask.do === 'input') { await hands(b, 'input', { job: who.jobId, events: ask.events ?? [] }); return {} }
+    if (ask.do === 'input') { b.driven = b.lastUsed; await hands(b, 'input', { job: who.jobId, events: ask.events ?? [] }); return {} }
     if (ask.do === 'take') {
       // From here on someone may be signed in here.
       b.personal = true
@@ -95,6 +100,7 @@ export class Live {
       return { waiting }
     }
     this.last.delete(jobKey(who))
+    b.driven = 0
     return hands<{ address: string }>(b, 'give', { job: who.jobId })
   }
 }
