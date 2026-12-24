@@ -71,12 +71,25 @@ export async function knownOf(g: GoogleDoor, db: CoworkerDb, c: BeforeContext, s
   return { own, said, talk, colleagues, contacts, before, foundIn, project, unseen }
 }
 
+/** A coworker that is not sure its email went out sends it once more, in slightly other words. The person hears of the first one before they say yes. */
+async function sentBefore(db: CoworkerDb, c: BeforeContext, to: readonly string[]): Promise<CardNote[]> {
+  const [last] = await db.tx((q) => q<{ to: string[]; subject: string; at: Date; since: boolean }>(
+    `${JOB_FAMILY} SELECT x."to", a."args"->>'subject' AS "subject", a."finishedAt" AS "at",
+       EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt") AS "since"
+     FROM "CoworkerAction" a, LATERAL (SELECT array_agg(DISTINCT lower(e)) AS "to" FROM jsonb_path_query(a."args", 'lax $.to[*]') v, LATERAL (SELECT v #>> '{}' AS e) y WHERE lower(e) = ANY($3::text[])) x
+     WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" IN ('mail','mailbox') AND a."risk" = 'S' AND a."status" = 'done' AND x."to" IS NOT NULL
+     ORDER BY a."finishedAt" DESC, a."id" LIMIT 1`, c.orgId, c.jobId, to.map((t) => t.toLowerCase())))
+  if (!last) return []
+  return [{ kind: last.since ? 'info' : 'warn', text: `This job has already sent an email to ${last.to.slice(0, 3).join(', ')}: "${clean(last.subject).slice(0, 100)}", ${whenInWords(inZone(last.at.getTime(), INDIA))}. This is one more.` }]
+}
+
 /** For an email: who gets it, and whether a password stands in it. */
 export async function beforeSending(g: GoogleDoor, db: CoworkerDb, c: BeforeContext, a: { to: readonly string[]; text: string; subject: string }, answers: string | null): Promise<Noted> {
   const said = (await ownWords(db, c)).map((w) => w.text)
   const secret = secretsIn(`${a.subject}\n${a.text}`, said)
   if (secret.stop) return { stop: 'a-secret-in-the-text: there is a password, code or key in it that the person did not write themselves. Take it out', notes: [] }
-  return { notes: [...secret.notes.filter((n) => n.kind === 'warn'), ...whoNotes(a.to, await knownOf(g, db, c, said, a.to, answers)), ...secret.notes.filter((n) => n.kind === 'info')] }
+  const earlier = await sentBefore(db, c, a.to)
+  return { notes: [...secret.notes.filter((n) => n.kind === 'warn'), ...earlier.filter((n) => n.kind === 'warn'), ...whoNotes(a.to, await knownOf(g, db, c, said, a.to, answers)), ...[...earlier, ...secret.notes].filter((n) => n.kind === 'info')] }
 }
 
 const clean = (s: string): string => s.replace(/\s+/g, ' ').trim()

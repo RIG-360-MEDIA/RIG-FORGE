@@ -27,6 +27,8 @@ const contentWords = (text: string): string[] => [...new Set(wordsOf(text).filte
 /** What is left of a text when the empty words are gone. Nothing left: "ok, thanks" starts no search. */
 export const subjectOf = contentWords
 
+/** Words that say which detail is wanted, not of what: a note about file names does not tell the name of the lawyer. */
+const DETAILS: ReadonlySet<string | null> = new Set(['name', 'phone', 'address'].map(meaningOf))
 const MOST_ASKED = 60
 /** A note must reach this share of the best one, so one good hit does not bring four poor ones along. */
 const NEAR_BEST = 0.35
@@ -55,6 +57,9 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
     const keys = !bySound ? [] : n.sound?.split(' ') ?? soundOf(`${n.topic} ${n.text}`).split(' ')
     return { topic: new Set(withOne(topic)), topicKeys: bySound ? topic.map(soundKey) : [], words: new Set(withOne(all)), keys: [...new Set(keys)], meanings: new Set(byTrade ? all.map(meaningOf).filter((m) => m !== null) : []) }
   })
+  // Asked for nothing but a detail, or a note that is about nothing else ("Address"): then such a word is all there is.
+  const bareDetail = (words: readonly string[]): boolean => words.every((w) => { const m = meaningOf(w); return m !== null && DETAILS.has(m) })
+  const onlyDetails = bareDetail(asked.map((a) => a.w))
   const heardBefore = new Map<string, number>()
   const hit = (a: { w: string; key: string; means: string | null }, words: ReadonlySet<string>, keys: readonly string[]): number => {
     if (words.has(a.w) || words.has(oneOf(a.w))) return 1
@@ -77,7 +82,7 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
   const weight = table.map((row) => Math.log((notes.length + 8) / (row.filter((c) => c.n > 0).length + 1)))
   const hears = hearer(question)
   const found = notes.map((note, i) => {
-    let [score, hits, inTopic] = [0, 0, false]
+    let [score, hits, inTopic, subject] = [0, 0, false, onlyDetails]
     const by: string[] = []
     for (const [j, row] of table.entries()) {
       const c = row[i]!
@@ -85,15 +90,16 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
       score += weight[j]! * c.n * (c.topic ? TOPIC_COUNTS : 1)
       hits += 1
       inTopic ||= c.topic
+      subject ||= asked[j]!.means === null || !DETAILS.has(asked[j]!.means)
       by.push(asked[j]!.w)
     }
     // One of its own phrases was said: that is as sure as it gets without a model (OC2).
     const phrase = note.phrases && note.phrases.length > 0 ? hears(note.phrases) : null
     if (phrase !== null) { score += Math.log(notes.length + 8) * TOPIC_COUNTS * contentWords(phrase).length; hits += 1 }
-    return { note, score, hits, inTopic, by, phrase: phrase !== null }
+    return { note, score, hits, inTopic, subject: subject || bareDetail(contentWords(note.topic)), by, phrase: phrase !== null }
   }).filter((x) => x.hits > 0 && x.score > 0).sort((a, b) => b.score - a.score || b.note.changedAt.getTime() - a.note.changedAt.getTime() || (a.note.id < b.note.id ? -1 : 1))
   const best = found[0]?.score ?? 0
-  const fits = (x: (typeof found)[number]): boolean => x.phrase || x.inTopic || x.hits >= 2 || asked.length <= 2
+  const fits = (x: (typeof found)[number]): boolean => x.phrase || (x.subject && (x.inTopic || x.hits >= 2 || asked.length <= 2))
   const byWords = found.map((x): Ranked<T> => ({ note: x.note, score: x.score, strong: x.score >= best * NEAR_BEST && fits(x), fits: fits(x), by: x.by, phrase: x.phrase }))
   return o.meaning && o.meaning.length > 0 ? joined(byWords, notes, o.meaning) : byWords
 }

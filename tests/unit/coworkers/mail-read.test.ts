@@ -109,7 +109,12 @@ test('only the preview is allowed: it says so, talks still work, and nothing ask
   assert.ok(r.text.startsWith("It's here & long") && r.text.length < 200)
   assert.deepEqual(o.cover!.opened![0]!.span, { from: 0, to: 1000, of: 2000 }, 'counts as read in part')
   assert.equal((await small.door.mail.get({ orgId: 'o', userId: 'u' }, m.id, true)).whole, false, 'even when somebody asks for all of it')
-  assert.equal(((await small.run('mail.thread', { thread: 'pt' })).result as unknown as Talk).whole, false)
+  // Found by the exam: an empty list said "no files", and the coworker sent the client the same email again.
+  assert.equal('attachments' in r, false)
+  assert.match(JSON.stringify(r), /Whether files are attached cannot be seen here: it does not mean that there are none/)
+  const talk = (await small.run('mail.thread', { thread: 'pt' })).result as unknown as Talk
+  assert.equal(talk.whole, false)
+  assert.match(JSON.stringify(talk), /Whether files are attached cannot be seen here/)
   assert.ok(small.gmail.asked.every((a) => !/format=full|attachments|drafts/.test(a)), small.gmail.asked.join('\n'))
   assert.deepEqual([small.has('mail.file'), b.has('mail.file')], [false, true])
 })

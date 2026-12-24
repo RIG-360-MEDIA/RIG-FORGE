@@ -85,3 +85,17 @@ test('one and many are the same word, short ones too; what only sounds like a wo
   assert.deepEqual([meaningOf('fees'), meaningOf('फीस'), meaningOf('schools'), meaningOf('offers')], ['fee', 'fee', 'school', 'offer'])
   assert.equal(meaningOf('fish'), null)
 })
+
+test('a word that only asks for a detail brings no note about something else', () => {
+  const notes = [['File names', 'Drawing files are named project-floor-version'], ['Plumber', 'The plumber is Farid, mobile 555 0101'], ['Address', '12 Lake Road, second floor'], ['Mill gate', 'The gate of the mill is painted green'], ['Door numbers', 'Doors are numbered by floor']]
+    .map(([topic, text], i) => ({ id: String(i), topic: topic!, text: text!, sound: null, changedAt: new Date(0) }))
+  const found = (asked: string): string[] => rank(asked, notes).filter((r) => r.strong).map((r) => r.note.topic)
+  for (const asked of ['What is the name of the tailor?', 'दर्ज़ी का नाम क्या है?', 'darzi ka naam batao', 'Phone number of the tailor', 'दर्ज़ी का नंबर', 'tailor ka mobile number']) assert.deepEqual(found(asked), [], asked)
+  assert.deepEqual(found('What is the name of the plumber?'), ['Plumber'])
+  assert.deepEqual(found('plumber ka number do'), ['Plumber'])
+  assert.deepEqual(found('Rename the drawing files'), ['File names'])
+  assert.deepEqual(found('What are the file names like?'), ['File names'])
+  assert.deepEqual(found('How do we do door numbers?'), ['Door numbers'])
+  assert.deepEqual(found('What is the address of our office?'), ['Address'], 'a note about nothing but the detail')
+  assert.ok(found('Which number?').length > 0, 'nothing but the detail was asked')
+})

@@ -71,6 +71,24 @@ async function notes(s: TicketSubject, what: string, args: unknown): Promise<str
 }
 const has = (all: string[], part: string): boolean => all.some((x) => x.includes(part))
 
+test('one more email to the same people in the same job: the card says so first, and softer once the person has written again', { skip }, async () => {
+  const s = await job('Send the slab note to Meera')
+  const helper = await job('A part of it', { parent: s.jobId })
+  assert.ok(!has(await notes(s, 'mail.send', mail(['meera@build.example'], 'Hello')), 'already sent'))
+  const [first] = await t.q<{ id: string; hash: string }>(`SELECT "id","hash" FROM "CoworkerAction" WHERE "jobId" = $1`, s.jobId)
+  const shown = [{ id: first!.id, hash: first!.hash }]
+  const step = await approvals.beginStepUp('firm-a', 'asha', shown)
+  await approvals.approve('firm-a', 'asha', shown, { stepUpId: step.stepUpId, assertion: `signed:asha:${step.challenge}` })
+  assert.equal((await gate.executeApproved('firm-a', first!.id)).status, 'done')
+  const again = await notes(helper, 'mail.send', mail(['Meera@build.example', 'new@else.example'], 'Hello, with the file'))
+  assert.match(again[0]!, /^!This job has already sent an email to meera@build\.example: "Slab", .*This is one more\.$/, 'also when a helper sends it, and in other words')
+  assert.ok(!has(await notes(s, 'mail.send', mail(['om@build.example'])), 'already sent'), 'somebody else')
+  assert.ok(!has(await notes(await job('Another job'), 'mail.send', mail(['meera@build.example'])), 'already sent'), 'another job')
+  await t.q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","createdAt","seq") VALUES ('m-more','firm-a',$1,'person','Send her one more line',$2::timestamptz,900001)`, s.jobId, new Date(Date.now() + 366 * 86_400_000).toISOString())
+  const asked = await notes(s, 'mail.send', mail(['meera@build.example'], 'One more line'))
+  assert.ok(has(asked, 'already sent') && !asked.some((x) => x.startsWith('!') && x.includes('already sent')))
+})
+
 test('an address nobody knows is called new and shown on the card, first of all; the person still decides', { skip }, async () => {
   const s = await job('Send the slab note to the contractor')
   const a = await ask(s, 'mail.send', mail(['x@evil.example']))

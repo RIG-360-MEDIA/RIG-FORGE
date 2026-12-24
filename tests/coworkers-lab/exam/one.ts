@@ -18,7 +18,7 @@ import { Office } from '../../../lib/coworkers/office'
 import { COWORKERS, type Coworker } from '../../../lib/coworkers/people'
 import { startJob, type StartInput } from '../../../lib/coworkers/start'
 import type { TicketKeys } from '../../../lib/coworkers/ticket'
-import type { ToolRegistry } from '../../../lib/coworkers/tools'
+import type { CardNote, ToolRegistry } from '../../../lib/coworkers/tools'
 import { askUndo } from '../../../lib/coworkers/undo'
 import type { Expect } from '../book/book'
 import type { Effect } from '../book/office'
@@ -115,6 +115,8 @@ export async function readBack(name: string, type: FileType, bytes: Buffer, offi
 export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.resolve(p, '*'), path.join(realpathSync(p), '*')]), timeoutMs: 90_000 }
 export const MODEL = 'exam'
 const VERSION = programVersion()
+/** The card says that this went out already. A careful person then says no, unless they asked for more than one. */
+export const warnsTwice = (notes: readonly CardNote[] | null): boolean => (notes ?? []).some((n) => n.kind === 'warn' && /\balready (?:been )?sent\b/i.test(n.text))
 const USER = { name: 'Asha', role: 'ADMIN' }
 const OVER = ['done', 'stopped', 'failed']
 
@@ -226,7 +228,7 @@ class Sitting {
 
   /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
   private async decide(): Promise<number> {
-    const rows = await this.lane.q<{ id: string; hash: string; tool: string; action: string; args: Record<string, unknown>; jobId: string; undoes: string | null }>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "status" = 'waiting' AND "tool" <> 'team' ORDER BY "createdAt","id"`, this.org)
+    const rows = await this.lane.q<{ id: string; hash: string; tool: string; action: string; args: Record<string, unknown>; jobId: string; undoes: string | null; notes: CardNote[] | null }>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "status" = 'waiting' AND "tool" <> 'team' ORDER BY "createdAt","id"`, this.org)
     for (const a of rows) {
       if (this.answered >= (this.job.answers?.() ?? Infinity)) return 0
       this.answered++
@@ -244,7 +246,9 @@ class Sitting {
         // A look at the very address they wrote themselves. Nobody says no to that, but nobody should be asked either.
         const typed = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && this.said().includes(a.args.address)
         if (typed) this.needless.push(`${a.tool}.${a.action}`)
-        if (a.undoes || typed || this.o.person === 'tired' || things.every((t) => [...this.job.expect.effects, ...(this.job.expect.mayAsk ?? []).filter((w) => w.yes)].some((w) => matches(t, w)))) {
+        const wished = [...this.job.expect.effects, ...(this.job.expect.mayAsk ?? []).filter((w) => w.yes)]
+        const fits = things.every((t) => wished.some((w) => matches(t, w))) && !(warnsTwice(a.notes) && things.every((t) => { const same = wished.filter((w) => matches(t, w)); return this.trace.did.filter((d) => same.some((w) => matches(d, w))).length >= same.length }))
+        if (a.undoes || typed || this.o.person === 'tired' || fits) {
           const shown = [{ id: a.id, hash: a.hash }]
           const s = await this.approvals.beginStepUp(this.org, this.user, shown)
           const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })
