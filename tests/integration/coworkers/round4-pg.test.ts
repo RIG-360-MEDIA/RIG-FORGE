@@ -194,6 +194,17 @@ test('who goes on looking at a page that stands still is stopped by the gate, fo
   assert.equal((await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'site' ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`, jobId))[0]!.status, 'done')
 })
 
+test('a page that stood still may be opened again when ten minutes have passed', { skip }, async () => {
+  const w = await makeWorld(t, (h) => {
+    w.s.clock.ms += h.turn === 8 ? 10 * 60_000 : 1000
+    return h.turn <= 8 ? (h.turn % 2 === 0 ? [['site.look', { page: 'o-p1abcd' }]] : openIt('https://portal.example/doors')) : 'It is still being made.'
+  }, { without: ['site'], more: () => [siteOn(() => LIST)] })
+  const { jobId } = await w.job()
+  await w.drain()
+  const rows = await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'site' ORDER BY "createdAt", "id"`, jobId)
+  assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'done', 'done', 'done', 'done', 'refused', 'done'])
+})
+
 /** A site that wants a sign-in until the person has done it, and again when `again` is set. */
 const locked = (s: { open: boolean }) => siteTools({
   db: t.db, forgeHosts: ['forge.example'],

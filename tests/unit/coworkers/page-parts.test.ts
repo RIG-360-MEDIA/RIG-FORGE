@@ -241,6 +241,7 @@ test('the page asks again whether a browser is open when a website step has ende
 
 test('a step that was refused says why when the reason is not a ban', () => {
   for (const why of ['own-browser-first', 'page-stands-still', 'site-resting']) assert.match(stepSays('refused', why), /^Not opened/, why)
+  assert.match(stepSays('refused', 'person-did-this'), /^Not asked again/)
   assert.equal(stepSays('refused', 'never'), 'Not allowed')
   assert.equal(stepSays('done', null), '')
 })

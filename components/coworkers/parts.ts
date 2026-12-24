@@ -12,7 +12,7 @@ export const cardWhy = (why: string): string => why.replace(/(^|: )([a-z][a-z0-9
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
 /** Reasons that say more than the status does. */
-const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'no-web-now': 'You had already said no to looks like this', 'changed-since': 'Not done, because it was changed since', 'site-resting': 'Not opened: the website asked for a pause', 'own-browser-first': 'Not opened in your Chrome: it tries its own browser first', 'page-stands-still': 'Not opened again: the page had not changed' }
+const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'no-web-now': 'You had already said no to looks like this', 'changed-since': 'Not done, because it was changed since', 'site-resting': 'Not opened: the website asked for a pause', 'own-browser-first': 'Not opened in your Chrome: it tries its own browser first', 'page-stands-still': 'Not opened again: the page had not changed', 'person-did-this': 'Not asked again: you had already signed in there, so it looks at the page first' }
 /** What stands behind a step that did not simply go well. Empty when there is nothing to say. */
 export const stepSays = (status: string, reason: string | null): string => (STEP[status] === undefined ? '' : WHY[reason ?? ''] ?? STEP[status]!)
 
