@@ -30,7 +30,7 @@ export interface HelperView {
   open: boolean
 }
 /** A coworker that hands its own request on whole also copies Forge's note about the time. That is not for the person. */
-const taskOf = (h: { goal: string; task: string | null }): string => (h.task ?? h.goal.split('\n\n')[0]!).split('\n\n(Written on ')[0]!
+const taskOf = (h: { goal: string; task: string | null }): string => (h.task ?? h.goal.split('\n\n')[0]!).split(/\n\n(?:\(Written on |The person you work for\. )/)[0]!
 
 interface HelperDb { id: string; parentJobId: string; coworkerId: string; goal: string; status: string; statusReason: string | null; answer: string | null; again: number; createdAt: Date; task: string | null; fields: unknown; told: Array<{ at: string; words: string }> | null }
 export interface TeamStep extends StepView { jobId: string; action: string; args: unknown }
