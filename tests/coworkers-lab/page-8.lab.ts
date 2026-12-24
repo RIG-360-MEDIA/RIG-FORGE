@@ -172,7 +172,7 @@ test('a costly model: the server asks for the yes even when the page did not kno
   await page.getByRole('button', { name: /New repeating job/ }).click()
   await page.getByLabel('What should get done?').fill('Sum up the news on steel')
   // The head has finished three small jobs by now, so its next one is known to be cheap. Research has none.
-  await page.getByLabel('Who', { exact: true }).selectOption({ label: 'Research' })
+  await page.locator('label', { hasText: /^Who/ }).locator('select').selectOption({ label: 'Research' })
   await page.getByRole('button', { name: /^AI model/ }).click()
   await page.getByRole('dialog', { name: 'Choose a model' }).getByRole('radio', { name: /^Paid/ }).click()
   await cost.waitFor()
