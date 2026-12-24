@@ -14,6 +14,7 @@ import css from './coworkers.module.css'
 import Face from './Face'
 import { Plain } from './Knows'
 import ShownList from './ShownList'
+import SiteSteps from './SiteSteps'
 import SkillMore from './SkillMore'
 import SkillWaits from './SkillWaits'
 import { broughtWords, countWords, type ShelfData, type ShelfRow, STATE } from './skillWords'
@@ -149,6 +150,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
         ))}
       </ul>
       {data && own.length + forge.length === 0 && <p className="mt-4 text-[color:var(--soft)]">No skill fits these words.</p>}
+      {!draft && <SiteSteps />}
     </div>
   )
 }

@@ -8,7 +8,18 @@ import { tidyReply } from './repair'
 import { FINISH, isRecord, toModelName } from './words'
 
 /** What Forge tells the coworker about a change that was taken back or put back, in words for the person who did it. */
-export const newsForPerson = (text: string): string => text.replace(/^The person took this back: ([^]*?)(?: \(step [^()]*\))?\. It counts as not done\.[^]*$/, 'You took this back: $1')
+/** How a card ended that the work went on beside (card-aside.ts writes these lines for the coworker). */
+const ASIDE_ENDS: ReadonlyArray<[RegExp, string]> = [
+  [/^About X: the person did this themselves/, 'You did this yourself'], [/^The person said yes to X, and it is done/, 'Done, with a yes'],
+  [/^The person said yes to X, but Forge cannot tell/, 'Please check. Nobody can say whether this happened'], [/^The person said yes to X, but it did not work/, 'This did not work'],
+  [/^The person said no to X/, 'Not done, after a no'], [/^The card for X is gone/, 'The coworker took this question back'], [/^Nobody answered the card for X/, 'Not done, nobody answered in time'], [/^The card for X was closed/, 'Not done, the question was closed'],
+]
+function asideEnd(text: string): string | null {
+  const m = /^(?:About|The person said (?:yes|no) to|The card for|Nobody answered the card for) ("([^]*?)" \(step t\d+c\d+\))/.exec(text)
+  const said = m && ASIDE_ENDS.find(([r]) => r.test(text.replace(m[1]!, () => 'X')))
+  return said ? `${said[1]}: ${m[2]}` : null
+}
+export const newsForPerson = (text: string): string => asideEnd(text) ?? text.replace(/^The person took this back: ([^]*?)(?: \(step [^()]*\))?\. It counts as not done\.[^]*$/, 'You took this back: $1')
   .replace(/^The person put this back(?: as it was after your step)?: ([^]*?)(?: \(step [^()]*\))?\. It counts as done again\.[^]*$/, 'You put this back: $1')
 
 const MOST = 300

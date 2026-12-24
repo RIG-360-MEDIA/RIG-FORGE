@@ -195,7 +195,7 @@ export default function CoworkersDesk() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} after={{ projects: choices?.projects ?? [], onJob: show, onRepeat: (j) => { show(null); setAt(NOTHING); setRepeat({ goal: j.goal, coworkerId: j.coworkerId }); setView('repeats') } }} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
-          {view === 'knows' && <Knows key={at.id} projects={choices?.projects ?? []} models={choices?.models ?? []} start={at.tab} first={at.id} />}
+          {view === 'knows' && <Knows key={at.id} projects={choices?.projects ?? []} coworkers={choices?.coworkers ?? []} onJob={show} models={choices?.models ?? []} start={at.tab} first={at.id} />}
           {view === 'boards' && choices && <Boards key={at.id} first={at.id} choices={choices} onJob={show} />}
           {view === 'skills' && <Skills jobs={jobs} onJob={show} onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setBlanks({}); setSkill(s) }} />}
           {view === 'needs' && <NeedsYou cards={waiting} first={at.id ?? null} onJob={show} {...forCards} />}
@@ -226,7 +226,7 @@ export default function CoworkersDesk() {
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
           {job && open && <Limits job={job} onChanged={forCards.onDone} />}
           {job && open && job.reason && <div className="pb-2 empty:hidden"><StandsStill key={job.reason} jobId={job.id} reason={job.reason} onChanged={forCards.onDone} /></div>}
-          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
+          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.some((w) => w.kind === 'question') ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
           {job && <div className="flex min-h-9 flex-wrap items-center gap-x-3 pt-1 empty:hidden">{choices?.canHear && <Spoken key={`talk-${job.id}`} job={job} onChanged={forCards.onDone} />}<ModelChange key={job.id} jobId={job.id} onChanged={forCards.onDone} /></div>}
           {!chosen && !view && (
             <>

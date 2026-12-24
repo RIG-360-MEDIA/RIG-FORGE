@@ -15,6 +15,7 @@ import FileCard from './FileCard'
 import JobEnd, { type AfterJob } from './JobEnd'
 import Jump from './Jump'
 import Learned from './Learned'
+import LiveView from './LiveView'
 import { type Look, LookLine, useLooks } from './Looks'
 import MadeFile from './MadeFile'
 import { madeBy } from './parts'
@@ -26,6 +27,7 @@ import ShownBy from './ShownBy'
 import Steps, { type StepItem } from './Steps'
 import Team from './Team'
 import Thumbs from './Thumbs'
+import UsedMemory from './UsedMemory'
 import ToOpen from './ToOpen'
 import WaitCard from './WaitCard'
 
@@ -149,6 +151,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
   return (
     <div className="mx-auto flex w-full max-w-[60rem] flex-col px-4 pb-5 md:px-5">
       {lines}
+      {open && <LiveView job={job} asksHelp={job.waiting.some((w) => w.kind === 'help')} />}
       {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
       <ToOpen job={job} />
       {job.replies.length > 0 && <div role="group" aria-label="You could say" className={cn(css.come, 'mt-3 flex flex-wrap gap-2')}>{job.replies.map((r) => <button key={r} type="button" className={css.idea} onClick={() => tell(r)}>{r}</button>)}</div>}
@@ -156,6 +159,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
       {error && <p role="alert" className="mt-3 pl-[15px] text-sm text-[color:var(--bad)]">{error}</p>}
       {open && <Now job={job} />}
       {open && <OnComputers job={job} />}
+      {!open && <UsedMemory job={job} />}
       {!open && <JobEnd job={job} onTell={tell} {...after} />}
       {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from files, websites or emails. Check anything important.</p>}
       <Jump id={job.waiting[0] ? `card-${job.waiting[0].id}` : null} words={job.waiting[0] ? JUMP[job.waiting[0].kind] : ''} />

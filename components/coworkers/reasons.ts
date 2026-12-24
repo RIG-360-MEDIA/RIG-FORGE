@@ -25,6 +25,10 @@ export const REASONS: Record<string, string> = {
   'not-failed': 'This job did not fail.', 'not-finished': 'This job is not finished yet.', 'values-missing': 'These are still empty', 'old-value-left': 'These old words would still stand in it', 'blanks-open': 'Something in this skill is still empty',
   // Rules, rights and checks.
   'bad-place': 'Choose the project or folder again.', 'too-many-checks': 'Your company has as many checks as it can have.', 'hidden-letters': 'This holds letters nobody can see. Type it again.', 'bad-test': 'These details do not fit the action.', 'bad-days': 'Choose at most 400 days, and the first day before the last.',
+  // What is remembered.
+  'no-room': 'What every job reads is full. Shorten it, or take another one out.', 'one-like-it': 'There is one like it already.', 'too-personal': 'Private things are not kept for a project or the company.', 'name-is-taken': 'Another note has this name now. Change that one first.', 'already-over': 'That day has already passed.',
+  // The coworker's own browser.
+  'no-page-open': 'The page is closed.', 'not-your-turn': 'The coworker still has the browser.', 'own-browser-away': 'The coworker’s browser does not answer just now.', 'own-browser-broken': 'The coworker’s browser does not answer just now.', 'browser-stopped': 'The coworker’s browser does not answer just now.', 'browsers-busy': 'All browsers are in use. The coworker tries again.',
   // Setting something up.
   'office-not-working': 'The program for documents does not run. Ask whoever runs Forge.',
 }

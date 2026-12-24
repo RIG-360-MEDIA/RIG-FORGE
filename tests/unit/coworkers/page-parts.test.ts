@@ -1,5 +1,7 @@
 // The small rules of the newer parts of the page: links, the form of a repeating job, answers taken apart, words for
 // numbers and states. Everything here is shown to a person, so a wrong word is a wrong promise.
+import { asideWords } from '../../../lib/coworkers/card-aside'
+import { newsForPerson } from '../../../lib/coworkers/talk-view'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -203,4 +205,13 @@ test('why something that runs by itself stands still: known words, never a code,
   assert.match(whyRepeat('quiet-hours', 'on')!, /quiet hours/)
   assert.match(whyWatch('nothing-new-yet', 'on', { since: 'Monday', why: 'no-such-site' })!, /could not look since Monday: the site is no longer there/)
   assert.equal(whyWatch('nothing-new-yet', 'on', null), null)
+})
+
+test('how a card ended beside the work is one short line for the person, without step numbers or orders to the model', () => {
+  const a = { requestKey: 't3c0', summary: 'Send "the plan" to Asha', status: 'done', reason: null as string | null, words: null as string | null, edited: null }
+  const line = (o: Partial<typeof a>): string => newsForPerson(asideWords({ ...a, ...o }).text)
+  assert.deepEqual([line({}), line({ status: 'rejected', words: 'Not today "x" (step t9c9)' }), line({ status: 'unsure' }), line({ status: 'failed', reason: 'timeout' }), line({ status: 'expired' }), line({ status: 'cancelled', reason: 'replaced' }), line({ status: 'cancelled', reason: 'job-stopped' }), line({ status: 'done', reason: 'done-by-person' })], [
+    'Done, with a yes: Send "the plan" to Asha', 'Not done, after a no: Send "the plan" to Asha', 'Please check. Nobody can say whether this happened: Send "the plan" to Asha', 'This did not work: Send "the plan" to Asha',
+    'Not done, nobody answered in time: Send "the plan" to Asha', 'The coworker took this question back: Send "the plan" to Asha', 'Not done, the question was closed: Send "the plan" to Asha', 'You did this yourself: Send "the plan" to Asha'])
+  assert.equal(newsForPerson('An ordinary line.'), 'An ordinary line.')
 })
