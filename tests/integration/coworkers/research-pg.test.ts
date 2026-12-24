@@ -61,7 +61,7 @@ test('the one who checks a quote also sees whose page it stands on, so "we deliv
   assert.deepEqual([r.good, r.bad], [[1], []])
   const shown = asked.find((a) => a.messages[0]!.text === AGREE_RULES)!.messages[1]!.text
   assert.match(shown, /Riverbed Stone delivery/)
-  assert.match(shown, /127\.0\.0\.1|localhost/)
+  assert.match(shown, /"site":"tenders\.example"/)
 })
 
 test('reading on stays in the copy that was begun, although the page changes meanwhile', { skip }, async () => {
