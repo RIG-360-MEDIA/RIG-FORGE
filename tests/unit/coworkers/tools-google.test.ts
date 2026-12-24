@@ -19,6 +19,7 @@ import { computerTools } from '../../../lib/coworkers/tools-computers'
 import { tableTools } from '../../../lib/coworkers/tools-tables'
 import { undoTools } from '../../../lib/coworkers/tools-undo'
 import { dayTools } from '../../../lib/coworkers/tools-day'
+import { autodeskTools } from '../../../lib/coworkers/tools-autodesk'
 import { mailWatchTools } from '../../../lib/coworkers/tools-mail-watch'
 import { watchTools } from '../../../lib/coworkers/tools-watch'
 import { actionName } from '../../../lib/coworkers/visible'
@@ -80,7 +81,7 @@ test('free times: Indian hours, gaps between meetings, and people who cannot be 
 
 test('every action that can ask has plain words, and every coworker’s tools exist', () => {
   const none = {} as never
-  const all = [...googleTools(door, db), ...forgeTools(none, db), ...pcTools({ db, sender: none }), ...fileTools({ db, office: none }), ...appTools(none, windowActions(none)), ...undoTools(none), ...computerTools(none), ...dayTools(none), ...mailWatchTools(none), ...tableTools(none), ...libraryTools(db), ...boardTools(db), ...registerTools({ db, office: none }),
+  const all = [...googleTools(door, db), ...autodeskTools(none, db), ...forgeTools(none, db), ...pcTools({ db, sender: none }), ...fileTools({ db, office: none }), ...appTools(none, windowActions(none)), ...undoTools(none), ...computerTools(none), ...dayTools(none), ...mailWatchTools(none), ...tableTools(none), ...libraryTools(db), ...boardTools(db), ...registerTools({ db, office: none }),
     ...watchTools({ watches: none, schedules: none, db, forgeHosts: [], eyes: { opener: none, manners: none, folder: async () => ({ files: [], more: false }), mail: async () => [] } })]
   const asks = all.flatMap((t) => Object.entries(t.actions).filter(([, a]) => ['C', 'S', 'X'].includes((a as { risk: string }).risk)).map(([n]) => [t.id, n] as const))
   assert.deepEqual(asks.filter(([t, a]) => actionName(t, a).includes('(')), [])

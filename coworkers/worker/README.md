@@ -22,6 +22,7 @@ The web app only stores jobs and answers. This separate program carries them out
 | `COWORKERS_BOOK_DIR` | Full path to a folder **outside the database**, for the list of what was deleted. Make it once; without it the worker does not start |
 | `COWORKERS_VERSION` | Which build this is, for RIG's own view. Without it the number in `package.json` |
 | `COWORKERS_FULL_MAIL` | `on`: read whole emails, write drafts, use labels. Leave it `off` until Google gave Forge the wider Gmail permission (`gmail.modify`, in place of `gmail.metadata`) and the privacy page says so |
+| `APS_CLIENT_ID`, `APS_CLIENT_SECRET` | Forge's own number and secret at Autodesk (aps.autodesk.com), the same values the web app has. The address to come back to there is `https://<forge>/api/coworkers/autodesk/signed-in`. Both or none: without them Autodesk says that it is not set up |
 | `DGX_BASE_URL`, `DGX_MODEL`, `DGX_API_KEY` | Our own model on the DGX. Works only on a computer where its connector window is open. It is on from about 6 pm to 9 am |
 | `COWORKERS_AT_ONCE` | Jobs at the same time (4) |
 | `COWORKERS_MODEL_PLACES` | Answers one of our own model machines gives at once (2). A model may have its own number, as the DGX has (8). Counted for each worker: with two workers it is twice as many |
