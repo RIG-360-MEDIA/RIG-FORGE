@@ -46,12 +46,18 @@ test('when nobody named a model, the one that would really do the work counts', 
   for (const modelId of [null, 'auto']) for (const [at, body] of [['jobs', job], ['schedules', repeating]] as const) assert.match((await r.no(r.post('asha', at, { ...body, modelId }), 409)).error ?? '', /^may-cost: /, `${at} ${modelId}`)
   assert.deepEqual([await many('CoworkerJob'), await many('CoworkerSchedule')], [jobs, plans])
 })
-test('our own free model never needs it, and the yes opens nothing else', { skip }, async () => {
+test('our own free model never needs it, with or without the yes', { skip }, async () => {
   await r.ok(r.post('asha', 'jobs', { ...job, modelId: 'qwen' }))
   await r.ok(r.post('asha', 'schedules', { ...repeating, modelId: 'qwen' }))
-  // Private words may not go to an outside model, whatever the person would pay.
-  await r.t.q(`UPDATE "CoworkerModel" SET "workAllowed" = false WHERE "id" = 'grand'`)
-  const no = await r.no(r.post('asha', 'jobs', { ...job, goal: 'Is the fee of 12 lakh too much?', modelId: 'grand', mayCost: true }), 409)
-  assert.doesNotMatch(no.error ?? '', /^may-cost/)
+  await r.ok(r.post('asha', 'jobs', { ...job, modelId: 'qwen', mayCost: true }))
+})
+test('when the model that was named may not do it, the one that takes its place counts', { skip }, async () => {
+  await r.t.q(`UPDATE "CoworkerModel" SET "workAllowed" = false, "paidNoTraining" = false WHERE "id" = 'grand'`)
+  const fee = { ...job, goal: 'Is the fee of 12 lakh too much?', modelId: 'grand' }
+  // Our own free one does it instead: nothing to say yes to.
+  await r.ok(r.post('asha', 'jobs', fee))
+  assert.equal((await r.t.q<{ modelId: string }>(`SELECT "modelId" FROM "CoworkerJob"`))[0]!.modelId, 'qwen')
+  await r.t.q(`UPDATE "CoworkerModel" SET "inMicros" = 3000000, "outMicros" = 15000000 WHERE "id" = 'qwen'`)
+  try { assert.match((await r.no(r.post('asha', 'jobs', fee), 409)).error ?? '', /^may-cost: /) } finally { await r.t.q(`UPDATE "CoworkerModel" SET "inMicros" = 0, "outMicros" = 0 WHERE "id" = 'qwen'`) }
   assert.equal(await many('CoworkerJob'), 1)
 })

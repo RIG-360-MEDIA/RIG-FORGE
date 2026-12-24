@@ -93,8 +93,10 @@ export default function ModelPick({ coworkerId, goal, files, skillId, value, onP
   }, [coworkerId, goal, files, skillId, asked])
   const id = value === '' ? view?.now?.modelId : value === 'auto' ? view?.auto?.modelId : value
   const m = view?.models.find((x) => x.id === id)
-  const big = m?.estimate?.big && !m.no ? m.estimate : null
-  const hold = big !== null && yes !== `${m!.id} ${big.words}`
+  // One that may not do this job is replaced by the usual one, and that one may cost more.
+  const works = m?.no && !m.inside ? view?.models.find((x) => x.id === view.now?.modelId) : m
+  const big = works?.estimate?.big && !works.no ? works.estimate : null
+  const hold = big !== null && yes !== `${works!.id} ${big.words}`
   useEffect(() => { onHold?.(hold) }, [hold, onHold])
   const agreed = big !== null && !hold
   // A yes belongs to this one job, so it ends with this list.
@@ -112,8 +114,8 @@ export default function ModelPick({ coworkerId, goal, files, skillId, value, onP
       {m && !m.no && m.offNow && <div role="status" className={cn(own.note, 'basis-full')}><span>{m.name}: {m.hours}. The job waits until then.</span>{swap}</div>}
       {big && (
         <div ref={cost} role="group" aria-label="What it costs" className={cn(own.note, 'basis-full')}>
-          <span>{big.words}</span>
-          <label className={own.tickBox}><input type="checkbox" checked={!hold} onChange={(e) => setYes(e.target.checked ? `${m!.id} ${big.words}` : '')} /><span>Yes, it may cost that much</span></label>
+          <span>{works !== m && `${works!.name} does it instead. `}{big.words}</span>
+          <label className={own.tickBox}><input type="checkbox" checked={!hold} onChange={(e) => setYes(e.target.checked ? `${works!.id} ${big.words}` : '')} /><span>Yes, it may cost that much</span></label>
         </div>
       )}
     </>

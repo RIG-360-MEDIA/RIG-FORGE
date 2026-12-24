@@ -34,7 +34,7 @@ export interface PickModel {
   no: { why: ModelNo; words: string } | null
 }
 export interface Picker { models: PickModel[]; /** What Forge would take by itself. */ auto: { modelId: string; name: string; words: string } | null; /** What does or would do the job, and who chose it. */ now: { modelId: string; name: string; by: string; words: string } | null; /** Chosen for this talk already, but not at work before its next step. */ coming: { modelId: string; name: string } | null; /** Set when it only holds outside models back. */ privateTalk: boolean }
-export interface PickAsk { coworkerId?: string; /** A talk that is under way. */ jobId?: string; /** What the person has typed so far, and whether files go along: they decide which models may read it. */ goal?: string; files?: boolean; skillId?: string }
+export interface PickAsk { coworkerId?: string; /** A talk that is under way. */ jobId?: string; /** What the person has typed so far, and whether files go along: they decide which models may read it. */ goal?: string; files?: boolean; skillId?: string; /** The model the person named for this job. `now` is then what would really do it. */ wish?: string | null }
 
 const USUAL: JobSize = { reads: 150_000, writes: 8_000, mostReads: 500_000, mostWrites: 25_000, from: 0 }
 const ENOUGH_JOBS = 3
@@ -54,11 +54,12 @@ export class ModelPicker {
    * Null: nothing to ask. The page asks too, but a yes about money must not depend on how fast a page is.
    */
   async costToAgree(who: Person, a: PickAsk, modelId: string | null | undefined): Promise<string | null> {
-    const v = await this.view(who, a)
-    const id = !modelId ? v?.now?.modelId : modelId === AUTO ? v?.auto?.modelId : modelId
-    const m = v?.models.find((x) => x.id === id)
-    // One that may not do this job is refused by the start itself, with that reason.
-    return m && !m.no && m.estimate?.big ? m.estimate.words : null
+    const v = await this.view(who, { ...a, wish: modelId ?? null })
+    // One that is not there is refused by the start itself.
+    if (modelId && modelId !== AUTO && !v?.models.some((x) => x.id === modelId)) return null
+    // One that may not do this job is replaced by another, and that one may cost more.
+    const m = v?.models.find((x) => x.id === v.now?.modelId)
+    return m?.estimate?.big ? m.estimate.words : null
   }
 
   view(who: Person, a: PickAsk): Promise<Picker | null> {
@@ -78,7 +79,7 @@ export class ModelPicker {
       const show = all.filter((m) => m.enabled || m.id === job?.modelId)
       const open = show.filter((m) => whyNotModel(m, wanted) === null)
       const ask = { coworkerId: c.id, tools: c.tools, label, now: at }
-      const [auto, next] = [await chooseModel(q, who, { ...ask, job: AUTO }), job ? null : await chooseModel(q, who, ask)]
+      const [auto, next] = [await chooseModel(q, who, { ...ask, job: AUTO }), job ? null : await chooseModel(q, who, { ...ask, job: a.wish ?? null })]
       const has = job ? all.find((m) => m.id === job.modelId) : undefined
       const wish = job ? await wishedModel(q, who.orgId, job.id) : null
       const coming = all.find((m) => m.id === wish)
