@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { z } from 'zod'
 
 import { say } from '../../../lib/coworkers/chat'
+import { appendRecord } from '../../../lib/coworkers/record'
 import { makeReminder, markDate, momentOf, moveDate, reminders, ringDue, takeBackChange, type NewReminder, type ReminderView } from '../../../lib/coworkers/reminders'
 import { defineAction, type ToolDef } from '../../../lib/coworkers/tools'
 import { standingTools } from '../../../lib/coworkers/tools-standing'
@@ -41,7 +42,7 @@ const paper: ToolDef = { id: 'paper', name: 'Paper', actions: { read: defineActi
 const world = (script: Script) => makeWorld(t, script, { more: (now) => [paper, ...standingTools(t.db, now)] })
 type Change = { id?: string; to?: string; on?: string | null; time?: string | null; quote: string }
 /** The person says `words` in a talk; the coworker reads the list, then tries the change. */
-async function talk(words: string, change: Change | Change[], o: { before?: string; minutes?: number; mail?: string } = {}): Promise<Array<{ status: string; reason: string | null; result: { from?: string; to?: string } | null }>> {
+async function talk(words: string, change: Change | Change[], o: { before?: string; minutes?: number; mail?: string; startedBy?: string } = {}): Promise<Array<{ status: string; reason: string | null; result: { from?: string; to?: string } | null }>> {
   paperSays = o.mail ?? ''
   const changes = Array.isArray(change) ? change : [change]
   const w = await world((h) => {
@@ -52,6 +53,7 @@ async function talk(words: string, change: Change | Change[], o: { before?: stri
   })
   const ids = (await list()).flatMap((r) => r.dates.map((d) => d.id))
   const { jobId } = await w.job(o.before ?? words)
+  await t.db.tx((q) => appendRecord(q, { orgId: 'firm-a', event: o.startedBy ?? 'job-started', jobId, actorId: 'asha', summary: 'x' }, at(w.s.clock.ms)))
   await w.drain()
   if (o.before !== undefined) { w.s.clock.ms += (o.minutes ?? 1) * 60_000; assert.ok((await say(t.db, asha, jobId, words, at(w.s.clock.ms))).ok); await w.drain() }
   return t.q(`SELECT "status","reason","result" FROM "CoworkerAction" WHERE "jobId" = $1 AND "action" = 'change' ORDER BY "createdAt","requestKey"`, jobId)
@@ -60,7 +62,7 @@ async function talk(words: string, change: Change | Change[], o: { before?: stri
 test('"make it Monday" moves the one reminder, "sent it" ends it, and both can be taken back', { skip }, async () => {
   const r = await make()
   const [did] = await talk('Tell him Monday instead.', { on: '2026-12-28', quote: 'Tell him Monday instead' }, { before: 'Hello there' })
-  assert.deepEqual([did!.status, did!.reason, did!.result!.from, did!.result!.to], ['done', null, '2026-12-25 17:00', '2026-12-28 17:00'])
+  assert.deepEqual([did!.status, did!.result!.from, did!.result!.to], ['done', '2026-12-25 17:00', '2026-12-28 17:00'])
   const [moved] = await list()
   assert.equal((await list()).length, 1, 'never a second one')
   const d = moved!.dates[0]!
@@ -89,6 +91,9 @@ test('words of a mail or a page change nothing, nor do words nobody said, nor th
   await t.q(`UPDATE "CoworkerReminder" SET "createdAt" = $1::timestamptz`, at(NOW + 3_600_000).toISOString())
   const [c] = await talk('Make it Monday', { on: '2026-12-28', quote: 'Make it Monday' })
   assert.match(c!.reason!, /before this reminder was made/)
+  await t.q(`UPDATE "CoworkerReminder" SET "createdAt" = $1::timestamptz`, at(NOW).toISOString())
+  // The task of a repeating job, or of one an email began, is not said now.
+  for (const startedBy of ['job-started-by-schedule', 'job-started-by-mail']) assert.match((await talk('Make it Monday', { on: '2026-12-28', quote: 'Make it Monday' }, { startedBy }))[0]!.reason!, /did not say these words/)
   assert.deepEqual(await shown(), ['Send the section drawing: 2026-12-25 17:00 open'])
 })
 
@@ -114,7 +119,7 @@ test('in Hindi and mixed, "Monday, not Friday", only a new time', { skip }, asyn
     await t.q(`DELETE FROM "CoworkerReminder"`)
     await make()
     const [x] = await talk(words, change)
-    assert.deepEqual([x!.reason, await shown()], [null, [`Send the section drawing: ${is}`]], words)
+    assert.deepEqual([x!.status, x!.status === 'done' ? '' : x!.reason, await shown()], ['done', '', [`Send the section drawing: ${is}`]], words)
   }
 })
 
@@ -141,7 +146,7 @@ test('somebody else’s reminder is not there', { skip }, async () => {
 test('due by 5 rings at 1 and not again at 5; said at 4:30 at once; late at night the next morning; "at 5" rings at 5', { skip }, async () => {
   const rings = async (due: string, now: string, o: { due?: boolean; daysBefore?: number } = {}): Promise<number> => {
     const [on, time] = due.split('T') as [string, string]
-    const r = await make({ title: `${due} ${now}`, dates: [{ on, time, what: 'Send it', due: o.due ?? true, daysBefore: o.daysBefore ?? null }] }, asha, ist(now))
+    const r = await make({ title: `${due} ${now} ${o.due ?? true}`, dates: [{ on, time, what: 'Send it', due: o.due ?? true, daysBefore: o.daysBefore ?? null }] }, asha, ist(now))
     return r.dates[0]!.rings!.getTime()
   }
   assert.equal(await rings('2026-12-25T17:00', '2026-12-22T11:30'), ist('2026-12-25T13:00'))

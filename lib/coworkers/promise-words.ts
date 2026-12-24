@@ -13,7 +13,7 @@ export const OTHERS = /\b(?:he|she|they|\p{L}+) (?:said|says|told|wrote|writes)\
 
 export const sentencesOf = (text: string): string[] => text.normalize('NFC').split(/(?<=[.!?।])\s+|\n+|\s*[;]\s*/u).map((x) => x.trim()).filter((x) => x !== '')
 
-const BY = /\b(?:by|before|until|till|no later than|not later than|at the latest|latest by|deadline|last date|due|closes|closing|tak|se pehle|se pahle)\b|(?<![\p{L}\p{M}])(?:तक|से पहले|अंतिम तिथि|अंतिम तारीख)(?![\p{L}\p{M}])/u
+const BY = /\b(?:by|before|until|till|no later than|not later than|at the latest(?=\s*(?:$|[.,!]|(?:by|at|on)\b|\d))|latest by|deadline|last date|due|closes|closing|tak|se pehle|se pahle)\b|(?<![\p{L}\p{M}])(?:तक|से पहले|अंतिम तिथि|अंतिम तारीख)(?![\p{L}\p{M}])/u
 const REMIND = /\bremind(?:er)?\b|\byaad (?:dila|kara)|याद (?:दिला|करा)/u
 /** "Remind me at 5", "remind me tomorrow by 5": that is when the bell should ring, whatever follows. */
 const RING_THEN = /\bremind me(?: (?!to\b|that\b|about\b|of\b)\S+){0,4}? (?:at|by) \d/u
