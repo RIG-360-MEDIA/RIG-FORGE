@@ -3,10 +3,12 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
+import { takeAnswerBack } from '../../../lib/coworkers/answer-back'
 import { sha256Hex } from '../../../lib/coworkers/canonical'
 import { say } from '../../../lib/coworkers/chat'
 import type { Part } from '../../../lib/coworkers/memory-typed'
 import { noteOwnWords } from '../../../lib/coworkers/own-word'
+import { rememberKnown } from '../../../lib/coworkers/gate'
 import { startJob, type StartInput } from '../../../lib/coworkers/start'
 import { typedWords } from '../../../lib/coworkers/typed-words'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -52,4 +54,15 @@ test('a promise in a pasted mail makes no card; the one they typed does', { skip
   await start(text, { parts: [{ from: 0, to: mine.length, how: 'typed' }, { from: mine.length + 1, to: text.length, how: 'pasted' }] })
   assert.equal(await noteOwnWords(t.db, new Date(NOW + 60_000), async () => true), 1)
   assert.deepEqual((await t.q<{ title: string }>(`SELECT "title" FROM "CoworkerOffer" WHERE "kind" = 'own-word'`)).map((o) => o.title), ['Send the drawing'])
+})
+
+test('an answer is taken back: a word of it that else stands only in a pasted mail is not known any more', { skip }, async () => {
+  const jobId = await start(TEXT, { parts: PARTS })
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'waiting' WHERE "id" = $1`, jobId)
+  await t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","result","createdAt","finishedAt")
+    VALUES ('ask','firm-a',$1,'t1c0','person','ask','R','{}'::jsonb,$2,'Which one?','done','{"answers":[{"answer":"tiles, kingfisher, osprey"}]}'::jsonb,now(),now())`, jobId, 'a'.repeat(64))
+  await t.db.tx((q) => rememberKnown(q, 'firm-a', jobId, typedWords('tiles kingfisher osprey')))
+  assert.deepEqual([...(await both(jobId)), await knows(jobId, 'osprey')], [true, true, true])
+  assert.deepEqual(await takeAnswerBack(t.db, asha, jobId, 'ask'), { ok: true })
+  assert.deepEqual([...(await both(jobId)), await knows(jobId, 'osprey')], [true, false, false])
 })
