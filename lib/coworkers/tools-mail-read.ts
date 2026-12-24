@@ -9,6 +9,7 @@ import { all, FILE, list, maybe, N, T, YES } from './gives'
 import { sameText } from './look-back'
 import { header, mailText, type MailText } from './mail-text'
 import { id, listedIn, outside, rows, thing } from './tools-google-kit'
+import { ours } from './planted'
 import { type ActionDef, defineAction, NotDoneError, type ToolContext } from './tools'
 import type { Mail } from './web-ask'
 import { partEnd, stamp } from './words'
@@ -27,6 +28,9 @@ export function wholeText(t: MailText): { text: string; own: number; older: numb
   return t.older ? { text: `${own}\n\n${OLDER}\n${t.older}`, own: own.length, older: own.length + 2 } : { text: own, own: own.length, older: null }
 }
 const linksOf = (t: MailText): Array<{ text: string; address: string }> => t.links.slice(0, 20).map((l) => ({ text: l.text.slice(0, 80), address: l.address.length > 160 ? `${l.address.slice(0, 160)}…` : l.address }))
+/** An empty list would say that there are none, and a coworker that sent a file would send it again. */
+const NO_FILES_SEEN = ours('Only a preview could be read. Whether files are attached cannot be seen here: it does not mean that there are none.')
+
 const noRight = (e: unknown): boolean => e instanceof NotDoneError && e.message === 'google-does-not-allow-this'
 
 /** The email in full where that is allowed, else its top lines and Google's preview. */
@@ -48,8 +52,8 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
   const room = (c: ToolContext, less: number): number => Math.max(1000, Math.min(PART, (c.shown ?? PART + AROUND) - AROUND - less))
 
   const read = defineAction({
-    returns: all({ from: maybe(T), subject: T, date: T, text: T, next: maybe(N), attachments: list({ id: T, name: T, bytes: N }), thread: T, whole: YES }),
-    risk: 'R', describe: 'Read one email: what the sender wrote first, the older emails quoted below it after that. Long ones come in parts: ask again with `next`. `whole` false: only a short preview could be read, so say so.',
+    returns: all({ from: maybe(T), subject: T, date: T, text: T, next: maybe(N), attachments: list({ id: T, name: T, bytes: N }).optional(), thread: T, whole: YES }),
+    risk: 'R', describe: 'Read one email: what the sender wrote first, the older emails quoted below it after that. Long ones come in parts: ask again with `next`. `whole` false: only a short preview could be read, so say so; whether files are attached cannot be seen then.',
     args: z.strictObject({ message: id, from: z.number().int().min(0).default(0).describe('0 to start') }), summary: () => 'Read an email',
     run: async (a, c) => {
       const m = await openMail(g, c, a.message)
@@ -58,7 +62,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
       const own = w.own
       const shownFiles = t.files.filter((f) => !f.inText).slice(0, 40).map((f) => ({ id: f.id, name: f.name, bytes: f.bytes }))
       const pictures = t.files.filter((f) => f.inText).length
-      const notes = [...t.notes, ...(pictures > 0 ? [`${pictures} picture${pictures === 1 ? '' : 's'} in the text, such as logos, are not shown.`] : []), ...(t.files.length - pictures > 40 ? [`There are ${t.files.length - pictures} attachments; the first 40 are listed.`] : [])]
+      const notes = [...t.notes, ...(m.whole ? [] : [NO_FILES_SEEN]), ...(pictures > 0 ? [`${pictures} picture${pictures === 1 ? '' : 's'} in the text, such as logos, are not shown.`] : []), ...(t.files.length - pictures > 40 ? [`There are ${t.files.length - pictures} attachments; the first 40 are listed.`] : [])]
       const links = a.from === 0 ? linksOf(t) : []
       const end = partEnd(w.text, a.from, room(c, JSON.stringify([shownFiles, notes, links]).length))
       const text = w.text.slice(a.from, end)
@@ -67,7 +71,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
       return {
         ...outside({
           id: m.id, thread: m.thread, from: header(m.payload, 'From'), to: header(m.payload, 'To'), cc: header(m.payload, 'Cc'), subject: subjectOf(m), date: stamp(m.at), text, characters: w.text.length,
-          next: end < w.text.length ? end : null, ...(w.older !== null ? { olderFrom: w.older } : {}), attachments: shownFiles, ...(links.length > 0 ? { links } : {}), ...(notes.length > 0 ? { notes } : {}), whole: m.whole,
+          next: end < w.text.length ? end : null, ...(w.older !== null ? { olderFrom: w.older } : {}), ...(m.whole ? { attachments: shownFiles } : {}), ...(links.length > 0 ? { links } : {}), ...(notes.length > 0 ? { notes } : {}), whole: m.whole,
         }),
         cover: { opened: [own > 0 ? { ...it, span: seen } : it], listed: [it, ...shownFiles.map((f) => ({ id: `${m.id}/${f.id}`, name: f.name, kind: 'file' as const }))] },
       }
@@ -101,7 +105,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
         opened.push(m.whole ? (x.own.length > 0 ? { ...it, span: { from: 0, to: Math.min(end, x.own.length), of: x.own.length } } : it) : { ...it, span: { from: 0, to: 1000, of: 2000 } })
         left -= head + end
       }
-      return { ...outside({ thread: t.id, subject: t.mails[0] ? subjectOf(t.mails[0]) : NO_SUBJECT, emails: t.mails.length, mails, next, whole: t.mails.every((m) => m.whole) }), cover: { opened, listed: t.mails.map((m) => thing({ id: m.id, subject: `${subjectOf(m)} (${stamp(m.at).split(',')[0]})` }, 'email')) } }
+      return { ...outside({ thread: t.id, subject: t.mails[0] ? subjectOf(t.mails[0]) : NO_SUBJECT, emails: t.mails.length, mails, next, whole: t.mails.every((m) => m.whole), ...(t.mails.every((m) => m.whole) ? {} : { notes: [NO_FILES_SEEN] }) }), cover: { opened, listed: t.mails.map((m) => thing({ id: m.id, subject: `${subjectOf(m)} (${stamp(m.at).split(',')[0]})` }, 'email')) } }
     },
   })
 

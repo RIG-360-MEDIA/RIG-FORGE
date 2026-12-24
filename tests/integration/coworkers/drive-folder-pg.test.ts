@@ -68,7 +68,16 @@ test('the page: two of the firm, or only a stranger’s, are never taken by them
   assert.deepEqual(await list(), [])
   await r.ok(r.post('asha', 'schedules', asks({ folder: 'Tenders', folderId: 'dir-x', folderOwner: 'asha@example.com' })))
   assert.deepEqual(folderOf((await list())[0]), ['Tenders', 'dir-x', 'somebody@gmail.com'])
+  // Another owner sent all by itself: the list still says whose it is.
+  await r.ok(r.post('asha', 'schedules/change', { id: (await list())[0]!.id, change: { goal: 'Read it and tell me', folderOwner: 'asha@example.com' } }))
+  assert.deepEqual(folderOf((await list())[0]), ['Tenders', 'dir-x', 'somebody@gmail.com'])
   assert.deepEqual([(await r.get(null, 'schedules/folders?name=Tenders')).status, (await r.get('asha', 'schedules/folders?name=')).status], [401, 400])
+})
+
+test('a job is never made with only the name of a folder, by whatever way it comes', { skip }, async () => {
+  const input = { ...base, extras: { ...NO_EXTRAS, onlyIf: 'drive-file', folder: 'Tenders' } }
+  assert.deepEqual(await new Schedules({ db: r.t.db }).create(whoIs('asha'), input as never), { ok: false, why: 'which-folder' })
+  assert.deepEqual(await list(), [])
 })
 
 test('a client of the firm counts as somebody from outside, and Drive that is not connected is said', { skip }, async () => {

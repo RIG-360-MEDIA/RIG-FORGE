@@ -3,15 +3,20 @@
 //   node --import tsx --test tests/coworkers-lab/page-6.lab.ts
 import './plain-ok'
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 import type { BrowserContext, Page } from '@playwright/test'
 import { z } from 'zod'
 
 import { defineAction } from '../../lib/coworkers/tools'
+import { Office } from '../../lib/coworkers/office'
+import { registerTools } from '../../lib/coworkers/tools-registers'
 import { skip } from '../integration/coworkers/harness'
 import { PageApp } from './page-app'
 
-const app = new PageApp(4391, '.next-suite-dev-page2')
+const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
+// The real lists: what a card says about them comes from the program itself.
+const app = new PageApp(4391, '.next-suite-dev-page2', {}, (db) => registerTools({ db, office }))
 const CARD = { site: 'tenders.example', address: 'https://tenders.example/offer', account: null, button: 'Submit offer', nth: 0, of: 1, method: 'POST', to: 'https://tenders.example/offer', values: { 'Name of the firm': 'Firm A', 'Price in rupees': '42,00,000' }, files: [{ field: 'Your offer', name: 'offer.pdf', bytes: 1200 }] }
 const card = z.object({ site: z.string() }).passthrough()
 app.more = [{ id: 'site', name: 'Websites', about: 'websites', actions: {
@@ -120,6 +125,69 @@ test('a list that lives on: made, filled, searched, sorted, a row changed and cl
   await app.shot(page, '107-row-between', { at: list.getByRole('group', { name: 'Row 5' }) })
   await list.getByRole('button', { name: 'Next' }).click()
   await list.getByText('2 of 5').waitFor()
+  assert.deepEqual(app.problems, [])
+})
+
+test('one row of a list goes for good with all it ever held, and only after the question', { skip, timeout: 400_000 }, async () => {
+  const who = await come('asha')
+  const { page } = who
+  const made = await app.call(who, 'post', 'registers', { what: 'make', name: 'Bills of the lake', columns: [{ name: 'Bill', kind: 'text', key: true }, { name: 'Amount', kind: 'money', key: false }], scope: 'me', projectId: null })
+  assert.equal(made.error, null)
+  const [{ id }] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "name" = 'Bills of the lake'`) as [{ id: string }]
+  assert.equal((await app.call(who, 'post', 'registers', { what: 'add', id, columns: ['Bill', 'Amount'], rows: [['B-1', 1200], ['B-2', 5000]], press: 'two-bills' })).error, null)
+  await go(page, `?register=${id}`)
+  const list = page.getByRole('region', { name: 'Bills of the lake' })
+  await list.getByRole('cell', { name: 'B-2' }).click()
+  const row = list.getByRole('group', { name: 'Row 2' })
+  await row.getByRole('button', { name: 'Change' }).click()
+  await list.getByRole('form', { name: 'Row 2' }).getByLabel('Amount').fill('6000')
+  await list.getByRole('form', { name: 'Row 2' }).getByRole('button', { name: 'Save' }).click()
+  await list.getByRole('cell', { name: '6,000' }).click()
+  await row.getByText(/Before:/).waitFor()
+  await row.getByRole('button', { name: 'Delete this row and its history' }).click()
+  const sure = row.getByText('Delete this row and all that ever stood in it for good? It cannot be taken back.')
+  await sure.waitFor()
+  assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerRegisterRow" WHERE "registerId" = $1`, id)).length, 2, 'nothing goes before the yes')
+  await app.shot(page, '107-delete-a-row', { at: sure })
+  await row.getByRole('button', { name: 'No', exact: true }).click()
+  await sure.waitFor({ state: 'detached' })
+  await row.getByRole('button', { name: 'Delete this row and its history' }).click()
+  await row.getByRole('button', { name: 'Delete it', exact: true }).click()
+  await list.getByRole('cell', { name: 'B-2' }).waitFor({ state: 'detached' })
+  await list.getByText('1 row', { exact: false }).first().waitFor()
+  assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerRegisterRow" WHERE "registerId" = $1`, id)).length, 1)
+  assert.deepEqual(app.problems, [])
+})
+
+test('a coworker begins a list for a project and changes rows of it: the cards say who reads it, and old beside new', { skip, timeout: 400_000 }, async () => {
+  const COLUMNS = [{ name: 'Drawing', kind: 'text', key: true }, { name: 'Fee', kind: 'money', key: false }, { name: 'Sent', kind: 'date', key: false }]
+  app.play = ({ turn }) => (turn === 0 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : 'The list is there.')
+  const { page } = await come('asha')
+  await app.begin(page, 'Begin a list of drawings for Lake House', 'Documents')
+  const card = page.getByRole('region', { name: 'Needs your OK' })
+  await card.getByText(/It is for the project "Lake House"\. These people can read it: Asha \(leads it\)/).waitFor()
+  await card.getByText('Everybody with the project', { exact: true }).waitFor()
+  await app.shot(page, '107-new-shared-list', { at: card })
+  assert.equal((await app.t.q(`SELECT 1 FROM "CoworkerRegister" WHERE "name" = 'Drawings of the lake'`)).length, 0, 'nothing is there before the yes')
+  await card.getByRole('button', { name: 'Do it' }).click()
+  await page.getByLabel('Conversation').getByText('The list is there.').waitFor()
+  const [{ id }] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "name" = 'Drawings of the lake'`) as [{ id: string }]
+  assert.equal((await app.call({ ctx: page.context() }, 'post', 'registers', { what: 'add', id, columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 250000, '12-02-2027'], ['A-102', 90000, null]], press: 'two-drawings' })).error, null)
+
+  app.play = ({ turn }) => (turn === 0 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : 'Both are in.')
+  await app.begin(page, 'Put the new fees into the list', 'Documents')
+  await card.getByText('It is the list "Drawings of the lake".').waitFor()
+  await card.getByText('A-101: Fee: "2,50,000" becomes "3,00,000"').waitFor()
+  await card.getByText('Everybody with the project Lake House will read these rows.').waitFor()
+  assert.equal(await card.getByText('stand', { exact: true }).count(), 0)
+  await app.shot(page, '107-changed-rows', { at: card })
+  await card.getByRole('button', { name: 'Do it' }).click()
+  await page.getByLabel('Conversation').getByText('Both are in.').waitFor()
+  await go(page, `?register=${id}`)
+  const list = page.getByRole('region', { name: 'Drawings of the lake' })
+  await list.getByRole('cell', { name: '3,00,000' }).waitFor()
+  await list.getByRole('cell', { name: '12-02-2027' }).waitFor()
+  await list.getByRole('cell', { name: 'A-103' }).waitFor()
   assert.deepEqual(app.problems, [])
 })
 

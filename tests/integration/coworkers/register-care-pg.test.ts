@@ -188,6 +188,18 @@ test('a colleague’s change between the card and the yes is not written over', 
   assert.match(JSON.stringify(await act(asha, j, 'putshared', { ...put(id, [['A-1', 'Z', 1]], 'change'), stand: 'x' })), /stand/)
 })
 
+test('a key that was free on the card and is taken when the yes comes: nothing is put in, also when the same row stands there now', { skip }, async () => {
+  const id = await begin(ravi, 'Drawings', 'project')
+  const c = await card(asha, await job(asha), 'putshared', put(id, [['A-1', 'Plan', 1], ['A-2', 'Section', 2]], 'both'))
+  assert.ok(c.notes.some((x) => x.text.startsWith('New: 2.')))
+  // He puts in the very same row and closes it. No value would be written over, but the yes was for a new row that is open.
+  await fill(ravi, id, [['A-1', 'Plan', 1]])
+  await w.db.tx(async (q) => putRows(q, await findRegister(q, ravi, id, { change: true }), { how: 'close', columns: ['Tender no'], rows: [['A-1']], source: null }, by(ravi), new Date(w.now())))
+  const late = await yes(asha, c.id)
+  assert.deepEqual([late.status, late.reason], ['failed', 'changed-since-yes'])
+  assert.deepEqual(await rows(id), [['A-1', 'Plan', 1, 'closed']])
+})
+
 test('the card shows every row it changes, and beyond that how many more and where they stand', { skip }, async () => {
   const id = await begin(ravi, 'Drawings', 'project')
   const all = (name: string, count: number): Cell[][] => Array.from({ length: count }, (_, i) => [`A-${i}`, name, i])
@@ -240,4 +252,19 @@ test('one row goes for good with its history: for who may write there, not while
   await w.q(`DELETE FROM "CoworkerGone"`)
   assert.ok((await page.delete(ravi, id)).ok)
   assert.deepEqual((await w.q<{ kind: string }>(`SELECT "kind" FROM "CoworkerGone"`)).map((g) => g.kind), ['register'])
+})
+
+test('a row is kept while anybody who wrote in it is on hold, also one who stands in its history alone', { skip }, async () => {
+  const id = await begin(boss, 'Drawings', 'project')
+  await fill(ravi, id, [['A-1', 'Plan', 1]])
+  await fill(asha, id, [['A-1', 'Zorvex', 1]], 'change')
+  await fill(ravi, id, [['A-1', 'Section', 1]], 'change')
+  const [row] = await w.q<{ id: string; ver: number; byUserId: string; changedByUserId: string }>(`SELECT * FROM "CoworkerRegisterRow"`)
+  assert.deepEqual([row!.byUserId, row!.changedByUserId], ['ravi', 'ravi'], 'her name stands in the history alone')
+  const go = async () => { const a = await page.deleteRow(ravi, id, { rowId: row!.id, ver: row!.ver }); return a.ok ? 'done' : a.why }
+  const history = async (): Promise<number> => (await w.q(`SELECT 1 AS x FROM "CoworkerRegisterChange"`)).length
+  await w.put('CoworkerHold', { id: 'h2', organizationId: 'firm-a', scope: 'person', target: 'asha', endedAt: null, byUserId: 'boss' })
+  assert.deepEqual([await go(), await history()], ['on-hold', 3])
+  await w.q(`UPDATE "CoworkerHold" SET "endedAt" = now()`)
+  assert.deepEqual([await go(), await history()], ['done', 0])
 })

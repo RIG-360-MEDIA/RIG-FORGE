@@ -26,7 +26,7 @@ export function reviewTool(o: ReviewConfig): ToolDef {
     actions: {
       look: defineAction({
         returns: z.strictObject({ looked: z.boolean(), faults: list({ quote: T, why: T }) }),
-        asksModel: true, risk: 'R', describe: 'One last look at the finished work.', args: z.strictObject({ answer: z.string().max(200_000) }), summary: () => 'Look over the finished work once',
+        asksModel: true, risk: 'R', describe: 'One last look at the finished work.', args: z.strictObject({ answer: z.string().max(200_000), open: z.string().max(1000).optional() }), summary: () => 'Look over the finished work once',
         run: async (a, ctx) => {
           const got = await o.db.tx(async (q) => {
             const root = (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId
@@ -37,7 +37,7 @@ export function reviewTool(o: ReviewConfig): ToolDef {
           if (got.files.length === 0 && got.facts.length === 0 && a.answer.length < 400) return { result: { looked: false, faults: [] }, label: 'private', outsideText: false }
           const files: Array<{ name: string; text: string }> = []
           for (const f of got.files) files.push({ name: f.name, text: await o.words(ctx, f.id) })
-          const work: Finished = { said: got.want.said, limits: got.want.limits, facts: got.facts, answer: a.answer, files }
+          const work: Finished = { said: got.want.said, limits: got.want.limits, facts: got.facts, answer: a.answer, open: a.open, files }
           const said = await o.ask(ctx, `review:${ctx.actionId}`, { messages: [{ role: 'system', text: FRESH_RULES }, { role: 'user', text: freshAsk(work) }], tools: [], maxOutput: 1500, think: 'normal' })
           if (!said.ok) throw new NotDoneError(said.why)
           const faults = faultsIn(objectsIn(said.reply.text), work)

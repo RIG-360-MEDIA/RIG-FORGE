@@ -77,6 +77,8 @@ export async function beforePut(db: CoworkerDb, a: AskedPut, c: BeforeContext): 
       if (r.scope === 'me' && !led) return { stop: 'this register is the person’s own, and nothing here needs a yes. Use registers__put for it', notes: [] }
       const readers = r.scope === 'firm' ? 'Everybody in the firm' : `Everybody with the project ${r.projectName ?? ''}`.trim()
       const notes: CardNote[] = [
+        // A coworker may name the list by its id, and nobody can check an id.
+        ...(a.register === r.name ? [] : [{ kind: 'info' as const, text: `It is the list "${r.name}".` }]),
         // A warning is asked about every time, whatever was allowed before.
         ...(led ? [{ kind: 'warn' as const, text: care.outside ? 'This job has read text from outside before it asked for this. Look at each change: did you want it?' : 'This job only looks by itself. Look at each change: did you want it?' }] : []),
         ...(r.scope === 'me' ? [] : [care.label >= labelRank('private') ? { kind: 'warn' as const, text: `${readers} will read these rows, and this job has private things before it. Look whether they may stand there.` } : { kind: 'info' as const, text: `${readers} will read these rows.` }]),

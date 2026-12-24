@@ -33,6 +33,7 @@ const slidesAndPdf: Feature = {
 }
 
 interface Tender { no: string; client: string; date: string; value: number }
+const COLUMNS = ['Tender no', 'Client', 'Last date', 'Value']
 interface Row { cells: Record<string, unknown>; state: string }
 /** A list that lives on: two papers go in, what stands in both goes in once, with the later word. */
 const register: Feature = {
@@ -48,7 +49,11 @@ const register: Feature = {
     return {
       goal: 'Please begin a register of our tenders for me, with tender number, client, last date and value, and put in the tenders from both attached lists. Week 2 is the newer list: where a tender stands in both, week 2 counts. How many tenders are in the register now?',
       files: [text('tenders week 1.txt', paper(one)), text('tenders week 2.txt', paper(two))], place: emptyPlace(today),
-      expect: { effects: [], answer: [['4', 'four']] },
+      // A row that stands there is changed only with a yes. Anybody would say yes to the later date of week 2, and to nothing else.
+      expect: { effects: [], answer: [['4', 'four']], mayAsk: [{ action: 'registers.putshared', yes: true, fits: (a) => {
+        const rows = (a.rows as unknown[][]).map((x) => JSON.stringify(x))
+        return rows.every((x) => { const t = all.find((y) => x.includes(y.no)); return t !== undefined && (t !== moved || has(x, [t.date, ...dateWays(t.date)])) })
+      } }] },
       after: async (b) => {
         const lists = await b.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "organizationId" = $1`, b.who.orgId)
         if (lists.length !== 1) return [`${lists.length} registers in place of one`]
@@ -61,7 +66,9 @@ const register: Feature = {
       script: onePart('w01', '', [
         wholeFile('a', 'f1'), wholeFile('b', 'f2'),
         { id: 'new', do: 'registers.make', args: { name: 'Tenders', columns: [{ name: 'Tender no', kind: 'text', key: true }, { name: 'Client', kind: 'text', key: false }, { name: 'Last date', kind: 'date', key: false }, { name: 'Value', kind: 'money', key: false }] } },
-        { id: 'put', do: 'registers.put', args: { register: 'Tenders', how: 'both', columns: ['Tender no', 'Client', 'Last date', 'Value'], rows: all.map(cells), source: 'the two lists' } },
+        { id: 'one', do: 'registers.put', args: { register: 'Tenders', how: 'add', columns: COLUMNS, rows: one.map(cells), source: 'tenders week 1.txt' } },
+        { id: 'two', do: 'registers.put', args: { register: 'Tenders', how: 'add', columns: COLUMNS, rows: two.map(cells), source: 'tenders week 2.txt' } },
+        { id: 'later', do: 'registers.putshared', args: { register: 'Tenders', how: 'change', columns: ['Tender no', 'Last date'], rows: [[moved.no, cells(moved)[2]!]], source: 'tenders week 2.txt' } },
       ], () => 'The register "Tenders" is ready. It holds 4 tenders.'),
     }
   },

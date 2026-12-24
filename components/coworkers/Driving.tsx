@@ -24,6 +24,8 @@ export default function Driving({ jobId, line, live, src, away, site, what, onKe
   const [keep, setKeep] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** Mouse and keys do not get through. It ends by itself; what a press was answered does not. */
+  const [lost, setLost] = useState<string | null>(null)
   const [reply, setReply] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
   const back = useRef<HTMLButtonElement>(null)
@@ -31,8 +33,8 @@ export default function Driving({ jobId, line, live, src, away, site, what, onKe
   const at = useRef({ jobId, line })
   at.current = { jobId, line }
   const out = useMemo(() => new HandsLine(
-    async (events) => { await api('browser/hands', { job: at.current.jobId, line: at.current.line, do: 'input', events }); setProblem(null) },
-    (e) => setProblem(wordsFor(e))), [])
+    async (events) => { await api('browser/hands', { job: at.current.jobId, line: at.current.line, do: 'input', events }); setLost(null) },
+    (e) => setLost(wordsFor(e))), [])
   const typed = live.passing === 'typed-text-waiting'
   const asks = live.asks ?? null
   useEffect(() => {
@@ -90,9 +92,9 @@ export default function Driving({ jobId, line, live, src, away, site, what, onKe
   const hand = async (files: readonly File[]): Promise<void> => {
     if (files.reduce((n, f) => n + f.size, 0) > MOST_FILE) return setProblem('This is too big. All files together may have 20 MB.')
     setBusy(true)
+    setProblem(null)
     try {
       for (const [i, f] of files.entries()) await sendBytes(`browser/file?${new URLSearchParams({ job: jobId, line, more: i + 1 < files.length ? 'yes' : 'no' })}`, f, f.name)
-      setProblem(null)
     } catch (e) { setProblem(wordsFor(e)) }
     setBusy(false)
   }
@@ -106,7 +108,7 @@ export default function Driving({ jobId, line, live, src, away, site, what, onKe
         <button ref={back} type="button" className={cn(css.pill, css.solid)} disabled={busy} onClick={() => void give()}>Give it back</button>
       </div>
       {what && <p className="text-sm text-[color:var(--soft)]"><Plain text={wordsOf(recordOf(what.details).what)} /></p>}
-      {(problem || away) && <p role="alert" className="text-sm text-[color:var(--bad)]">{away ? NO_ANSWER : problem}</p>}
+      {(problem || lost || away) && <p role="alert" className="text-sm text-[color:var(--bad)]">{away ? NO_ANSWER : problem ?? lost}</p>}
       {(live.closesInSeconds ?? 999) < 120 && <p role="status" className="text-sm text-[color:var(--soft)]">Nothing has happened here for a while. It closes in {Math.max(1, Math.ceil(live.closesInSeconds! / 60))} min unless you go on.</p>}
       {live.got && live.got.length > 0 && <p role="status" className="text-sm text-[color:var(--soft)]">Files from the site, for the coworker: <Plain text={live.got.map((g) => (g.kept ? g.name : `${g.name} (too big, not kept)`)).join(', ')} /></p>}
       <div className={own.room}>

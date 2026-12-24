@@ -7,8 +7,9 @@ import { cn } from '@/components/ui/cn'
 import type { RegisterView, RowStory, RowView } from '@/lib/coworkers/register-page'
 import type { Column } from '@/lib/coworkers/register-values'
 
+import { Sure } from './admin-bits'
 import { api, type Sent } from './api'
-import { Plain, Small, SOFT, Trouble, useAct, when } from './bits'
+import { Plain, SOFT, Trouble, useAct, when } from './bits'
 import css from './coworkers.module.css'
 
 type Row = Sent<RowView>
@@ -52,7 +53,7 @@ function Opened({ id, columns, row, busy, onChange, onTurn, onDelete, onClose }:
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[9rem_1fr]">{columns.map((c, i) => <div key={c.name} className="contents"><dt className="break-words text-[13px] text-[color:var(--faint)]">{c.name}</dt><dd className="min-w-0 break-words"><Cell kind={c.kind} value={row.cells[i] ?? null} />{text(row.cells[i]) === '' && <span className="text-[color:var(--faint)]">empty</span>}</dd></div>)}</dl>
       <Story id={id} row={row} />
       <span className="flex flex-wrap gap-2"><button type="button" className={css.pill} onClick={onChange}>Change</button><button type="button" className={css.pill} disabled={busy} onClick={onTurn}>{row.state === 'open' ? 'Close this row' : 'Open it again'}</button><button type="button" className={css.pill} onClick={onClose}>Back</button></span>
-      <Small off={busy} sure="Delete this row and all that ever stood in it for good? It cannot be taken back." onClick={onDelete}>Delete this row and its history</Small>
+      <div><Sure danger name="Delete this row and its history" sure="Delete this row and all that ever stood in it for good? It cannot be taken back." yes="Delete it" busy={busy} onYes={onDelete} /></div>
     </div>
   )
 }

@@ -61,7 +61,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     }, c)
   }
   const send = defineAction({
-    returns: all({ id: maybe(T), to: T, subject: T }),
+    returns: all({ id: maybe(T), to: T, subject: T, files: z.array(T).describe('What went along') }),
     risk: 'S', once: true, describe: 'Send an email from the person’s Gmail. To answer an email, give it as `replyTo` and keep its subject. Files are files of this job.',
     args: z.strictObject({ to: z.array(email).min(1).max(20), cc: z.array(email).max(20), subject: line(300).min(1), text: z.string().min(1).max(50_000), files, replyTo }),
     summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [...a.to, ...a.cc].map((value) => ({ kind: 'address' as const, value })),
@@ -73,7 +73,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     run: async (a, c) => {
       const reply = await replyOf(g, c, a.replyTo, a.subject)
       const sent = await g.mail.send(c, { to: a.to, cc: a.cc, subject: a.subject, text: a.text, attachments: await beforehand(attached(db, c, a.files)), reply, mark: markOf(c.actionId) })
-      return { ...done(sent), ...keptAs('Gmail', sent.id) }
+      return { ...done({ ...sent, files: a.files.map((f) => f.name) }), ...keptAs('Gmail', sent.id) }
     },
   })
   // Google allows drafts and labels only together with full emails.
@@ -145,7 +145,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     run: async (a, c) => {
       await sameDraft(c, a)
       const r = await g.mail.sendDraft(c, a.draft.id)
-      return { ...done({ ...r, to: [...a.to, ...a.cc, ...a.bcc].join(', '), subject: a.subject }), ...keptAs('Gmail', r.id) }
+      return { ...done({ ...r, to: [...a.to, ...a.cc, ...a.bcc].join(', '), subject: a.subject, files: a.files }), ...keptAs('Gmail', r.id) }
     },
     before: async (a, c) => {
       let answers: string | null = null
