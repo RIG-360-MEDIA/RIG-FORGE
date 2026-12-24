@@ -9,6 +9,7 @@ import type { CoworkerDb, Query } from './db'
 import { datesIn, dayOf, spanOf } from './memory-dates'
 import { bringBack, endNote } from './memory-end'
 import { forgetNote, lockJobsOf, mayLearn, placesOf, type NotePlaces } from './memory-forget'
+import { noteHeld } from './memory-hold'
 import { tidy } from './memory-letters'
 import { CARD, CARD_CHARS, nearNotes, overFirm, overPins, sameFact, shareWord, type NearNote } from './memory-near'
 import { neverLearn } from './memory-never'
@@ -27,6 +28,7 @@ import { MAX_NOTE, MAX_SKILL, MAX_TOPIC, MAX_WHEN } from './sizes'
 import { mayWorkOn } from './start'
 
 export type Scope = 'me' | 'project' | 'firm'
+export type Gone = { ok: true } | { ok: false; why: 'not-allowed' | 'nothing-to-undo' | /** An admin keeps it on purpose. */ 'on-hold' }
 export interface NoteView { id: string; scope: Scope; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; by: string; changedAt: Date; before: string | null; canChange: boolean; canUndo: boolean; /** Given to every job. */ always: boolean; area: Area; writtenBy: WrittenBy; /** The person's own words behind it. */ quote: string | null; saidAt: Date; /** Days, as 2026-12-23. */ trueFrom: string | null; trueUntil: string | null; /** Jobs it was given to, and when last. */ used: number; usedAt: Date | null; wrong: number; /** What somebody would say when it matters: it then comes up by itself. */ phrases: string[]; /** The app it came from is not connected now, so it is not used. */ rests: boolean; /** Only this coworker is given it. */ onlyFor: string | null; /** How often the person said it, in different talks. */ said: number }
 export type WrittenBy = 'person' | 'coworker' | 'learned'
 export type NoteFailure = 'not-found' | 'not-allowed' | 'empty' | 'holds-a-secret' | 'too-many-notes' | 'memory-is-off' | 'too-personal' | /** A fault of a day, or a guess (HE2). */ 'not-worth-keeping' | /** The person had it forgotten (M4). */ 'was-forgotten' | /** What every job reads is full: `free` letters must go. */ 'no-room' | /** One like it is there under another name (OC26): `near`. */ 'one-like-it' | /** The person said no to the same thing before (PJ9). */ 'said-no' | /** What it would replace is not what the person saw. */ 'changed-since'
@@ -276,29 +278,31 @@ export class Notes {
   /** It is true after all. */
   back(who: Person, id: string): Promise<boolean> { return this.cfg.db.tx((q) => bringBack(q, who, id, new Date(this.now()))) }
 
-  /** Gone for good, with every older version of it. */
-  async remove(who: Person & { jobId?: string }, id: string): Promise<boolean> {
-    const gone = await this.cfg.db.tx(async (q) => {
+  async remove(who: Person & { jobId?: string }, id: string): Promise<boolean> { return (await this.forget(who, id)).ok }
+  /** Gone for good, with every older version of it. Not while an admin keeps it: then it says so. */
+  async forget(who: Person & { jobId?: string }, id: string): Promise<Gone> {
+    const gone = await this.cfg.db.tx(async (q): Promise<Gone> => {
       const find = async (lock: string): Promise<NoteDb | null> => {
         const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND (n."status" <> 'old' OR n."endedBy" IS NOT NULL) AND ${MINE} ${lock}`, who.orgId, who.userId, id)
         return n && (await mayAccept(q, who, n.scope, n.projectId)) ? n : null
       }
       const seen = await find('')
-      if (!seen) return false
+      if (!seen) return { ok: false, why: 'not-allowed' }
+      if (await noteHeld(q, seen)) return { ok: false, why: 'on-hold' }
       const found = this.kind === 'fact' ? await lockJobsOf(q, seen) : null
       const n = await find('FOR UPDATE')
-      if (!n) return false
+      if (!n) return { ok: false, why: 'not-allowed' }
       if (this.kind === 'fact') await forgetNote(q, n, new Date(this.now()), who.jobId ?? null, found)
       else await q(
         `DELETE FROM "CoworkerNote" WHERE "id" = $2 OR ("organizationId" = $1 AND "kind" = '${this.kind}' AND "status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6))`,
         who.orgId, id, n.scope, n.topic, n.projectId, n.userId,
       )
       await appendRecord(q, { orgId: who.orgId, event: 'note-deleted', jobId: null, actorId: who.userId, summary: n.scope === 'me' ? 'own memory' : `${n.scope}: ${n.topic}` }, new Date(this.now()))
-      return true
+      return { ok: true }
     })
     // Now, so the person can see that it is gone. What is left over is done by the worker. So is a job that could not be
     // wiped: the worker tries it again and tells the fault. For the person the note is gone either way.
-    if (gone && this.kind === 'fact') await wipeJobs(this.cfg.db, () => this.now(), 25, who.orgId).catch(() => 0)
+    if (gone.ok && this.kind === 'fact') await wipeJobs(this.cfg.db, () => this.now(), 25, who.orgId).catch(() => 0)
     return gone
   }
 
@@ -311,14 +315,17 @@ export class Notes {
   }
 
   /** Puts back what was there before the last change. */
-  async undo(who: Person, id: string): Promise<boolean> {
-    return this.cfg.db.tx(async (q) => {
+  async undo(who: Person, id: string): Promise<boolean> { return (await this.takeBack(who, id)).ok }
+  /** The newer version goes for good, so not while an admin keeps it. */
+  async takeBack(who: Person, id: string): Promise<Gone> {
+    return this.cfg.db.tx(async (q): Promise<Gone> => {
       const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND n."status" = 'kept' AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
-      if (!n?.replacesId || !(await mayAccept(q, who, n.scope, n.projectId))) return false
-      if ((await q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "id" = $1 AND "organizationId" = $2 AND "status" = 'old'`, n.replacesId, who.orgId)).length === 0) return false
+      if (!n?.replacesId || !(await mayAccept(q, who, n.scope, n.projectId))) return { ok: false, why: 'nothing-to-undo' }
+      if ((await q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "id" = $1 AND "organizationId" = $2 AND "status" = 'old'`, n.replacesId, who.orgId)).length === 0) return { ok: false, why: 'nothing-to-undo' }
+      if (await noteHeld(q, n)) return { ok: false, why: 'on-hold' }
       await q(`DELETE FROM "CoworkerNote" WHERE "id" = $1`, id)
       await q(`UPDATE "CoworkerNote" SET "status" = 'kept', "changedAt" = $2::timestamptz, "endedBy" = NULL, "trueUntil" = NULL WHERE "id" = $1`, n.replacesId, new Date(this.now()).toISOString())
-      return true
+      return { ok: true }
     })
   }
 

@@ -86,6 +86,9 @@ function swap(text: string, old: Value, next: string): string {
   return out + text.slice(at)
 }
 
+/** The change was really made from this sentence: the same code turns `now` into `was` again. Else a coworker could write words of its own on a card that says "put back". */
+export const cameFrom = (p: Pick<Place, 'was' | 'now'>, a: Changed): boolean => swap(p.now, valueOf(a.new), a.old) === p.was
+
 const END = /\n+|(?<=[!?।])\s+|(?<=[\p{L}\p{M}\p{N}%)"”]\.)\s+(?=[\p{Lu}\p{Script=Devanagari}])/gu
 /** Where the lines and sentences stand that hold the old words. "Rs. 4,500" and "No. 12" are no end of one. A very long one is cut to what stands around those words. */
 function piecesWith(text: string, pattern: RegExp): Array<[number, number]> {

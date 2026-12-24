@@ -6,7 +6,8 @@
 import { sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY } from './job-family'
-import { holdersFor, lookForOld, placesIn, reworded, says, type Changed, type Holder, type Place } from './memory-facts'
+import { cameFrom, holdersFor, lookForOld, placesIn, reworded, says, type Changed, type Holder, type Place } from './memory-facts'
+import { HOLD_SAYS } from './memory-hold'
 import { saidIn } from './memory-typed'
 import { mayAccept, Notes, type NoteDb } from './notes'
 import { ownWords } from './own-words'
@@ -20,7 +21,7 @@ export interface FactChange extends Changed { places: Place[] }
 export interface FactDone { changed: Place[]; suggested: Place[]; /** How each was left, to see later whether somebody changed it since. */ still: Record<string, string> }
 type Job = Person & { jobId: string }
 
-const SEEN_ONLY = 'hand-on-the-places-exactly-as-knowledge.places-gave-them'
+const SEEN_ONLY = 'hand-on-the-places-exactly-as-you-were-given-them'
 const LEFT_OUT = 5
 /** Uses the transaction that is open already, so that all of it happens or none. */
 const inside = (q: Query): CoworkerDb => ({ tx: (fn) => fn(q) })
@@ -75,8 +76,11 @@ export class FactChanges {
     })
   }
 
+  beforeBack(a: FactChange): Noted { return a.places.every((p) => cameFrom(p, a)) ? { notes: [] } : { stop: SEEN_ONLY, notes: [] } }
+
   /** Puts the old words back: `was` is how it reads now, `now` how it will read again. */
   async back(c: Person, a: FactChange): Promise<FactDone> {
+    if (this.beforeBack(a).stop) throw new NotDoneError(SEEN_ONLY)
     return this.cfg.db.tx(async (q) => {
       const done: FactDone = { changed: [], suggested: [], still: {} }
       for (const [h, places] of await this.locked(q, c, a)) {
@@ -88,7 +92,8 @@ export class FactChanges {
           if (!old) throw new NotDoneError(`its-old-version-is-gone: “${h.name}”`)
           if (JSON.stringify(old.useWhen ? [old.text, old.useWhen] : [old.text]) !== JSON.stringify(next)) throw new NotDoneError(`take-all-places-of-it-together: “${h.name}”`)
           const { kind } = idOf(h.id)
-          if (!(await new Notes({ db: inside(q), now: this.now, kind: kind === 'skill' ? 'skill' : 'fact' }).undo(c, h.note.id))) throw new NotDoneError(`cannot-be-put-back: “${h.name}”`)
+          const r = await new Notes({ db: inside(q), now: this.now, kind: kind === 'skill' ? 'skill' : 'fact' }).takeBack(c, h.note.id)
+          if (!r.ok) throw new NotDoneError(r.why === 'on-hold' ? `${HOLD_SAYS}: “${h.name}”` : `cannot-be-put-back: “${h.name}”`)
           id = `${kind}:${old.id}`
         } else await this.repeat(q, c, h, next)
         done.changed.push(...places.map((p) => ({ id, name: p.name, was: p.was, now: p.now })))

@@ -128,7 +128,7 @@ describe('memory, keeping and leaving', { skip }, () => {
     assert.deepEqual([await goal(kept), await goal(helper)], ['[forgotten] The wall is dry.', '[forgotten] The wall is dry.'])
   })
 
-  test('a person or a firm that is kept on purpose: also what they ended waits', async () => {
+  test('a person or a firm that is kept on purpose: nobody deletes a note, and what was forgotten before waits', async () => {
     for (const [scope, target] of [['person', 'asha'], ['firm', 'firm-a']] as const) {
       await w.clear()
       const job = await w.job(asha, 3, { goal: SAID })
@@ -136,9 +136,11 @@ describe('memory, keeping and leaving', { skip }, () => {
       await w.put('CoworkerMate', { id: `own-${scope}`, organizationId: 'firm-a', userId: 'asha', instructions: SAID, removedAt: w.at(1) })
       await w.put('CoworkerHold', { organizationId: 'firm-a', scope, target, why: 'Court', byUserId: 'boss', byAdmin: true, endedAt: null, endedBy: null })
       const says = async (): Promise<string> => (await w.q<{ instructions: string }>(`SELECT "instructions" FROM "CoworkerMate"`))[0]!.instructions
-      assert.equal(await notes().remove(asha, id), true)
+      assert.deepEqual([await notes().forget(asha, id), (await notes().list(asha)).length], [{ ok: false, why: 'on-hold' }, 1], scope)
+      // Forgotten before that, as it is read again from the safe copy after a restore: the words stay as long as the hold.
+      await w.db.tx((q) => forgetById(q, 'firm-a', id, new Date(w.now())))
       await wipeJobs(w.db, w.now); await wipeWhatEnded(w.db, w.now)
-      assert.deepEqual([await says(), await goal(job)], [SAID, SAID], scope)
+      assert.deepEqual([(await notes().list(asha)).length, await says(), await goal(job)], [0, SAID, SAID], scope)
       await w.q(`UPDATE "CoworkerHold" SET "endedAt" = now()`)
       await wipeJobs(w.db, w.now); await wipeWhatEnded(w.db, w.now)
       assert.deepEqual([await says(), await goal(job)], ['[forgotten] The wall is dry.', '[forgotten] The wall is dry.'], scope)

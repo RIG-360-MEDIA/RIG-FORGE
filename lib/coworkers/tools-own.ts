@@ -9,7 +9,8 @@ import { keep, shortName } from './files'
 import { labelRank } from './labels'
 import { forTalk } from './model-choice'
 import { FactChanges, type FactChange, type FactDone } from './memory-fact-change'
-import type { Notes, NoteResult } from './notes'
+import { HOLD_SAYS } from './memory-hold'
+import type { Gone, Notes, NoteResult } from './notes'
 import type { Schedules, ScheduleView } from './schedules'
 import { blanksIn } from './blanks'
 import { skillFiles, takeSkillFile } from './skill-files'
@@ -130,7 +131,8 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
             const [n] = (await o.notes.list(c)).filter((x) => x.id === a.note.id && x.scope !== 'firm')
             if (!n) throw new NotDoneError('not-found')
             if (n.topic !== a.note.topic) throw new NotDoneError('name-does-not-match')
-            if (!(await (a.over ? o.notes.end(c, n.id) : o.notes.remove(c, n.id)))) throw new NotDoneError('not-allowed')
+            const r: Gone = a.over ? ((await o.notes.end(c, n.id)) ? { ok: true } : { ok: false, why: 'not-allowed' }) : await o.notes.forget(c, n.id)
+            if (!r.ok) throw new NotDoneError(r.why === 'on-hold' ? HOLD_SAYS : r.why)
             return mine({ forgotten: true })
           },
           check: async (a, c) => appeared(!(await o.notes.list(c)).some((x) => x.id === a.note.id), c),
@@ -176,6 +178,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
           returns: all({ changed: PLACES }),
           risk: 'C', describe: 'Put a changed fact back in one or more places. From `changed` of knowledge.change take the items, with `was` and `now` turned round, and `old` and `new` too.',
           args: factSchema, summary: (a) => `Put “${a.new}” back in place of “${a.old}”: ${inWords(a.places)}`.slice(0, 600),
+          before: async (a) => facts.beforeBack(a),
           run: async (a, c) => {
             const d = await facts.back(c, a)
             return { ...mine({ changed: d.changed }), undo: { tool: 'knowledge', action: 'change', args: turned(a, d), still: d.still } }

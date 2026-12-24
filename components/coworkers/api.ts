@@ -101,6 +101,7 @@ const WORDS: Record<string, string> = {
   'no-such-skill': 'This skill is gone. Choose another.',
   'too-many-notes': 'This list is full. Delete some first.',
   'not-allowed': 'You cannot change this one.',
+  'on-hold': 'An admin keeps this for now, so it cannot be deleted. You can delete it when that ends.',
   'nothing-to-undo': 'There is nothing older to go back to.',
   'cannot-undo': 'This step cannot be taken back.',
   'already-undone': 'This step was already taken back.',
