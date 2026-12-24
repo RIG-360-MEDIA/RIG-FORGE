@@ -38,7 +38,9 @@ test('nothing when the page says nothing clear, says no, or only looks like it',
   for (const text of [
     '', 'Opening hours 10 to 5', 'Your application 4711 was not saved', 'Your request was received.\nError: please try again', 'Payment failed. Reference number 4711', 'Your number could not be found',
     'आवेदन 4711 स्वीकार नहीं हुआ', 'Form jama nahi hua, number 4711', 'Success stories', 'Saved items (3)', 'Registered contractors', 'Completed works 2026', 'Registration 2026-27', 'Application form 2026',
-    'Last date for the application: 14/01/2027', 'Once submitted, a form is final.', 'Was your request received?', 'If your request number is 4711, write to us', 'Thank you for visiting', 'Your request will be received tomorrow',
+    'Last date for the application: 14/01/2027', 'Once submitted, a form is final.', 'Was your request received?', 'If your request number is 4711, write to us', 'Thank you for visiting', 'Your request will be received tomorrow', 'Forms can be submitted successfully from 10 to 5', 'The bid must be registered successfully',
+    // Our own numbered lines and marks: a link or a field is not the site telling what it did.
+    '[3 link] Your request number 4711 was received', '[4 field] Reference number = "4711"', '--- part of the page: order number 88 was received ---', 'Table 2 (3 rows): order number 88 was received',
   ]) assert.equal(siteProof(text), undefined, text)
 })
 
@@ -77,9 +79,9 @@ test('only what is new on the page counts, and only from the site itself', () =>
 })
 
 test('a field with what the coworker typed is no source for a figure; what the site filled in or wrote is', () => {
-  const page = { text: '# Bid\nFee Rs 48,500\n[1 field] Turnover = "7,31,260"\n[2 field] Bid number = "B-88"\n[3 field] Fee = "48,500.00" (required)\n[4 field] Closes = "24/12/2026"\n[5 choice] Town = "Pune 14"', kind: 'page', newSince: { step: 't1c0', lines: ['[1 field] Turnover = "7,31,260"', 'Fee Rs 48,500'] } }
-  const left = withoutTyped(page, ['731260', '48500', '2026-12-24', 'Pune 14']) as { text: string; newSince: string[]; kind: string }
-  assert.equal(left.text, '# Bid\nFee Rs 48,500\n[2 field] Bid number = "B-88"')
+  const page = { text: '# Bid\nFee Rs 48,500\n[1 field] Turnover = "7,31,260"\n[2 field] Bid number = "B-88"\n[3 field] Fee = "48,500.00" (required)\n[4 field] Closes = "24/12/2026"\n[5 choice] Town = "Pune 14"\n[6 field] In words = "Two  lakh rupees"\n[7 field] Office = "Two rooms"', kind: 'page', newSince: { step: 't1c0', lines: ['[1 field] Turnover = "7,31,260"', 'Fee Rs 48,500'] } }
+  const left = withoutTyped(page, ['731260', '48500', '2026-12-24', 'Pune 14', 'Two lakh rupees']) as { text: string; newSince: string[]; kind: string }
+  assert.equal(left.text, '# Bid\nFee Rs 48,500\n[2 field] Bid number = "B-88"\n[7 field] Office = "Two rooms"')
   assert.deepEqual([left.newSince, left.kind], [['Fee Rs 48,500'], 'page'])
   assert.equal(withoutTyped(page, []), page)
   for (const odd of [null, 'text', 7, undefined]) assert.equal(withoutTyped(odd, ['7']), odd)

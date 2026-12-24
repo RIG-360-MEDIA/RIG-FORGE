@@ -123,11 +123,11 @@ function escapeRegex(s) {
 }
 
 /**
- * One exact address and method, for the moment an approved action is carried out. Before a page may send to another site,
- * Chrome asks that very address with OPTIONS. That question carries none of the content.
+ * One exact address and method, for the moment an approved action is carried out. Chrome's own question to another site
+ * (OPTIONS) is not stopped by these rules; the guard lets it through for this one address.
  */
 export function releaseRule(tabId, url, method) {
-  return rule(tabId, 'release', { tabIds: [tabId], regexFilter: `^${escapeRegex(url)}$`, isUrlFilterCaseSensitive: true, requestMethods: [method.toLowerCase(), 'options'], resourceTypes: ALL_TYPES }, { type: 'allow' })
+  return rule(tabId, 'release', { tabIds: [tabId], regexFilter: `^${escapeRegex(url)}$`, isUrlFilterCaseSensitive: true, requestMethods: [method.toLowerCase()], resourceTypes: ALL_TYPES }, { type: 'allow' })
 }
 
 export const ids = {

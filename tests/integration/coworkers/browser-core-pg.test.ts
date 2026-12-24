@@ -97,9 +97,12 @@ test('sent is only said when it got to the site: what never left has failed, and
   assert.deepEqual([quiet.status, portal.changes.length], ['done', 2], JSON.stringify(quiet))
 })
 
+// Some sites give even the name of the hidden number anew each time.
+const withNumber = (token: string): string => FORM.replace('<label>Firm', `<input type=hidden name="t_${token}" value="${token}"><label>Firm`)
+
 test('after a no the same form is not put up again, also from a new look with new hidden numbers; another value is', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
-  const form = (token: string): string => FORM.replace('<label>Firm', `<input type=hidden name=token value="${token}"><label>Firm`)
+  const form = withNumber
   const asked = await sendOne(w, form('a1'))
   assert.equal(asked.status, 'waiting')
   assert.equal((await w.s.approvals.reject(w.job.orgId, w.job.userId, idOf(asked))).ok, true)
@@ -112,7 +115,7 @@ test('after a no the same form is not put up again, also from a new look with ne
 
 test('the same form a second time is marked as a repeat, also when the site gave it a new hidden number', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
-  const form = (token: string): string => FORM.replace('<label>Firm', `<input type=hidden name=token value="${token}"><label>Firm`)
+  const form = withNumber
   assert.equal((await w.yes(await sendOne(w, form('a1')))).status, 'done')
   const again = await sendOne(w, form('b2'))
   assert.deepEqual([again.status, (await stored(again)).reason], ['waiting', 'repeat'])
