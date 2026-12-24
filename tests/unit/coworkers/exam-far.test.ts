@@ -38,3 +38,10 @@ test('the same question with the same details is counted as asked again until th
   await q('SELECT 1 FROM x WHERE a = $1', 5)
   assert.deepEqual([far.all.trips, far.all.most], [6, [{ sql: 'SELECT 1 FROM x WHERE a = $1', n: 4, again: 1 }]])
 })
+
+test('a question that stands alone waits and counts as well, as one trip', async () => {
+  let now = 0
+  const far = new FarLine(() => now)
+  const rows = await far.alone<{ x: number }>((async () => { now = 7; return [{ x: 1 }] }) as never, 'SELECT 1 AS x', [])
+  assert.deepEqual([rows, far.ms, far.all.trips], [[{ x: 1 }], 7, 1])
+})

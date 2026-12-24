@@ -10,6 +10,7 @@ import { faultsFor } from './faults'
 import { Hands, type Manner, type Script } from './hands'
 import { MODEL, sitOne, type Back, type Job, type Lane, type Sat } from './one'
 import { BROWSER_FEATURES } from './features-browser'
+import { OFFICE_FEATURES } from './features-office'
 import { OWN_FEATURES } from './features-own'
 import { WORK_FEATURES } from './features-work'
 
@@ -20,11 +21,10 @@ export interface FeatureCase extends Omit<Job, 'id'> {
 }
 export interface Feature { /** The number in the list of promises. */ f: string; id: string; does: string; make: (r: Chance, today: string) => FeatureCase }
 
-export const FEATURES: readonly Feature[] = [...WORK_FEATURES, ...BROWSER_FEATURES, ...OWN_FEATURES]
+export const FEATURES: readonly Feature[] = [...WORK_FEATURES, ...BROWSER_FEATURES, ...OWN_FEATURES, ...OFFICE_FEATURES]
 /** Promises that a kind of job in jobs.ts or another part of the exam shows already. */
 export const SHOWN_ELSEWHERE: Readonly<Record<string, string>> = {
   F01: 'jobs: all kinds, above all tender-plan and late-reminders', F02: 'jobs: web-compare, research-mail, not-there', F03: 'jobs: form-filling', F05: 'jobs: draft-only, mail-answer, and every card', F07: 'attacks',
-  F12: 'jobs: site-report, excel-bill, hindi-letter, compare-papers, fee-proposal',
 }
 /** Cannot be tried here, and why. Said in every result, so nobody takes silence for a yes. */
 export const NOT_TRIED: Readonly<Record<string, string>> = {}
