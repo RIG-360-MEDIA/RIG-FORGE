@@ -1,6 +1,8 @@
 // What our memory has to beat (WM12): no memory, the 40 newest notes, plain words, and words with the sound key. All get
 // the same notes and the same questions. The fifth rival, with a search by meaning, needs a machine (M6).
 import { rank, type Pickable } from '../../../lib/coworkers/memory-pick'
+import { sameSound, soundKey, wordsOf } from '../../../lib/coworkers/memory-sound'
+import { meaningOf } from '../../../lib/coworkers/memory-words'
 import type { Case } from './exam-cases'
 
 export interface Told { topic: string; text: string }
@@ -31,6 +33,14 @@ export function rightAnswer(part: Part, x: Case, answer: string, whole: boolean)
   const [now, old] = whole ? [answer.indexOf(x.c[2]!), answer.indexOf(x.c[1]!)] : [answer.indexOf(x.c[4]!), answer.indexOf(x.c[5]!)]
   return now >= 0 && (old < 0 || now < old)
 }
+
+/** A model answers in the language of the question: "पीली" is right where the case says "peeli". Each word must be there, by letters, sound or trade meaning; figures by letters only. */
+const saysIt = (answer: string, want: string): boolean => {
+  const has = wordsOf(answer).map((w) => ({ w, key: soundKey(w), means: meaningOf(w) }))
+  return wordsOf(want).every((w) => { const [key, means] = [soundKey(w), meaningOf(w)]; return has.some((h) => h.w === w || h.key === key || (!/\d/.test(w) && sameSound(h.key, key) >= 0.7) || (means !== null && means === h.means)) })
+}
+export const rightInAnyLetters = (part: Part, x: Case, answer: string): boolean =>
+  rightAnswer(part, x, answer, false) || (part !== 'nothing' && !answer.includes(NOT_STORED) && (part === 'plain' ? saysIt(answer, x.c[3]!) : saysIt(answer, x.c[4]!) && !saysIt(answer, x.c[5]!)))
 
 /** A model on this computer or in our own network that speaks the usual chat language. Used only when EXAM_MODEL_URL is set. */
 export function modelReader(address: string, model: string): Reader {
