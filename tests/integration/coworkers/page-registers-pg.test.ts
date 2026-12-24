@@ -45,7 +45,7 @@ test('nobody else gets into a private list by any way', { skip }, async () => {
   const [row] = (await value<Open>(post('asha', open(id)))).rows
   for (const u of ['ravi', 'boss', 'zoya'] as const) {
     assert.deepEqual((await r.ok<{ registers: unknown[] }>(r.get(u, 'registers'))).registers, [], u)
-    for (const b of [open(id), { what: 'story', id, rowId: row!.id }, add(id, [['T-9', null, null]]), { what: 'change', id, rowId: row!.id, ver: row!.ver, cells: ['X', null, null], state: 'closed' }, { what: 'agree', id }, { what: 'delete', id }]) assert.ok((await post(u, b)).status >= 400, `${u} ${b.what}`)
+    for (const b of [open(id), { what: 'story', id, rowId: row!.id }, add(id, [['T-9', null, null]]), { what: 'change', id, rowId: row!.id, ver: row!.ver, cells: ['X', null, null], state: 'closed' }, { what: 'delete-row', id, rowId: row!.id, ver: row!.ver }, { what: 'agree', id }, { what: 'delete', id }]) assert.ok((await post(u, b)).status >= 400, `${u} ${b.what}`)
     await r.no(r.get(u, `registers/${id}`), 404)
   }
   assert.deepEqual((await value<Open>(post('asha', open(id)))).rows.map((x) => [x.cells[0], x.state]), [['T-1', 'open']])
@@ -59,6 +59,17 @@ test('a list for the whole company counts only once an admin agreed, and never i
   assert.deepEqual((await list('boss')).map((x) => [x.waits, x.mayAgree]), [[true, true]])
   await r.ok(post('boss', { what: 'agree', id }))
   assert.deepEqual([(await list('ravi')).map((x) => x.waits), await list('zoya')], [[false], []])
+})
+
+test('a person deletes one row with all that ever stood in it', { skip }, async () => {
+  const id = await make('asha')
+  await r.ok(post('asha', add(id, [['T-1', null, null], ['T-2', null, null]])))
+  const [row] = (await value<Open>(post('asha', open(id)))).rows
+  await r.no(post('asha', { what: 'delete-row', id, rowId: row!.id, ver: 9 }), 409)
+  await r.ok(post('asha', { what: 'delete-row', id, rowId: row!.id, ver: row!.ver }))
+  assert.deepEqual((await value<Open>(post('asha', open(id, { state: 'all' })))).rows.map((x) => x.cells[0]), ['T-2'])
+  assert.equal((await r.t.q(`SELECT 1 AS x FROM "CoworkerRegisterChange" WHERE "rowId" = $1`, row!.id)).length, 0)
+  await r.no(post('asha', { what: 'delete-row', id, rowId: row!.id, ver: row!.ver }), 404)
 })
 
 test('what makes no sense is refused at the door', { skip }, async () => {

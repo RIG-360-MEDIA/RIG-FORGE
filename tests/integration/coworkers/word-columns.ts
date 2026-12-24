@@ -67,10 +67,12 @@ export const OWN: Readonly<Record<string, { ends: boolean; columns: readonly str
   CoworkerRecipe: { ends: false, columns: ['site', 'name', 'steps', 'inputs'] },
   CoworkerSiteSignIn: { ends: false, columns: ['site'] },
   CoworkerRegister: { ends: false, columns: ['name', 'nameKey', 'columns'] },
-  CoworkerRegisterRow: { ends: false, columns: ['cells', 'source', 'changedSource'] },
-  CoworkerRegisterChange: { ends: false, columns: ['before', 'source'] },
+  CoworkerRegisterRow: { ends: false, columns: ['cells'] },
   CoworkerMateVersion: { ends: true, columns: ['name', 'does', 'instructions'] },
 }
+
+/** The older values of a list that lives on: the words are taken out with every forgetting, and out of what comes later (register-forget.ts). */
+export const HISTORY: Readonly<Record<string, readonly string[]>> = { CoworkerRegisterRow: ['source', 'changedSource'], CoworkerRegisterChange: ['before', 'source'] }
 
 /** Deleted at once with every forgetting, whatever stands in it. It lives ten minutes at the most in any case. */
 export const AT_ONCE: Readonly<Record<string, readonly string[]>> = { CoworkerDictation: ['spoken', 'tidy'] }

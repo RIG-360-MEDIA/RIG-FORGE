@@ -23,6 +23,7 @@ const body = z.discriminatedUnion('what', [
   /** `press`: a new word for each press, so a second try puts nothing in twice. */
   z.strictObject({ what: z.literal('add'), id, columns: z.array(z.string().max(200)).min(1).max(60), rows: z.array(z.array(cell).max(60)).min(1).max(500), press: z.string().min(8).max(80) }),
   z.strictObject({ what: z.literal('change'), id, rowId: id, ver: z.int().min(1), cells: z.array(cell).max(60), state }),
+  z.strictObject({ what: z.literal('delete-row'), id, rowId: id, ver: z.int().min(1) }),
   z.strictObject({ what: z.enum(['agree', 'delete']), id }),
 ])
 /** Looking into one, and changing it by hand. The rights are the same as for a coworker. */
@@ -34,6 +35,7 @@ export const POST = route(async (c, b) => {
     case 'make': return said(await p.make(c.who, b))
     case 'add': return said(await p.put(c.who, b.id, { how: 'add', columns: b.columns, rows: b.rows, press: b.press }))
     case 'change': return said(await p.change(c.who, b.id, b))
+    case 'delete-row': return said(await p.deleteRow(c.who, b.id, b))
     case 'agree': return said(await p.agree(c.who, b.id))
     case 'delete': return said(await p.delete(c.who, b.id))
   }
