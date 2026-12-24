@@ -42,7 +42,7 @@ export type ApprovalResult = { ok: true; approved: string[] } | { ok: false; why
 const STEP_UP_TTL_MS = 2 * 60 * 1000
 const MAX_PER_CARD = 20
 const MAX_WORDS = 2000
-const ACTIVE = ['planning', 'working', 'waiting']
+const ACTIVE = ['queued', 'planning', 'working', 'waiting']
 
 export function actionSetHash(shown: readonly ShownAction[]): string {
   const items = shown.map((s) => ({ id: s.id, hash: s.hash })).sort((a, b) => (a.id < b.id ? -1 : 1))

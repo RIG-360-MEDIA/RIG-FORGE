@@ -70,7 +70,7 @@ test('the clean-up comes before the restart: the read is still done again; while
   }
 })
 
-test('the model is away: the job waits and tries again by itself, a restart limit is not used up, and after a day it says so', { skip }, async () => {
+test('the model is away: the job waits and tries again by itself, a restart limit is not used up, and after five days it says so', { skip }, async () => {
   let away = true
   const w = await world((h) => (h.turn === 1 ? [['web.open', { url: 'https://a.example/' }]] : 'found'), { service: async (n) => { if (n > 1 && away) throw new ModelFault('away', 'busy') } })
   const j = await w.job()
@@ -92,14 +92,16 @@ test('the model is away: the job waits and tries again by itself, a restart limi
   await w.drain()
   assert.deepEqual([(await w.row(j.jobId)).status, (await w.row(j.jobId)).answer], ['done', 'found'], '40 tries later it simply goes on')
   assert.equal(w.s.world.effects.length, 1, 'the page was opened once')
-  // Away for a whole day.
+  // Away for days: the person hears of it once a day, and after five days it ends.
   away = true
   const k = await w.job('second')
-  await t.q(`UPDATE "CoworkerJob" SET "deadlineAt" = $2::timestamptz WHERE "id" = $1`, k.jobId, new Date(w.s.clock.ms + 5 * 86_400_000).toISOString())
-  for (let i = 0; i < 400 && (await w.row(k.jobId)).status === 'queued'; i++) { await w.main.runOne(); w.s.clock.ms += 600_000 }
+  await t.q(`UPDATE "CoworkerJob" SET "deadlineAt" = $2::timestamptz WHERE "id" = $1`, k.jobId, new Date(w.s.clock.ms + 7 * 86_400_000).toISOString())
+  for (let i = 0; i < 800 && (await w.row(k.jobId)).status === 'queued'; i++) { await w.main.runOne(); w.s.clock.ms += 600_000 }
   const end = await w.row(k.jobId)
   assert.equal(end.status, 'failed')
-  assert.match(end.statusReason!, /did not answer for a whole day/)
+  assert.match(end.statusReason!, /did not answer for five days/)
+  const told = await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'note' AND "text" LIKE 'The AI model is not answering%'`, k.jobId)
+  assert.equal(told.length, 5, 'once a day')
 })
 
 test('the model is off by its hours: the job says until when, once, is looked at now and then, and goes on when it comes on', { skip }, async () => {
