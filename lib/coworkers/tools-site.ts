@@ -61,6 +61,16 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
           return { ...out, result: { readySteps: ready.map((r) => ({ recipe: r.id, name: r.name, needs: r.inputs })), ...page, notes: ['There are ready steps for this site. When one fits, use recipe__run.', ...page.notes] } }
         },
       }),
+      here: defineAction({
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({}),
+        describe: 'Go on in the page the person has open in their own Chrome and offered to you, with what they already filled in. Use it when they ask for help on their open page.',
+        summary: () => 'Look at the page you offered in your Chrome',
+        run: async (_a, ctx) => {
+          const out = await see.go(ctx, 'person', 'site.here', await see.back(ctx))
+          if (refusePage((out.result as { address: string }).address)) throw new NotDoneError('page-not-allowed')
+          return out
+        },
+      }),
       look: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, from: z.number().int().min(0).max(1_000_000).optional().describe('Read on from here: the number "next", or the number before a heading') }),
         describe: 'Look at the open page again, or read its next part. After the person used the browser, always look first.',

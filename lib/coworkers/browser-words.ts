@@ -21,6 +21,8 @@ export const SITE_NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^typed-text-waiting/, 'There is typed text on this page that was not sent. Send it with site__send. Or open the page afresh and choose in lists with site__choose before you type anything.'],
   [/^site-busy-with-another-job/, 'Another job of this person waits on this site for a yes. Do other parts first and try again later.'],
   [/^this-is-a-field/, 'Use site__type for a field, or site__choose for a list that fills another one.'],
+  [/^no-page-offered/, 'The person has not offered a page. Ask them with person__help to open it in their Chrome, press the Forge add-on there and then "Let a coworker help on this page".'],
+  [/^page-keeps-a-line-open/, 'This page cannot be taken as it is: it keeps a line to its site open. Open its address with site__open and browser "person" instead. What they typed stays in their tab.'],
   [/^write-the-date-like/, 'Write the date like 15 March 2027.'],
   [/^(no-calendar-came|no-way-to-the-month)/, 'The calendar of this field did not work. Press the field with site__press and choose in it, or ask the person with person__help.'],
   [/^(this-day-is-not-there|this-day-cannot-be-chosen)/, 'The site does not offer this day. Look which days it offers, or ask the person.'],

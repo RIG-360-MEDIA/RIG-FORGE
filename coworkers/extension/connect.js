@@ -19,6 +19,10 @@ $('join').addEventListener('submit', async (e) => {
   await show()
 })
 $('off').addEventListener('click', async () => { await ask({ do: 'disconnect' }); $('said').textContent = 'Disconnected.'; await show() })
+$('offer').addEventListener('click', async () => {
+  const r = await ask({ do: 'offer' })
+  $('said').textContent = r.ok ? 'Now tell your coworker in Forge what to do on this page. What you filled in stays. Nothing is sent before you say yes. Keep this tab open.' : 'Not on this page. Open a normal website first.'
+})
 const WHY = { 'never-here': 'Not on this page. Open a normal website first.', 'nothing-shown': 'Nothing was noted, so nothing was sent.', full: 'You have 20 of these in Forge already. Delete some there first.' }
 $('begin').addEventListener('click', async () => {
   const why = $('why').checked

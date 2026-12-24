@@ -88,11 +88,12 @@ function hostOf(url) {
   return new URL(url).hostname
 }
 
-/** Starts guarding a tab. Rules go in first; the reload closes live channels opened before. */
-export async function take(tabId) {
+/** Starts guarding a tab. Rules go in first; the reload closes live channels opened before. `asItIs`: open-tab.js closes them. */
+export async function take(tabId, asItIs = false) {
   await ready
   const tab = await chrome.tabs.get(tabId)
   await attach(tabId, hostOf(tab.url ?? ''))
+  if (asItIs) return void (tabs.get(tabId).lasting = true)
   const loaded = nextLoad(tabId)
   await send(tabId, 'Page.reload')
   await loaded

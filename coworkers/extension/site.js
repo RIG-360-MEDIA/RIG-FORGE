@@ -7,6 +7,7 @@ import { pickDate, sameDate } from './calendar.js'
 import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
 import * as guard from './guard.js'
 import { newLines, partOf } from './excerpt.js'
+import { leave, takeOffered } from './open-tab.js'
 import { readSite, readTable, restOf } from './page-code.js'
 
 const MAX_TEXT = 200_000
@@ -50,7 +51,7 @@ async function of(job, page, onlyReads = false) {
 async function drop(job) {
   const s = jobs.get(job)
   jobs.delete(job)
-  if (s) await guard.close(s.tab)
+  if (s) await (s.lent ? leave : guard.close)(s.tab)
 }
 
 /** Until a new page answers, Chrome answers no question about the old one either: we would hang for as long as the site does. */
@@ -177,7 +178,8 @@ export async function openSite({ job, address, most, done }) {
   alone(job, address)
   const old = jobs.get(job)
   await handedBack(old, done)
-  let s = old && guard.status(old.tab) && guard.status(old.tab).state !== 'locked' ? old : null
+  // The person's own tab is never sent somewhere else.
+  let s = old && !old.lent && guard.status(old.tab) && guard.status(old.tab).state !== 'locked' ? old : null
   if (old && !s) await drop(job)
   if (s) {
     await of(job)
@@ -190,6 +192,16 @@ export async function openSite({ job, address, most, done }) {
   const out = await look(s, most)
   if (out.fault && out.bare && out.files.length === 0) throw stop(out.fault)
   return out
+}
+
+/** The tab the person offered, as it stands, with what they filled in. */
+export async function hereOn({ job, most, done }) {
+  await handedBack(jobs.get(job), done)
+  const tab = await takeOffered((address) => alone(job, address))
+  await drop(job)
+  const s = { tab, files: new Map(), used: Date.now(), held: 0, lent: true }
+  jobs.set(job, s)
+  return look(s, most)
 }
 
 export async function lookSite({ job, page, from = 0, most, done }) {
@@ -567,7 +579,7 @@ export async function filePart({ job, key, part, size }) {
 export async function forget(job) {
   const s = jobs.get(job)
   jobs.delete(job)
-  if (s) await chrome.tabs.remove(s.tab).catch(() => {})
+  if (s) await (s.lent ? leave(s.tab) : chrome.tabs.remove(s.tab)).catch(() => {})
 }
 
 export async function closeSite({ job }) {
