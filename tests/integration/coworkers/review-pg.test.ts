@@ -76,6 +76,31 @@ test('a real fault goes back once: the file is made again, and there is no secon
   assert.ok(!seen.includes('docs__word') && !seen.includes('tool'), 'nothing of the talk')
 })
 
+test('what the coworker itself names as open is shown to the reader, so an honest blank does not send it round again', { skip }, async () => {
+  say = (n) => (n === 1 ? make('Dear Divya, the visit is on [day of the visit].') : reply('', [['job__finish', { state: 'done', answer: 'The draft is ready.', notDone: 'The day of the visit is open: nobody has said it.' }]]))
+  const r = await run('Draft a letter to Divya about the visit')
+  assert.equal(r.status, 'done', r.statusReason ?? '')
+  assert.equal(readers().length, 1)
+  assert.match(readers()[0]!.messages[1]!.text, /names as still open:\n<data>\n?The day of the visit is open: nobody has said it\./)
+  assert.match(FRESH_RULES, /still open is known[^]*It is no fault/)
+  assert.match(r.answer, /The day of the visit is open/)
+})
+
+test('a coworker is told from the first question on whose it is, and that is no memory', { skip }, async () => {
+  say = () => reply('Ready.')
+  const c = world()
+  const id = await c.start(asha, 'Write one line about the hall', 'w05')
+  const name = 'Asha Rao'
+  await t.q(`INSERT INTO "User" ("id","organizationId","name","isActive") VALUES ('asha','firm-a',$1,true) ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name"`, name)
+  await c.drain()
+  const first = lastOf(asked[0]!)
+  assert.match(first, /The person you work for\. [^]*not look for it:\n<data>/)
+  assert.ok(first.slice(first.indexOf('The person you work for')).includes(name), first)
+  const [j] = await t.q<{ remembered: string; label: number }>(`SELECT "remembered","label" FROM "CoworkerJob" WHERE "id" = $1`, id)
+  assert.equal(j!.remembered, '', 'it is no memory')
+  assert.equal(j!.label, 1, 'a name makes no job private')
+})
+
 test('a file that came from the person is not looked at as if it were finished work', { skip }, async () => {
   say = (n) => (n === 1 ? make('A LETTER FROM SOMEBODY ELSE. The hall is 40 m long.', 'given.txt') : n === 2 ? make('The hall is 12 m long.') : reply('The paper is ready.'))
   assert.equal((await run('Write one line about the hall')).status, 'done')
