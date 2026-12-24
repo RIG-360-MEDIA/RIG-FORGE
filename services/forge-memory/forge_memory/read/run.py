@@ -62,6 +62,7 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--threads", type=int, default=6)
     parser.add_argument("--again", action="store_true")
+    parser.add_argument("--small-first", action="store_true", help="many papers soon, the long ones at the end")
     parser.add_argument("--only", nargs="*", default=[], help="beginnings of fingerprints")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
@@ -69,7 +70,7 @@ def main() -> int:
     extra = [Path(p) for p in os.environ.get("FORGE_PAPERS_MORE", "").split(":") if p]
     jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)
             if not args.only or found.fingerprint.startswith(tuple(args.only))]
-    jobs.sort(key=lambda job: -job[2].file.stat().st_size)
+    jobs.sort(key=lambda job: job[2].file.stat().st_size * (1 if args.small_first else -1))
     failed = 0
     # Reading needs only the processor, but the layout library still opens a graphics card it can see. On a shared computer
     # start this in a service without that device (systemd: PrivateDevices=yes); hiding it by a setting is not enough.

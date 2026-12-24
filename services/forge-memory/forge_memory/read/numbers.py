@@ -59,28 +59,45 @@ def _card() -> dict[str, Any]:
     if os.environ.get("FORGE_OCR_DEVICE", "cpu") != "cuda":
         return {}
     import onnxruntime
+    import torch  # noqa: F401  brings the libraries of the card that the engine needs
 
     onnxruntime.preload_dlls()
     engine = "EngineConfig.onnxruntime."
-    return {f"{engine}use_cuda": True, f"{engine}cuda_ep_cfg.arena_extend_strategy": "kSameAsRequested", f"{engine}cuda_ep_cfg.cudnn_conv_algo_search": "HEURISTIC"}
+    share = int(os.environ.get("FORGE_OCR_CARD_MB", "1400")) << 20  # of each of its three models; without a limit it takes the whole card
+    return {f"{engine}use_cuda": True, f"{engine}cuda_ep_cfg": {"device_id": 0, "arena_extend_strategy": "kSameAsRequested", "cudnn_conv_algo_search": "HEURISTIC",
+                                                                "do_copy_in_default_stream": True, "gpu_mem_limit": share}}
 
 
 class PictureReader:
     """RapidOCR with its own small models. Strong on Latin letters and digits; it knows no Hindi.
-    It runs on the processor; with FORGE_OCR_DEVICE=cuda on the graphics card, where that build of its engine is installed."""
+    It runs here on the processor, or in one process on the graphics card that all readers of this computer share (card_reader.py, FORGE_OCR_URL)."""
 
     def __init__(self) -> None:
-        from rapidocr import RapidOCR
-
-        self._engine = RapidOCR(params={"Global.log_level": "error", "EngineConfig.onnxruntime.intra_op_num_threads": 2, **_card()})
+        self._engine: Any = None
+        shared = os.environ.get("FORGE_OCR_URL", "").split(",")  # several of them: the readers spread over them
+        self._shared = shared[os.getpid() % len(shared)]
 
     def lines(self, image: Any) -> list[Line]:
         import numpy
 
-        found = self._engine(numpy.asarray(image.convert("RGB")), return_word_box=True)
+        pixels = numpy.asarray(image.convert("RGB"))
+        if self._shared:
+            from .card_reader import ask
+
+            found = ask(self._shared, pixels)
+            if found is not None:
+                return found
+        return self.here(pixels)
+
+    def here(self, pixels: Any) -> list[Line]:
+        if self._engine is None:
+            from rapidocr import RapidOCR
+
+            self._engine = RapidOCR(params={"Global.log_level": "error", "EngineConfig.onnxruntime.intra_op_num_threads": 2, **_card()})
+        found = self._engine(pixels, return_word_box=True)
         if found.boxes is None or found.txts is None:
             return []
-        width, height = image.size
+        height, width = pixels.shape[:2]
 
         def share(corners: Any) -> tuple[float, float, float, float]:
             xs, ys = [float(p[0]) for p in corners], [float(p[1]) for p in corners]

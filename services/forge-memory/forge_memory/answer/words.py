@@ -43,6 +43,21 @@ SAID = {
         "hi": "AI ने तस्वीरों के रूप और फ़ोल्डर के नाम से चुनी हैं। किसी व्यक्ति ने जाँची नहीं हैं।",
         "hinglish": "AI ne pictures ke look aur folder ke naam se chuni hain. Kisi vyakti ne check nahi ki hain.",
     },
+    "files_found": {
+        "en": "These files of your office fit best.",
+        "hi": "आपके ऑफ़िस की ये फ़ाइलें सबसे ज़्यादा मेल खाती हैं।",
+        "hinglish": "Aapke office ki yeh files sabse zyada match karti hain.",
+    },
+    "files_none": {
+        "en": "I found no such file in your office files.",
+        "hi": "आपके ऑफ़िस की फ़ाइलों में ऐसी कोई फ़ाइल नहीं मिली।",
+        "hinglish": "Aapke office ki files me aisi koi file nahi mili.",
+    },
+    "files_note": {
+        "en": "Found by the file's name, its folder, the words in it and its small preview. Sizes in a drawing were not measured. Nobody has checked this.",
+        "hi": "फ़ाइल के नाम, फ़ोल्डर, अंदर के शब्दों और छोटी झलक से चुनी गई हैं। नक्शे के माप नहीं लिए गए। किसी व्यक्ति ने जाँचा नहीं है।",
+        "hinglish": "File ke naam, folder, andar ke words aur chhoti preview se chuni hain. Drawing ke size nahi naape gaye. Kisi vyakti ne check nahi kiya hai.",
+    },
     "note_office": {
         "en": "Read by AI from your files. Open the page before you rely on a figure.",
         "hi": "यह AI ने आपकी फ़ाइलों से पढ़ा है। किसी आँकड़े पर भरोसा करने से पहले पन्ना खोलकर देखें।",

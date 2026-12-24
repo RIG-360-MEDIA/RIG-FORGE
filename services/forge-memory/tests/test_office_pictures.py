@@ -283,3 +283,23 @@ def test_what_is_wanted():
     assert only_pictures("lobby ki photo dikhao") and only_pictures("Any renders of a glass facade?") and only_pictures("photos of the terrace")
     assert not only_pictures("What is the minimum size of a photo studio?") and not only_pictures("show me the setback rule")
     assert not only_pictures("Show me photos of the stair and tell me the minimum width")
+
+
+def test_drawings_and_films_are_asked_for_by_their_kind():
+    from forge_memory.search.pictures import kinds_wanted
+
+    assert kinds_wanted("show me the drawing of the pump room") == ("drawing",) and what_to_see("show me drawings of the pump room") == "pump room"
+    assert kinds_wanted("find the revit model of the lake villa") == ("model",) and kinds_wanted("site ki video dikhao") == ("video",)
+    assert kinds_wanted("photos of the model") == () and only_pictures("find the working plan of the lake villa")
+    assert not only_pictures("show the rules for site plans") and not only_pictures("which drawings are required for a permit?")
+
+
+def test_a_drawing_is_shown_only_when_drawings_are_wanted(house):
+    house.bring()
+    with admin(house.one.firm.settings, house.one.firm.database) as con:
+        con.execute("UPDATE picture SET name = 'plan.dwg' WHERE name = 'IMG_2.jpg'")
+        file = con.execute("SELECT hash FROM picture WHERE name = 'plan.dwg'").fetchone()[0]
+    house.look()
+    staff, stranger = house.person("user:1", "group:staff"), house.person("user:9")
+    assert "plan.dwg" not in _names(house.finder.find([staff], "red photos")) and _names(house.finder.find([staff], "show me red drawings")) == {"plan.dwg"}
+    assert house.finder.find([staff], "find green drawings", files=[file])[0].name == "plan.dwg" and house.finder.find([stranger], "find green drawings", files=[file]) == []

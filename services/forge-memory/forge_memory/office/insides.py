@@ -35,7 +35,7 @@ from .readers import Page, Read
 from .rules import Rights, Rules, RulesError
 from .save import Saver
 
-MOST_LETTERS = 12_000
+MOST_LETTERS, CARD = 9_000, 2_200  # letters of one file, and of one of its entries
 ENOUGH, OFTEN = 40, {"drawing": 0.4, "model": 0.25}  # a text in more than this share of the files comes from the program, not from the project
 ROOMS = re.compile(r"floor|plan|room|toilet|kitchen|stair|lift|basement|terrace|parking|lobby|elevation|section|stilt|balcony|bath", re.I)
 
@@ -121,22 +121,26 @@ class Common:
         return [word for word in words if ROOMS.search(word) or held["words"].get(word.casefold(), 0) <= most]
 
 
-def told(found: Inside, words: list[str]) -> str:
-    """What the entry of the file says: first what it is and where, then the words in it."""
+def told(found: Inside, words: list[str]) -> list[str]:
+    """The entries of the file. Each begins with what it is and where it lies, so that each can be read alone."""
     entry = found.line.entry
     program = PROGRAM.get(entry.ending)
-    head = [f"{SAID[entry.kind]}{f' ({program})' if program else ''}: {entry.name}", f"Folder: {' / '.join(entry.folders) or 'top'}",
-            f"Last changed: {day(entry.modified)}. Size: {size(entry.size)}.", *found.facts]
+    name = [f"{SAID[entry.kind]}{f' ({program})' if program else ''}: {entry.name}", f"Folder: {' / '.join(entry.folders) or 'top'}"]
+    first = [*name, f"Last changed: {day(entry.modified)}. Size: {size(entry.size)}.", *found.facts]
     if not words:
-        return "\n".join([*head, "No words were found inside; its content has not been read." if entry.kind != "video" else "Four moments of it can be found as a picture; what is said in it has not been read."])
-    room, kept = MOST_LETTERS, []
+        first.append("Four moments of it can be found as a picture; what is said in it has not been read." if entry.kind == "video" else "No words were found inside it.")
+        return ["\n".join(first)]
+    what = "What is said in it, written down by a machine:" if entry.kind in ("sound", "video") else "Words in it (rooms, notes, layers, blocks, materials; lines and sizes were not measured):"
+    cards, now, room = [], "\n".join([*first, what]), MOST_LETTERS
     for word in words:
-        room -= len(word) + 1
+        room -= len(word) + 2
         if room < 0:
             break
-        kept.append(word)
-    what = "What is said in it, written down by a machine:" if entry.kind in ("sound", "video") else "Words in it (names of rooms, notes, layers, blocks and materials; lines and sizes were not measured):"
-    return "\n".join(head) + f"\n\n{what}\n" + "\n".join(kept)
+        if len(now) + len(word) > CARD:
+            cards.append(now)
+            now = "\n".join([*name, "More words in it:"])
+        now += f"\n{word}" if now.endswith(":") else f"; {word}"
+    return [*cards, now]
 
 
 def save(saver: Saver, found: Inside, common: Common) -> tuple[str, str]:
@@ -145,7 +149,7 @@ def save(saver: Saver, found: Inside, common: Common) -> tuple[str, str]:
     words = common.own(entry.kind, found.words)
     result = "nothing inside"
     if words or found.facts or found.picture:
-        result = saver.save(replace(found.line, read=Read("partly", (Page(1, "typed", told(found, words)),), (), ("only the words inside",))))
+        result = saver.save(replace(found.line, read=Read("partly", (Page(1, "skipped"),), (), ("only the words inside",))), told(found, words))
     if found.picture is None or result in ("closed folder", "identity paper", "no longer in the list", "older than what we have"):
         return result, "no picture"
     return result, keep(saver.loader, found.picture, saver.rules, saver.listed)

@@ -24,10 +24,11 @@ from ..answer.open import Desk, FirmDesk
 from ..answer.words import say
 from ..config import Settings
 from ..index.embed import OneAtATime, OwnEmbedder
+from ..office.listing import KINDS
 from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from ..search.office import Person
-from ..search.pictures import WANTED, Eyes, Picture, only_pictures
+from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
 from .waiting import Tell, Told, TooMany, Waiting
@@ -110,6 +111,10 @@ def _shown(one: Picture) -> dict[str, Any]:
             "file": {"server": server, "path": f"/{path}"}}
 
 
+def _said(files: bool, found: bool, language: str) -> str:
+    return say(f"{'files' if files else 'pictures'}_{'found' if found else 'none'}", language)
+
+
 def _language(question: str) -> str:
     """Good enough for one line of text, when no model reads the question."""
     if re.search(r"[\u0900-\u097f]", question):
@@ -168,11 +173,13 @@ class Door:
             if asked.project and project is None:
                 raise HTTPException(404, "this project is not known, or not everyone here may see it")
             here = self._here(law, asked.place)
-            pictures = self._pictures(own, readers, asked.question)
+            kinds = kinds_wanted(asked.question) if only_pictures(asked.question) else ()
+            files = own.finder.files(readers, asked.question, [ending for ending, kind in KINDS.items() if kind in kinds]) if kinds else []
+            pictures = self._pictures(own, readers, asked.question, kinds, files)
             if pictures is not None and only_pictures(asked.question):
                 language = _language(asked.question)
-                reply = Reply("pictures" if pictures else "not_found", language, say("pictures_found" if pictures else "pictures_none", language), place=here,
-                              note=say("pictures_note", language) if pictures else "")
+                reply = Reply("pictures" if pictures or files else "not_found", language, _said(bool(kinds), bool(pictures or files), language), place=here, closest=files,
+                              note=say("files_note" if kinds else "pictures_note", language) if pictures or files else "")
                 number = own.save(asked.readers[0].names(), asked.question, reply, "pictures")
                 return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here)}
             answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
@@ -184,12 +191,12 @@ class Door:
                     "held": law.places.holds(reply.place or here)}
 
     @staticmethod
-    def _pictures(own: FirmDesk, readers: Sequence[Person], question: str) -> list[Picture] | None:
+    def _pictures(own: FirmDesk, readers: Sequence[Person], question: str, kinds: Sequence[str] = (), files: Sequence[Hit] = ()) -> list[Picture] | None:
         """None: not asked for, or not possible now. Trouble with pictures never costs the answer."""
-        if own.pictures is None or not WANTED.search(question):
+        if own.pictures is None or not (kinds or WANTED.search(question)):
             return None
         try:
-            return own.pictures.find(readers, question)
+            return own.pictures.find(readers, question, files=[hit.file for hit in files])
         except psycopg.errors.RaiseException:
             raise
         except Exception:

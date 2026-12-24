@@ -93,11 +93,19 @@ function answer(turn, reply) {
     const strip = el('div', 'pictures')
     for (const one of reply.pictures) {
       const card = el('button'), img = new Image(); card.type = 'button'; img.loading = 'lazy'; img.alt = one.name; img.src = `picture/${one.picture}`
-      card.append(img, el('span', '', one.folder.split(' / ').slice(-2).join(' / '))); card.onclick = () => showPicture(one); strip.append(card)
+      card.append(img, el('span', '', /\.(jpe?g|png|heic|tiff?|bmp|webp|nef|jfif)$/i.test(one.name) ? one.folder.split(' / ').slice(-2).join(' / ') : one.name)); card.onclick = () => showPicture(one); strip.append(card)
     }
     turn.append(strip)
   }
-   const seen = new Set(), proof = el('div', 'proof')
+  if (reply.status === 'pictures' && reply.closest?.length) {  // files found by their name and the words in them
+    const list = el('div', 'proof'), there = new Set()
+    for (const source of reply.closest) {
+      if (there.has(source.paper)) continue; there.add(source.paper)
+      const card = el('button'); card.type = 'button'; card.append(el('small', '', source.dated ? `last changed ${source.dated}` : 'file'), el('q', '', source.paper)); card.onclick = () => show(source); list.append(card)
+    }
+    turn.append(list)
+  }
+  const seen = new Set(), proof = el('div', 'proof')
   for (const part of reply.parts) for (const source of part.source.origin === 'sum' ? part.based_on : [part.source]) {
     const key = `${source.piece}|${part.source.origin === 'sum' ? '' : part.words}`; if (seen.has(key) || (!source.page && source.origin === 'law')) continue; seen.add(key)
     const card = el('button'); card.type = 'button'; card.append(el('small', '', `${named(source)}${source.dated ? `, dated ${source.dated}` : ''}`))

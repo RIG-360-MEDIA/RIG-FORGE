@@ -134,8 +134,8 @@ def test_words_take_the_place_of_the_bare_name_and_closed_folders_stay_closed(on
     out = capsys.readouterr().out
     assert not any(word in out for word in ("Lake", "ZEN", "secret", "safe", "SECRET"))
     with one.firm.login("worker") as con:
-        rows = dict(con.execute("SELECT i.title, p.body FROM item i JOIN item_version v ON v.item_id = i.id JOIN reading r ON r.hash = v.hash AND r.live JOIN piece p ON p.reading_id = r.id "
-                                "WHERE i.title IN ('plan.dwg', 'secret.dwg', 'safe.dwg') AND v.id = (SELECT max(n.id) FROM item_version n WHERE n.item_id = i.id)").fetchall())
+        rows = dict(con.execute("SELECT i.title, string_agg(p.body, ' ') FROM item i JOIN item_version v ON v.item_id = i.id JOIN reading r ON r.hash = v.hash AND r.live JOIN piece p ON p.reading_id = r.id "
+                                "WHERE i.title IN ('plan.dwg', 'secret.dwg', 'safe.dwg') AND v.id = (SELECT max(n.id) FROM item_version n WHERE n.item_id = i.id) GROUP BY 1").fetchall())
     assert "ZEN MEDITATION COURT" in rows["plan.dwg"] and "Folder: Work / Lake villa" in rows["plan.dwg"] and "secret.dwg" not in rows
     with one.firm.login("loader") as con:
         assert {row[0].rsplit("/", 1)[1] for row in con.execute("SELECT place FROM picture")} == {"plan.dwg", "safe.dwg"}
@@ -148,6 +148,13 @@ def test_words_take_the_place_of_the_bare_name_and_closed_folders_stay_closed(on
             return {row[0] for row in con.execute("SELECT name FROM open_pictures(%s, %s)", (one.firm.make_pass(*who), ids))}
 
         assert sees("user:5", "group:staff") == {"plan.dwg"} and sees("user:11", "group:staff") == {"plan.dwg", "safe.dwg"} and sees("user:9") == set()
+
+
+def test_long_word_lists_become_several_entries_that_can_be_read_alone():
+    line = insides.Line(Entry("one", "/W/Lake villa/plan.dwg", 900, 5), (), ("group:staff",), "a" * 64, 5, None)
+    cards = insides.told(insides.Inside(line, (), ("AutoCAD format 2013",), None), [f"Note {n}: provide water proofing below the slab" for n in range(400)])
+    assert 3 < len(cards) < 7 and all(card.startswith("Drawing (AutoCAD): plan.dwg\nFolder: W / Lake villa") and len(card) <= insides.CARD + 100 for card in cards)
+    assert len(insides.told(insides.Inside(line, (), (), None), [])) == 1
 
 
 def test_the_picture_sweep_leaves_the_pictures_of_drawings(one, bring):  # noqa: F811

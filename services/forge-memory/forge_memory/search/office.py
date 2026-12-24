@@ -57,6 +57,13 @@ class OfficeFinder:
         first = [hit for hit in found if hit.piece in inside][:max(how_many - 2, 1)]
         return (first + [hit for hit in found if hit not in first])[:how_many]
 
+    def files(self, readers: Sequence[Person], question: str, endings: Sequence[str], how_many: int = 8) -> list[Hit]:
+        """Files of these kinds, found by their name, their folder and the words in them; one entry for each file."""
+        opened = self._open(readers, ids := self._all(readers, question, (), None, how_many, names=True))
+        hits = [opened[i] for i in ids if i in opened and opened[i].paper.rsplit(".", 1)[-1].lower() in endings]
+        keep = set(_one_of_each(hits))
+        return [hit for hit in hits if hit.piece in keep][:how_many]
+
     @staticmethod
     def _with_names(passages: list[int], names: list[int], question: str, how_many: int) -> list[int]:
         """Files we only know by name never push out what we have read, unless a file itself is wanted."""

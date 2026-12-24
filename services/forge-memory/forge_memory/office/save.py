@@ -56,9 +56,9 @@ class Saver:
         worker.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", RECIPE)
         self.recipe = worker.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", RECIPE).fetchone()[0]
 
-    def save(self, line: Line, told: str = "") -> str:
+    def save(self, line: Line, told: str | Sequence[str] = "") -> str:
         """What happened, in words that can be counted. Rights are set before any word is stored.
-        told: for a file that is not opened, what is said about it (names.py)."""
+        told: for a file that is not opened as a document, what is said about it (names.py, insides.py)."""
         places = tuple(dict.fromkeys(line.places))
         ours = strictest(self.rules.who(*place) for place in places)
         if not ours:
@@ -143,7 +143,7 @@ class Saver:
         for one in sorted({item, *same}):
             self.loader.execute("SELECT office_access(%s, %s)", (one, list(who)))
 
-    def _reading(self, line: Line, told: str = "") -> str:
+    def _reading(self, line: Line, told: str | Sequence[str] = "") -> str:
         con, read = self.worker, line.read
         with con.transaction():
             con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, line.hash))
@@ -171,10 +171,10 @@ def _details(line: Line) -> dict:
             "pages": len(read.pages) if read else 0, "waiting": waiting}
 
 
-def save_reading(con: psycopg.Connection, line: Line, recipe: int, told: str = "") -> int:
+def save_reading(con: psycopg.Connection, line: Line, recipe: int, told: str | Sequence[str] = "") -> int:
     """Pages, pieces, their places and one search entry each. The reading is put to use at the very end, so half of one is never seen."""
     pages = line.read.pages or (Page(1, "skipped"),)
-    pieces, heading = [Piece("name", told, 1)] if told else pieces_of(line.entry, line.read), heading_of(line.entry)
+    pieces, heading = [Piece("name", one, 1) for one in ([told] if isinstance(told, str) else told)] if told else pieces_of(line.entry, line.read), heading_of(line.entry)
     again = con.execute("SELECT coalesce(max(again) + 1, 0) FROM reading WHERE hash = %s AND reader = %s AND reader_version = %s",
                         (line.hash, READER, READER_VERSION)).fetchone()[0]
     reading = con.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file, again) VALUES (%s, %s, %s, %s, %s) RETURNING id",
