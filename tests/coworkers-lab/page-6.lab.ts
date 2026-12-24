@@ -164,7 +164,8 @@ test('one row of a list goes for good with all it ever held, and only after the 
 
 test('a coworker begins a list for a project and changes rows of it: the cards say who reads it, and old beside new', { skip, timeout: 400_000 }, async () => {
   const COLUMNS = [{ name: 'Drawing', kind: 'text', key: true }, { name: 'Fee', kind: 'money', key: false }, { name: 'Sent', kind: 'date', key: false }]
-  app.play = ({ turn, last }) => (turn === 0 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : /"made":true/.test(last) ? 'The list is there.' : `It is not there: ${last.slice(0, 300)}`)
+  // Before the end it is asked to check once more, so its answer looks at all it was told and not only at the last line.
+  app.play = ({ turn, all }) => (turn === 0 ? { use: [['registers.share', { name: 'Drawings of the lake', columns: COLUMNS, for: 'project', project: 'lake' }]] } : /made"?: ?true/.test(all) ? 'The list is there.' : `It is not there: ${all.slice(-900)}`)
   const { page } = await come('asha')
   // Documents keeps lists, but does not begin one for others to read. The head does.
   await app.begin(page, 'Begin a list of drawings for Lake House')
@@ -178,7 +179,7 @@ test('a coworker begins a list for a project and changes rows of it: the cards s
   const [{ id }] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerRegister" WHERE "name" = 'Drawings of the lake'`) as [{ id: string }]
   assert.equal((await app.call({ ctx: page.context() }, 'post', 'registers', { what: 'add', id, columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 250000, '12-02-2027'], ['A-102', 90000, null]], press: 'two-drawings' })).error, null)
 
-  app.play = ({ turn, last }) => (turn === 0 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : /"changed":1/.test(last) ? 'Both are in.' : `They are not in: ${last.slice(0, 300)}`)
+  app.play = ({ turn, all }) => (turn === 0 ? { use: [['registers.putshared', { register: id, how: 'both', columns: ['Drawing', 'Fee', 'Sent'], rows: [['A-101', 300000, null], ['A-103', 40000, '01-03-2027']], source: 'https://tenders.example/7' }]] } : /changed"?: ?1/.test(all) ? 'Both are in.' : `They are not in: ${all.slice(-900)}`)
   await app.begin(page, 'Put the new fees into the list', 'Documents')
   await card.getByText('It is the list "Drawings of the lake".').waitFor()
   await card.getByText('A-101: Fee: "2,50,000" becomes "3,00,000"').waitFor()
