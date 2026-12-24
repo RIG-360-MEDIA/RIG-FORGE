@@ -61,6 +61,19 @@ export class ProgressWatch {
     return this.stale === STALE.hint || this.stale === STALE.stop - 1 ? `The last ${this.stale} steps brought nothing new. Stop and think what is really missing. Take a different way, or finish and say what blocks you.` : null
   }
 
+  /** Opening tools is no step of the work, and several in one message are one. Only opening the same again and again is a circle. */
+  opened(group: string, turn: number): string | null {
+    const key = `open\n${group}`
+    const times = (this.row.get(key) ?? 0) + 1
+    this.row.set(key, times)
+    if (times >= SAME.stop) this.circles = true
+    if (times === 1 || this.openedIn === turn) return null
+    this.openedIn = turn
+    this.stale += 1
+    return `You opened these before and have not used them since. Call one of them now, or go on without them.`
+  }
+  private openedIn = -1
+
   private first(result: string): boolean { const had = this.results.has(result); this.results.add(result); return !had }
 
   verdict(): Stuck | null {
