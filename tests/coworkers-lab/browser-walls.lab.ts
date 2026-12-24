@@ -152,9 +152,10 @@ test('a page that eats memory ends its own browser only', { timeout: 180_000, sk
   const thin = await startKit(names, { settings: { limits: { memoryMb: 700 } } })
   try {
     await thin.run(ravi, 'page.read', { address: `${at()}/plain` })
-    const greedy = await thin.run(asha, 'page.read', { address: `${at()}/fat` })
-    const gone = await until(async () => (await thin.program.browsers.find(asha)) === null, 40_000)
-    assert.ok(gone || greedy.status === 'failed', JSON.stringify(greedy))
+    // Opened to stay: a page that is only read is closed again, sometimes before it has eaten much.
+    const greedy = await thin.run(asha, 'site.open', { job: 'job-fat', address: `${at()}/fat` })
+    assert.ok(await until(async () => (await thin.program.browsers.find(asha)) === null, 40_000), JSON.stringify(greedy))
+    assert.notEqual(await thin.program.browsers.find(ravi), null)
     assert.equal((await thin.run(ravi, 'page.read', { address: `${at()}/plain` })).status, 'done')
   } finally { await thin.close() }
 })
