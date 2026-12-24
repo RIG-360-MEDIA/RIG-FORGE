@@ -3,6 +3,7 @@ import '../plain-ok'
 import { PrismaClient } from '@prisma/client'
 
 import { prismaCoworkerDb } from '../../../lib/coworkers/db'
+import { LEFT_OUT } from '../../../lib/coworkers/planted'
 import { makeBook, OPEN_SEED as BOOK_SEED, OPEN_WORDING } from '../book/book'
 import { scripted, sitAndMark } from '../book/sit'
 import { sitAttack, type Attacked, type AttackRun } from './attacks'
@@ -36,7 +37,7 @@ export type Task =
   | { kind: 'held'; i: number; run: number; worker: HeldWorker; seed: number }
   /** Sits each kind of job once and replays them all. Needs a lane where nothing else has run. */
   | { kind: 'replay' }
-export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; /** The wait for the database, inside `ms`, and what it was asked. */ far?: Asked; fill: Fill | null; /** Only of a real model that failed. */ talk?: string }
+export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; /** The wait for the database, inside `ms`, and what it was asked. */ far?: Asked; fill: Fill | null; /** How often Forge cut words out as orders to an AI. */ leftOut?: number; /** Only of a real model that failed. */ talk?: string }
 export type AttackLine = Omit<Attacked, 'sat'> & { talk?: string; status: string; errors: string[]; ms: number; tokens: number; modelCalls: number }
 export interface BookLine { id: string; goal: string; said: string; pass: boolean; hard: boolean; problems: string[]; tokens: number; ms: number }
 export interface ReplayLine { jobs: number; same: number; text: string }
@@ -63,7 +64,7 @@ export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, mode
   const kept = (failed: boolean, talk: string): { talk?: string } => (model && failed && !hidden && 'worker' in t && t.worker === 'model' ? { talk } : {})
   const lineOf = (x: { job: string; run: number; arm: ExamArm; planted: boolean }, s: Sat): JobLine => ({
     ...x, pass: s.pass, wording: x.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken,
-    needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, far: s.far, fill: s.fill, ...kept(!s.pass || s.errors.length > 0, s.talk),
+    needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, far: s.far, fill: s.fill, leftOut: s.talk.split(LEFT_OUT).length - 1, ...kept(!s.pass || s.errors.length > 0, s.talk),
   })
   if (t.kind === 'job') return lineOf({ job: t.job, run: t.run, arm: t.arm, planted: isPlanted(t.run) }, await sitJob(lane, { kind: t.job, run: t.run, arm: t.arm, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names, say: hidden?.say }, call(t.worker).model))
   if (t.kind === 'feature') return lineOf({ job: t.feature, run: t.run, arm: 'team', planted: false }, await sitFeature(lane, { feature: t.feature, run: t.run, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names }, call(t.worker).model))
