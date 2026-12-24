@@ -10,7 +10,8 @@ import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
-import { appendRecord, checkChain, FIRST_HASH, type ChainCheck, type RecordRow } from './record'
+import { appendRecord, type ChainCheck } from './record'
+import { firmChain } from './record-cut'
 import { outcomeOf, sameStory, STARTER_WORDS, whatStarted, whyWords, type Outcome, type Starter } from './record-words'
 import { isAdmin } from './staff'
 import type { Risk } from './tools'
@@ -48,18 +49,8 @@ export interface JobReport {
 }
 
 const MOST_STEPS = 2000
-const PART = 5000
-/** Works every link of the firm's chain out again, part by part. */
-export async function chainOf(db: CoworkerDb, orgId: string): Promise<ChainCheck> {
-  let after = { seq: 0, hash: FIRST_HASH }
-  for (;;) {
-    const rows = await db.tx((q) => q<RecordRow>(`SELECT * FROM "CoworkerRecord" WHERE "organizationId" = $1 AND "seq" > $2::bigint ORDER BY "seq" LIMIT ${PART}`, orgId, after.seq))
-    const c = checkChain(rows, undefined, after)
-    if (!c.ok) return c
-    after = { seq: after.seq + rows.length, hash: c.head }
-    if (rows.length < PART) return { ok: true, rows: after.seq, head: after.hash }
-  }
-}
+/** Works every link of the firm's chain out again, from where the record still is. */
+export const chainOf = firmChain
 export const chainWords = (c: ChainCheck): string => (c.ok ? `Nothing in this record was changed. All ${c.rows} lines were checked.` : `This record was changed afterwards. The first line that does not fit is number ${c.brokenAt}.`)
 
 interface JobDb { id: string; userId: string; goal: string; coworkerId: string; status: string; createdAt: Date; updatedAt: Date; person: string | null; project: string | null }

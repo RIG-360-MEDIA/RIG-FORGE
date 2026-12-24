@@ -24,7 +24,7 @@ const name = z.string().min(1).max(200).describe('Its words, exactly as they sta
 const values = z.record(z.string().min(1).max(250), z.string().max(20_000)).refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 100, '1 to 100 fields').describe('Field name → value. Ticks are "yes" or "no". Choices exactly as written.')
 
 const cardShape = z.strictObject({
-  site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), method: z.string().max(10), to: z.string().max(8000),
+  site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), /** So many buttons have this name. */ of: z.number().int().min(1), method: z.string().max(10), to: z.string().max(8000),
   values: z.record(z.string(), z.string()), files: z.array(z.strictObject({ field: z.string(), name: z.string(), bytes: z.number(), mark: z.string() })),
 })
 /** What the person says yes to: read from the page by the program, never written by the model. */
@@ -142,6 +142,8 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         outgoing: (a) => (a.card ? [{ kind: 'address', value: a.card.address }, ...Object.values(a.card.values).map((value) => ({ kind: 'message' as const, value }))] : []),
         // The page has a new name after every look, a button another number, and some sites give each form a new hidden one.
         passing: ['page', 'n', 'hidden'],
+        // A filled form sent twice is a mistake. A plain press is not, nor one of many equal buttons: they belong to the rows of a list.
+        once: (a) => a.card?.of === 1 && Object.keys(a.card.values).length + a.card.files.length > 0,
         toWhom: (a) => recipients(a.card?.values ?? {}),
         told: (a) => (a.card ? a.card.values : {}),
         prepare: async (a, ctx) => {

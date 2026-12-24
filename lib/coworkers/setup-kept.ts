@@ -6,9 +6,10 @@
 import { sha256Hex } from './canonical'
 import type { Query } from './db'
 import type { EngineTool, LaterSetup } from './engine'
+import type { Lack } from './nearby'
 import type { Shelf } from './tool-shelf'
 
-export interface Setup { instructions: string; tools: readonly EngineTool[]; shelf?: Shelf; lacks?: Readonly<Record<string, string>> }
+export interface Setup { instructions: string; tools: readonly EngineTool[]; shelf?: Shelf; lacks?: Readonly<Record<string, Lack>> }
 
 const read = (text: string): Setup => JSON.parse(text) as Setup
 

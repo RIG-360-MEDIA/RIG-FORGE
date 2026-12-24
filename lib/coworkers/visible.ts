@@ -68,4 +68,6 @@ const ACTIONS: Record<string, string> = {
   'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program', 'apps.see': 'Take a picture of a window', 'apps.pressat': 'Press at a place in a picture', 'pc.replace': 'Write over a file on your PC', 'undo.back': 'Put things back on your PC', 'computers.use': 'Work on another computer',
   'forms.submit': 'Submit a web form', 'site.send': 'Send something on a website', 'mail.send': 'Send an email', 'mailwatch.answer': 'Wait for an answer by email', 'mailwatch.start': 'Let emails from this sender start a job', 'mailwatch.stop': 'Stop waiting for an email', 'mailbox.draft': 'Write a draft email', 'mailbox.send': 'Send a draft email', 'mailbox.label': 'Change labels on emails', 'mailbox.archive': 'Take emails out of the inbox', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
+/** Is this one of the names above, and not one that an added tool brought along? */
+export const isOurName = (name: string): boolean => Object.values(ACTIONS).includes(name)
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`

@@ -59,6 +59,14 @@ const BAD = [{ status: 'stopped', reason: 'It went in circles.' }, { status: 'st
 const GOOD = [{}, {}, {}, {}, {}]
 const WASTE = Array.from({ length: 5 }, () => ({ outcome: 'nothing-new', steps: 20, answer: 'Nothing new.' }))
 
+test('while an admin has stopped the coworkers of someone nothing is looked at, and nothing is missed', { skip }, async () => {
+  const w = await world()
+  await w.runs(await w.make(), BAD)
+  await t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-a','person','asha','boss',now())`)
+  try { assert.equal(await w.look(), 0) } finally { await t.q(`DELETE FROM "CoworkerSwitch"`) }
+  assert.equal(await w.look(), 1)
+})
+
 test('two failures in a row: one look, old and new side by side, and the task changes only by the person’s press', { skip }, async () => {
   const w = await world()
   const id = await w.make()

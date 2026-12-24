@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
 
+import { say } from '../../../lib/coworkers/chat'
 import type { GateAnswer } from '../../../lib/coworkers/gate'
 import { FORGE, OUTSIDE, startKit, type Kit } from '../../coworkers-lab/browser-kit'
 import { startPortal, type Portal } from '../../coworkers-lab/browser-portal'
@@ -113,12 +114,33 @@ test('after a no the same form is not put up again, also from a new look with ne
   assert.equal(portal.changes.length, 0)
 })
 
-test('the same form a second time is marked as a repeat, also when the site gave it a new hidden number', { skip, timeout: 120_000 }, async () => {
+test('the same filled form is not sent a second time, also when the site gave it a new hidden number; after a new word of the person it is asked again', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
   const form = withNumber
   assert.equal((await w.yes(await sendOne(w, form('a1')))).status, 'done')
-  const again = await sendOne(w, form('b2'))
+  portal.changes.length = 0
+  assert.equal(whyOf(await sendOne(w, form('b2'))), 'done-already')
+  assert.equal((await sendOne(w, form('c3'), 'Rao & Daughters')).status, 'waiting', 'another value is another form')
+  w.s.clock.ms += 60_000
+  assert.ok((await say(t.db, w.job, w.job.jobId, 'They lost it, send it again', new Date(w.s.clock.ms))).ok)
+  const again = await sendOne(w, form('d4'))
   assert.deepEqual([again.status, (await stored(again)).reason], ['waiting', 'repeat'])
+  assert.equal(portal.changes.length, 0)
+})
+
+test('row after row with the same words, and a plain press again and again, are never taken for something done already', { skip, timeout: 180_000 }, async () => {
+  const w = await worker()
+  portal.changes.length = 0
+  // Three bills wait. The one that was agreed to leaves the list, so the next one stands in its place.
+  const rows = (ids: number[]): string => ids.map((id) => `<form method=post action="/save?via=form"><input type=hidden name=id value=${id}><label>Note <input name=note value=ok></label><button>Agree</button></form>`).join('')
+  for (const left of [[1, 2, 3], [2, 3], [3]]) {
+    portal.setPage('/form', rows(left))
+    await w.open('/form')
+    assert.equal((await w.yes(await w.send('Agree'))).status, 'done', String(left))
+  }
+  portal.setPage('/form', '<form method=post action="/save?via=form"><button>Next number please</button></form>')
+  for (let i = 0; i < 2; i++) { await w.open('/form'); assert.equal((await w.yes(await w.send('Next number please'))).status, 'done') }
+  assert.equal(portal.changes.length, 5)
 })
 
 test('a message form to somebody who already got one in this job: the card says so; for somebody else it does not', { skip, timeout: 120_000 }, async () => {

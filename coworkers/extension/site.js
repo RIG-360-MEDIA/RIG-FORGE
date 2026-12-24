@@ -378,7 +378,7 @@ async function cardOf(s, item) {
     files.push(...(await guard.lookIn(s.tab, f.frame, `[...globalThis.forge.items.get(${f.n}).files].map((x) => ({ field: ${JSON.stringify(f.name)}, name: x.name, bytes: x.size, mark: String(x.lastModified) }))`)))
   }
   const r = s.stopped.request
-  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
+  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), of: twins(s, item.name).length, method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
 }
 
 async function printOf(text) {

@@ -44,7 +44,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
       }),
       publish: defineAction({
         returns: all({ published: YES, id: T }),
-        risk: 'S', describe: 'Publish a post for everyone to see. `picture` is a png or jpg file of this job, or null.',
+        risk: 'S', once: true, describe: 'Publish a post for everyone to see. `picture` is a png or jpg file of this job, or null.',
         args: z.strictObject({ account, text, link: z.string().url().max(1000).regex(/^https:\/\//).nullable(), picture: z.strictObject({ file: z.string().max(60), name: z.string().max(200), describe: z.string().min(1).max(500).describe('What it shows, for people who cannot see it') }).nullable() }),
         summary: (a) => `Publish on ${a.account.name}`, outsideFirm: () => true,
         outgoing: (a) => [{ kind: 'message', value: a.text }, ...(a.link ? [{ kind: 'address' as const, value: a.link }] : []), ...(a.picture ? [{ kind: 'upload' as const, value: a.picture.file }] : [])],
@@ -67,7 +67,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
       }),
       reply: defineAction({
         returns: all({ answered: YES, id: T }),
-        risk: 'S', describe: 'Answer one comment, for everyone to see.', toWhom: (a) => [a.comment.id], args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
+        risk: 'S', once: true, describe: 'Answer one comment, for everyone to see.', toWhom: (a) => [a.comment.id], args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
         outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: a.text }],
         run: async (a, c) => {
           const p = await pick(c, a.account)

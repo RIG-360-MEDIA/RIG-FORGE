@@ -102,6 +102,8 @@ export interface ActionDef<A = unknown> {
   passing?: readonly string[]
   /** Like `passing`, but only after a no: what the window looked like. Once it was done, another look means that it moved on. */
   passingAfterNo?: readonly string[]
+  /** The same details a second time are always a mistake, unless the person writes something new: a mail, a form, a post. A function when that hangs on the details. */
+  once?: true | ((args: A) => boolean)
   /** The people a send reaches, when `outgoing` does not show them as mail addresses. */
   toWhom?: (args: A) => readonly string[]
   /** For an action that takes a change back: is the thing still as the coworker left it? Null when it is, else one line about how it is now. */

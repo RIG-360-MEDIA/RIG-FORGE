@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { OPEN } from './start'
@@ -65,12 +66,12 @@ export async function wakeDue(db: CoworkerDb, now: Date, stillHere?: (q: Query, 
     const did = await db.tx(async (q): Promise<boolean | null> => {
       const [a] = await q<{ id: string; organizationId: string; userId: string; jobId: string; why: string; at: Date; createdAt: Date }>(`SELECT * FROM "CoworkerAgain" WHERE "status" = 'open' AND "at" <= $1::timestamptz ORDER BY "at", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
       if (!a) return null
-      const [job] = await q<{ status: string; statusReason: string | null }>(`SELECT "status","statusReason" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
+      const [job] = await q<{ status: string; statusReason: string | null; coworkerId: string }>(`SELECT "status","statusReason","coworkerId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
       const end = (status: 'done' | 'dropped') => q(`UPDATE "CoworkerAgain" SET "status" = $2 WHERE "id" = $1`, a.id, status)
       // A job the person stopped stays stopped.
       if (!job || job.status === 'stopped' || (stillHere && !(await stillHere(q, a.organizationId, a.userId)))) { await end('dropped'); return false }
       const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[]) LIMIT 20`, a.organizationId, a.userId, OPEN)
-      if (!FINISHED.includes(job.status) || open.length >= 20) {
+      if (!FINISHED.includes(job.status) || open.length >= 20 || (await isOff(q, a.organizationId, job.coworkerId, a.userId))) {
         await q(`UPDATE "CoworkerAgain" SET "at" = $2::timestamptz WHERE "id" = $1`, a.id, new Date(now.getTime() + TRY_LATER_MS).toISOString())
         return false
       }

@@ -50,10 +50,14 @@ export class ReadFigures {
   }
 }
 
+const BARE_HOURS = /\b(?:at|between|from|by|after|before|until|till|around) (\d{1,2})(?: ?(?:and|to|or|-|–) ?(\d{1,2}))?(?=$|[?!;)\n]|[.,](?!\d)| (?:on|today|tomorrow|in|sharp|and|or|for|with|o['’]clock)\b)/gim
+
 class Known {
   private readonly units = new Map<string, Set<string | null>>()
   private readonly dates = new Set<string>()
   private readonly times = new Set<string>()
+  /** Hours without a half of the day, "between 10 and 6": they may be either. */
+  private readonly hours = new Set<number>()
   constructor(texts: readonly string[]) {
     for (const text of texts) {
       const lines = text.split('\n')
@@ -61,6 +65,7 @@ class Known {
       const v = valuesIn(lines.filter((l) => !l.includes(NOWHERE)).join('\n'))
       v.dates.filter((d) => !doubt.dates.includes(d)).forEach((d) => this.dates.add(d))
       v.times.filter((t) => !doubt.times.includes(t)).forEach((t) => this.times.add(t))
+      for (const m of text.matchAll(BARE_HOURS)) for (const h of [m[1], m[2]]) if (h && +h >= 1 && +h <= 12) this.hours.add(+h % 12)
       for (const { n, unit } of v.numbers) if (!doubt.numbers.some((x) => x.n === n)) this.units.set(n, (this.units.get(n) ?? new Set()).add(unit))
     }
   }
@@ -71,7 +76,7 @@ class Known {
   }
   /** Without its year a day is known by any date that ends in it, and a full date by the same day written without one. */
   date = (d: string): boolean => this.dates.has(d) || (d.startsWith('-') ? [...this.dates].some((x) => x.endsWith(d)) : this.dates.has(d.slice(4)))
-  time = (t: string): boolean => this.times.has(t)
+  time = (t: string): boolean => this.times.has(t) || (t.endsWith(':00') && this.hours.has(+t.slice(0, 2) % 12))
   /** The figures of the same line that say how many days or weeks it is before or after a known date. */
   dateFrom(d: string, by: readonly Figure[]): Figure[] {
     const at = (x: string): number => Date.parse(`${x.startsWith('-') ? `2028${x}` : x}T00:00:00Z`)

@@ -418,3 +418,11 @@ test('a chat with nothing read is left alone, except for rules, rates and prices
   assert.match(done(await rule.run()), /not checked: 1\.5 m\.$/)
   assert.equal(rule.asks.length, 2)
 })
+
+test('when making the talk short brought little, it is not done again at every step', async () => {
+  const long = HEADS.map((h) => `## ${h}\n${Array.from({ length: 20 }, () => `- the wall and the door of the plan stand where they stood ${'and so on '.repeat(6)}`).join('\n')}`).join('\n')
+  const w = new World((a) => (a.key.startsWith('f') ? long : a.n <= 40 ? { text: 'noticed '.repeat(80), calls: [['files.read', { id: String(a.n) }]] } : 'ok'), (_n, a) => ({ text: `Sheet ${String(a.id)}. ${'the wall and the door '.repeat(60)}` }), { contextTokens: 16_000 })
+  await w.run()
+  const folds = new Set(w.asks.filter((a) => /^f\d/.test(a.key)).map((a) => a.key.replace(/r$/, ''))).size
+  assert.ok(folds >= 1 && folds <= 6, String(folds))
+})

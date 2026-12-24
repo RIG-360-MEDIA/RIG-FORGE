@@ -38,7 +38,7 @@ test('what counts as a figure, a date, a yes or no', () => {
   for (const [kind, all] of good) for (const v of all) assert.deepEqual(wrongKinds([`x: ${kind}`], { x: v }), [], `${kind}: ${v}`)
   for (const [kind, all] of bad) for (const v of all) assert.equal(wrongKinds([`x: ${kind}`], { x: v }).length, 1, `${kind}: ${v}`)
   assert.deepEqual(wrongKinds(['price: number'], {}), [], 'one that is missing is asked for elsewhere')
-  assert.deepEqual(wrongKinds(['price: number'], { price: 'see page 4' }), ['price: "see page 4" is not one figure, written first, such as 1250000, 12.5 lakh or 30 days'])
+  assert.deepEqual(wrongKinds(['price: number'], { price: 'see page 4' }), ['price: "see page 4" is not one figure, written first, such as 1250000, 12.5 lakh or 30 days (or nil, exempted, free, when that is what the paper says)'])
 })
 
 test('the form of the last call says what each value must be; plain names look as before', () => {
@@ -72,7 +72,7 @@ test('a value of the wrong kind goes back once, word for word; the second one st
 // --- how much room tools take --------------------------------------------------------------------------------------------
 
 const big = (name: string, words: number): EngineTool => ({ ...T(name, 'R'), description: 'long '.repeat(words) })
-const shelfOf = (tools: EngineTool[], most: number) => new ToolShelf(tools, { first: ['web.read'], about: {}, start: 3 }, { most, sizeOf: (t) => t.description.length })
+const shelfOf = (tools: EngineTool[], most: number) => new ToolShelf(tools, { first: ['web.read'], about: {}, start: 3 }, { most, sizeOf: (t) => t.description.length, shorter: (t) => ({ ...t, description: t.description.slice(0, 60) }) })
 
 test('groups that take too much room are put away, the oldest first, and the last one opened always stays', () => {
   const tools = [T('web.read', 'R'), big('a.one', 100), big('b.one', 100), big('c.one', 100), T('d.one', 'R')]
@@ -176,7 +176,7 @@ test('many things in one step: the steps for all of them are there before it beg
 // --- Forge has it, but not for you ---------------------------------------------------------------------------------------------
 
 test('a tool that is not turned on is not the same as one that does not exist', async () => {
-  const lacks = { 'apps.click': 'w10 (Desktop)', 'payments.view': '' }
+  const lacks = { 'apps.click': { why: 'ask', who: 'w10 (Desktop)' }, 'payments.view': { why: 'off' } } as const
   const one = async (name: string, more: Partial<EngineInput> = {}): Promise<string> => {
     const w = new World((a) => (a.n === 1 ? [[name, {}]] : 'Done.'), undefined, { lacks, ...more })
     done(await w.end())

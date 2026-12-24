@@ -37,6 +37,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   'asks-first.ts': ['node:path'], 'own-rules.ts': ['node:crypto'],
   // A firm's own checks: the page's side, and the reader that goes only through the model door.
   'firm-checks.ts': ['node:crypto'], 'rights.ts': ['node:crypto'], 'calls.ts': ['node:crypto', '@/lib/secret-box'], 'callers.ts': ['node:crypto', '@/lib/secret-box'], 'call-sign.ts': ['node:crypto'], 'tools-calls.ts': ['zod'], 'look-over.ts': ['node:crypto'], 'job-report.ts': ['node:crypto'],
+  // How long things are kept, who leaves, and who watches.
+  'keep.ts': ['node:crypto'], 'person-leaves.ts': ['node:crypto'], 'hand-over.ts': ['node:crypto'], 'house.ts': ['node:crypto'], 'alerts.ts': ['node:crypto'], 'problem.ts': ['node:crypto'], 'rig-access.ts': ['node:crypto'], 'restore.ts': ['node:crypto'], 'restore-again.ts': ['node:crypto'], 'firm-leaves.ts': ['node:crypto'], 'firm-files.ts': ['jszip'], 'firm-gone.ts': ['node:crypto'],
   'web.ts': ['next/server', '@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
   // The coworker's own browser: signed tickets. The door itself goes out through outbound.ts like everyone else.
   'browser-ticket.ts': ['node:crypto', 'zod'], 'browser-hands.ts': ['zod'], 'tools-site.ts': ['zod'], 'browser-view.ts': ['zod'], 'browser-signins.ts': ['node:crypto'], 'browser-steps.ts': ['zod'], 'browser-recipes.ts': ['zod'], 'browser-answers.ts': ['zod'], 'tools-recipes.ts': ['zod'],
@@ -111,7 +113,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'social', 'tools-social', 'assemble', 'worker-settings', 'keep-run', 'person-wipe', 'firm-files', 'firm-gone', 'house', 'restore', 'restore-again']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

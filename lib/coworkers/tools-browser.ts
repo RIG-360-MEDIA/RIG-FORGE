@@ -77,7 +77,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
         }),
         submit: defineAction({
           returns: all({ sent: YES, text: T }),
-          risk: 'S', describe: 'Fill in and send a web form. Look at it first.', args: submitArgs,
+          risk: 'S', once: true, describe: 'Fill in and send a web form. Look at it first.', args: submitArgs,
           summary: (a) => `Send the form on ${siteOf(a.address)} with ${Object.keys(a.values).length} values ("${a.button}")`,
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),
           outsideFirm: () => true,
@@ -87,7 +87,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           run: async (a, ctx) => {
             const { fresh, ...result } = await ask(sender, ctx, 'forms.submit', a, true, sent)
             const proof = siteProof(fresh)
-            return { result, label: 'private', outsideText: true, ...(proof ? { proof } : {}) }
+            return { result, label: 'private', outsideText: true, known: a.sendsTo ? [a.sendsTo] : [], ...(proof ? { proof } : {}) }
           },
           cannotCheck: 'A website does not say whether it got a form. The person can see it on the page, or by the email it sends.',
         }),
