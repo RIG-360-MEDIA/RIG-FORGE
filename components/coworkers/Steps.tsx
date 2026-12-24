@@ -32,10 +32,10 @@ function CameBack({ id }: { id: string }) {
 function Undo({ id, summary, words, onAsked }: { id: string; summary: string; words: string; onAsked: (card: string) => void }) {
   const { busy, error, act } = useAct(() => {})
   return (
-    <>
-      <button type="button" className={cn(css.text, 'shrink-0 text-[13px]')} aria-label={`${words}: ${short(summary)}`} disabled={busy} onClick={() => void act(async () => onAsked((await api<{ id: string }>('steps/undo', { id })).id))}>{words}</button>
+    <span className="flex max-w-[45%] shrink-0 flex-col items-start">
+      <button type="button" className={cn(css.text, 'text-[13px]')} aria-label={`${words}: ${short(summary)}`} disabled={busy} onClick={() => void act(async () => onAsked((await api<{ id: string }>('steps/undo', { id })).id))}>{words}</button>
       {error && <span role="alert" className="text-[13px] text-[color:var(--bad)]">{error}</span>}
-    </>
+    </span>
   )
 }
 
@@ -50,10 +50,10 @@ function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => vo
     </>
   )
   const undo = step.canUndo ? <Undo id={step.id} summary={step.summary} words="Undo" onAsked={onAsked} /> : step.undone && step.putBack && <Undo id={step.putBack} summary={step.summary} words="Put it back" onAsked={onAsked} />
-  if (!step.hasResult) return <li className="flex flex-wrap items-start"><span className={css.step}>{inside}</span>{undo}</li>
+  if (!step.hasResult) return <li className="flex items-start"><span className={css.step}>{inside}</span>{undo}</li>
   return (
     <li>
-      <span className="flex flex-wrap items-start">
+      <span className="flex items-start">
       <button type="button" className={css.step} aria-expanded={open} title="See what came back" onClick={() => setOpen(!open)}>{inside}<span className="sr-only">See what came back</span><ChevronRight size={13} aria-hidden="true" className="mt-1 shrink-0" /></button>
       {undo}
       </span>

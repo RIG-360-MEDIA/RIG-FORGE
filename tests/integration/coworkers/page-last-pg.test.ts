@@ -18,10 +18,12 @@ import { KEPT, Mates, type MateInput } from '../../../lib/coworkers/mates'
 import { allows } from '../../../lib/coworkers/people'
 import { defineAction } from '../../../lib/coworkers/tools'
 import { bellSeniors } from '../../../lib/coworkers/notify'
+import { STOPPED_BY_PERSON } from '../../../lib/coworkers/stop'
 import { personTool } from '../../../lib/coworkers/tools-person'
 import { askUndo } from '../../../lib/coworkers/undo'
 import { usageOf } from '../../../lib/coworkers/usage'
 import { putWelcomeAway, welcomeOf } from '../../../lib/coworkers/welcome'
+import { CAN_CARRY_ON } from '../../../lib/coworkers/words'
 import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Script, type WorldOptions } from './world'
 
@@ -219,6 +221,15 @@ test('what was found stands above the question it leads to, however short it is'
   assert.deepEqual(await texts(), ['The two drawings differ in the stair.', 'Which one holds?', 'The second'])
 })
 
+test('"Carry on" is there only while the job stands still at a limit', { skip }, async () => {
+  const w = await world(() => 'end')
+  const j = await w.job('make the list')
+  await w.drain()
+  const can = async (status: string, reason: string) => { await t.q(`UPDATE "CoworkerJob" SET "status" = $2, "statusReason" = $3 WHERE "id" = $1`, j.jobId, status, reason); return (await seen(w, j.jobId)).canCarryOn }
+  for (const why of CAN_CARRY_ON) assert.deepEqual([await can('stopped', why), await can('queued', why)], [true, false], why)
+  assert.deepEqual([await can('stopped', STOPPED_BY_PERSON), await can('stopped', 'It could not finish this by itself.')], [false, false])
+})
+
 test('an answer can be taken back until the coworker goes on: the card stands there again and nothing of it stays', { skip }, async () => {
   const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which page?' }] }]] : `end ${h.last}`))
   const j = await w.job('ask, and see https://right.example/a')
@@ -247,6 +258,8 @@ test('an answer can be taken back until the coworker goes on: the card stands th
   const v = await seen(w, j.jobId)
   const [again, ...more] = v.waiting
   assert.deepEqual([again!.hash, again!.id === card!.id, more.length, v.status, v.messages.length], [card!.hash, false, 0, 'waiting', 0], 'the same question, once, and the old answer is out of the talk')
+  const told = async (id: string) => (await t.q(`SELECT "asked", "sameAs", "toWhom", "stepsLeft", "nowhere", "args" FROM "CoworkerAction" WHERE "id" = $1`, id))[0]
+  assert.deepEqual(await told(again!.id), await told(card!.id), 'what the coworker was told about it stays word for word')
   assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['the old card'], card!.hash)).ok, false)
 
   assert.equal((await w.approvals.answer('firm-a', 'asha', again!.id, ['https://other.example/c'], again!.hash)).ok, true)
@@ -341,7 +354,18 @@ test('a step shows its proof and that it can be taken back; the card says what i
   await w.sayYes(); await w.drain()
   const kept = await seen(w, j.jobId)
   assert.deepEqual([stands.plan, kept.messages.at(-1)!.role, kept.messages.at(-1)!.text], ['C', 'note', 'Nothing was taken back, because it was changed since: it is on C now.'])
-  assert.deepEqual(kept.steps.filter((s) => s.status === 'failed').map((s) => s.reason), ['changed-since'], 'what did not work stays in sight')
+  assert.deepEqual(kept.steps.filter((s) => s.status === 'failed').map((s) => [s.summary, s.reason]), [['Take back: Move plan to B', 'changed-since']], 'what did not work stays in sight')
+  // The same the other way round: taken back, changed by somebody else, and then it cannot be put back.
+  stands.plan = 'B'
+  w.s.clock.ms += 1000
+  assert.ok((await askUndo(t.db, ASHA, change.id, at(w))).ok)
+  await w.sayYes(); await w.drain()
+  assert.equal(stands.plan, 'A')
+  stands.plan = 'D'
+  w.s.clock.ms += 1000
+  assert.ok((await askUndo(t.db, ASHA, (await seen(w, j.jobId)).steps.find((s) => s.id === change.id)!.putBack!, at(w))).ok)
+  await w.sayYes(); await w.drain()
+  assert.deepEqual([stands.plan, (await seen(w, j.jobId)).steps.filter((s) => s.status === 'failed').map((s) => s.summary)], ['D', ['Take back: Move plan to B', 'Put back: Move plan to B']])
 })
 
 test('a "Leave it" on that card changes nothing, and the job at work is not said to wait for it', { skip }, async () => {

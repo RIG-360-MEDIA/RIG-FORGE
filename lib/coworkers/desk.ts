@@ -94,7 +94,7 @@ class NoFiles extends Error {}
 
 interface JobDb extends StillJob { title: string | null; endSeenAt: Date | null; goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; shownBy?: Array<{ what: string; step: string }> | null; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; title: string | null; undoing: string | null; puttingBack: string | null; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
-interface StepDb { id: string; jobId: string; requestKey: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null; proof: string | null; undone: string | null; back: boolean; putBack: string | null }
+interface StepDb { id: string; jobId: string; requestKey: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null; proof: string | null; undone: string | null; back: boolean; putBack: string | null; undoing: string | null; puttingBack: string | null }
 
 type NameOf = (id: string) => string
 /** `cards`: what waits for this person in the job, oldest first. */
@@ -196,19 +196,23 @@ async function worked(q: Query, who: Person, jobId: string): Promise<number> {
      UNION ALL SELECT "startedAt", "finishedAt" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM tree) AND "tool" NOT IN ('person','team') AND "startedAt" IS NOT NULL AND "finishedAt" IS NOT NULL ORDER BY 1 LIMIT 5000`, who.orgId, jobId, who.userId))
 }
 
+/** Which step this one takes back. When that one was taking something back itself: the step that is put back. */
+const TURNS_ROUND = `(SELECT b."summary" FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."id" = a."undoes") AS "undoing",
+       (SELECT c."summary" FROM "CoworkerAction" b JOIN "CoworkerAction" c ON c."organizationId" = $1 AND c."id" = b."undoes" WHERE b."organizationId" = $1 AND b."id" = a."undoes") AS "puttingBack"`
+
 /** All steps of the job and its helpers. Long results stay in the database; the page asks for one when it is opened. */
 /** Taking a step back shows at that step and in the talk, so it is no step of its own unless it did not work. */
 function stepRows(q: Query, who: Person, jobId: string, now: number): Promise<StepDb[]> {
   return q<StepDb>(
     `${TREE} SELECT * FROM (SELECT a."id", a."jobId", a."requestKey", a."tool", a."action", a."summary", a."status", a."reason", a."risk", a."words", a."createdAt", a."finishedAt", a."seniorUserId", t."coworkerId", a."result" IS NOT NULL AS "hasResult", a."proof", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS "back",
-         u."status" AS "undone", CASE WHEN u."status" = 'done' AND u."wayBack" IS NOT NULL AND u."finishedAt" > $4::timestamptz THEN u."id" END AS "putBack",
+         ${TURNS_ROUND}, u."status" AS "undone", CASE WHEN u."status" = 'done' AND u."wayBack" IS NOT NULL AND u."finishedAt" > $4::timestamptz THEN u."id" END AS "putBack",
          CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result"
        FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id"
          LEFT JOIN LATERAL (SELECT * FROM "CoworkerAction" x WHERE x."organizationId" = $1 AND x."undoes" = a."id" AND x."againAt" IS NULL AND x."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) u ON true
        WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} AND (a."undoes" IS NULL OR a."status" IN ('approved','running','failed','unsure','refused')) ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId, new Date(now - UNDO_DAYS * 86_400_000).toISOString())
 }
 const stepView = (s: StepDb, nameOf: NameOf): TeamStep => ({
-  id: s.id, key: s.requestKey, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done', putBack: s.putBack, jobId: s.jobId, action: s.action, args: s.args,
+  id: s.id, key: s.requestKey, summary: s.puttingBack ? `Put back: ${s.puttingBack}` : s.undoing ? `Take back: ${s.undoing}` : s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done', putBack: s.putBack, jobId: s.jobId, action: s.action, args: s.args,
 })
 
 function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { jobId: string }> {
@@ -242,8 +246,7 @@ async function forOthers(q: Query, who: Person): Promise<Map<string, string>> {
 
 function waitingRows(q: Query, who: Person, jobId: string | null): Promise<WaitingDb[]> {
   return q<WaitingDb>(
-    `${TREE} SELECT a.*, r."goal", r."title", r."id" AS "rootId", (SELECT b."summary" FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."id" = a."undoes") AS "undoing",
-       (SELECT c."summary" FROM "CoworkerAction" b JOIN "CoworkerAction" c ON c."organizationId" = $1 AND c."id" = b."undoes" WHERE b."organizationId" = $1 AND b."id" = a."undoes") AS "puttingBack", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+    `${TREE} SELECT a.*, r."goal", r."title", r."id" AS "rootId", ${TURNS_ROUND}, CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
        CROSS JOIN LATERAL (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal", j."title" UNION SELECT p."id", p."parentJobId", p."goal", p."title" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
          SELECT "id","goal","title" FROM up WHERE "parentJobId" IS NULL LIMIT 1) r
      WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND a."tool" <> 'team' AND ($2::text IS NULL OR a."jobId" IN (SELECT "id" FROM tree))

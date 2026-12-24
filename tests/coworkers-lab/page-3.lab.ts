@@ -118,7 +118,7 @@ test('a plan says when it is finished; a change is taken back after its own yes;
     if (turn === 0) return { use: [['plan.set', { steps: [{ what: 'Ask the maker for a price' }, { what: 'Mark the task as done' }], finishedWhen: ['The maker has the letter', 'The task "Order the fire doors" is done'] }]] }
     if (turn === 1) return { use: [['mail.send', LETTER]] }
     if (turn === 2) return { use: [['tasks.status', { task: 'Order the fire doors', status: 'done' }], ['plan.tick', { step: 1, state: 'done' }], ['plan.tick', { step: 2, state: 'done' }]] }
-    return { text: `The letter is out and the task is done.${/zzz/.test(all) ? '!' : ''}`, use: [['job.finish', { state: 'done', proof: [{ line: 1, step: 't1c0' }, { line: 2, step: 't2c0' }] }]] }
+    return { text: `The letter is out and the task is done.${/zzz/.test(all) ? '!' : ''}`, use: [['job.finish', { state: 'done', proof: [{ line: 1, step: 't2c0' }, { line: 2, step: 't3c0' }] }]] }
   }
   const { page } = await app.signIn('boss')
   await app.open(page)
@@ -139,6 +139,7 @@ test('a plan says when it is finished; a change is taken back after its own yes;
   assert.equal(app.tasks['Order the fire doors'], 'done')
   await talk.getByRole('list', { name: 'What was sent' }).getByText('The mailbox keeps it as 18f3c').waitFor()
   await talk.getByRole('list', { name: 'What shows that it is finished' }).getByText('shown by: Send an email to sales@doors.example').waitFor()
+  await talk.getByRole('list', { name: 'What shows that it is finished' }).getByText('shown by: Mark "Order the fire doors" as done').waitFor()
   const jobs = page.getByRole('navigation', { name: 'Jobs' })
   await jobs.getByRole('button', { name: /Fire doors for Lake House/ }).waitFor()
   await talk.locator('summary').filter({ hasText: 'step' }).last().click()

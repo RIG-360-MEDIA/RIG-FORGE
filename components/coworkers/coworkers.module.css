@@ -126,7 +126,7 @@ details[open] > .blockTop svg { transform: rotate(90deg); }
 .dot { flex: none; width: 9px; height: 9px; margin: 0 5px; border-radius: 99px; border: 2px solid var(--ring); }
 .dot[data-tone='you'] { border: 0; background: #e0a526; }
 .tiny span { width: 5px; height: 5px; margin-right: 3px; }
-.step { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 3px 8px 3px 15px; border-radius: 8px; font-size: 13px; color: var(--soft); }
+.step { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; padding: 3px 8px 3px 15px; border-radius: 8px; font-size: 13px; color: var(--soft); }
 button.step:hover { color: var(--ink); }
 button.step > svg:last-child { opacity: 0.55; transition: transform 0.15s; }
 button.step[aria-expanded='true'] > svg:last-child { transform: rotate(90deg); }
