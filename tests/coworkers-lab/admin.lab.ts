@@ -263,6 +263,25 @@ test('the company leaves: the files first, then the name typed and the device, a
   assert.ok(P)
 })
 
+test('programs: an admin adds one and takes it away, a refused one says why, and everyone may read the list', { skip, timeout: 300_000 }, async () => {
+  const { page } = await app.open('boss', '?part=programs')
+  const add = async (name: string, path: string) => { await page.getByLabel('Name', { exact: true }).fill(name); await page.getByLabel('Where it is on the PC').fill(path); await page.getByLabel('Who signed it').fill('Example Software Ltd'); await page.getByRole('button', { name: 'Add', exact: true }).click() }
+  await says(page, 'No other programs yet.')
+  await add('Console', 'C:\\Program Files\\Tools\\cmd.exe')
+  await page.getByRole('alert').first().waitFor()
+  assert.equal(await app.w.count('CoworkerProgram', 'firm-a'), 0)
+  await add('Plan Maker', 'C:\\Program Files\\Example\\plan.exe')
+  const list = page.getByRole('list', { name: 'Programs' })
+  await list.getByText('Plan Maker').waitFor()
+  await app.shot(page, '15-programs')
+  const other = await app.open('asha', '?part=programs')
+  await says(other.page, 'Plan Maker')
+  assert.equal(await other.page.getByRole('button', { name: 'Take away' }).count(), 0)
+  await list.getByRole('button', { name: 'Take away' }).click(); await page.getByRole('button', { name: 'Take it away' }).click()
+  await list.waitFor({ state: 'detached' })
+  assert.equal(await app.w.count('CoworkerProgram', 'firm-a'), 0)
+})
+
 test('no word was too faint on any of the pictures, and nothing went wrong in the page or the worker', { skip }, () => {
   assert.deepEqual([...new Set(app.faint)], [])
   assert.deepEqual(app.problems, [])

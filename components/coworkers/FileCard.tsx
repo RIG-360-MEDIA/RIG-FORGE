@@ -23,12 +23,12 @@ function Inside({ name, size, note }: { name: string; size: number; note?: strin
 }
 
 /** A file in the talk. A tap opens it here; the arrow saves it to this device. */
-export default function FileCard({ file, onOpen }: { file: JobFile; onOpen: (f: JobFile) => void }) {
+export default function FileCard({ file, scan, onOpen }: { file: JobFile; /** Some of it was read from a picture. */ scan?: boolean; onOpen: (f: JobFile) => void }) {
   const { id, name, size, gone } = file
   if (gone) return <span className={css.file}><Inside name={name} size={size} note="Wiped after use" /></span>
   return (
     <span className={css.file}>
-      <button type="button" className={css.opens} aria-label={`Open ${name}`} onClick={() => onOpen(file)}><Inside name={name} size={size} /></button>
+      <button type="button" className={css.opens} aria-label={`Open ${name}`} title={scan ? 'Read from a scan: a figure or a name may be wrong. Check it.' : undefined} onClick={() => onOpen(file)}><Inside name={name} size={size} note={scan ? 'Read from a scan, check figures' : undefined} /></button>
       <a className={css.bare} href={linkTo(id)} download={name} aria-label={`Download ${name}`}><Download size={16} aria-hidden="true" /></a>
     </span>
   )

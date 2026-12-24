@@ -10,6 +10,7 @@ import type { Rule } from '@/lib/coworkers/when'
 
 import { api, type Choices, explain, TOO_LONG } from './api'
 import css from './coworkers.module.css'
+import FolderPick, { OutsideToo } from './FolderPick'
 import { nextTimes } from './lastRun'
 import ModelPick from './ModelPick'
 import { extrasOf, MISSING, ofExtras, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft, withChange } from './repeatDraft'
@@ -98,13 +99,14 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
         {d.id === null && choices.projects.length > 0 && <label className={css.label}>Project<select className={css.field} value={d.projectId} onChange={(e) => set({ projectId: e.target.value })}><option value="">No project</option>{choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
         <label className={css.label}>How often<select className={css.field} value={oftenOf(d)} onChange={(e) => set(often(d, e.target.value), 'when')}>{EVERY.filter(([id]) => d.kind === 'job' || id !== 'happening').map(([id, name]) => <option key={id} value={id}>{name}</option>)}{!EVERY.some(([id]) => id === oftenOf(d)) && <option value={oftenOf(d)}>Every {d.each} months</option>}</select></label>
         {d.every === 'happening' && <label className={css.label}>What must come in<select className={css.field} value={d.onlyIf} onChange={(e) => set({ onlyIf: e.target.value as Draft['onlyIf'] })}>{HAPPENS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
-        {d.every === 'happening' && d.onlyIf === 'drive-file' && <label className={css.label}>Only this folder, by its name (may stay empty)<input maxLength={200} className={css.field} value={d.folder} onChange={(e) => set({ folder: e.target.value })} /></label>}
+        {d.every === 'happening' && d.onlyIf === 'drive-file' && <FolderPick name={d.folder} id={d.folderId} onPick={(folder, folderId) => set({ folder, folderId })} />}
         {d.every === 'once' && <label className={css.label}>Date<input required type="date" className={css.field} value={d.on} onChange={(e) => set({ on: e.target.value }, 'date')} /></label>}
         {d.every === 'month' && <label className={css.label}>Which day<select className={css.field} value={d.nth} onChange={(e) => set({ nth: e.target.value as Draft['nth'] }, 'date')}>{NTH.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
         {d.every === 'month' && d.nth !== '' && <label className={css.label}>Day of the week<select className={css.field} value={d.nthDay} onChange={(e) => set({ nthDay: e.target.value }, 'date')}>{NTH_DAY.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}<option value="working">Working day</option></select></label>}
         {d.every === 'month' && d.nth === '' && <label className={css.label}>Day of the month<input required type="number" min={1} max={31} className={css.field} value={d.date} onChange={(e) => set({ date: Number(e.target.value) }, 'date')} /></label>}
         {d.every !== 'happening' && <label className={css.label}>Time<input required type="time" className={css.field} value={d.time} onChange={(e) => set({ time: e.target.value.slice(0, 5) }, 'time')} /></label>}
       </div>
+      {d.every === 'happening' && d.onlyIf === 'event' && <OutsideToo on={d.outsideToo} onTurn={(outsideToo) => set({ outsideToo })} />}
       {d.every === 'week' && (
         <fieldset className="flex flex-wrap gap-1.5"><legend className="sr-only">Days</legend>
           {DAYS.map((name, i) => <button key={name} type="button" aria-pressed={d.days.includes(i + 1)} className={cn(css.pill, css.day, d.days.includes(i + 1) && css.solid)} onClick={() => set({ days: d.days.includes(i + 1) ? d.days.filter((x) => x !== i + 1) : [...d.days, i + 1] }, 'days')}>{name}</button>)}
