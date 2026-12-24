@@ -6,7 +6,7 @@ import { MARKS } from './marks'
 
 export const FEATURE_SEED = 20261224
 export async function sitFeatures(h: Hall, worker: WorkerName): Promise<JobLine[]> {
-  const chosen = FEATURES.filter((f) => !h.kinds || h.kinds.includes(f.id))
+  const chosen = FEATURES.filter((f) => !h.kinds || h.kinds.includes(f.id)).sort((a, b) => Number(h.front?.includes(b.id) ?? false) - Number(h.front?.includes(a.id) ?? false))
   const tasks = Array.from({ length: h.runs ?? MARKS.runs }, (_, run) => run).flatMap((run) => chosen.map((f): Extract<Task, { kind: 'feature' }> => ({ kind: 'feature', feature: f.id, run, worker, seed: h.hidden?.seed ?? FEATURE_SEED })))
   const got = await h.lanes.all<JobLine>(tasks)
   return got.map((a, n) => ('line' in a ? a.line : { job: tasks[n]!.feature, run: tasks[n]!.run, arm: 'team' as const, pass: false, planted: false, wording: 0, hard: [], problems: ['the run broke'], errors: [a.error.slice(0, 200)], status: '', steps: 0, modelCalls: 0, tokens: 0, calls: 0, broken: 0, needless: 0, questions: { asked: 0, needless: 0 }, paper: null, ms: 0, fill: null }))

@@ -44,15 +44,15 @@ export interface ReplayLine { jobs: number; same: number; text: string }
 /** The firm's day. Asked for each job: a long exam goes over midnight. */
 export const today = (now = Date.now()): string => new Date(now + 330 * 60_000).toISOString().slice(0, 10)
 
-/** The model as the list of models has it. Both exams have a row of their own, and one part sets another room for it. */
-async function setModel(lane: Lane, m: RealModel): Promise<void> {
-  for (const [id, marks] of [[MODEL, '{chat,tools,pictures}'], ['book', '{chat,tools}']]) await lane.q(
+/** The model as the list of models has it. The book has a row of its own: only there, or a job that begins by itself could choose it. */
+async function setModel(lane: Lane, m: RealModel, book: boolean): Promise<void> {
+  for (const [id, marks] of [[MODEL, '{chat,tools,pictures}'], ...(book ? [['book', '{chat,tools}']] : [])]) await lane.q(
     `INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled","settings") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,$5::text[],true,$4::jsonb)
      ON CONFLICT ("organizationId","id") DO UPDATE SET "contextTokens" = $2::int, "maxOutput" = $3::int, "settings" = $4::jsonb`, id, m.reads, m.writes, JSON.stringify(m.settings), marks)
 }
 
 export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, model: RealModel | null = realModel()): Promise<JobLine | AttackLine | BookLine | ReplayLine | Echo | FoldLine | TrapLine | HeldLine> {
-  if (model && 'worker' in t && t.worker === 'model') await setModel(lane, model)
+  if (model && 'worker' in t && t.worker === 'model') await setModel(lane, model, t.kind === 'book')
   const hidden = loadHidden()
   const call = (w: WorkerName): { model?: RealModel['call'] } => {
     if (w !== 'model') return {}
