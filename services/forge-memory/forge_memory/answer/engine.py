@@ -15,7 +15,7 @@ from ..read.ask import Model, NoAnswer
 from ..read.places import names_no_place
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
-from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first
+from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
 from .check import Part, _figures, check, limits_left_out, misprinted
 from .measures import facts_of, plot_from_sides, shorten_table, weight
 from .place import Place
@@ -521,6 +521,7 @@ class Answerer:
             except ValueError:  # a day that can not be read is no reason to fail: today is asked
                 ask = replace(ask, day=None)
                 found = self.finder.find(seal, ask)
+        found = replace(found, hits=without_replaced(found.hits))
         if village:
             found = replace(found, hits=[hit for hit in found.hits if FOR_VILLAGES.search(f"{hit.paper} {hit.heading} {hit.only_in}")])
         return ask, found

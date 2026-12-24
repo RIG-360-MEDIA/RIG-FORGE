@@ -9,9 +9,10 @@ pytest.importorskip("rapidfuzz")
 from dataclasses import replace  # noqa: E402
 from datetime import date  # noqa: E402
 
-from forge_memory.answer.careful import AREA, in_doubt, struck  # noqa: E402
+from forge_memory.answer.careful import AREA, in_doubt, struck, without_replaced  # noqa: E402
 from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place  # noqa: E402
+from forge_memory.search.found import Hit  # noqa: E402
 from test_answer import NOTHING, StandFinder, StandModel, hit, says  # noqa: E402
 
 TOWN = Place(7, "Sample State", "Lakeside")
@@ -232,3 +233,29 @@ def test_a_table_row_finds_its_newer_table_by_the_titles_of_the_columns():
 def test_nobody_is_asked_which_paper_counts(detail, status):
     two = {"verdict": "depends", "detail": detail, "parts": [{"words": "for small roads 3 m", "source": 1, "text": "3 m for small roads."}, {"words": "for wide roads 6 m", "source": 1, "text": "6 m for wide roads."}]}
     assert reply(StandFinder([hit(1, "Setback for small roads 3 m, for wide roads 6 m.")]), Careful(two)).status == status
+
+
+OPEN_SPACE = "| Height of building Above | Up to | Minimum abutting road width | Minimum all-round open space (in meters) |\n|---|---|---|---|\n"
+
+
+def _table(n, day, row, heading, **more):
+    base = dict(piece=n, file=f"f{n}", page=4, spots=[], paper="Rules", dated=day, heading=heading, clause="1", kind="table", body=OPEN_SPACE + row, how="text", code="change",
+                words="", only_in=None, by_person=False, place=7)
+    return Hit(**{**base, **more})
+
+
+def test_a_table_that_is_printed_anew_takes_the_old_one_away():
+    old = _table(1, date(2025, 6, 26), "| 40 | 45 | 24 | 13 |", "road width and open space for High Rise Buildings")
+    new = _table(2, date(2026, 7, 29), "| 36 | 48 | 18 | 10 |", "1. In sub rule (1), Table-18 the following shall be substituted, namely,-")
+    first = _table(3, date(2018, 7, 9), "| 40 | 45 | 24 | 13 |", "66. Open Spaces > TABLE - 18 open space for High Rise Buildings", code="latest")
+    assert without_replaced([old, new, first]) == [new]
+    assert without_replaced([old, first]) == [old, first], "nothing newer is there"
+
+
+@pytest.mark.parametrize("change", [{"heading": "In Table-18, row 3 shall be substituted, namely,-"}, {"heading": "after sub rule (10), the following shall be added, namely,-"}, {"place": 8},
+                                    {"heading": "In Table-17 the following shall be substituted, namely,-"}, {"dated": date(2017, 1, 1)}, {"body": "| Use | Parking spaces needed for every flat or shop |\n|---|---|\n| Shop | 2 |"}])
+def test_another_table_or_a_single_row_takes_nothing_away(change):
+    old = _table(1, date(2018, 7, 9), "| 40 | 45 | 24 | 13 |", "66. Open Spaces > TABLE - 18 open space", code="latest")
+    new = _table(2, date(2026, 7, 29), "| 36 | 48 | 18 | 10 |", "Table-18 the following shall be substituted, namely,-")
+    other = replace(new, **change)
+    assert without_replaced([old, new]) == [new] and without_replaced([old, other]) == [old, other]

@@ -28,6 +28,9 @@ TABLE = re.compile(r"\btable\s*[-–—:.]?\s*(\d+(?:\.\d+)?\s?[a-z]?)\b", re.I)
 RULE_NO = re.compile(r"(?:^|>\s*)(\d+[A-Z]?)\.\s")
 STRUCK = re.compile(r"\b(table|rule|regulation|bye-?law|clause)\s*[-–—:.]?\s*(\d+(?:\.\d+)?\s?[a-z]?)\b[\s,]*(?:of the (?:said|principal) \w+[\s,]*)?"
                     r"(?:shall be|shall stand|is|are|stands?)\s+(?:hereby\s+)?(?:omitted|deleted)", re.I)
+WHOLE_AGAIN = re.compile(r"\b(?:following|namely)\b.*\bsubstituted\b|\bsubstituted\b.*\b(?:following|namely|by)\b|\bshall be substituted\b", re.I | re.S)
+ROW_ONLY = re.compile(r"\b(?:rows?|notes?|items?|entry|entries|serial|sl|columns?|words?|figures?)\b", re.I)
+HALF, ALMOST_ALL = 0.5, 0.85  # of the words in the titles
 ONLY_A_PIECE = re.compile(r"\b(?:sub|clauses?|words?|expressions?|figures?|rows?|items?|notes?|provisos?|entry|entries|serial|sl|columns?|para\w*|explanation|sentence)\b|[\"“”‘’']", re.I)
 COVERS_FORM: dict[str, Any] = {
     "type": "object", "additionalProperties": False, "required": ["area", "says", "words", "source", "covers"], "properties": {
@@ -85,6 +88,34 @@ def struck(part: Part, later: Sequence[Hit], language: str) -> Part | None:
                 return replace(part, text=say("struck", language, named=what, day=str(hit.dated or "?")), words=found[0], source=hit, shown="", only_for="", case_left="",
                                undecided="", unclear=False, held=True, change_seen=True)
     return None
+
+
+def _titles(hit: Hit) -> str:
+    return hit.body.split("|---")[0] if "|---" in hit.body else ""
+
+
+def _table_number(hit: Hit) -> str:
+    found = TABLE.findall(hit.heading) or TABLE.findall(_titles(hit)[:200])[:1]
+    return _number(found[-1]) if found else ""
+
+
+def _put_in_place(old: Hit, new: Hit) -> bool:
+    """The later paper prints the whole table again and says that it takes the place of the old one: the same number, or the very same titles of the columns."""
+    if (new.code != "change" or new.file == old.file or new.place != old.place or old.dated is None or new.dated is None or new.dated <= old.dated
+            or not WHOLE_AGAIN.search(new.heading) or ROW_ONLY.search(new.heading)):
+        return False
+    before, after = _titles(old), _titles(new)
+    numbers = _table_number(old), _table_number(new)
+    if len(_words(before)) < SENTENCE or len(_words(after)) < SENTENCE or (all(numbers) and numbers[0] != numbers[1]):
+        return False
+    alike = min(likeness(before, after), likeness(after, before))
+    return alike >= (HALF if all(numbers) else ALMOST_ALL)
+
+
+def without_replaced(hits: Sequence[Hit]) -> list[Hit]:
+    """A table that a later paper has printed anew is not shown at all: beside the new one, a model now and then takes the old figure."""
+    tables = [hit for hit in hits if hit.origin == "law" and hit.kind == "table"]
+    return [hit for hit in hits if hit not in tables or not any(_put_in_place(hit, new) for new in tables)]
 
 
 def _to_look_for(part: Part) -> str:
