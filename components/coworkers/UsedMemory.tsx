@@ -9,7 +9,7 @@ import type { JobMemory, WhyUsed } from '@/lib/coworkers/memory-used'
 import { api, type Job, type Sent } from './api'
 import { Plain, Small, SOFT, Trouble, useAct } from './bits'
 import css from './coworkers.module.css'
-import { HabitCard } from './Drafts'
+import { HabitCard } from './DraftCards'
 
 const WHY: Record<WhyUsed, string> = { rule: 'Given to every job', firm: 'A rule of the company', words: 'Fits what you asked', phrase: 'You said what it is for', read: 'It came up in what was read', asked: 'The coworker looked it up' }
 type Data = Sent<JobMemory> & { habits: Array<Sent<HabitAsk>> }

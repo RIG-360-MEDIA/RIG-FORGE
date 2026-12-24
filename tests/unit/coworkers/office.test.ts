@@ -8,6 +8,7 @@ import JSZip from 'jszip'
 import { PDFDocument } from 'pdf-lib'
 import * as XLSX from 'xlsx'
 
+import { boxOf } from '../../../lib/coworkers/file-kinds'
 import { cleanName, typeOf } from '../../../lib/coworkers/files'
 import { Office, type OfficeWork } from '../../../lib/coworkers/office'
 import { nextMove } from '../../../lib/coworkers/words'
@@ -18,7 +19,7 @@ const office = new Office(officeConfig)
 const ok = async (w: OfficeWork) => { const a = await office.open(w); assert.ok(a.ok, JSON.stringify(a)); return a.value }
 const why = async (w: OfficeWork, o = office) => { const a = await o.open(w); assert.equal(a.ok, false, 'should be refused'); return a.ok ? '' : a.why }
 const make = async (type: 'word' | 'excel' | 'slides' | 'pdf', spec: unknown) => Buffer.from((await ok({ do: 'make', type, spec })).bytes as Uint8Array)
-const read = async (bytes: Uint8Array, name = 'x.txt') => { const t = typeOf(name, Buffer.from(bytes)); assert.ok('type' in t, JSON.stringify(t)); return await ok({ do: 'read', type: t.type, bytes }) as { text: string; notes: string[]; pages?: number } }
+const read = async (bytes: Uint8Array, name = 'x.txt') => { const t = typeOf(name, Buffer.from(bytes)); assert.ok('type' in t, JSON.stringify(t)); return await ok({ do: 'read', type: boxOf(t.type), bytes }) as { text: string; notes: string[]; pages?: number } }
 
 const BLOCKS = [
   { kind: 'heading', level: 1, text: 'Scope & fees <draft>' }, { kind: 'text', text: 'First line\nसेटबैक 3 मीटर, ₹ 12,00,000' },
@@ -171,7 +172,7 @@ test('a file is what its bytes say, and its name can do no harm', () => {
   const b = (s: string) => Buffer.from(s, 'latin1')
   const t = (name: string, x: Buffer) => { const r = typeOf(name, x); return 'type' in r ? r.type : r.why }
   assert.deepEqual([t('a.pdf', b('MZ\0\0')), t('a.txt', b('\xd0\xcf\x11\xe0')), t('a.docx', b('PK\x03\x04 word/document.xml word/vbaProject.bin')), t('a.docx', b('PK\x03\x04 other')), t('plan.csv', b('a,b')), t('run.bat', b('del')), t('x', Buffer.alloc(0)), t('x.txt', b('\xff\xfea\0')), t('x.txt', b('caf\xe9')), t('x', Buffer.alloc(20 * 1024 * 1024 + 1, 97))],
-    ['unknown-type', 'old-or-locked', 'has-macros', 'unknown-type', 'csv', 'txt', 'empty', 'txt', 'unknown-type', 'too-big'])
+    ['unknown-type', 'unknown-type', 'docm', 'unknown-type', 'csv', 'txt', 'empty', 'txt', 'unknown-type', 'too-big'])
   for (const [from, type, to] of [['..\\..\\Start\\run.bat', 'txt', 'run.bat.txt'], ['invoice\u202Efdp.exe', 'pdf', 'invoicefdp.exe.pdf'], ['con.txt', 'txt', 'file con.txt'], ['  .. ', 'pdf', 'file.pdf'], ['a:b*?.docx', 'docx', 'ab.docx'], ['नक्शा.pdf', 'pdf', 'नक्शा.pdf'], ['x'.repeat(300), 'pdf', `${'x'.repeat(100)}.pdf`]] as const) assert.equal(cleanName(from, type), to)
 })
 

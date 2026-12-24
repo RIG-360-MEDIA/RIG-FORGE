@@ -6,6 +6,7 @@ import type { CoworkerDb } from './db'
 import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
+import { modelReader } from './scans'
 import { tidyOne } from './dictation-run'
 import { Ear, wipeRecordings } from './recordings'
 import type { SpeechPlace } from './speech'
@@ -191,7 +192,7 @@ export function assemble(parts: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
     tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await recipes.tidy() },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))

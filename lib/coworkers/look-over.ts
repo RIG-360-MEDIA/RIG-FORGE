@@ -89,7 +89,7 @@ export class LookOver {
     const checks = await this.cfg.db.tx((q) => q<OneCheck>(`SELECT c."id",c."name",c."level",c."onlyFor",c."text" FROM "CoworkerFirmCheck" c JOIN "CoworkerJob" j ON j."organizationId" = c."organizationId" AND j."id" = $3 WHERE c."organizationId" = $1 AND c."status" = 'on' AND $2 = ANY(c."kinds") AND ${FOR_JOB} ORDER BY c."createdAt", c."id"`, l.organizationId, l.kind, l.jobId))
     if (checks.length === 0) return none('not-read')
     const text = await this.words(l)
-    if (text === null || text.replace(/\[(page|sheet|slide) [^\]\n]*\]|\(no text on this page[^)]*\)/g, '').trim() === '') return none('no-words')
+    if (text === null || text.replace(/\[(page|sheet|slide) [^\]\n]*\]|\((?:no text on this page|most of this page is|an empty page|a drawing made of lines)[^)]*\)/g, '').trim() === '') return none('no-words')
     const papers = await this.papers(l)
     const { ask, whole } = lookOverAsk({ kind: l.kind, name: l.name, text }, checks, papers)
     const who = { orgId: l.organizationId, userId: l.userId, projectId: job.projectId, coworkerId: CHECKER, jobId: job.id }
