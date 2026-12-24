@@ -8,7 +8,7 @@ const FRAME_MS = 40
 const FRESH_MS = 8000
 
 export type Ends = () => void
-type Rest = Pick<TalkPorts<Blob>, 'say' | 'cardWaits' | 'show'>
+type Rest = Pick<TalkPorts<Blob>, 'say' | 'answer' | 'cardWaits' | 'question' | 'show'>
 
 /** One recorder that always runs: a turn holds the moment before the first word too. */
 function recorder(stream: MediaStream): TalkPorts<Blob>['record'] & { fresh: () => void; close: () => void } {
@@ -32,7 +32,8 @@ function recorder(stream: MediaStream): TalkPorts<Blob>['record'] & { fresh: () 
 const voice: TalkPorts<Blob>['voice'] = {
   speak: (text, at) => new Promise((ok, no) => {
     const v = 'speechSynthesis' in window ? voiceFor(text) : null
-    if (!v) return ok()
+    // Not spoken is not heard: the talk says so, and the coworker is told that nothing was heard.
+    if (!v) return no(new Error('no-voice'))
     const u = new SpeechSynthesisUtterance(text)
     u.voice = v
     u.lang = v.lang

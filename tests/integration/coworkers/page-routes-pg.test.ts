@@ -109,6 +109,14 @@ test('email notes, words for speech and recordings belong to one person', { skip
   await r.no(r.post('asha', 'voice/recordings', Buffer.from('ID3 sound')), 404, 'no-voice')
   assert.deepEqual((await r.ok<{ recordings: Rows }>(r.get('asha', 'voice/recordings'))).recordings, [])
   await r.no(r.post('asha', 'voice/recordings/drop', { id: 'none' }), 404)
+
+  // Dictated words in a cleaner form: only the person who spoke gets them, and only once.
+  await r.no(r.post('asha', 'voice/tidy', { text: 'one two three four' }), 404, 'no-voice')
+  await r.no(r.post('asha', 'voice/tidy', { text: 'x'.repeat(4001) }), 400)
+  await r.t.q(`INSERT INTO "CoworkerDictation" ("id","organizationId","userId","spoken","tidy","status","createdAt") VALUES ('d1',$1,'asha','a','A.','done',now())`, FIRM.asha)
+  for (const u of ['ravi', 'boss', 'zoya'] as const) assert.deepEqual(await r.ok(r.post(u, 'voice/tidy', { id: 'd1' })), { state: 'done', text: null })
+  assert.deepEqual(await r.ok(r.post('asha', 'voice/tidy', { id: 'd1' })), { state: 'done', text: 'A.' })
+  assert.deepEqual(await r.ok(r.post('asha', 'voice/tidy', { id: 'd1' })), { state: 'done', text: null })
 })
 
 test('a computer gets another name only from its own person, and never the name of another one of theirs', { skip }, async () => {
@@ -156,7 +164,7 @@ test('one person stopped: nothing of theirs begins, not even a question beside a
 
 test('none of these answers without a login or from another website', { skip }, async () => {
   for (const at of ['own-rules', 'firm-checks', 'rights', 'costs', 'mail-notes', 'voice/words', 'voice/recordings', 'awaited', 'computers']) await r.no(r.get(null, at), 401)
-  for (const [at, body] of [['own-rules', { what: 'end', id: 'x' }], ['firm-checks', { what: 'end', id: 'x' }], ['rights', { what: 'open', id: 'x' }], ['mail-notes', { mode: 'whole' }], ['voice/words', { drop: 'x' }], ['computers/rename', { id: 'x', name: 'y' }]] as const) {
+  for (const [at, body] of [['own-rules', { what: 'end', id: 'x' }], ['firm-checks', { what: 'end', id: 'x' }], ['rights', { what: 'open', id: 'x' }], ['mail-notes', { mode: 'whole' }], ['voice/words', { drop: 'x' }], ['voice/tidy', { id: 'x' }], ['computers/rename', { id: 'x', name: 'y' }]] as const) {
     await r.no(r.post(null, at, body), 401)
     await r.no(r.post('boss', at, body, { origin: 'https://elsewhere.example' }), 403)
   }

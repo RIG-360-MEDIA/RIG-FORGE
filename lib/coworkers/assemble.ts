@@ -6,6 +6,7 @@ import type { CoworkerDb } from './db'
 import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
+import { tidyOne } from './dictation-run'
 import { Ear, wipeRecordings } from './recordings'
 import type { SpeechPlace } from './speech'
 import type { ForgeDoor } from './forge'
@@ -186,7 +187,9 @@ export function assemble(parts: WorkerParts): Crew {
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError, house.mayWork)
   // Looking at emails and listening to recordings have their own rounds too, so that a slow Google never holds up a job.
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
-  const groups = [mailRound, errands, slow, readers, ear, house, ...workers]
+  // The person looks at the box and waits: nothing slow may stand before it.
+  const dictated = new Errands([{ name: 'tidy dictated words', go: () => tidyOne({ db, door, keys, stillHere }) }], p.onError, house.mayWork)
+  const groups = [mailRound, errands, dictated, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

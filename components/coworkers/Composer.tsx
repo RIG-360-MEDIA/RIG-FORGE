@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/cn'
 
 import { sendFile, TOO_LONG } from './api'
 import css from './coworkers.module.css'
+import { useDictated } from './useDictated'
 import { keepDraft, readDraft } from './drafts'
 import { Waiting } from './FileCard'
 import Mic from './Mic'
@@ -69,6 +70,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
     }
     field.current?.focus()
   }
+  const dictated = useDictated(words, setText)
   const send = async () => {
     if (!can) return
     // The words stay in the box: cutting them would lose what the person wrote.
@@ -96,8 +98,9 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {canAsk && <button type="button" className={css.toggle} aria-pressed={asks} aria-label="Just ask" title="Just ask: the job goes on and does not notice" disabled={files.length > 0} onClick={() => { setAsks(!asks); field.current?.focus() }}><MessageCircleQuestion size={16} aria-hidden="true" /><span className="hidden sm:inline">Just ask</span></button>}
       {typeof children === 'function' ? children({ text, files: files.length > 0 }) : children}
-      {canHear && <Mic onText={(t) => { const had = words.current; setText(`${had}${had && !/\s$/.test(had) ? ' ' : ''}${t}`); field.current?.focus() }} onProblem={setProblem} />}
+      {canHear && <Mic onText={(t) => { dictated.add(t); field.current?.focus() }} onProblem={setProblem} />}
       <button type="submit" className={css.send} disabled={!can} aria-label="Send message"><ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" /></button>
+      {dictated.tidied && <p role="status" className="w-full pb-1 text-[13px] text-[color:var(--soft)]">{dictated.tidied.shown === 'tidy' ? 'Tidied up.' : 'As you said it.'} <button type="button" className={css.text} onClick={dictated.swap}>{dictated.tidied.shown === 'tidy' ? 'As I said it' : 'Tidied up'}</button></p>}
       {problem && <p role="alert" className="w-full pb-1 text-[13px] text-[color:var(--bad)]">{problem}</p>}
       {shot && <ScreenPick picture={shot} onUse={(f) => void add([f], true)} onClose={() => setShot(null)} />}
     </form>

@@ -3,9 +3,9 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { LiveTalk, type TalkState } from '../../../lib/coworkers/live-talk'
+import { LiveTalk, type OpenQuestion, type TalkState } from '../../../lib/coworkers/live-talk'
 import { LIMITS, Turns, type Turn } from '../../../lib/coworkers/voice-turns'
-import { aloudParts, isEcho, isStop, isYes } from '../../../lib/coworkers/voice-words'
+import { aloudParts, choiceSaid, isEcho, isStop, isYes } from '../../../lib/coworkers/voice-words'
 
 const run = (t: Turns, level: number, ms: number, aloud = false): Array<[Turn, number]> => { const out: Array<[Turn, number]> = []; for (let at = 20; at <= ms; at += 20) { const r = t.frame(level, 20, aloud); if (r) out.push([r, at]) } return out }
 
@@ -64,12 +64,14 @@ test('reading aloud: no signs, no addresses, no tables, and every piece knows it
 })
 
 /** A talk with a pretend microphone, voice and server. Time goes on only when the test says so. */
-function world(o: { heard?: string[]; card?: boolean; hearFails?: boolean; voiceFails?: boolean } = {}) {
-  const w = { clock: 0, states: [] as TalkState[], said: [] as Array<[string, number | null]>, voice: [] as string[], cards: 0, problems: [] as string[], end: null as (() => void) | null, letters: (() => {}) as (n: number) => void, words: [...(o.heard ?? [])], sounds: 0 }
+function world(o: { heard?: string[]; card?: boolean; hearFails?: boolean; voiceFails?: boolean; sayFails?: boolean; slow?: boolean; ask?: OpenQuestion } = {}) {
+  const w = { ask: o.ask ?? null, answers: [] as Array<[string, string[]]>, write: [] as Array<() => void>, clock: 0, states: [] as TalkState[], said: [] as Array<[string, number | null]>, voice: [] as string[], cards: 0, problems: [] as string[], end: null as (() => void) | null, letters: (() => {}) as (n: number) => void, words: [...(o.heard ?? [])], sounds: 0 }
   const talk = new LiveTalk<number>({
     record: { begin: () => { w.voice.push('rec') }, end: async () => ++w.sounds, drop: () => {} },
-    hear: async () => { if (o.hearFails) throw new Error('no'); return w.words.shift() ?? '' },
-    say: async (text, heard) => { w.said.push([text, heard]) },
+    hear: async () => { if (o.hearFails) throw new Error('no'); const text = w.words.shift() ?? ''; if (o.slow) await new Promise<void>((r) => w.write.push(r)); return text },
+    say: async (text, heard) => { if (o.sayFails) throw new Error('no'); w.said.push([text, heard]) },
+    answer: async (id, answers) => { if (o.sayFails) throw new Error('no'); w.ask = null; w.answers.push([id, answers]) },
+    question: () => w.ask,
     voice: {
       speak: (text, at) => { if (o.voiceFails) return Promise.reject(new Error('no voice')); w.voice.push(`say:${text}`); w.letters = at; return new Promise((res) => { w.end = () => { w.end = null; res() } }) },
       pause: () => { w.voice.push('pause') }, goOn: () => { w.voice.push('go') }, stop: () => { w.voice.push('stop'); w.end?.() },
@@ -173,4 +175,113 @@ test('talk: when the speech program or the voice fails it says so and goes on; t
   assert.equal(c.talk.now, 'off')
   c.talk.answer('Not read.')
   assert.ok(!c.w.voice.some((v) => v.startsWith('say:')))
+})
+
+const aloud = (w: { voice: string[] }): string[] => w.voice.filter((v) => v.startsWith('say:')).map((v) => v.slice(4))
+const FLOOR: OpenQuestion = { id: 'q1', asks: [{ question: 'Which floor?', choices: [] }] }
+
+test('question: read aloud, and the next words answer it', async () => {
+  const { w, talk, frames, settle, speak, done } = world({ heard: ['Second floor'], ask: FLOOR })
+  talk.begin(); frames(0.003, 500); talk.question(FLOOR)
+  await settle()
+  assert.deepEqual(aloud(w), ['Which floor?'])
+  await done(); await speak()
+  assert.deepEqual([w.answers, w.said], [[['q1', ['Second floor']]], []])
+})
+test('question: "nahi", "no" and "bas" are answers when nothing is read; while an answer is read they only stop', async () => {
+  for (const word of ['nahi', 'No.', 'bas']) {
+    const { w, talk, frames, settle, speak, done } = world({ heard: [word], ask: FLOOR })
+    talk.begin(); frames(0.003, 500); talk.question(FLOOR)
+    await settle(); await done(); await speak()
+    assert.deepEqual([w.answers, w.said], [[['q1', [word]]], []], word)
+  }
+  const plain = world({ heard: ['nahi'] })
+  plain.talk.begin(); plain.frames(0.003, 500); await plain.speak()
+  assert.deepEqual(plain.w.said, [['nahi', null]], 'nothing is read and no card is open: the coworker hears it')
+  const b = world({ heard: ['nahi'], ask: FLOOR })
+  b.talk.begin(); b.frames(0.003, 500); b.talk.answer('The fee is twelve lakh rupees. It is due on Friday.'); b.talk.question(FLOOR)
+  await b.settle(); await b.speak()
+  assert.deepEqual([b.w.answers, b.w.said], [[], []])
+  assert.deepEqual(aloud(b.w).slice(-1), ['Which floor?'], 'then the question is read')
+})
+test('question: "no" while its choices are read answers it, before its end was heard it only stops, and "one minute" leaves it open', async () => {
+  const ask: OpenQuestion = { id: 'q2', asks: [{ question: 'Shall I add the lift?', choices: ['Yes, add it', 'Leave it out'] }] }
+  const a = world({ heard: ['nahi'], ask })
+  a.talk.begin(); a.frames(0.003, 500); a.talk.question(ask)
+  await a.settle(); await a.done(); await a.speak()
+  assert.deepEqual(a.w.answers, [['q2', ['nahi']]])
+  const b = world({ heard: ['nahi', 'one minute', 'the second one'], ask })
+  b.talk.begin(); b.frames(0.003, 500); b.talk.question(ask)
+  await b.settle(); await b.speak()
+  assert.deepEqual([b.w.answers, b.talk.now], [[], 'listening'])
+  await b.speak()
+  assert.deepEqual([b.w.answers, b.w.said, b.talk.now], [[], [], 'listening'])
+  await b.speak()
+  assert.deepEqual(b.w.answers, [['q2', ['Leave it out']]])
+})
+test('question: several are asked one after another and sent together; answered on the screen, the words are a message', async () => {
+  const two: OpenQuestion = { id: 'q3', asks: [{ question: 'Which floor?', choices: [] }, { question: 'Which side?', choices: ['North', 'South'] }] }
+  const a = world({ heard: ['Second', 'south'], ask: two })
+  a.talk.begin(); a.frames(0.003, 500); a.talk.question(two)
+  await a.settle(); await a.done(); await a.speak()
+  assert.deepEqual(a.w.answers, [])
+  assert.ok(aloud(a.w).includes('Which side?'))
+  while (a.talk.now === 'speaking') await a.done()
+  await a.speak()
+  assert.deepEqual(a.w.answers, [['q3', ['Second', 'South']]])
+  const b = world({ heard: ['Second floor'], ask: FLOOR })
+  b.talk.begin(); b.frames(0.003, 500); b.talk.question(FLOOR)
+  await b.settle(); await b.done()
+  b.w.ask = null
+  await b.speak()
+  assert.deepEqual([b.w.answers, b.w.said], [[], [['Second floor', null]]])
+})
+test('a spoken choice becomes the words of the card only when it is certain', () => {
+  const c = ['Ground floor', 'First floor', 'Leave it out']
+  assert.deepEqual(['first floor.', 'the second one', 'Option three', 'doosra wala', 'the big one'].map((x) => choiceSaid(x, c)), ['First floor', 'First floor', 'Leave it out', 'First floor', 'the big one'])
+  assert.deepEqual(['2', 'the second one', 'number 2'].map((x) => choiceSaid(x, ['2 rooms', '4 rooms'])), ['2', '4 rooms', '4 rooms'], 'a bare 2 may be the amount')
+  assert.equal(choiceSaid('second', []), 'second')
+})
+test('words spoken while the last ones are written down are kept, in their order', async () => {
+  const { w, talk, frames, settle } = world({ heard: ['Room one is 12 by 14', 'and room two is 10 by 12'], slow: true })
+  talk.begin(); frames(0.003, 500)
+  frames(0.1, 1800); frames(0.003, 1400); await settle()
+  assert.equal(w.write.length, 1)
+  frames(0.1, 1800); frames(0.003, 1400); await settle()
+  while (w.write.length > 0) { w.write.shift()!(); await settle() }
+  const all = w.said.map((s) => s[0]).join(' ')
+  assert.equal(all, 'Room one is 12 by 14 and room two is 10 by 12')
+  assert.equal(w.said.length, 1, 'one message, not half a sentence first')
+})
+test('begun again before the first words were written down: they wait for the rest, and a cough after them does not lose them', async () => {
+  const { w, talk, frames, settle } = world({ heard: ['Room one is 12 by 14', ''], slow: true })
+  talk.begin(); frames(0.003, 500)
+  frames(0.1, 1800); frames(0.003, 1400); await settle()
+  frames(0.1, 600)
+  w.write.shift()!(); await settle()
+  assert.deepEqual([w.said, talk.now], [[], 'hearing'])
+  frames(0.003, 1400); await settle(); w.write.shift()!(); await settle()
+  assert.deepEqual(w.said, [['Room one is 12 by 14', null]])
+})
+test('what could not be sent is shown and not lost, and an open question stays open', async () => {
+  const { w, talk, frames, settle, speak, done } = world({ heard: ['Second floor'], ask: FLOOR, sayFails: true })
+  talk.begin(); frames(0.003, 500); talk.question(FLOOR)
+  await settle(); await done(); await speak()
+  assert.match(w.problems[0]!, /not sent: "Second floor"/)
+  assert.equal(talk.now, 'listening')
+})
+test('no voice for the language: it says so, and the coworker is told that nothing was heard', async () => {
+  const { w, talk, frames, settle, speak } = world({ heard: ['What did you find?'], voiceFails: true })
+  talk.begin(); frames(0.003, 500); talk.answer('The fee is twelve lakh rupees.')
+  await settle()
+  assert.deepEqual(w.problems, ['I cannot read this aloud. It is on your screen.'])
+  await speak()
+  assert.deepEqual(w.said, [['What did you find?', 0]])
+})
+test('an answer that comes during a cough is kept and read afterwards', async () => {
+  const { w, talk, frames, settle } = world({ heard: [''] })
+  talk.begin(); frames(0.003, 500); frames(0.1, 600)
+  talk.answer('The first plot is ready.')
+  frames(0.003, 1400); await settle()
+  assert.deepEqual([aloud(w), w.said], [['The first plot is ready.'], []])
 })
