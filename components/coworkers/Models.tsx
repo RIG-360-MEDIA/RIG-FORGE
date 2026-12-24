@@ -188,19 +188,19 @@ export default function Models({ coworkers, start }: { coworkers: Array<{ id: st
   const [page, setPage] = useState<Page | null>(null)
   const [money, setMoney] = useState<Money | null>(null)
   const [tab, setTab] = useState<ModelTab | null>(start ?? null)
-  const [error, setError] = useState(false)
+  const [lost, setLost] = useState(false)
   const load = useCallback(async () => {
     try {
       const m = await api<Money>('models/money')
       setMoney(m)
       if (m.firm) setPage(await api<Page>('models/firm'))
-      setError(false)
-    } catch { setError(true) }
+      setLost(false)
+    } catch { setLost(true) }
   }, [])
   useEffect(() => { void load() }, [load])
   const checking = page?.models.some((m) => m.state === 'checking') ?? false
   useEffect(() => { if (!checking) return; const t = setInterval(() => void load(), 2000); return () => clearInterval(t) }, [checking, load])
-  if (!money) return error ? <p role="alert">This cannot be opened right now. Try again in a moment.</p> : <p role="status" className="text-sm text-[color:var(--soft)]">Opening</p>
+  if (!money) return lost ? <p role="alert">This cannot be opened right now. Try again in a moment.</p> : <p role="status" className="text-sm text-[color:var(--soft)]">Opening</p>
   const isAdmin = money.firm !== null
   const tabs = TABS.filter(([, , admin]) => isAdmin || !admin)
   const now = tabs.some(([t]) => t === tab) ? tab! : tabs[0]![0]

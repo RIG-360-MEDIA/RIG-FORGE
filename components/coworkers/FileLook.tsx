@@ -24,7 +24,7 @@ const numbersAt = (m: Marking, fits: (p: Place) => boolean): string => (m?.marks
 /** Asks until the worker has taken the words out of the file, for about a minute. */
 function useLook(id: string): { look: Sent<Look> | null; error: string | null } {
   const [look, setLook] = useState<Sent<Look> | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [lost, setLost] = useState<string | null>(null)
   useEffect(() => {
     let over = false
     let timer: ReturnType<typeof setTimeout>
@@ -34,15 +34,15 @@ function useLook(id: string): { look: Sent<Look> | null; error: string | null } 
         if (over) return
         if (l.ready) setLook(l)
         else if (left > 0) timer = setTimeout(() => void ask(left - 1), AGAIN_MS)
-        else setError('This takes longer than usual. Download it, or try again later.')
+        else setLost('This takes longer than usual. Download it, or try again later.')
       } catch (e) {
-        if (!over) setError(e instanceof ApiError ? e.message : 'Something went wrong.')
+        if (!over) setLost(e instanceof ApiError ? e.message : 'Something went wrong.')
       }
     }
     void ask(TRIES)
     return () => { over = true; clearTimeout(timer) }
   }, [id])
-  return { look, error }
+  return { look, error: lost }
 }
 
 function Picture({ look, marking }: { look: Sent<Look>; marking: Marking }) {
