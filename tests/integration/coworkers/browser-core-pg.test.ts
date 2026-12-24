@@ -130,9 +130,9 @@ test('the same filled form is not sent a second time, also when the site gave it
 test('row after row with the same words, and a plain press again and again, are never taken for something done already', { skip, timeout: 180_000 }, async () => {
   const w = await worker()
   portal.changes.length = 0
-  // Three bills wait. The one that was agreed to leaves the list, so the next one stands in its place.
+  // Two bills on the page. The one that was agreed to leaves it, and the next one moves up: the page looks just as before.
   const rows = (ids: number[]): string => ids.map((id) => `<form method=post action="/save?via=form"><input type=hidden name=id value=${id}><label>Note <input name=note value=ok></label><button>Agree</button></form>`).join('')
-  for (const left of [[1, 2, 3], [2, 3], [3]]) {
+  for (const left of [[1, 2], [2, 3], [3, 4]]) {
     portal.setPage('/form', rows(left))
     await w.open('/form')
     assert.equal((await w.yes(await w.send('Agree'))).status, 'done', String(left))

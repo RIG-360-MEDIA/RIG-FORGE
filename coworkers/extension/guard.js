@@ -288,11 +288,13 @@ export async function fileInto(tabId, selector, { name, type, mark, parts }) {
     e.files = d.files; e.dispatchEvent(new Event('input', {bubbles:true})); e.dispatchEvent(new Event('change', {bubbles:true})) })()`)
 }
 
+/** Tells the page that a list was changed, as a person's own choice does. */
+const tell = (tabId, selector) => at(tabId, selector, `for (const k of ['input', 'change']) ${elementOf(selector)}.dispatchEvent(new Event(k, { bubbles: true }))`)
 /** Presses something. Whatever it tries to send is stopped and returned as what needs a yes. */
-export async function press(tabId, selector, waitMs = 400, quickMs = SLOW_PRESS_MS) {
+export async function press(tabId, selector, waitMs = 400, quickMs = SLOW_PRESS_MS, list = false) {
   const t = active(tabId)
   const from = t.blocked.length
-  await click(tabId, selector)
+  await (list ? tell : click)(tabId, selector)
   // A slow PC may need longer before the attempt shows; once one shows, others may follow.
   for (let waited = 0; waited < quickMs && t.blocked.length === from; waited += 50) await new Promise((r) => setTimeout(r, 50))
   await new Promise((r) => setTimeout(r, waitMs))
@@ -316,7 +318,7 @@ export async function readForm(tabId) {
  * the same content; only fields named in `mayChange` (a site's one-time form token) may differ. One request
  * passes; then shut.
  */
-export async function release(tabId, selector, approved, mayChange = []) {
+export async function release(tabId, selector, approved, mayChange = [], list = false) {
   const t = active(tabId)
   if (t.release) return { sent: false, why: 'already-releasing' }
   // A caller that has compared the whole page itself says so with a null.
@@ -330,7 +332,7 @@ export async function release(tabId, selector, approved, mayChange = []) {
   t.state = 'releasing'
   // Everything else stays shut; only this exact address and method can get past the rules.
   await rules({ removeRuleIds: ids.release(tabId), addRules: [releaseRule(tabId, url, method)] })
-  await click(tabId, selector).catch((e) => t.release?.resolve({ sent: false, why: e.message }))
+  await (list ? tell : click)(tabId, selector).catch((e) => t.release?.resolve({ sent: false, why: e.message }))
   const result = await done
   const current = tabs.get(tabId)
   if (!current || current.state === 'locked') return result.sent ? result : { sent: false, why: 'guard-lost' }

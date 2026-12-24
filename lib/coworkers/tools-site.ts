@@ -24,7 +24,7 @@ const name = z.string().min(1).max(200).describe('Its words, exactly as they sta
 const values = z.record(z.string().min(1).max(250), z.string().max(20_000)).refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 100, '1 to 100 fields').describe('Field name → value. Ticks are "yes" or "no". Choices exactly as written.')
 
 const cardShape = z.strictObject({
-  site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), /** So many buttons have this name. */ of: z.number().int().min(1), method: z.string().max(10), to: z.string().max(8000),
+  site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), /** So many buttons have this name. */ of: z.number().int().min(1), /** Not a button: the choice in a list, which the site wants to hear of. */ list: z.boolean(), method: z.string().max(10), to: z.string().max(8000),
   values: z.record(z.string(), z.string()), files: z.array(z.strictObject({ field: z.string(), name: z.string(), bytes: z.number(), mark: z.string() })),
 })
 /** What the person says yes to: read from the page by the program, never written by the model. */
@@ -33,7 +33,7 @@ export type SiteCard = z.infer<typeof cardShape>
 interface SendArgs { page: string; n: number; name: string; card?: SiteCard; hidden?: string }
 const readyShape = cardShape.extend({ hidden: z.string().max(100) })
 
-const typedShape = seen.partial().extend({ page: z.string(), typed: z.array(z.string()), wrong: z.array(z.string()), changed: z.boolean(), sendsWhileTyping: z.boolean() })
+const typedShape = seen.partial().extend({ page: z.string(), typed: z.array(z.string()), wrong: z.array(z.string()), changed: z.boolean(), sendsWhileTyping: z.boolean(), list: z.object({ n: z.number(), name: z.string() }).optional() })
 const tableShape = z.object({ columns: z.array(z.string()), rows: z.array(z.array(z.string())), from: z.number(), of: z.number() })
 
 const isSecret = (label: string): boolean => fieldKind({ label, type: 'text' }) !== 'ordinary'
@@ -84,6 +84,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
           const notes = [
             r.wrong.length > 0 ? 'The page changed or refused some values. See "wrong".' : null,
             r.sendsWhileTyping ? 'The page tried to save while you typed. That was stopped.' : null,
+            r.list ? `The site may wait for "${r.list.name}" (${r.list.n}) to fill the next list. Then use site__send with it: the person is asked. Or open the page afresh and use site__choose first.` : null,
             r.changed ? 'The page changed after typing: use the new numbers.' : null,
           ].filter((x) => x !== null)
           return { result: { page: named(where, r.page), typed: r.typed, wrong: r.wrong, notes, ...(r.changed ? { text: wholeText({ text: r.text ?? '', next: r.next ?? null, end: r.end, headings: r.headings, more: r.more }), next: r.next ?? null } : {}) }, label: where === 'own' && !personal ? 'work' : 'private', outsideText: true }
@@ -96,6 +97,14 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         refuse: (a) => controlRefusal({ text: a.name }) ?? (Object.keys(a.values).some(isSecret) ? 'N02' : null),
         outgoing: (a) => Object.values(a.values).map((value) => ({ kind: 'search-words' as const, value })),
         run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.search', { page: inside(a.page), values: a.values, n: a.n, name: a.name }),
+      }),
+      choose: defineAction({
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, field: z.string().min(1).max(250).describe('The name of the list'), entry: z.string().min(1).max(300).describe('One of its choices, exactly as written') }),
+        describe: 'Choose in a list that fills the next one, such as State, then District. Do all of these first, one by one, before you type anything.',
+        summary: (a) => `Choose "${a.entry}" in "${a.field}"`,
+        refuse: (a) => (isSecret(a.field) ? 'N02' : null),
+        outgoing: (a) => [{ kind: 'search-words', value: a.entry }],
+        run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.choose', { page: inside(a.page), field: a.field, value: a.entry }),
       }),
       next: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Go to the next page of a list. Says so when it was the last one.', summary: () => 'Go to the next page',
@@ -135,15 +144,15 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
       }),
       send: defineAction<SendArgs>({
         returns: all({ sent: YES, page: maybe(T), address: T, text: T, notes: z.array(T) }), risk: 'S', args: z.strictObject({ page, n, name }),
-        describe: 'Press a button that sends or changes something on the site. The person sees the site, the account and every value first.',
-        summary: (a) => (a.card ? `Press "${a.card.button}"${a.card.nth > 0 ? ` (number ${a.card.nth + 1} with this name)` : ''} on ${a.card.site}${a.card.account ? ` as ${a.card.account}` : ''}: ${plural(Object.keys(a.card.values).length, 'value')}${a.card.files.length > 0 ? `, ${plural(a.card.files.length, 'file')}` : ''}` : `Press "${a.name}"`),
+        describe: 'Press a button that sends or changes something on the site, or let the site take a list that waits for it. The person sees the site, the account and every value first.',
+        summary: (a) => (a.card?.list ? `Let ${a.card.site} take your choice in "${a.card.button}": ${plural(Object.keys(a.card.values).length, 'value')} on the page${a.card.account ? `, as ${a.card.account}` : ''}` : a.card ? `Press "${a.card.button}"${a.card.nth > 0 ? ` (number ${a.card.nth + 1} with this name)` : ''} on ${a.card.site}${a.card.account ? ` as ${a.card.account}` : ''}: ${plural(Object.keys(a.card.values).length, 'value')}${a.card.files.length > 0 ? `, ${plural(a.card.files.length, 'file')}` : ''}` : `Press "${a.name}"`),
         refuse: (a) => controlRefusal({ text: a.name }) ?? (a.card ? (refusePage(a.card.address) ?? refusePage(a.card.to) ?? controlRefusal({ text: a.card.button }) ?? (Object.keys(a.card.values).some(isSecret) ? 'N02' : null)) : null),
         outsideFirm: () => true,
         outgoing: (a) => (a.card ? [{ kind: 'address', value: a.card.address }, ...Object.values(a.card.values).map((value) => ({ kind: 'message' as const, value }))] : []),
         // The page has a new name after every look, a button another number, and some sites give each form a new hidden one.
         passing: ['page', 'n', 'hidden'],
         // A filled form sent twice is a mistake. A plain press is not, nor one of many equal buttons: they belong to the rows of a list.
-        once: (a) => a.card?.of === 1 && Object.keys(a.card.values).length + a.card.files.length > 0,
+        once: (a) => a.card?.of === 1 && !a.card.list && Object.keys(a.card.values).length + a.card.files.length > 0,
         toWhom: (a) => recipients(a.card?.values ?? {}),
         told: (a) => (a.card ? a.card.values : {}),
         prepare: async (a, ctx) => {

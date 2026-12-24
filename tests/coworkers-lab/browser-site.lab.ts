@@ -210,6 +210,59 @@ test('parts of a page from the same and another site can be read, filled and pre
   assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
 })
 
+test('lists that hang on each other: State, District, Taluka, chosen one by one, then the form; nothing typed gets out', { timeout: 150_000 }, async () => {
+  const w = worker()
+  const list = (name: string, next: string, options: string): string => `<label>${name} <select name=${name} ${next ? `onchange="fetch('/${next}?of='+encodeURIComponent(value)).then(r=>r.text()).then(h=>{document.getElementsByName('${next}')[0].innerHTML='<option value=\'\'>-</option>'+h})"` : ''}><option value="">-</option>${options}</select></label>`
+  portal.setPage('/District', '<option>Pune</option><option>Nagpur</option>')
+  portal.setPage('/Taluka', '<option>Haveli</option><option>Mulshi</option>')
+  portal.setPage('/place', `<form method=post action="/save?via=place"><label>Phone <input name=phone></label>${list('State', 'District', '<option>Goa</option><option>Maharashtra</option>')}${list('District', 'Taluka', '')}${list('Taluka', '', '')}<label>Digit <select name=digit><option value="">-</option><option>9</option><option>2026</option></select></label><button>Hand in</button></form>`)
+  portal.changes.length = 0; portal.reads.length = 0
+  await w.open('/place')
+  assert.match((await w.go('choose', { page: w.now().page, field: 'State', value: 'Maharashtra' })).text, /District = "" choices: Pune \/ Nagpur/)
+  assert.match((await w.go('choose', { page: w.now().page, field: 'District', value: 'Pune' })).text, /Taluka = "" choices: Haveli \/ Mulshi/)
+  assert.deepEqual(portal.reads.filter((r) => r.includes('of=')), ['/District?of=Maharashtra', '/Taluka?of=Pune'])
+  // Digit by digit a phone number would get out this way. A year may go.
+  const why = async (field: string, value: string): Promise<string | undefined> => ((await w.raw('choose', { page: w.now().page, field, value })).result as { why?: string }).why
+  assert.equal(await why('Digit', '9'), 'entry-needs-a-yes')
+  assert.equal(await why('Digit', '2026'), undefined)
+  await w.go('look')
+  assert.equal(await why('Phone', 'Pune'), 'not-a-list')
+  portal.reads.length = 0
+  await w.type({ Phone: '98200 12345', Taluka: 'Haveli' })
+  assert.equal(await why('State', 'Goa'), 'typed-text-waiting', 'once something is typed the page is shut')
+  assert.deepEqual([portal.reads, portal.changes], [[], []])
+  const n = (name: string): number => Number(new RegExp(`\\[(\\d+)(?: button| choice)?\\] ${name}`).exec(w.now().text)![1])
+  const card = (await w.raw('ready', { page: w.now().page, n: n('Hand in'), name: 'Hand in' })).result as Card
+  assert.deepEqual(card.values, { Phone: '98200 12345', State: 'Maharashtra', District: 'Pune', Taluka: 'Haveli', Digit: '2026' })
+  await w.send(card)
+  assert.equal(portal.changes.length, 1)
+})
+
+test('a list the site wants to be sent: stopped, shown on a card, and only this choice goes out after the yes', { timeout: 150_000 }, async () => {
+  const w = worker()
+  portal.setPage('/post-place', '<form method=post action="/save?via=state&to=/next-place"><label>Firm <input name=firm></label><label>State <select name=state onchange="this.form.submit()"><option value="">-</option><option>Goa</option><option>Kerala</option></select></label></form>')
+  portal.setPage('/next-place', '<p>Now choose the district</p>')
+  const n = (): number => Number(/\[(\d+) choice\] State/.exec(w.now().text)![1])
+  portal.changes.length = 0
+  await w.open('/post-place')
+  const chosen = await w.go('choose', { page: w.now().page, field: 'State', value: 'Goa' }) as unknown as { stopped?: { list: boolean; button: string } }
+  assert.deepEqual([chosen.stopped?.list, chosen.stopped?.button, portal.changes.length], [true, 'State', 0])
+  const card = (await w.raw('ready', { page: w.now().page, n: n(), name: 'State' })).result as Card & { list: boolean }
+  assert.deepEqual([card.list, card.button, card.values, portal.changes.length], [true, 'State', { State: 'Goa' }, 0])
+  await w.send(card)
+  assert.deepEqual(portal.changes.map((c) => c.body), ['firm=&state=Goa'])
+  assert.match((await w.go('look')).text, /Now choose the district/)
+  // With typed words on the page it is the same way, and the card shows them too.
+  portal.changes.length = 0
+  await w.open('/post-place')
+  const typed = await w.type({ Firm: 'Rao', State: 'Kerala' }) as unknown as { list?: { n: number; name: string } }
+  assert.deepEqual([typed.list?.name, portal.changes.length], ['State', 0])
+  const both = (await w.raw('ready', { page: w.now().page, n: typed.list!.n, name: 'State' })).result as Card
+  assert.deepEqual(both.values, { Firm: 'Rao', State: 'Kerala' })
+  await w.send(both)
+  assert.deepEqual(portal.changes.map((c) => c.body), ['firm=Rao&state=Kerala'])
+})
+
 test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {
   const w = worker()
   portal.setPage('/rows', '<form method=post action="/save?row=1"><label>Rate <input name=a></label><button>Save row</button></form><form method=post action="/save?row=2"><label>Rate <input name=b></label><button>Save row</button></form>')

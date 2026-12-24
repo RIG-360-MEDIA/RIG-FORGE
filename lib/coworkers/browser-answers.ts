@@ -18,7 +18,7 @@ export const seen = z.object({
   links: z.array(z.string()).default([]), rows: z.number().default(0), password: z.boolean().default(false), code: z.boolean().default(false), robot: z.boolean().default(false), hiddenText: z.boolean().default(false), partSilent: z.boolean().default(false), tooMany: z.boolean().default(false), tooLong: z.boolean().default(false),
   end: z.object({ from: z.number(), text: z.string() }).optional(), headings: z.array(z.object({ from: z.number(), title: z.string() })).optional(), more: z.number().optional(),
   files: z.array(fileCame).default([]), said: z.array(z.object({ type: z.string(), text: z.string() })).default([]), moved: z.boolean().optional(), fault: z.string().max(60).optional(), quietly: z.number().optional(), last: z.boolean().optional(), note: z.string().optional(),
-  stopped: z.object({ button: z.string().optional(), n: z.number().nullable().optional(), why: z.string().optional() }).optional(),
+  stopped: z.object({ list: z.boolean().optional(), button: z.string().optional(), n: z.number().nullable().optional(), why: z.string().optional() }).optional(),
   cookies: z.object({ pressed: z.array(z.string()), hidden: z.number() }).optional(),
 })
 export type Seen = z.infer<typeof seen>
@@ -70,7 +70,7 @@ export class SiteAnswers {
       s.fault ? faultNote(s.fault, more.sent === true) : null,
       s.fault ? null : kindNote(kind),
       s.password || s.code ? 'Passwords and codes are only for the person: ask with person__help.' : null,
-      s.stopped ? (s.stopped.why ? `${STOPPED}this button sends several things at once. Only the person can press it: ask with person__help.` : `${STOPPED}"${s.stopped.button}" would change something on the site. Nothing was sent. If that is what is wanted, use site__send.`) : null,
+      s.stopped ? (s.stopped.why ? `${STOPPED}this button sends several things at once. Only the person can press it: ask with person__help.` : s.stopped.list ? `${STOPPED}the site wants "${s.stopped.button}" sent to it before it goes on. Nothing was sent. If that is wanted, use site__send with the number of this list.` : `${STOPPED}"${s.stopped.button}" would change something on the site. Nothing was sent. If that is what is wanted, use site__send.`) : null,
       s.cookies ? (s.cookies.pressed.length > 0 ? `A cookie box was closed with "${s.cookies.pressed[0]}".` : 'A cookie box was hidden. Nothing was accepted.') : null,
       s.moved === false && !s.stopped && s.files.length === 0 ? NOTHING_CHANGED : null,
       ...s.said.map((b) => `The page showed a box: "${b.text}"${b.type === 'prompt' ? ' It was closed without an answer.' : ''}`),
