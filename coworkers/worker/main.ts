@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),
     // Our own machines sit on inside addresses. Any answer at all means that the machine is there.
     ping: async (m) => { const key = m.keyRef ? s.modelKey(m.keyRef) : null; return (await outboundFetch(`${m.address.replace(/\/+$/, '')}/models`, { timeoutMs: 5000, maxRedirects: 0, maxBytes: 4 * 1024 * 1024, headers: key ? { authorization: `Bearer ${key}` } : {} }, { allowAddress: () => true })).status < 500 },
+    ownBrowser: s.browserUrl, signInSecret: s.signInSecret,
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }),
@@ -55,7 +56,7 @@ async function main(): Promise<void> {
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })
-  log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null })
+  log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null, ownBrowser: s.browserUrl !== null })
   await crew.run()
   await prisma.$disconnect()
   log('stopped')

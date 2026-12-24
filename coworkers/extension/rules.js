@@ -12,7 +12,7 @@ const ALL_TYPES = [
 const CHANGING_METHODS = ['post', 'put', 'patch', 'delete', 'connect', 'other']
 const PER_TAB = 20
 /** Offsets inside a tab's block of rule numbers. */
-const OFFSET = { changes: 0, live: 1, workerChanges: 2, workerLive: 3, everything: 4, siteEverything: 5, release: 6, changesShown: 7, everythingShown: 8, deadEnd: 9, never: 10, neverShown: 11, neverPath: 12 }
+const OFFSET = { changes: 0, live: 1, workerChanges: 2, workerLive: 3, everything: 4, siteEverything: 5, release: 6, changesShown: 7, everythingShown: 8, deadEnd: 9, never: 10, neverShown: 11, neverPath: 12, hands: 13 }
 
 const PRIORITY = { block: 10, redirect: 15, allow: 20 }
 /** Above `allow`: not even an approved action may reach a forbidden site. */
@@ -102,11 +102,30 @@ export function sealRules(tabId, hosts) {
   ]
 }
 
+/**
+ * For a coworker's own browser: the same two basic rules for every tab and helper there is, also one that a page opened
+ * by itself. Numbers below 20 are never given to a tab.
+ */
+export function ownRules() {
+  return [
+    { id: 1, priority: PRIORITY.block, action: { type: 'block' }, condition: { resourceTypes: ALL_TYPES, requestMethods: CHANGING_METHODS } },
+    { id: 2, priority: PRIORITY.block, action: { type: 'block' }, condition: { resourceTypes: ['websocket', 'webtransport'] } },
+  ]
+}
+
+/** The person has the wheel in this tab: their own presses may send, as in any browser. Above every other rule here. */
+export function handsRule(tabId) {
+  return { ...rule(tabId, 'hands', { tabIds: [tabId], resourceTypes: ALL_TYPES }, { type: 'allow' }), priority: 40 }
+}
+
 function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 }
 
-/** One exact address and method, for the moment an approved action is carried out. */
+/**
+ * One exact address and method, for the moment an approved action is carried out. Chrome's own question to another site
+ * (OPTIONS) is not stopped by these rules; the guard lets it through for this one address.
+ */
 export function releaseRule(tabId, url, method) {
   return rule(tabId, 'release', { tabIds: [tabId], regexFilter: `^${escapeRegex(url)}$`, isUrlFilterCaseSensitive: true, requestMethods: [method.toLowerCase()], resourceTypes: ALL_TYPES }, { type: 'allow' })
 }

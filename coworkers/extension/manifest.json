@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "description": "Lets a coworker use a tab you share, and stops anything from being sent before you say yes.",
   "minimum_chrome_version": "128",
-  "permissions": ["alarms", "debugger", "declarativeNetRequest", "privacy", "scripting", "storage", "tabs", "webNavigation"],
+  "permissions": ["alarms", "debugger", "declarativeNetRequest", "offscreen", "privacy", "scripting", "storage", "tabs", "webNavigation"],
   "host_permissions": ["<all_urls>"],
   "action": { "default_title": "Forge Coworkers", "default_popup": "connect.html" },
   "background": { "service_worker": "background.js", "type": "module" }

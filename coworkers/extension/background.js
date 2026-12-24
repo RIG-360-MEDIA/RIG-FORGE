@@ -1,16 +1,15 @@
 // Starts the browser guard and the link to Forge. Commands arrive signed (link.js); nothing on a page can call it.
 import './guard.js'
-import { look, readOnly, submit } from './forms.js'
+import { DOERS } from './doers.js'
 import { connect, disconnect, linked, run } from './link.js'
 import { begin, end, watching } from './watch.js'
 
-const DOERS = { 'forms.look': look, 'forms.submit': submit, 'page.read': readOnly }
 const go = () => void run(DOERS)
 
 // Only this add-on's own window may talk to it.
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (from.id !== chrome.runtime.id || from.url !== chrome.runtime.getURL('connect.html')) return
-  const act = { connect: () => connect(m.address, m.code, m.name).then(go), disconnect, linked, begin, end: () => end(m.keep), watching }[m.do]
+  const act = { connect: () => connect(m.address, m.code, m.name).then(go), disconnect, linked, begin: () => begin(m.why === true), end: () => end(m.keep), watching }[m.do]
   if (!act) return
   act().then((value) => reply({ ok: true, value }), (e) => reply({ ok: false, why: String(e.message) }))
   return true

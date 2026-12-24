@@ -16,7 +16,7 @@ import { asItBegan, closedFor, less } from './rights'
 export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
   { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*', 'tables.*'] },
-  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read', 'computers.*'] },
+  { id: 'browser', name: 'Work on websites and fill in forms', tools: ['site.*', 'recipe.*', 'forms.*', 'page.read', 'computers.*'] },
   { id: 'pc', name: 'Files on your PC', tools: ['pc.*', 'undo.*', 'computers.*'] },
   { id: 'apps', name: 'Programs on your PC', tools: ['apps.*', 'undo.*', 'computers.*'] },
   { id: 'projects', name: 'Projects, tasks and chats', tools: ['projects.*', 'tasks.*', 'people.list', 'tickets.*', 'chats.*'] },

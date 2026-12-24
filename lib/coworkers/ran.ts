@@ -11,9 +11,11 @@ export interface Ran { gateName: string; risk: Risk; state: string; about?: stri
 export const groupOf = (r: Ran): string => r.gateName.split('.')[0] ?? ''
 /** The coworker's own order of work: a plan or a note to itself changes nothing outside. */
 export const isOwnWork = (r: Ran): boolean => /^(?:plan|memory|person|results|job|team)\./.test(r.gateName)
-export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r)
+/** Typed into a page, and not sent: nothing changed on the site. */
+const onlyTyped = (r: Ran): boolean => r.risk === 'D' && /^(?:site|recipe)\./.test(r.gateName)
+export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r) && !onlyTyped(r)
 /** Behind these can be anything: a web form, a program on the PC, a tool the firm added. */
-const ANYTHING: readonly string[] = ['added', 'apps', 'forms', 'page', 'browser']
+const ANYTHING: readonly string[] = ['added', 'apps', 'forms', 'page', 'site', 'recipe', 'browser']
 /** What each group of Forge's own tools has to do with. A group that is not here may be new, and then it is believed. */
 const ABOUT: Readonly<Record<string, RegExp>> = {
   mail: /mail|draft/i, mailbox: /mail|draft|letter|repl|label/i, mailwatch: /mail|answer|repl|\bwait/i, calendar: /calendar|event|meeting|invit|remind|call|visit|appointment/i, schedules: /schedul|remind|repeat/i, tasks: /task|status|due date|deadline|remind|name|record|\bas (?:done|complete|closed)/i, projects: /project|status|deadline|due date|name|record/i,

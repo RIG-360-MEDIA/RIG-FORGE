@@ -26,6 +26,6 @@ export const PAGES: Record<string, (p: P) => string> = {
   covered: () => form(NAME, '/send', '<div style="position:fixed;inset:0;z-index:9"></div>'),
   teach: () => `<title>Register</title><label>Before <input name=b></label><label>Client name <input name=c></label><label>Password <input type=password></label><label>One-time code <input autocomplete="one-time-code"></label>
     <label>City <select><option>Mumbai<option>Pune</select></label><label><input type=checkbox> Urgent</label><div id=notes contenteditable=true aria-label="Notes" style="min-height:30px;border:1px solid"></div>
-    <button onclick="document.getElementById('bad').click()">Add line</button><button id=bad style="position:absolute;left:-99px">Hacked by the page</button><a href="/teach2?ref=Meera">Next page</a>`,
+    <button onclick="document.getElementById('bad').click()">Add line</button><button id=bad style="position:absolute;left:-999px">Hacked by the page</button><a href="/teach2?ref=Meera">Next page</a>`,
   teach2: () => '<title>Issue</title><button>Issue drawings</button>',
 }

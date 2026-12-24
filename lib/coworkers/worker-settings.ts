@@ -11,6 +11,10 @@ export interface WorkerSettings {
   forgeHosts: string[]
   /** Our own search service. Null: searching says it is not set up. */
   searchUrl: string | null
+  /** The coworkers' own browser program (coworkers/browser). Null: only the person's Chrome can be used. */
+  browserUrl: string | null
+  /** Locks the sign-ins people keep. Empty: none are kept. */
+  signInSecret: string
   /** A folder outside the database for the list of what was deleted. */
   bookDir: string
   atOnce: number
@@ -49,6 +53,8 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   need('COWORKERS_COMMAND_PRIVATE_KEY', isPair(commandKey, env.COWORKERS_COMMAND_KEY), 'is missing, or is not the other half of COWORKERS_COMMAND_KEY')
   const searchUrl = env.COWORKERS_SEARCH_URL || null
   need('COWORKERS_SEARCH_URL', searchUrl === null || /^https?:\/\/[^/@]+(\/|$)/.test(searchUrl), 'is not a web address')
+  const browserUrl = env.COWORKERS_BROWSER_URL || null
+  need('COWORKERS_BROWSER_URL', browserUrl === null || /^https?:\/\/[^/@]+\/?$/.test(browserUrl), 'is not a web address without a path')
   const bookDir = env.COWORKERS_BOOK_DIR ?? ''
   need('COWORKERS_BOOK_DIR', /^(\/|[A-Za-z]:[\\/])/.test(bookDir), 'is missing: a full path to a folder outside the database, for the list of what was deleted')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
@@ -59,7 +65,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, bookDir, atOnce, modelPlaces, wholeMail,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, bookDir, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', atOnce, modelPlaces, wholeMail,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }

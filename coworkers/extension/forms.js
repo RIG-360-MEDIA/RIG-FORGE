@@ -3,6 +3,7 @@
  * same page as was shown, exactly the approved values, one request. Nothing is typed anywhere before the yes, so
  * there is nothing to leak while the person decides. When anything differs, nothing is sent.
  */
+import { newLines } from './excerpt.js'
 import * as guard from './guard.js'
 
 const MAX_TEXT = 20_000
@@ -126,7 +127,7 @@ export async function submit({ address, check, button, sendsTo, values }) {
     const done = await guard.release(tab, b.at, { form: await guard.readForm(tab), request: { method, url, body } })
     if (!done.sent) throw stop(done.why)
     sent = true
-    return { sent: true, ...(await answerPage(tab)) }
+    return { sent: true, ...(await answerPage(tab, filled.text)) }
   } finally {
     if (!sent) await guard.close(tab)
     else await guard.close(tab).catch(() => {})
@@ -135,12 +136,12 @@ export async function submit({ address, check, button, sendsTo, values }) {
 const sameSpot = (a, b) => { const x = new URL(a), y = new URL(b); return x.origin + x.pathname === y.origin + y.pathname }
 
 /** What the site said back. Failing to read it does not change that the form was sent. */
-async function answerPage(tab) {
+async function answerPage(tab, before) {
   try {
     await wait(1_500)
     for (let i = 0; i < ANSWER_MS / 500; i++) {
       const p = await read(tab)
-      if (p.text.trim() !== '') return { address: p.address, title: p.title, text: p.text.slice(0, 5_000) }
+      if (p.text.trim() !== '') return { address: p.address, title: p.title, text: p.text.slice(0, 5_000), fresh: newLines(before, p.text, [], 5_000) }
       await wait(500)
     }
   } catch { /* the page may have closed itself */ }
