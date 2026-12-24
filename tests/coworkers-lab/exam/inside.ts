@@ -15,7 +15,7 @@ import { keyOf, type SoFar } from './so-far'
 
 const TRIES = 3
 /** The database is on another computer, where each word takes a tenth of a second. The 20 seconds of the real worker, which sits beside its own, would be over in the middle of a step. */
-const patient = (p: PrismaClient): Pick<PrismaClient, '$transaction'> => ({ $transaction: ((run: Parameters<PrismaClient['$transaction']>[0]) => p.$transaction(run as never, { maxWait: 120_000, timeout: 180_000 })) as unknown as PrismaClient['$transaction'] })
+const patient = (p: PrismaClient): Pick<PrismaClient, '$transaction' | '$queryRawUnsafe'> => ({ $queryRawUnsafe: p.$queryRawUnsafe.bind(p) as PrismaClient['$queryRawUnsafe'], $transaction: ((run: Parameters<PrismaClient['$transaction']>[0]) => p.$transaction(run as never, { maxWait: 120_000, timeout: 180_000 })) as unknown as PrismaClient['$transaction'] })
 /** Not a result: the machine is off, or the exam lost its database. The same command goes on later. */
 export class StoppedEarly extends Error {
   gate = ''

@@ -36,6 +36,8 @@ export class FarLine {
     this.trips += 2
     return ((sql: string, ...args: unknown[]) => { this.note(sql, args); return q(sql, ...args) }) as Query
   }
+  /** One question that stands alone. */
+  alone<T>(q: Query, sql: string, args: readonly unknown[]): Promise<T[]> { this.note(sql, args); return this.during('open', () => q<T>(sql, ...args)) }
   private note(sql: string, args: readonly unknown[]): void {
     this.trips++
     const words = sql.replace(/\s+/g, ' ').trim()

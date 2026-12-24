@@ -171,7 +171,8 @@ class Sitting {
   private readonly lane: Lane
   constructor(private readonly line: Lane, private readonly job: Job, private readonly o: Sit, private readonly own: OwnBrowser) {
     const far = this.far
-    this.lane = { ...line, db: { ...line.db, tx: (fn, ...rest) => far.database(() => line.db.tx((q) => fn(far.count(q)), ...rest)) }, q: ((sql: string, ...args: unknown[]) => far.database(() => line.q(sql, ...args))) as Query }
+    const alone = line.db.ask
+    this.lane = { ...line, db: { ...line.db, ...(alone ? { ask: <T>(sql: string, ...args: unknown[]) => far.alone<T>(alone, sql, args) } : {}), tx: (fn, ...rest) => far.database(() => line.db.tx((q) => fn(far.count(q)), ...rest)) }, q: ((sql: string, ...args: unknown[]) => far.database(() => line.q(sql, ...args))) as Query }
     this.before = structuredClone(job.place)
     this.place = structuredClone(job.place)
     this.approvals = new Approvals({ db: this.lane.db, verifyAssertion: async (u, challenge, a) => a === `signed:${u.userId}:${challenge}` })
@@ -186,7 +187,8 @@ class Sitting {
   private build(): Crew {
     const live = { on: true }
     this.live = live
-    const db: CoworkerDb = { ...this.lane.db, tx: (fn, ...rest) => (live.on ? this.lane.db.tx(fn, ...rest) : new Promise(() => {})) }
+    const alone = this.lane.db.ask
+    const db: CoworkerDb = { ...this.lane.db, ...(alone ? { ask: <T>(sql: string, ...args: unknown[]) => (live.on ? alone<T>(sql, ...args) : new Promise<T[]>(() => {})) } : {}), tx: (fn, ...rest) => (live.on ? this.lane.db.tx(fn, ...rest) : new Promise(() => {})) }
     const crew = assemble({
       db, orgIds: [this.org], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], call: this.listening, ...doors(this.place, this.trace), office: officeParts, atOnce: 1, modelPlaces: 1, strictLook: this.o.strictLook, version: VERSION, ownBrowser: this.own.url, signInSecret,
       onError: (part, e) => { if (live.on) this.errors.push(`${part}: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`) },
