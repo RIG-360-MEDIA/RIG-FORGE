@@ -3,7 +3,7 @@
 //   node --import tsx --test tests/coworkers-lab/page.lab.ts
 import './plain-ok'
 import assert from 'node:assert/strict'
-import { spawnSync, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
@@ -29,9 +29,10 @@ import { staffOf } from '../../lib/coworkers/staff'
 import { Worker } from '../../lib/coworkers/worker'
 import { oddResult, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { emptyOffice, officeTools, type Effect } from './book/office'
-import { startNext } from './next-app'
+import { startNext, stopNext } from './next-app'
 
 const PORT = 4387
+const DIST = '.next-suite-dev-coworkers'
 const ORIGIN = `http://localhost:${PORT}`
 const SHOTS = process.env.COWORKERS_SHOTS
 let t: TestDb
@@ -76,7 +77,7 @@ before(async () => {
   speech = http.createServer((req, res) => { const p: Buffer[] = []; req.on('data', (d: Buffer) => p.push(d)).on('end', () => { const b = Buffer.concat(p); sounds.push({ key: req.headers.authorization ?? '', first: b.subarray(0, 4).toString('hex'), size: b.length }); res.statusCode = spoken.status; res.end(JSON.stringify({ text: spoken.text })) }) })
   await new Promise<void>((done) => speech.listen(0, '127.0.0.1', done))
   app = await startNext(PORT, {
-    ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
+    ...process.env, NEXT_DIST_DIR: DIST, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
     FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
     COWORKERS_SPEECH_URL: `http://127.0.0.1:${(speech.address() as AddressInfo).port}`, COWORKERS_SPEECH_KEY: 'pretend-speech-key',
   })
@@ -111,10 +112,7 @@ after(async () => {
   await working
   await browser?.close()
   speech?.close()
-  if (app?.pid) {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
-    else try { process.kill(-app.pid, 'SIGKILL') } catch { /* it has already ended */ }
-  }
+  stopNext(app, DIST)
   for (const [f, was] of touched) writeFileSync(f, was)
   await t?.close()
 })

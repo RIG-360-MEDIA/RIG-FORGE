@@ -10,7 +10,7 @@ import { answerParts, withMarks } from '../../../components/coworkers/answerPart
 import { openedBy } from '../../../components/coworkers/links'
 import { costOf } from '../../../components/coworkers/money'
 import { yesWords, type Offer } from '../../../components/coworkers/offerWords'
-import { cardsOf, cardWhy, detailsOf, howFar, isSound, madeBy, ownRuleOf as ownRule, reminderOf, scannedIn, stateOf, staysOf, tableOf, tasksOf } from '../../../components/coworkers/parts'
+import { cardsOf, cardWhy, detailsOf, howFar, isSound, madeBy, ownRuleOf as ownRule, reminderOf, scannedIn, stateOf, staysOf, stepSays, tableOf, tasksOf, websiteMoves } from '../../../components/coworkers/parts'
 import { changed, draftOf, EMPTY, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft, withChange } from '../../../components/coworkers/repeatDraft'
 import { whyRepeat, whyWatch } from '../../../components/coworkers/repeatWords'
 import { broughtWords, countWords } from '../../../components/coworkers/skillWords'
@@ -229,4 +229,18 @@ test('how a card ended beside the work is one short line for the person, without
     'Done, with a yes: Send "the plan" to Asha', 'Not done, after a no: Send "the plan" to Asha', 'Please check. Nobody can say whether this happened: Send "the plan" to Asha', 'This did not work: Send "the plan" to Asha',
     'Not done, nobody answered in time: Send "the plan" to Asha', 'The coworker took this question back: Send "the plan" to Asha', 'Not done, the question was closed: Send "the plan" to Asha', 'You did this yourself: Send "the plan" to Asha'])
   assert.equal(newsForPerson('An ordinary line.'), 'An ordinary line.')
+})
+
+test('the page asks again whether a browser is open when a website step has ended, not only when one begins', () => {
+  const site = (status: string): { tool: string; status: string } => ({ tool: 'site', status })
+  const said = [[], [site('running')], [site('done')], [site('done'), site('running')], [site('done'), site('failed')]].map(websiteMoves)
+  assert.equal(new Set(said).size, said.length, 'each of these is a new moment to ask')
+  assert.equal(websiteMoves([{ tool: 'mail', status: 'done' }]), 0, 'other work has no page to show')
+  assert.ok(websiteMoves([{ tool: 'recipe', status: 'done' }]) > 0, 'ready steps open pages by themselves')
+})
+
+test('a step that was refused says why when the reason is not a ban', () => {
+  for (const why of ['own-browser-first', 'page-stands-still', 'site-resting']) assert.match(stepSays('refused', why), /^Not opened/, why)
+  assert.equal(stepSays('refused', 'never'), 'Not allowed')
+  assert.equal(stepSays('done', null), '')
 })

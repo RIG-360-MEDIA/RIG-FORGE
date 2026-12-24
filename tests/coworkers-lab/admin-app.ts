@@ -2,7 +2,7 @@
 // for the screens to look after coworkers. All firms, people and texts are made up.
 import '../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
-import { spawnSync, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -13,7 +13,7 @@ import bcrypt from 'bcryptjs'
 import { Alerts } from '../../lib/coworkers/alerts'
 import { House } from '../../lib/coworkers/house'
 import { adminWorld, type AdminWorld } from '../integration/coworkers/admin-world'
-import { startNext } from './next-app'
+import { startNext, stopNext } from './next-app'
 import { hardToRead } from './readable'
 
 const FIRMS = [['firm-a', 'Asha & Sons'], ['firm-b', 'Zoya Builders'], ['firm-r', 'Rigo Works']] as const
@@ -75,10 +75,7 @@ export class AdminApp {
     this.house?.stop()
     await this.working
     await this.browser?.close()
-    if (this.app?.pid) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(this.app.pid), '/t', '/f'])
-      else try { process.kill(-this.app.pid, 'SIGKILL') } catch { /* it has already ended */ }
-    }
+    stopNext(this.app, this.dist)
     for (const [f, was] of this.touched) writeFileSync(f, was)
     await this.w?.close()
   }
