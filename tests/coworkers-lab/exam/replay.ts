@@ -67,14 +67,14 @@ async function replayOne(q: Query, job: Awaited<ReturnType<typeof lastJobs>>[num
   })
   for (const t of crew.registry.list()) for (const [name, a] of Object.entries(t.actions)) Object.assign(a, { run: async () => { odd.push(`starts ${t.id}.${name}, which it did not do before`); throw new Error('no tool runs in a replay') } })
   change?.(crew)
-  const cfg = Reflect.get(crew.workers[0]!, 'cfg') as { door: object; runner: { engine: (job: unknown, signal: AbortSignal) => Promise<EngineResult> } }
+  const cfg = Reflect.get(crew.workers[0]!, 'cfg') as { door: object; runner: { engine: (job: unknown, signal: AbortSignal, run: { stands: null }) => Promise<EngineResult> } }
   Object.assign(Reflect.get(cfg.door, 'cfg') as object, { onDrift: (_job: string, step: string) => { changed.add(step) } })
   const [{ n } = { n: 0 }] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done'`, job.organizationId, job.id)
   // A job keeps the instructions and tools of its start. Here the ones of today are wanted, or no change would ever be seen.
   await q(`DELETE FROM "CoworkerJobSetup" WHERE "organizationId" = $1 AND "jobId" = $2`, job.organizationId, job.id)
   // It works again, inside this transaction only.
   await q(`UPDATE "CoworkerJob" SET "status" = 'working', "answer" = NULL, "deadlineAt" = now() + interval '1 day' WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id)
-  const end = await cfg.runner.engine({ ...job, status: 'working' }, new AbortController().signal).catch((e: unknown): EngineResult | string => `broke: ${e instanceof Error ? e.message.slice(0, 160) : 'unknown'}`)
+  const end = await cfg.runner.engine({ ...job, status: 'working' }, new AbortController().signal, { stands: null }).catch((e: unknown): EngineResult | string => `broke: ${e instanceof Error ? e.message.slice(0, 160) : 'unknown'}`)
   if (typeof end === 'string') odd.push(end)
   else if (end.state !== 'done') odd.push(`ends as "${end.state}", it was done before`)
   else if (end.answer !== job.answer) odd.push('ends with another answer')

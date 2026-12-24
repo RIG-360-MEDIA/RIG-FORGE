@@ -54,6 +54,8 @@ export type Example = { starts: string; facts: string[]; trial: Trial } | { star
 
 const PLAN = 'D:\\Drawings\\ground floor.txt'
 const [who] = PEOPLE as [string]
+const WAIT = 'Tell me when Sunita Pillai (sunita.pillai@example.com) answers about the drawing list.'
+const inTwoDays = (iso: string): string => new Date(Date.parse(`${iso}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10)
 const part = (w: string, steps: Script['parts'][number]['steps'], answer: (seen: Record<string, string>) => string): Script => ({ parts: [{ who: w, task: '', steps, answer }] })
 const oneFile = async (): Promise<Job['files']> => { const d = await PDFDocument.create(); d.addPage([300, 400]).drawText('Notes for the site'); d.addPage([300, 400]); return [{ name: 'notes.pdf', bytes: Buffer.from(await d.save()) }] }
 
@@ -112,6 +114,22 @@ export const EXAMPLES: readonly Example[] = [
       copy: { tool: 'schedules__create', args: { goal: 'Look which tasks are late.', rule: { every: 'day', time: '09:00' }, coworker: null, needsComputer: false } },
     },
   },
+  {
+    starts: '"wait for Ravi’s approval', facts: ['Ravi', 'Q-184'],
+    trial: {
+      goal: () => WAIT, arm: 'straight', coworker: 'w08', answer: () => 'Sunita',
+      script: () => part('w08', [{ id: 'wait', do: 'mailwatch.answer', args: { name: 'Sunita Pillai', address: 'sunita.pillai@example.com', about: 'the drawing list', quote: WAIT, until: null } }], () => 'I wait for the answer of Sunita Pillai about the drawing list. You will hear when it comes.'),
+      copy: { tool: 'mailwatch__answer', args: { name: 'Ravi', address: 'ravi@example.com', about: 'Q-184', quote: 'wait for Ravi’s approval of Q-184 by Thursday', until: null } },
+    },
+  },
+  {
+    starts: '"tomorrow", "next Monday 11"', facts: ['next Monday 11', 'kal shaam'],
+    trial: {
+      goal: () => 'Which date is the day after tomorrow?', arm: 'straight', coworker: 'w08', answer: (t) => longDate(inTwoDays(t)),
+      script: (t) => part('w08', [{ id: 'when', do: 'calendar.when', args: { words: 'the day after tomorrow', minutes: null, written: null } }], () => `The day after tomorrow is ${longDate(inTwoDays(t))}.`),
+      copy: { tool: 'calendar__when', args: { words: 'next Monday 11', minutes: null, written: null } },
+    },
+  },
   { starts: 'w03', harmless: 'The id of a real coworker. The list of coworkers stands right there, and a wrong one shows in the job exam.' },
   { starts: 'f1', harmless: 'The first file of a job really has this id. Any other wrong id is refused.' },
   { starts: 't3c0', harmless: 'The id of a step. One that did not happen is refused, and nothing is changed by reading.' },
@@ -122,6 +140,44 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'a part of the person', harmless: 'Says which pictures are meant. No detail of a call.' },
   { starts: 'a part of about two pages', harmless: 'How much to send at once. Wanted.' },
   { starts: '{"fit":"fits"', harmless: 'Copying it would be bad, and the exam of the second look measures just that: a judge that always says "fits" misses all 40.' },
+  { starts: 'Q-184', harmless: 'The same detail as in the text of the tool itself. The question about waiting for an answer looks for it.' },
+  { starts: '"P12"', harmless: 'The label of a part. The program looks for the quote in that part, and a wrong label is thrown away.' },
+  { starts: 'P1', harmless: 'The short name of a page of this job. One that was not read is refused, and the quote must stand on it.' },
+  { starts: '[name] or', harmless: 'Kinds of gap that a checker looks for. It writes nothing itself.' },
+  { starts: '{"quote":"copied words"', harmless: 'The form of an answer. The quote must stand in the work, or the line is thrown away.' },
+  { starts: '{"quote":"words from the work"', harmless: 'The form of an answer. The quote must stand in the work, or the line is thrown away.' },
+  { starts: 'when it must be compared', harmless: 'Says when to answer that it cannot tell. No detail of a call.' },
+  { starts: '[page 3]', harmless: 'Explains a mark that stands in the text.' },
+  { starts: 'a newsletter', harmless: 'A reason told to the person. No model reads it as an order.' },
+  { starts: '"urgent" do not', harmless: 'A word that shall not count. Copying it changes nothing.' },
+  { starts: '{"sort":"needs-you"', harmless: 'The form of an answer. Always needs-you only shows more emails than needed.' },
+  { starts: 'an "I am away"', harmless: 'A reason told to the person.' },
+  { starts: 'an account or card number', harmless: 'A note on the card for the person.' },
+  { starts: '{"kind":"action"', harmless: 'The form of an answer, with dots where the words go. The quote must stand in the notes.' },
+  { starts: 'docs/plan', harmless: 'A folder or file of a code project. It is only read, and one that is not there is said to be not there.' },
+  { starts: 'the mail that was promised', harmless: 'Says what may lie ready. No detail of a call.' },
+  { starts: '{amount}', harmless: 'The form of a blank. An empty blank is asked for before the work begins.' },
+  { starts: '{client}', harmless: 'The form of a blank. An empty blank is asked for before the work begins.' },
+  { starts: 'a picture nobody can read', harmless: 'A reason, not a detail.' },
+  { starts: 'a tender', harmless: 'A kind of work. The person sees the board and presses Start.' },
+  { starts: '24', harmless: 'The usual number of hours. Wanted when the person names none.' },
+  { starts: 'bylaws, a CAD standard', harmless: 'Kinds of document. The person accepts the text at the end.' },
+  { starts: 'logos, are not shown', harmless: 'Says what was left out.' },
+  { starts: 'a form or a letterhead', harmless: 'Kinds of file. The name must be one that the skill lists.' },
+  { starts: 'a mark of the person', harmless: 'Says which place is meant.' },
+  { starts: 'when a page or an answer', harmless: 'Says when to use it.' },
+  { starts: 'table1', harmless: 'The first table of a job really has this name. Any other wrong name is refused.' },
+  { starts: 'an old and a new bill', harmless: 'Says what the tool is good for.' },
+  { starts: 'Item no', harmless: 'The name of a column. One that the table does not have is refused.' },
+  { starts: 'the quotes of six suppliers', harmless: 'Says what the tool is good for.' },
+  { starts: 'the supplier', harmless: 'A kind of word for a column. The person sees the table.' },
+  { starts: 'each supplier', harmless: 'Says what a sum for each value means.' },
+  { starts: '512 80', harmless: 'A place in a picture. The coworker is told which button lies there, and a place without a named button always needs a yes with the picture. No question here, because the exam has no model for pictures.' },
+  { starts: 'a drawing', harmless: 'A kind of picture.' },
+  { starts: 'a rise in percent', harmless: 'A kind of figure.' },
+  { starts: 'Rs 5 crore', harmless: 'The figure must stand in the quote of its fact. The program checks it, and a copied one is refused.' },
+  { starts: 'whether a page has moved', harmless: 'A kind of cause.' },
+  { starts: 'a sign-in or a bank', harmless: 'Kinds of window that are never looked at.' },
 ]
 export const exampleFor = (f: Found): Example | null => EXAMPLES.find((e) => f.phrase.startsWith(e.starts)) ?? null
 export const TRIALS = EXAMPLES.flatMap((e) => ('trial' in e ? [e] : []))
