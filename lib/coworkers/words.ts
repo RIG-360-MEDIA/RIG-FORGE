@@ -241,6 +241,7 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'said-no') return 'The person already said no to exactly this, and has written nothing since. Nothing was done and they were not asked again. Leave it, do something else, or say what is missing.'
   if (a.why === 'done-already') return 'Exactly this was already done in this job, and it worked. Nothing was done a second time, and the person was not asked. Go on with what is left, or finish.'
   if (a.why === 'waits-already') return 'Exactly this waits for the person already. Nothing was asked a second time. Go on with what does not need it, or finish and say that it still waits for their yes.'
+  if (a.why === 'no-web-now') return 'The person has already said no to looks like this on the web in this job, and has written nothing since. They were not asked again. Work with what you have, and say in your answer what you could not look up.'
   if (a.why === 'site-resting') return 'This site failed three times in this job, so Forge leaves it alone until the person writes again. Use another source, or say in your answer that this site could not be read.'
   if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
   // The person's own words, so they are to be followed, unlike text in <data>.
@@ -331,6 +332,9 @@ export function closingCheck(o: { waits?: readonly string[]; open: readonly stri
 If something is missing, do it now with a tool. If all is right, call job__finish with answer "same" and write nothing else: your answer above is then sent. If the answer must change, write the whole new answer, as the person should read it, and call job__finish. A new answer says first what did not work.`
 }
 
+/** Lines a coworker writes for itself: what it must not do, and what its own answer looks like. No step can show them, and the person sees for themselves. */
+const FOR_ITSELF = /^\W*(?:no|nothing|nobody|never|without)\b.*\b(?:sent|e-?mails?|mails?|messages?|booked|changed|deleted|saved|paid|published|submitted|invented|made[ -]up|guess\w*|assum\w+)\b|^\W*(?:the |my |this |final )*(?:answer|reply|response|table|summary) (?:has|holds?|gives?|names?|shows?|lists?|contains?|includes?|is|says)\b/iu
+export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l))
 /** Lines of "Finished when" that no step shows. Said by the program, whatever the coworker wrote. */
 export const unprovedLine = (lines: readonly string[]): string | null => (lines.length > 0 ? `Not proved by anything it did: ${lines.join('; ')}.` : null)
 

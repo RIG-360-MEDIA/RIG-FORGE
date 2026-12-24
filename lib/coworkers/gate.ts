@@ -353,7 +353,7 @@ export class Gate {
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
     const toWhom = whomHashes(def, args)
-    const decision = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const first = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -369,6 +369,7 @@ export class Gate {
       seniorUserId: rules.senior,
       askFirst: await asksFirst(q, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
     })
+    const decision = first.kind === 'ask' && req.tool === 'web' && def.risk === 'R' ? (await noMoreLooks(q, job, args)) ?? first : first
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
     await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
     // It could not be made ready, or it holds a certain mistake: nobody is asked, and the coworker can put it right.
@@ -930,6 +931,19 @@ async function noHolds(q: Query, job: JobRow, tool: string, action: string, args
     job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs,
   )
   return no ? { kind: 'refuse', why: no.reason === 'done-by-person' ? 'done-by-person' : 'said-no' } : null
+}
+
+const hostOf = (address: string | null | undefined): string | null => { try { return new URL(address ?? '').host.replace(/^www\./, '') } catch { return null } }
+/**
+ * A look at the web that needs a yes, after a no: reading, searching and asking about the same page are one wish to the
+ * person. After a no the same site is not asked for again, and after two no's no look at all, until they write again.
+ */
+async function noMoreLooks(q: Query, job: JobRow, args: unknown): Promise<PolicyDecision | null> {
+  const nos = await q<{ address: string | null }>(
+    `${JOB_FAMILY} SELECT a."args"->>'address' AS "address" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = 'web' AND a."risk" = 'R' AND a."status" = 'rejected'
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")`, job.organizationId, job.id)
+  const host = hostOf((args as { address?: string } | null)?.address)
+  return nos.length >= 2 || (host !== null && nos.some((n) => hostOf(n.address) === host)) ? { kind: 'refuse', why: 'no-web-now' } : null
 }
 
 /**
