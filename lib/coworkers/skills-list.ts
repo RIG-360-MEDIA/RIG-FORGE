@@ -1,6 +1,6 @@
 import { SAYS } from './skill-says'
 
-/** The skills everyone starts with (K01 to K21). Each is a written method: what to look at, in what order, and what to never guess. */
+/** The skills everyone starts with (K01 to K23). Each is a written method: what to look at, in what order, and what to never guess. */
 export interface BuiltInSkill {
   id: string
   name: string
@@ -42,11 +42,11 @@ const WRITTEN: readonly Written[] = [
 5. Make a one-page Word checklist: item, status, what to do, who. Put missing items first.`,
   },
   {
-    id: 'k03', name: 'Drawing issue and register', useWhen: 'Drawings are ready to go out and the register must be updated', coworker: 'w01', uses: ['files.read', 'files.list', 'docs.excel', 'team.ask', 'mail.send'],
+    id: 'k03', name: 'Drawing issue and register', useWhen: 'Drawings are ready to go out and the register must be updated', coworker: 'w01', uses: ['files.read', 'files.list', 'registers.find', 'team.ask', 'mail.send'],
     check: 'Before it is sent, the number of drawings is the same in the files, the register and the transmittal, and each revision is the same in all three.',
     steps: `1. List the drawings: number, title, revision, date, from the file names and title blocks. If a name and its title block disagree, show it and stop for an answer.
-2. Compare with the last register. Every revision must be newer than the last one issued. Show any that go backwards or skip one.
-3. Make the new register in Excel: number, title, revision, date, issued to, purpose. Keep all old rows.
+2. Open the project's register "Drawing register" with registers__find. If there is none, begin it with registers__share for the project (registers__make when the job has no project): number (key), title, revision, date, issued to, purpose. If the person gives the last register as a file, put its rows in first. Every revision must be newer than the last one issued. Show any that go backwards or skip one.
+3. Put this issue into the register with registers__putshared, all drawings in one call. No row is deleted; one that is no longer used is closed. Then write it to Excel with registers__write.
 4. Write the transmittal: who it goes to, purpose (for approval, for construction, for information), and the drawing list. Copy the list from the register, not from memory.
 5. Ask Email and calendar to send it with the drawings. The person sees the exact email and files first.`,
   },
@@ -145,14 +145,14 @@ const WRITTEN: readonly Written[] = [
 6. Say which is cheapest on the same basis and what the person should ask before choosing. The person chooses.`,
   },
   {
-    id: 'k13', name: 'Site visit report', useWhen: 'Notes and photos from a site visit should become a report', coworker: 'w05', uses: ['files.list', 'files.read', 'pictures.look', 'docs.word'],
+    id: 'k13', name: 'Site visit report', useWhen: 'Notes and photos from a site visit should become a report', coworker: 'w05', uses: ['files.list', 'files.read', 'pictures.look', 'docs.word', 'docs.letter'],
     check: 'Every problem in the notes is in the report with a place and who must act. Nothing stands in the report that is not in the notes or plainly to be seen in a photo.',
     steps: `1. Read all the notes, then list the photos.
 2. Look at each photo with one question: what part of the building is this, and what is plainly to be seen? Write only that. Match it to a note by place, name or time; say which photos you could not match.
 3. Order: date, who was there, weather if noted, problems, what was done, what was decided, what is next. Problems come before progress.
 4. Every problem gets: where, what, how serious in the notes' own words, which photo shows it, who must act, by when. No name or date in the notes: write "missing".
 5. Never guess a cause and never judge safety yourself. If something in a photo looks dangerous, say so to the person in your answer, not in the report.
-6. Make it in Word, with a numbered list of problems that can be followed up.`,
+6. Make it in Word, with a numbered list of problems that can be followed up. Put each photo as a block of the kind picture under the problem it shows, with a caption: place and date. If the firm has a letterhead file, use docs.letter.`,
   },
   {
     id: 'k14', name: 'Client update letter', useWhen: 'A client should hear how their project is going', coworker: 'w05', uses: ['files.read', 'docs.word', 'memory.recall'],
@@ -191,9 +191,9 @@ const WRITTEN: readonly Written[] = [
     steps: `1. Ask who will see it and what they should decide, if you were not told.
 2. Plan the slides first: one message for each, written as a full sentence in the title.
 3. Usual order: the project in one line, site, idea, plans, areas and cost if given, time plan, what we need from you.
-4. At most five short lines on a slide. Numbers go in a table.
+4. At most five short lines on a slide. Numbers go in a table, or in a chart when their size next to each other is the message.
 5. Every figure comes from the files. ${NEVER}
-6. Leave marked spaces where a drawing or picture belongs and list which ones to add.`,
+6. Put drawings and photos of this job on the slides they belong to. Name in your answer which pictures are still missing; never leave an empty frame.`,
   },
   {
     id: 'k18', name: 'Watch government notices', useWhen: 'You want to know when an authority changes a rule', coworker: 'w01', uses: ['watch.page', 'watch.news', 'web.read', 'web.search', 'web.check'],
@@ -206,14 +206,14 @@ const WRITTEN: readonly Written[] = [
 6. Nothing new: one line that says so. If the page did not open, asked to sign in or said it does not work, say that. Never report "nothing new" when you could not read it.`,
   },
   {
-    id: 'k19', name: 'Office document in house style', useWhen: 'A text must become a proper office document', coworker: 'w05', uses: ['files.read', 'docs.word', 'docs.pdf', 'knowledge.search'],
+    id: 'k19', name: 'Office document in house style', useWhen: 'A text must become a proper office document', coworker: 'w05', uses: ['files.read', 'docs.places', 'docs.letter', 'docs.word', 'docs.pdf', 'knowledge.search'],
     check: 'Compare the new file with the text you were given: no sentence, number or name is missing or changed, except what you listed.',
     steps: `1. Look for the house style: first the files that belong to this skill, then company knowledge: letterhead, fonts, numbering, how dates and money are written. If there is none, say so and use a plain style.
 2. Read an earlier document of the same kind, if one is given, and copy its order.
 3. Say in one line what kind of document it is: letter, note, notice or report. A letter needs date, address, subject, greeting and who signs. What is not given is written as "missing".
 4. Do not change what the text says. List anything unclear or wrong instead of fixing it silently.
 5. Headings, numbered points, one date form (5 January 2027), one money form (₹1,20,000), all names spelt the same.
-6. Make the Word file. Make a PDF too only if asked.`,
+6. Is there a Word file with the firm’s letterhead or a template? Look at it with docs.places and write the text into it with docs.letter: logo, header and footer stay. Without one, make the Word file with docs.word. Make a PDF too only if asked.`,
   },
   {
     id: 'k20', name: 'Post about a finished project', useWhen: 'A finished project should be shown on social media', coworker: 'w11', uses: ['social.accounts', 'social.draft', 'knowledge.search'],
@@ -236,6 +236,39 @@ const WRITTEN: readonly Written[] = [
 5. Open the file yourself at the page of each broken rule and compare the words. What does not stand there becomes "cannot be checked".
 6. Write: how many are kept, broken and cannot be checked. Then the broken ones with page, words and what the standard asks. Then what cannot be checked and what is missing for it. Last the kept ones, one line each.
 7. Change nothing in the file. Offer to mend it afterwards.`,
+  },
+  {
+    id: 'k22', name: 'Fill in a form you were sent as a file', useWhen: 'A tender form, a questionnaire or a template in Word, Excel or PDF must be filled in', coworker: 'w05', uses: ['files.read', 'files.ask', 'files.unpack', 'docs.places', 'docs.fill', 'docs.change', 'pdf.fields', 'pdf.fill', 'knowledge.search'],
+    check: 'Read the filled file once from start to end. Each value stands at the right blank and came from a file, the knowledge or the person. Name every blank that is still open.',
+    steps: `1. If it came as a ZIP file, take the files out with files.unpack. Look at the blanks first: docs.places for Word and Excel, pdf.fields for a PDF. Read all parts, also the notes on how it has to be filled.
+2. Write a list: blank, what belongs there, where the value comes from. Look in the files with files.ask, then in the knowledge.
+3. ${NEVER}
+4. Never fill in a signature, a declaration that something is true, or a price nobody gave you. Leave those open for the person.
+5. Fill everything in one call with docs.fill (pdf.fill for a PDF). Lists in a table go in with docs.change: set the empty cells, or add rows.
+6. Look at the faults and at what is still open. Amounts in figures and in words must say the same.
+7. Give the file name, then a short list: what was filled in from where, and what is still open.`,
+  },
+  {
+    id: 'k23', name: 'Change a file and keep its format', useWhen: 'A priced list, a letter, a report or slides that are there already must be brought up to date', coworker: 'w05', uses: ['files.read', 'docs.places', 'docs.change', 'docs.compare', 'math.sum'],
+    check: 'The list of changes in the result holds what was asked and nothing else, each with the old and the new value. Totals cover the new rows.',
+    steps: `1. Never make the file anew: its looks, formulas and headers would be lost. Look at it with docs.places and find the exact places.
+2. Write down each change: place, what stands there now, what shall stand there. What the person did not ask for stays.
+3. If a place fits twice, or the request can mean two things, ask one question.
+4. Do all changes in one call with docs.change. New rows go under the last item, not under the total. Leave null where the formula of the row above belongs.
+5. A formula is replaced by a figure only when the person says so.
+6. Look at the faults. If the total does not cover a new row, put that right.
+7. Answer with the new file name and a small table: place, old, new. Say the old and the new total.`,
+  },
+  {
+    id: 'k24', name: 'Go through comments and tracked changes', useWhen: 'A contract, letter or report came back in Word with comments or tracked changes', coworker: 'w05', uses: ['remarks.list', 'remarks.settle', 'files.read', 'files.ask'],
+    check: 'Every change and every comment of the list is in your answer: settled as the person said, or named as still open. Nothing was accepted that the person did not decide.',
+    steps: `1. Take the whole list with remarks.list, also the next parts when there are more.
+2. Show it as a table: number, who, when, place, old, new. Put what costs money or time first: amounts, dates, days, duties, penalties, who carries which risk.
+3. Say for each of those in one plain sentence what it means for the firm. If an earlier version or our own terms are in the files, say where it differs.
+4. You do not decide. Ask which to accept, which to refuse and what to answer. If the person has said it already, do that.
+5. Settle everything in one call with remarks.settle. What was not decided stays open.
+6. An answer to a comment is short and polite, and promises nothing the person did not say.
+7. Give the new file name, what was accepted, refused and answered, and what is still open.`,
   },
 ]
 

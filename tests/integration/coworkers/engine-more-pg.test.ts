@@ -281,14 +281,13 @@ test('several things asked together: one visit, a yes for each, and the job goes
 
 test('pointing at an earlier step puts in the whole text, before the check and the card; a wrong step is told', { skip }, async () => {
   const w = await world((h) => (h.turn === 1 ? [['docs.look', { n: 7 }]] : h.turn === 2 ? [['docs.word', { text: 'Start. {{step:t1c0}} End.' }], ['docs.word', { text: '{{step:t9c0}}' }], ['mail.send', { ...MAIL, text: '{{step:t1c0}}' }]] : `end ${/t9c0 is not a finished step/.test(h.all)}`))
-  await w.job()
+  const j = await w.job()
   await w.drain()
   assert.equal(drafts.length, 1)
   assert.equal(drafts[0]!.text, `Start. ${'page 7 '.repeat(200)} End.`)
-  const a = await one(w)
-  assert.equal((await t.q<{ args: { text: string } }>(`SELECT "args" FROM "CoworkerAction" WHERE "id" = $1`, a.id))[0]!.args.text, '{{step:t1c0}}', 'only tools made for long text fill it in, and the card shows exactly what would go out')
-  await w.sayYes()
-  await w.drain()
+  assert.equal((await w.waiting()).length, 0, 'only tools made for long text fill it in: a mail that still holds the sign never becomes a card')
+  assert.deepEqual((await actions(j.jobId)).filter((x) => x.tool === 'mail').map((x) => x.reason?.split(':')[0]), ['left-open'])
+  assert.equal(w.s.world.effects.filter((e) => /step:/.test(JSON.stringify(e))).length, 0, 'and it never goes out')
   assert.match(w.heard.at(-1)!.all, /t9c0 is not a finished step/)
 })
 

@@ -1,6 +1,7 @@
 /** Takes the words out of files a person wants to look into. Only the worker runs this: the locked box opens the file. */
 import type { CoworkerDb } from './db'
-import { keepText, type FileType } from './files'
+import { boxOf } from './file-kinds'
+import { keepText } from './files'
 import type { Office } from './office'
 
 /** Another worker may take it over when this one stopped halfway. */
@@ -14,7 +15,7 @@ export async function readWanted(db: CoworkerDb, office: Pick<Office, 'open'>, n
      RETURNING "id","organizationId","type","bytes"`, new Date(at).toISOString(), new Date(at + LEASE_MS).toISOString()))
   if (!f) return false
   const bytes = Buffer.from(f.bytes)
-  const a = bytes.length === 0 ? { ok: false as const, why: 'gone' } : await office.open({ do: 'read', type: (['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : f.type) as FileType, bytes })
+  const a = bytes.length === 0 ? { ok: false as const, why: 'gone' } : await office.open({ do: 'read', type: boxOf(f.type), bytes })
   await db.tx(async (q) => {
     if (a.ok) await keepText(q, f.organizationId, f.id, String(a.value.text ?? ''), Array.isArray(a.value.notes) ? a.value.notes.map(String) : [])
     await q(`UPDATE "CoworkerFile" SET "wantText" = NULL, "whyNoText" = $3 WHERE "organizationId" = $1 AND "id" = $2`, f.organizationId, f.id, a.ok ? null : a.why.slice(0, 100))

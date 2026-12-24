@@ -82,7 +82,7 @@ export async function adminWorld(forge?: (t: TestDb) => Promise<void>): Promise<
 
   const fill = async (who: { orgId: string; userId: string }, mark: string, over: Record<string, Row> = {}): Promise<string> => {
     const [org, user] = [who.orgId, who.userId]
-    const jobId = await job(who, 1, { goal: mark, answer: mark, title: mark, titleBy: 'person', statusReason: mark, remembered: mark, method: mark, brought: { mark }, fields: { mark }, shownBy: [{ what: mark, step: mark }], give: [mark], offered: [{ id: mark, name: mark }], books: [{ id: mark, name: mark }], projectId: mark, coworkerId: 'w03', ...over.CoworkerJob })
+    const jobId = await job(who, 1, { goal: mark, answer: mark, title: mark, titleBy: 'person', statusReason: mark, remembered: mark, method: mark, brought: { mark }, fields: { mark }, shownBy: [{ what: mark, step: mark }], give: [mark], offered: [{ id: mark, name: mark }], books: [{ id: mark, name: mark }], registers: [{ id: mark, name: mark }], projectId: mark, coworkerId: 'w03', ...over.CoworkerJob })
     const base: Row = { organizationId: org, userId: user, jobId }
     const own: Record<string, Row> = {
       CoworkerAction: { id: `act-${jobId}`, risk: 'C', hash: 'a'.repeat(64), status: 'done', fit: 'fits', undoes: null, sameAs: null, requestKey: `t1c1-${mark}`, finishedAt: at(1) },
@@ -149,6 +149,7 @@ const PLAIN = (mark: string, at: (d: number) => Date): Record<string, Row> => ({
   CoworkerModelExam: { mark: 'hindi' }, CoworkerModelLook: { state: 'done' }, CoworkerModelChange: { state: 'counts' }, CoworkerMoneyAsk: { scope: 'job', state: 'refused' }, CoworkerModelChoice: { modelId: 'qwen' }, CoworkerCompare: { leftModel: 'qwen', rightModel: 'other', pick: 'left' },
   CoworkerModelCall: { finishedAt: at(1) }, CoworkerAction: { insteadOf: null },
   CoworkerSkill: { id: `skill-${mark}`, scope: 'me', state: 'in-use' }, CoworkerSkillVersion: { skillId: `skill-${mark}`, no: 1 }, CoworkerSkillFile: { skillId: `skill-${mark}`, type: 'txt' }, CoworkerSkillUse: { skillId: `skill-${mark}`, how: 'read', ended: 'well' },
+  CoworkerRegister: { id: `register-${mark}`, scope: 'me', projectId: null, state: 'in-use', columns: [{ name: 'No', kind: 'text', key: true }] }, CoworkerRegisterRow: { registerId: `register-${mark}`, state: 'open', cells: [mark], byUserId: mark, changedByUserId: mark }, CoworkerRegisterChange: { registerId: `register-${mark}`, kind: 'added', before: null, byUserId: mark },
   CoworkerBook: { id: `book-${mark}`, scope: 'me', state: 'in-use' }, CoworkerOffer: { kind: 'work', status: 'no', endedAt: at(1) }, CoworkerOfferKind: { kind: 'work' }, CoworkerAgain: { status: 'done', on: null, projectId: null, waitId: null },
   // Memory. Of what was forgotten only sums are kept, never a word.
   CoworkerNote: { area: 'work', writtenBy: 'person', phrases: [] }, CoworkerNoteUse: { place: 'start', why: 'words' }, CoworkerForgotten: { id: `forgotten-${mark}`, scope: 'me', projectId: null, subject: 'sum', values: ['sum'], rare: ['sum'], words: ['sum'], sources: [] }, CoworkerForgetJob: { forgottenId: `forgotten-${mark}` }, CoworkerMemoryKey: { secret: 'sum' },

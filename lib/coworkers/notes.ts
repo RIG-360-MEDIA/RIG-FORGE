@@ -101,6 +101,8 @@ export class Notes {
     return this.cfg.db.tx(async (q) => {
       const only = a.onlyFor ? await oneCoworker(q, who, a.scope, a.onlyFor) : null
       if (a.onlyFor && !only) return { ok: false, why: 'not-found' }
+      // The id comes from the page: one of somebody else, or one that is gone, is nothing to write over.
+      if (a.replaces && !(await this.like(q, who, a)).some((n) => n.id === a.replaces)) return { ok: false, why: 'not-found' }
       // Typed by the person themselves: that takes back an earlier "forget this".
       if (this.kind === 'fact') { await mayLearn(q, who, { ...a, typed: true }); await takeBackNo(q, who, a) }
       // The name says who it is for, so a rule for one stands beside the rule for all.

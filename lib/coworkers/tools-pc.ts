@@ -15,6 +15,7 @@ import type { CommandSender } from './link'
 import { all, FILE, list, N, T, YES } from './gives'
 import { appeared, several } from './look-back'
 import { sinceLeft, undoOf } from './pc-back'
+import { NOT_OPENED, openedHere, overNotes } from './pc-over'
 import { defineAction, NotDoneError, type LookContext, type LookedBack, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const PART = 512 * 1024
@@ -174,8 +175,11 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: () =
       }),
       replace: defineAction({
         returns: all({ replaced: T, bytes: N, seen: T, copy: T, keptUntil: T }), passingAfterNo: ['seen'],
-        risk: 'C', describe: 'Write a file of this job over one on the PC. The old one is kept there for 30 days, and undo.back puts it back.', args: replaceArgs, summary: (a) => `Write ${a.name} over ${a.path}. The old one is kept for 30 days`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
+        risk: 'C', describe: 'Write a file of this job over one on the PC. Bring that one in first with pc.get. The old one is kept there for 30 days, and undo.back puts it back.', args: replaceArgs, summary: (a) => `Write ${a.name} over ${a.path}. The old one is kept for 30 days`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
+        before: (a, c) => cfg.db.tx(async (q) => overNotes(q, c, a.path, (await openFile(q, c.orgId, c.jobId, a.file))?.id ?? null)),
         run: async (a, ctx) => {
+          // Asked again here: a yes for all such changes shows no card, and then nothing was looked at before.
+          if (!(await cfg.db.tx((q) => openedHere(q, ctx.orgId, ctx.jobId, a.path)))) throw new NotDoneError(NOT_OPENED)
           const f = await bring(a, ctx)
           return withUndo('replace', a, await ask(ctx, 'pc.replace', { ...f, path: a.path, seen: a.seen }, true, z.object({ replaced: z.string(), bytes: z.number(), seen: z.string(), copy: z.string(), keptUntil: z.string() })))
         },

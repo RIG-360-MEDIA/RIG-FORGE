@@ -170,7 +170,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
             if (s.name !== a.skill.name) throw new NotDoneError('name-does-not-match')
             if (!(await o.db.tx((q) => mayLoad(q, c, c, s, new Date())))) throw new NotDoneError('three-skills-are-the-most: more at once make the work worse. Go on with those you have')
             const files = s.from === 'forge' ? [] : await o.db.tx((q) => skillFiles(q, c, s.name))
-            return { result: { name: s.name, steps: s.steps, files: files.map((f) => f.name), blanks: blanksIn(s.steps) }, label: s.label, outsideText: s.fromOutside }
+            return { result: { name: s.name, steps: s.steps, files: files.map((f) => f.name), blanks: blanksIn(s.steps) }, label: s.label, outsideText: s.fromOutside, agreed: true }
           },
         }),
         file: defineAction({

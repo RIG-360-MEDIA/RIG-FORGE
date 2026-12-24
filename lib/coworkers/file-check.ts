@@ -11,7 +11,7 @@ import { figure, isTotalRow, tableFaults, type Row } from './table-check'
 
 export interface Checked { /** What is in it, counted. */ holds: string; faults: string[] }
 export interface DocSpec { title?: string; letterhead?: { top: string; bottom: string } | null; blocks: readonly Block[] }
-export interface SlidesSpec { title: string; slides: ReadonlyArray<{ title: string; points: readonly string[]; table: string[][] | null; notes: string }> }
+export interface SlidesSpec { title: string; slides: ReadonlyArray<{ title: string; points: readonly string[]; table: string[][] | null; notes: string; picture?: { file: string; caption: string } | null; chart?: { title: string; names: string[]; rows: Array<{ name: string; values: number[] }> } | null }> }
 /** From the drawn pages of a PDF: words outside the page, and words on top of each other. */
 export interface Layout { off: Array<{ page: number; text: string }>; over: Array<{ page: number; a: string; b: string }> }
 
@@ -50,7 +50,7 @@ function lost(given: readonly string[], back: string): string[] {
   return [`some letters did not arrive in the file or are shown wrongly: ${gone.slice(0, 10).join(' ')}, as in ${words.slice(0, 4).map((w) => `"${short(w, 30)}"`).join(', ')}`]
 }
 
-const wordsIn = (b: Block): string[] => (b.kind === 'heading' || b.kind === 'text' ? [b.text] : b.kind === 'list' ? [...b.items] : b.kind === 'table' ? b.rows.flat() : [])
+const wordsIn = (b: Block): string[] => (b.kind === 'heading' || b.kind === 'text' ? [b.text] : b.kind === 'list' ? [...b.items] : b.kind === 'table' ? b.rows.flat() : b.kind === 'picture' ? [b.caption] : [])
 
 export function checkDoc(spec: DocSpec, back: { text: string; pages?: number; layout?: Layout }): Checked {
   const faults: string[] = []
@@ -60,7 +60,7 @@ export function checkDoc(spec: DocSpec, back: { text: string; pages?: number; la
       if (b.text.trim() === '') faults.push('a heading is empty')
       const next = blocks.slice(i + 1).find((x) => x.kind !== 'page-break')
       if (!next || (next.kind === 'heading' && next.level <= b.level)) faults.push(`there is nothing under the heading "${short(b.text)}"`)
-      else if (next.kind !== 'heading' && wordsIn(next).every((w) => w.trim() === '')) faults.push(`there is nothing under the heading "${short(b.text)}"`)
+      else if (next.kind !== 'heading' && next.kind !== 'picture' && wordsIn(next).every((w) => w.trim() === '')) faults.push(`there is nothing under the heading "${short(b.text)}"`)
     }
     if (b.kind === 'list' && b.items.some((x) => x.trim() === '')) faults.push('a list has an empty point')
   })
@@ -70,7 +70,7 @@ export function checkDoc(spec: DocSpec, back: { text: string; pages?: number; la
   for (const w of all) faults.push(...textFaults(w))
   faults.push(...lost([...blocks.flatMap(wordsIn), spec.title ?? ''], back.text), ...layoutFaults(back.layout))
   const words = blocks.flatMap(wordsIn).join(' ').split(/\s+/).filter(Boolean).length
-  return finish([back.pages ? count(back.pages, 'page') : '', count(blocks.filter((b) => b.kind === 'heading').length, 'heading'), count(tables.length, 'table'), count(words, 'word')].filter(Boolean).join(', '), faults)
+  return finish([back.pages ? count(back.pages, 'page') : '', count(blocks.filter((b) => b.kind === 'heading').length, 'heading'), count(tables.length, 'table'), blocks.some((b) => b.kind === 'picture') ? count(blocks.filter((b) => b.kind === 'picture').length, 'picture') : '', count(words, 'word')].filter(Boolean).join(', '), faults)
 }
 
 export const layoutFaults = (l: Layout | undefined): string[] => (l ? [
@@ -87,10 +87,11 @@ export function checkSlides(spec: SlidesSpec, back: { text: string; pages?: numb
     const table = s.table !== null && s.table.length > 0
     const points = s.points.filter((p) => p.trim() !== '')
     if (points.length < s.points.length) faults.push(`${where} has an empty point`)
-    if (points.length === 0 && !table) faults.push(`${where} is empty: it has only a title`)
+    const beside = table || Boolean(s.picture) || Boolean(s.chart)
+    if (points.length === 0 && !beside) faults.push(`${where} is empty: it has only a title`)
     if (linesOf(s.title, 62) > 2) faults.push(`the title of ${where} is too long for its place`)
     // Letters in a line and lines in the box, at the size the box writes them.
-    const [letters, most] = table ? [44, 16] : [85, 13]
+    const [letters, most] = beside ? [44, 16] : [85, 13]
     const lines = points.reduce((n, p) => n + linesOf(p, letters), 0)
     if (lines > most) faults.push(`the text of ${where} does not fit: about ${lines} lines, room for ${most}`)
     if (table) {
@@ -99,11 +100,13 @@ export function checkSlides(spec: SlidesSpec, back: { text: string; pages?: numb
       if (high > 5.8) faults.push(`the table on ${where} is cut off at the bottom: ${count(s.table!.length, 'row')} do not fit`)
       faults.push(...tableFaults(s.table!, `the table on ${where}`))
     }
-    for (const w of [s.title, ...s.points, ...(s.table ?? []).flat()]) faults.push(...textFaults(w, where))
+    for (const w of [s.title, ...s.points, ...(s.table ?? []).flat(), s.picture?.caption ?? '', s.chart?.title ?? '']) faults.push(...textFaults(w, where))
   })
   faults.push(...textFaults(spec.title), ...lost([spec.title, ...spec.slides.flatMap((s) => [s.title, ...s.points, ...(s.table ?? []).flat()])], back.text))
   if (back.pages !== undefined && back.pages !== spec.slides.length + 1) faults.push(`the file holds ${back.pages} slides, not ${spec.slides.length + 1}`)
-  return finish(`${count(back.pages ?? spec.slides.length + 1, 'slide')} with the title slide, ${count(spec.slides.filter((s) => s.table?.length).length, 'table')}`, faults)
+  const [pictures, charts] = [spec.slides.filter((s) => s.picture).length, spec.slides.filter((s) => s.chart).length]
+  const more = `${pictures > 0 ? `, ${count(pictures, 'picture')}` : ''}${charts > 0 ? `, ${count(charts, 'chart')}` : ''}`
+  return finish(`${count(back.pages ?? spec.slides.length + 1, 'slide')} with the title slide, ${count(spec.slides.filter((s) => s.table?.length).length, 'table')}${more}`, faults)
 }
 
 const isFormula = (c: Cell | undefined): c is { formula: string } => typeof c === 'object' && c !== null
@@ -142,6 +145,22 @@ export function checkBook(sheets: readonly Sheet[], back: { text: string }): Che
   faults.push(...lost(sheets.flatMap((s) => s.rows.flat().filter((c): c is string => typeof c === 'string')), back.text))
   const rows = sheets.map((s) => `"${s.name}" ${count(s.rows.length, 'row')}`).slice(0, 8).join(', ')
   return finish(`${count(sheets.length, 'sheet')}: ${rows}; ${count(formulas, 'formula')}${unknown.size > 0 ? `, not all worked out here (${[...unknown].slice(0, 4).join(', ')})` : ''}`, faults)
+}
+
+/** After a change in somebody's own sheet only what the change touched is looked at: the rest is as they made it. */
+export function checkChanged(sheets: readonly Sheet[], old: ReadonlyArray<{ sheet: string; r: number; c: number }>, places: readonly string[]): string[] {
+  const { book, values } = workedOut(sheets)
+  const faults: string[] = []
+  for (const o of old) {
+    const n = sheets.findIndex((s) => s.name === o.sheet)
+    const cell = sheets[n]?.rows[o.r]?.[o.c]
+    const v = values[n]?.[o.r]?.[o.c]
+    if (!isFormula(cell) || v === undefined) continue
+    const at = sheets.length > 1 ? `${cellName(o.r, o.c)} of "${o.sheet}"` : cellName(o.r, o.c)
+    if (v instanceof Fault) { if (v.code !== 'unknown') faults.push(v.code === 'circle' ? `the formula in ${at} goes round in a circle` : `the formula in ${at} gives ${v.code}`) } else faults.push(...reachFaults(sheets[n]!, book, cell.formula, o.r, o.c, at))
+  }
+  sheets.forEach((s, n) => s.rows.forEach((r, i) => r.forEach((c, k) => { if (typeof c === 'string' && places.includes(`${s.name}!${cellName(i, k)}`)) faults.push(...asWords(s, values[n]!, i, k, `${cellName(i, k)} of "${s.name}"`)) })))
+  return [...new Set(faults)].slice(0, MOST_FAULTS)
 }
 
 /** "1,200" typed as words between numbers: no sum counts it, and nobody sees why. */
