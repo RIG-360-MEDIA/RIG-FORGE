@@ -242,11 +242,11 @@ class Answerer:
         asked = _Asked(seal, question, full + sides, said + sides, language, place,
                        day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
                        tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell)
-        if place is None and asked.rule and not (asked.several and self.agent):
+        if place is None and asked.rule and not ((asked.several or named) and self.agent):
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
         warnings += [say("from_before", language, things=carried)] if carried else []
-        if asked.several and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
+        if (asked.several or place is None and named) and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
             with ThreadPoolExecutor(1) as beside:
                 return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
@@ -482,6 +482,8 @@ class Answerer:
             named[name] = place
         above = {place.name if place.not_held else place.state for place in named.values() if place}
         named = {name: place for name, place in named.items() if len(named) == 1 or place is None or place.not_held or place.name not in above}
+        if len({place.id for place in named.values() if place}) == 1 and None not in named.values() and "more_places" not in understood["needs"]:
+            named = dict([next(iter(named.items()))])  # one town by two names, such as its own and that of its corporation
         if len(named) > 1 and self.agent:
             return None, tuple(named.items()), moved_to + [say("other_place", language, name=p.not_held, place=p.name) for p in named.values() if p and p.not_held]
         name, place = next(iter(named.items()), ("", None))

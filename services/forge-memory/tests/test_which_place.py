@@ -143,3 +143,10 @@ def test_a_place_named_in_hindi_letters_is_read_from_the_english_version():
     finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[], english="front setback in Himachal Pradesh?", language="hi")
     Answerer(finder, model, SAID.finder(None), said_places=SAID.said_in).answer("seal", "हिमाचल प्रदेश में सामने कितनी जगह?", None)
     assert finder.asked[0].place == 3
+
+
+def test_a_town_named_twice_is_one_place():
+    places = [{"name": "Newtown", "state": "Westland"}, {"name": "NTC", "state": "Westland"}]
+    finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=places)
+    reply = Answerer(finder, model, PLACES.finder(None)).answer("seal", "front setback in Newtown (NTC)?", None)
+    assert reply.status == "answered" and finder.asked[0].place == 3 and reply.place.not_held == "Newtown"
