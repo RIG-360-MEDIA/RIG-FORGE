@@ -1,0 +1,10 @@
+[Unit]
+Description=Forge: new law papers, every night after the backup
+
+[Timer]
+OnCalendar=*-*-* 22:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
