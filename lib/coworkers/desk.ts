@@ -66,7 +66,7 @@ export interface WaitingView {
   edited: string[]
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
   /** The kind of tool, and on which of several computers it happens. */
-  tool: string; computer: string | null
+  tool: string; action: string; computer: string | null
   /** The change that this card takes back, in one line. Null for everything else. */
   undo: string | null
   /** The card puts back what was taken back before. Then `undo` is the first change. */
@@ -282,6 +282,6 @@ async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: 
 }
 
 const card = (a: WaitingDb, nameOf: NameOf, userId: string): Omit<WaitingView, 'facts' | 'colleague' | 'shows' | 'computer'> => ({
-  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.puttingBack ?? a.undoing ?? '' : null, putsBack: a.puttingBack !== null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, tool: a.tool, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
+  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.puttingBack ?? a.undoing ?? '' : null, putsBack: a.puttingBack !== null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, tool: a.tool, action: a.action, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
   details: a.args, mayEdit: a.jobUserId === userId && !a.undoes ? editableIn(a.tool, a.action, a.args) : [], edited: a.edited ?? [], needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })

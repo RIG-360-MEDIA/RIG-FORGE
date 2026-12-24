@@ -85,6 +85,7 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .page mark { padding: 0 4px; border-radius: 5px; background: color-mix(in srgb, #e0a526 32%, transparent); color: inherit; }
 .label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; color: var(--soft); }
 .field { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 15px; }
+.field::placeholder { color: var(--faint); }
 .field[readonly] { background: var(--hover); }
 .field option { background: var(--panel); color: var(--ink); }
 .day { min-width: 50px; padding: 0 12px; }

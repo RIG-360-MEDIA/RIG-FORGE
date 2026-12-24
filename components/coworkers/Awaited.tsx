@@ -11,7 +11,7 @@ const HINT = { approved: 'reads like a yes', declined: 'reads like a no', unclea
 const REST: Record<string, string> = { 'closed-for-you': 'An admin has closed this for you, so nobody looks for these answers now.', 'switched-off': 'An admin has turned this off, so nobody looks for these answers now.' }
 
 /** Answers by email a coworker waits for. The sentence itself stands there; what it may mean is only a hint. */
-export default function Awaited({ first, onWrite }: { first?: string; onWrite: (text: string) => void }) {
+export default function Awaited({ first, onJob }: { first?: string; onJob: (id: string) => void }) {
   const { data, busy, error, act } = useLoad<{ answers: Row[]; why: string | null }>('awaited')
   useShowOnce(first, data !== null)
   const line = (a: Row) => (
@@ -24,7 +24,7 @@ export default function Awaited({ first, onWrite }: { first?: string; onWrite: (
       </p>
       {a.doubt && <p className={css.warn}>An email in this name came {when(a.doubt)}, but Google could not confirm who sent it. It did not count.</p>}
       <span className="mt-1 flex flex-wrap gap-x-4 text-[13px]">
-        {a.late && a.state !== 'came' && <Small onClick={() => onWrite(`Write a friendly reminder to ${a.address} about: ${a.about}`)}>Write a reminder</Small>}
+        {a.nudge ? <Small onClick={() => onJob(a.nudge!)}>Open the reminder</Small> : a.late && a.state !== 'came' && <Small off={busy} onClick={() => void act(async () => onJob((await api<{ id: string }>('awaited', { nudge: a.id })).id))}>Write a reminder</Small>}
         {a.state === 'waiting' && <Small off={busy} onClick={() => void act(() => api('awaited', { stop: a.id }))}>Stop waiting</Small>}
       </span>
     </li>

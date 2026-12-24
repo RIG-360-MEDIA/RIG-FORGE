@@ -26,7 +26,7 @@ after(async () => { speech.close(); if (!skip) await app.stop() })
 
 interface Pretend { loud: (on: boolean) => void; said: string[]; stops: number; slow: boolean }
 /** The microphone gives a tone when somebody "speaks". The voice notes its text; `slow` makes it speak until it is stopped. */
-const pretend = async (page: Page): Promise<void> => page.addInitScript(() => {
+const pretend = async (page: Page): Promise<void> => { await page.addInitScript(() => {
   const p = { loud: (_on: boolean) => {}, said: [] as string[], stops: 0, slow: false }
   ;(window as unknown as { pretend: typeof p }).pretend = p
   navigator.mediaDevices.getUserMedia = async () => {
@@ -47,7 +47,7 @@ const pretend = async (page: Page): Promise<void> => page.addInitScript(() => {
   }
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: Utterance })
   Object.defineProperty(window, 'speechSynthesis', { value: own })
-})
+}) }
 const read = (page: Page) => page.evaluate(() => { const p = (window as unknown as { pretend: Pretend }).pretend; return { said: [...p.said], stops: p.stops } })
 const loud = (page: Page, on: boolean) => page.evaluate((o) => (window as unknown as { pretend: Pretend }).pretend.loud(o), on)
 const slow = (page: Page) => page.evaluate(() => { (window as unknown as { pretend: Pretend }).pretend.slow = true })
