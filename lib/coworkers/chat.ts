@@ -44,9 +44,9 @@ async function sayIn(q: Query, who: Person, jobId: string, raw: string, now: Dat
   const [job] = await q<{ status: string; coworkerId: string; skillId: string | null; method: string | null; stepsGone: boolean; heard: number }>(
     `SELECT "status","coworkerId","skillId","method","heard",("stepsGoneAt" IS NOT NULL OR EXISTS (SELECT 1 FROM "CoworkerLeaving" l WHERE l."organizationId" = $1 AND l."kind" = 'person' AND l."userId" = $3 AND l."askedAt" >= "CoworkerJob"."createdAt")) AS "stepsGone" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
   if (!job) return { ok: false, why: 'no-such-job' }
-  if (await isOff(q, who.orgId, job.coworkerId, who.userId)) return { ok: false, why: 'switched-off' }
   // A job is read again from its first step. Without its steps it would do things a second time.
   if (job.stepsGone) return { ok: false, why: 'steps-gone' }
+  if (await isOff(q, who.orgId, job.coworkerId, who.userId)) return { ok: false, why: 'switched-off' }
   if (job.skillId?.startsWith('shown:') && job.method === null) return { ok: false, why: 'too-old' }
   const said = await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, jobId)
   if (said.length >= MAX_MESSAGES) return { ok: false, why: 'too-many-messages' }
