@@ -8,12 +8,12 @@ import ModelPick from './ModelPick'
 
 export interface Options { /** Empty: the usual one of this person. */ model: string; strong: string; project: string; planFirst: boolean }
 interface OptionProps { choices: Choices; value: Options; onChange: (o: Options) => void }
-interface JobProps extends OptionProps { coworkerId: string; typed: { text: string; files: boolean }; skillId?: string; onHold: (hold: boolean) => void }
+interface JobProps extends OptionProps { coworkerId: string; typed: { text: string; files: boolean }; skillId?: string; onHold: (hold: boolean) => void; onAgreed: (yes: boolean) => void; /** Goes up when the server asked for a yes to the cost. */ asked: number }
 
 const where = (inside: boolean): string => (inside ? 'stays inside RIG' : 'outside company')
 
 /** Beside the words for a new job: see the plan first, the project, the model. */
-export function JobOptions({ choices, value, coworkerId, typed, skillId, onHold, onChange }: JobProps) {
+export function JobOptions({ choices, value, coworkerId, typed, skillId, onHold, onAgreed, asked, onChange }: JobProps) {
   return (
     <>
       <button type="button" className={css.toggle} aria-pressed={value.planFirst} aria-label="Show me the plan first" title="Show me the plan first" onClick={() => onChange({ ...value, planFirst: !value.planFirst })}><ListTodo size={16} aria-hidden="true" /><span className="hidden sm:inline">Plan first</span></button>
@@ -26,7 +26,7 @@ export function JobOptions({ choices, value, coworkerId, typed, skillId, onHold,
           <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2 top-[11px] text-[color:var(--soft)]" />
         </span>
       )}
-      <ModelPick coworkerId={coworkerId} goal={typed.text} files={typed.files} skillId={skillId} value={value.model} onPick={(model) => onChange({ ...value, model, ...(model === value.strong ? { strong: '' } : {}) })} onHold={onHold} />
+      <ModelPick coworkerId={coworkerId} goal={typed.text} files={typed.files} skillId={skillId} value={value.model} onPick={(model) => onChange({ ...value, model, ...(model === value.strong ? { strong: '' } : {}) })} onHold={onHold} onAgreed={onAgreed} asked={asked} />
     </>
   )
 }

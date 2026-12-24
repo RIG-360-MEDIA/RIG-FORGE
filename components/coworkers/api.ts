@@ -117,6 +117,7 @@ export async function takeReport(jobId: string): Promise<boolean> {
 export const TOO_LONG = 'This is too long. Put the long part in a file and add the file.'
 const WORDS: Record<string, string> = {
   ...REASONS,
+  'may-cost': 'Nothing was started. Say yes to the cost first, then press again.',
   'no-report': 'The Word file could not be made. Try again.',
   'no-words': 'No words were heard. Try again, closer to the microphone.',
   'speech-busy': 'Others are speaking too. Try again in a moment.',

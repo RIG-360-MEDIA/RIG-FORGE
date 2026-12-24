@@ -27,7 +27,7 @@ import { LOOK_RULES } from '../../lib/coworkers/second-look'
 import { staffOf } from '../../lib/coworkers/staff'
 import { teamTool } from '../../lib/coworkers/team'
 import { issueTicket, type TicketClaims } from '../../lib/coworkers/ticket'
-import { defineAction, ToolRegistry, type ToolDef } from '../../lib/coworkers/tools'
+import { defineAction, ToolRegistry, type BeforeContext, type Noted, type ToolDef } from '../../lib/coworkers/tools'
 import { fileTools } from '../../lib/coworkers/tools-files'
 import { personTool } from '../../lib/coworkers/tools-person'
 import { Worker } from '../../lib/coworkers/worker'
@@ -53,6 +53,8 @@ export class PageApp {
   title = ''
   /** Pretend tools of one test file, set before `start`. */
   more: ToolDef[] = []
+  /** What is looked up before the card of an email. One test puts the real look here. */
+  beforeMail: ((a: { to: string[]; subject: string; text: string }, c: BeforeContext) => Promise<Noted>) | null = null
   /** What the mailbox says when it took an email. */
   proof: string | null = null
   /** The tasks as they stand, which the coworkers can change and take back. */
@@ -60,6 +62,8 @@ export class PageApp {
   readonly sent: Array<{ tool: string; args: unknown }> = []
   readonly problems: string[] = []
   log = ''
+  /** Every answer 500 of the server, by the name of the fault. */
+  readonly broke: string[] = []
   readonly origin: string
   private app: ChildProcess | null = null
   private worker: Worker | null = null
@@ -105,7 +109,7 @@ export class PageApp {
       } },
       { id: 'mail', name: 'Email', actions: {
         search: defineAction({ risk: 'R', describe: 'Search email.', args: z.strictObject({ words: z.string() }), summary: (a) => `Search your email: ${a.words}`, run: async () => ({ result: { messages: [] }, label: 'private', outsideText: true }) }),
-        send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], run: did('mail.send') }),
+        send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], before: async (a, c) => (await this.beforeMail?.(a, c)) ?? { notes: [] }, run: did('mail.send') }),
       } },
       { id: 'tasks', name: 'Tasks', actions: {
         status: defineAction({ risk: 'C', describe: 'Change a task.', args: z.strictObject({ task: z.string(), status: z.string() }), summary: (a) => `Mark "${a.task}" as ${a.status}`, changedSince: async (still, a) => (this.tasks[a.task] === still ? null : `it is "${this.tasks[a.task] ?? 'gone'}" now.`), run: async (a) => {
@@ -141,8 +145,10 @@ export class PageApp {
       detached: process.platform !== 'win32',
       env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), ...this.settings },
     })
-    this.app.stdout?.on('data', (d) => (this.log += d))
-    this.app.stderr?.on('data', (d) => (this.log += d))
+    // A page asks again after an error of the server, so a test would not notice one. Here they are counted.
+    const heard = (d: Buffer): void => { this.log += d; for (const m of String(d).matchAll(/request failed: (\w+)/g)) this.broke.push(m[1]!) }
+    this.app.stdout?.on('data', heard)
+    this.app.stderr?.on('data', heard)
     for (let i = 0; i < 400; i++) {
       if (await fetch(`${this.origin}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
       await new Promise((r) => setTimeout(r, 500))
@@ -176,6 +182,7 @@ export class PageApp {
       else try { process.kill(-this.app.pid, 'SIGKILL') } catch { /* it has already ended */ }
     }
     for (const [f, was] of this.touched) writeFileSync(f, was)
+    if (this.shots && this.broke.length > 0) writeFileSync(path.join(this.shots, 'failed-server.txt'), this.broke.join('\n'))
     await this.t?.close()
   }
 
@@ -217,12 +224,16 @@ export class PageApp {
   async shot(page: Page, name: string, o: { phone?: boolean; /** Brought into sight first. */ at?: Locator } = {}): Promise<void> {
     if (!this.shots) return
     const was = page.viewportSize()!
+    // The first look at a page of `next dev` takes a while: a picture of "Opening" shows nobody anything.
+    await page.waitForFunction(() => ![...document.querySelectorAll('[role=status]')].some((e) => /^Opening\W*$/.test((e.textContent ?? '').trim())), null, { timeout: 30_000 }).catch(() => {})
     for (const phone of o.phone === false ? [false] : [false, true]) {
       await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 900 })
       for (const dark of [false, true]) {
         await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark})`)
         await o.at?.scrollIntoViewIfNeeded()
         await page.waitForTimeout(400)
+        // On a busy machine a colour may still be on its way. What turns for ever is not waited for.
+        await page.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)), new Promise((r) => setTimeout(r, 5000))]).then(() => null))
         this.faint.push(...(await hardToRead(page)).map((f) => `${name} ${dark ? 'dark' : 'light'}: ${f}`))
         await page.screenshot({ path: path.join(this.shots, `${name}-${phone ? 'phone' : 'wide'}-${dark ? 'dark' : 'light'}.png`) })
       }

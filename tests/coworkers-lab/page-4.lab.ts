@@ -29,9 +29,13 @@ test('suggestions: two at a time, a task from the person\'s own words, no is no,
   const who = await app.signIn('asha')
   const { page } = who
   await noWelcome(who)
-  await offer({ kind: 'own-word', title: 'Send Meera the door list by Friday', why: 'You wrote this in a chat', body: { task: 'Send Meera the door list', by: '2027-01-08', quote: 'I will send Meera the door list by Friday' } })
+  // The cards come out of a talk, as they do in life.
+  await app.begin(page, 'I will send Meera the door list by Friday')
+  await page.getByLabel('Conversation').getByText('Done.').waitFor()
+  const [{ id: jobId }] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "userId" = 'asha'`) as [{ id: string }]
+  await offer({ kind: 'own-word', jobId, title: 'Send Meera the door list', why: 'You wrote: "I will send Meera the door list by Friday"', body: { what: 'Send Meera the door list', on: '2027-01-08', time: null, due: false } })
   await offer({ kind: 'repeat', title: 'Do this every Friday?', why: 'You asked for the same thing three Fridays in a row', body: { days: [5], goal: 'List late tasks' }, coworkerId: 'w01' })
-  await offer({ kind: 'work', title: 'Look at the three tasks that are late', why: 'They have been late for a week', body: { task: 'Look at the late tasks of Lake House and say what is missing' }, coworkerId: 'w01' })
+  await offer({ kind: 'work', title: 'Look at the three tasks that are late', why: 'They have been late for a week', body: { task: 'Look at the late tasks of Lake House and say what is missing' }, jobId, coworkerId: 'w01' })
   await app.open(page)
   const all = page.getByRole('region', { name: 'Suggestions' })
   await all.getByRole('article').first().waitFor()
@@ -41,8 +45,9 @@ test('suggestions: two at a time, a task from the person\'s own words, no is no,
   assert.equal(await all.getByRole('article').count(), 3)
   const word = all.getByRole('article', { name: /door list/ })
   await word.getByRole('button', { name: 'Make a task' }).click()
-  // Without a project of the talk, it asks which one.
-  if (await word.getByLabel('In which project?').isVisible().catch(() => false)) await word.getByRole('button', { name: 'Make a task' }).click()
+  // The talk belongs to no project, so it asks which one.
+  await word.getByLabel('In which project?').selectOption({ label: 'Lake House' })
+  await word.getByRole('button', { name: 'Make a task' }).click()
   await word.waitFor({ state: 'detached' })
   assert.equal((await app.t.q(`SELECT 1 AS x FROM "Task" WHERE "projectId" = 'lake'`)).length, 1)
   await all.getByRole('article', { name: /every Friday/ }).getByRole('button', { name: 'No' }).click()
@@ -140,11 +145,11 @@ test('a long recording, a skill with its words, and a document they learned from
   const sound = Buffer.concat([Buffer.from('ID3\x04\0\0\0\0\0\0', 'latin1'), Buffer.alloc(4000, 0x55)])
   await page.getByLabel('Files to attach').setInputFiles([{ name: 'site meeting.mp3', mimeType: 'audio/mpeg', buffer: sound }])
   const list = page.getByRole('region', { name: 'Recordings' })
-  await list.getByText('site meeting.mp3').waitFor()
+  await list.getByText('site meeting', { exact: true }).waitFor()
   await list.getByText('Waiting to be written down').waitFor()
   await app.shot(page, '67-recording')
   page.once('dialog', (d) => void d.accept())
-  await list.getByRole('button', { name: 'Remove site meeting.mp3' }).click()
+  await list.getByRole('button', { name: 'Remove site meeting' }).click()
   await list.waitFor({ state: 'detached' })
 
   await page.getByRole('button', { name: 'Skills', exact: true }).click()
@@ -177,7 +182,7 @@ test('helpers side by side: what each was asked, what it was told later, and val
   }
   const { page } = await app.signIn('ravi')
   await app.begin(page, 'Tidy up the tasks of Lake House')
-  const card = page.getByRole('region', { name: 'Shows you its plan' })
+  const card = page.getByRole('region', { name: 'Wants you to see the plan' })
   await card.getByText('It wants your yes for this plan before it goes on.').waitFor()
   await app.shot(page, '71-plan-asks')
   const [job] = await app.t.q<{ id: string; modelId: string }>(`SELECT "id","modelId" FROM "CoworkerJob" WHERE "userId" = 'ravi' ORDER BY "createdAt" DESC LIMIT 1`)

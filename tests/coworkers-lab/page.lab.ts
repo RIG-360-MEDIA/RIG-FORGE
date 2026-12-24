@@ -335,7 +335,7 @@ test('what they know and repeating jobs: add, change, undo, delete, accept; othe
   await page.getByText('so check it').waitFor({ timeout: 60_000 })
   assert.ok((await page.locator('mark').count()) > 0, 'the hidden character shows')
   await shot(page, '9-knows')
-  await page.getByRole('button', { name: 'Throw away' }).click()
+  await page.getByRole('button', { name: 'No, thanks' }).click()
   await page.getByText('so check it').waitFor({ state: 'detached' })
   await page.getByRole('switch', { name: 'Let coworkers remember things about me' }).click()
   for (let i = 0; i < 50 && (await t.q(`SELECT 1 FROM "CoworkerPerson" WHERE "userId" = 'asha' AND NOT "memoryOn"`)).length === 0; i++) await page.waitForTimeout(100)
@@ -413,7 +413,8 @@ test('skills, showing how, own coworkers and added tools: each works from the pa
   await page.getByText('No skill fits these words.').waitFor()
   await page.getByLabel('Find a skill').fill('')
   await card.getByRole('button', { name: 'Make a skill' }).click()
-  await page.getByText('I wrote the skill down.').first().waitFor({ timeout: 60_000 })
+  // The first job that is opened after a while: `next dev` puts the page of a job together once more.
+  await page.getByText('I wrote the skill down.').first().waitFor({ timeout: 180_000 })
   const [job] = await t.q<{ method: string; sawOutsideText: boolean }>(`SELECT "method","sawOutsideText" FROM "CoworkerJob" WHERE "skillId" LIKE 'shown:%'`)
   assert.ok(job!.sawOutsideText && !job!.method.includes('Leela'), 'the step taken out is not given to the coworker')
 
