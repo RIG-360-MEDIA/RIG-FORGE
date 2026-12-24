@@ -248,6 +248,15 @@ def test_a_folder_that_is_closed_later_takes_its_pictures_along(house):
     assert house.look()[1][2] == 3 and house.one.ask("SELECT count(*) FROM picture WHERE place LIKE '%%Tower%%'")[0][0] == 0
 
 
+def test_a_picture_that_looks_different_now_is_written_again(house):
+    house.bring()
+    house.look()
+    assert house.look()[1][1] == 0
+    with admin(house.one.firm.settings, house.one.firm.database) as con:
+        con.execute("UPDATE picture SET meaning = %s WHERE id = (SELECT min(id) FROM picture WHERE state = 'seen')", (see.pack([0.0, 0.6, 0.8]),))
+    assert house.look()[1][1] == 1
+
+
 def test_a_broken_list_does_not_empty_the_pictures(house, monkeypatch):
     house.bring()
     with admin(house.one.firm.settings, house.one.firm.database) as con:

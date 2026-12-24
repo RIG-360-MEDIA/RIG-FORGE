@@ -81,7 +81,7 @@ def test_a_town_is_no_special_case():
 def test_a_change_that_nobody_looked_at_is_told_once_with_all_its_pages():
     old = replace(OLD, changes=(2, 4))
     lines = Answerer._about([replace(PART, source=old)], [old, NEW, replace(NEW, piece=4, page=NEW.page + 3)], "en")
-    assert len([line for line in lines if "later paper changes this clause" in line and f"page {NEW.page}, {NEW.page + 3}" in line]) == 1
+    assert len([line for line in lines if "Later papers change this clause" in line and f"page {NEW.page}, {NEW.page + 3}" in line]) == 1
 
 
 def test_what_an_answer_leaves_out_is_said():

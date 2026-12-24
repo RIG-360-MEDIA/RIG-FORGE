@@ -259,7 +259,7 @@ def test_a_sum_carries_the_warnings_of_its_pages():
     final = {"short": "", "open": [], "parts": [{"source": 4, "words": "= 300 sqm", "text": "300 sqm"}]}
     got = chat(Script([[rules("North")], [{"tool": "open_pages", "paper": 5, "first": 9, "last": 9}], [total], [DONE]], final), shelf=StandShelf(pages=[old, later]),
                question="Floor area on 200 sq m?")
-    assert any("later paper changes this" in line for line in got.warnings)
+    assert any("Later papers change this" in line for line in got.warnings)
 
 
 def test_places_left_out_are_named_and_looked_at_when_asked_again():

@@ -53,7 +53,8 @@ def test_every_file_has_an_entry_and_closed_ones_have_none(one, monkeypatch, cap
     words = one.ask("SELECT p.body FROM piece p JOIN reading r ON r.id = p.reading_id AND r.live JOIN item_version v ON v.hash = r.hash JOIN item i ON i.id = v.item_id WHERE i.title = 'Pictures in site'")[0][0]
     assert "2 in this folder (jpg 2)" in words and "north wall crack" in words
     assert "IMG_2001" not in words and "aadhaar" not in words and "board member" not in words, "camera names say nothing; the others are not for everybody"
-    assert {row[0] for row in one.ask("SELECT DISTINCT w.kind FROM view w")} == {"card"}
+    assert {row[0] for row in one.ask("SELECT DISTINCT w.kind FROM view w JOIN piece p ON p.id = w.piece_id JOIN reading r ON r.id = p.reading_id JOIN item_version v ON v.hash = r.hash "
+                                      "JOIN item i ON i.id = v.item_id AND i.type_id = 'office.file' JOIN item_place l ON l.item_id = i.id AND l.gone_at IS NULL")} == {"card"}
     assert one.ask("SELECT count(*) FROM item_place WHERE source_key LIKE '%%ground floor.dwg'")[0][0] == 2
 
 

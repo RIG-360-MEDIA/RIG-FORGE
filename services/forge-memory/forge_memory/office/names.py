@@ -8,7 +8,6 @@ Pictures get one entry for each folder. When a file is really read later, its re
 from __future__ import annotations
 
 import argparse
-import hashlib
 import re
 import sys
 import time
@@ -21,12 +20,12 @@ import psycopg
 
 from ..config import Settings, kind_of
 from ..db import login
-from .batch import READER, READER_VERSION, Line
+from .batch import Line
 from .listing import BY_NAME, PICTURES, BadList, Entry, Job, plan, read_list, rights_of
 from .readers import Page, Read
 from .read_there import table_of
 from .rules import Rules, RulesError
-from .save import Saver
+from .save import Saver, fingerprint
 
 SAID = {"drawing": "Drawing", "model": "Building or 3D model", "video": "Video", "sound": "Sound recording", "design": "Graphic design file", "map": "Map file",
         "archive": "Packed files", "mail": "Mail"}
@@ -35,11 +34,6 @@ PROGRAM = {"dwg": "AutoCAD", "dxf": "AutoCAD", "rvt": "Revit", "skp": "SketchUp"
 # Names that a camera or a phone gives by itself say nothing.
 CAMERA = re.compile(r"^(img|dsc|dscn|dji|vid|pxl|mvimg|screenshot|screen shot|whatsapp image|image|photo|picture|untitled|scan|p)?[\s_()\-.\d]*(at|am|pm|wa|edited|copy|[\s_()\-.\d])*$", re.I)
 TELLING, LETTERS = 25, 900
-
-
-def fingerprint(entry: Entry) -> str:
-    """Stands in for the fingerprint of the content, which we do not know. It changes when size or day change."""
-    return hashlib.sha256(f"name only\n{entry.place}\n{entry.size}\n{entry.modified}".encode()).hexdigest()
 
 
 def day(seconds: int) -> str:

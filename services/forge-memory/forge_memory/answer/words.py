@@ -154,10 +154,11 @@ SAID = {
         "hi": "एक खोज काम नहीं कर पाई। जो यहाँ नहीं है, वह काग़ज़ों में हो सकता है: कृपया उसे फिर पूछें।",
         "hinglish": "Ek khoj kaam nahi kar payi. Jo yahan nahi hai, woh papers me ho sakta hai: use phir se poochhein.",
     },
+    "page_of": {"en": "{paper}, page {pages}", "hi": "{paper}, पन्ना {pages}", "hinglish": "{paper}, page {pages}"},
     "changed_by": {
-        "en": "A later paper changes this clause: {paper}, page {page}.",
-        "hi": "बाद का एक काग़ज़ इस नियम को बदलता है: {paper}, पन्ना {page}।",
-        "hinglish": "Baad ka ek paper is niyam ko badalta hai: {paper}, page {page}.",
+        "en": "Later papers change this clause: {papers}.",
+        "hi": "बाद के काग़ज़ इस नियम को बदलते हैं: {papers}।",
+        "hinglish": "Baad ke papers is niyam ko badalte hain: {papers}.",
     },
     "struck": {
         "en": "{named}, where the older text gave this, was taken out by a later paper ({day}). The old figure no longer counts, and I found no new one in its place.",
@@ -171,9 +172,9 @@ SAID = {
                     "office ke liye ho, ya is jagah lagu na ho). Yeh purana niyam ho sakta hai. Istemal se pehle jaanch lein.",
     },
     "changed_seen": {
-        "en": "A later paper changes this clause too, but as far as I can see not this point: {paper}, page {page}.",
-        "hi": "बाद का एक काग़ज़ भी इस नियम को बदलता है, पर जहाँ तक मैं देख सका, इस बात को नहीं: {paper}, पन्ना {page}।",
-        "hinglish": "Baad ka ek paper bhi is niyam ko badalta hai, par jahan tak dikha is baat ko nahi: {paper}, page {page}.",
+        "en": "Later papers change this clause too, but as far as I can see not this point: {papers}.",
+        "hi": "बाद के काग़ज़ भी इस नियम को बदलते हैं, पर जहाँ तक मैं देख सका, इस बात को नहीं: {papers}।",
+        "hinglish": "Baad ke papers bhi is niyam ko badalte hain, par jahan tak dikha is baat ko nahi: {papers}.",
     },
     "maybe_newer": {
         "en": "Careful: we hold another paper of this law that is not sorted for sure. It may be newer than {paper}.",

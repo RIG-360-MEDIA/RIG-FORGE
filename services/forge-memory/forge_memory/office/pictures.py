@@ -102,7 +102,7 @@ def _whole(small: bytes) -> bytes:
     from PIL import Image
 
     try:
-        with Image.open(io.BytesIO(small)) as picture:
+        with Image.open(io.BytesIO(small), formats=("JPEG",)) as picture:
             _need(len(small) <= MOST_SMALL and picture.format == "JPEG" and max(picture.size) <= SIDE, "not a small picture")
             picture.load()
     except BadLine:

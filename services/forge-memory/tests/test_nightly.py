@@ -51,8 +51,9 @@ def test_every_forge_database_is_looked_at_and_builds_without_a_live_one_are_rep
     names = nightly.all_databases(x.settings)
     assert {x.database, y.database} <= set(names) and not {"postgres", "template1"} & set(names)
     pytest.importorskip("qdrant_client")
-    assert "nothing to compare" in nightly.compare_live(x.settings, y.database)
     with admin(x.settings, y.database) as con:
+        if not con.execute("SELECT count(*) FROM index_build").fetchone()[0]:  # other tests may have made some
+            assert "nothing to compare" in nightly.compare_live(x.settings, y.database)
         con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES ('try', 'm', 'x')")
     with pytest.raises(NotFine, match="none is live"):
         nightly.compare_live(x.settings, y.database)

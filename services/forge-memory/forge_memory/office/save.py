@@ -25,6 +25,11 @@ SAME_FILE = 81  # number of the lock that lets two workers with the same file wa
 Place = tuple[str, str]
 
 
+def fingerprint(entry: Entry) -> str:
+    """Stands in for the fingerprint of the content, which we do not know. It changes when size or day change."""
+    return hashlib.sha256(f"name only\n{entry.place}\n{entry.size}\n{entry.modified}".encode()).hexdigest()
+
+
 def place_of(key: str) -> Place:
     server, _, path = key.partition("/")
     return server, "/" + path
@@ -79,7 +84,8 @@ class Saver:
         con = self.loader
         item = self._known(line, places)
         last = con.execute("SELECT hash, seen_at FROM item_version WHERE item_id = %s ORDER BY id DESC LIMIT 1", (item,)).fetchone() if item else None
-        if last and last[0] != line.hash and last[1].timestamp() >= line.at:
+        bare = last is not None and line.read is not None and last[0] == fingerprint(line.entry)  # so far only its name: the content of the same day is never older
+        if last and not bare and last[0] != line.hash and last[1].timestamp() >= line.at:
             return "older than what we have"
         both = strictest((ours, line.who))
         if item is None and not both:

@@ -173,6 +173,23 @@ def test_packets_that_lie_are_refused():
     good = {"entry": ["one", "/W/a.dwg", 5, 5], "others": [], "who": ["group:staff"], "hash": "a" * 64, "at": 5, "inside": {"small": None, "words": ["x"], "facts": []}}
     assert insides.check(good).words == ("x",)
     for change in ({"inside": {"words": ["x"]}}, {"inside": {"small": {"small": base64.b64encode(b"<script>").decode(), "wide": 5, "high": 5}, "words": [], "facts": []}},
-                   {"entry": ["one", "/W/a.pdf", 5, 5]}, {"hash": "no"}, {"inside": {"small": None, "words": [5], "facts": []}}):
+                   {"entry": ["one", "/W/a.pdf", 5, 5]}, {"hash": "no"}, {"inside": {"small": None, "words": [5], "facts": []}},
+                   {"inside": {"small": None, "words": ["half a letter \ud83d"], "facts": []}}, {"inside": {"small": None, "words": [], "facts": ["none \x00"]}}):
         with pytest.raises(insides.BadLine):
             insides.check(json.loads(json.dumps({**good, **change})))
+
+
+def test_identity_papers_inside_a_drawing_never_come_in():
+    line = insides.Line(Entry("one", "/W/Lake villa/scan.dwg", 900, 5), (), ("group:staff",), "a" * 64, 5, None)
+
+    class Nobody:
+        def __getattr__(self, name):
+            raise AssertionError(f"nothing may be saved ({name})")
+
+    found = insides.Inside(line, ("INCOME TAX DEPARTMENT", "GOVT. OF INDIA", "Permanent Account Number Card", "ABCPE1234F"), (), None)
+    assert insides.save(Nobody(), found, insides.Common(Path("nowhere.json"))) == ("identity paper", "no picture")
+
+
+def test_a_picture_that_would_start_another_program_is_not_opened():
+    eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 400 400\n%%EndComments\nshowpage\n"
+    assert inside.preview(eps) is None and "problem" in inside.shrink(eps)

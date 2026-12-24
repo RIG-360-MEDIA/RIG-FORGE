@@ -150,7 +150,9 @@ def main() -> int:
 
     if not args.entry_key:
         parser.error("the page needs an entry key")
-    app = guarded(args.entry_key.read_text("utf-8").strip())
+    if not (entry := args.entry_key.read_text("utf-8").strip()):
+        raise ValueError("the control room needs an entry key")
+    app = guarded(entry)
 
     @app.get("/")
     def page() -> HTMLResponse:

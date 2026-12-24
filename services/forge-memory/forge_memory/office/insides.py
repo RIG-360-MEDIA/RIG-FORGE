@@ -23,6 +23,7 @@ import psycopg
 
 from ..config import Settings, kind_of
 from ..db import login
+from . import identity
 from .batch import HASH, READY, BadLine, Line, _json, _need
 from .insides_there import INSIDE_READER, KINDS
 from .listing import BadList, entry_of, read_list, rights_of
@@ -38,6 +39,8 @@ from .save import Saver
 MOST_LETTERS, CARD = 9_000, 2_200  # letters of one file, and of one of its entries
 ENOUGH, OFTEN = 40, {"drawing": 0.4, "model": 0.25}  # a text in more than this share of the files comes from the program, not from the project
 ROOMS = re.compile(r"floor|plan|room|toilet|kitchen|stair|lift|basement|terrace|parking|lobby|elevation|section|stilt|balcony|bath", re.I)
+
+HALF = re.compile("[\ud800-\udfff\\x00]")  # half a letter, or none: no database takes it
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,7 @@ def check(data: Mapping) -> Inside:
         _need(set(got) == {"small", "words", "facts"}, "an inside of the wrong shape")
         for texts in (got["words"], got["facts"]):
             _need(isinstance(texts, list) and all(isinstance(text, str) and len(text) <= 2000 for text in texts), "words of the wrong shape")
+            _need(not any(HALF.search(text) for text in texts), "words that can not be written down")
         small, picture = got["small"], None
         if small:
             _need(all(type(small[side]) is int and 0 < small[side] < 1_000_000 for side in ("wide", "high")), "a picture of the wrong shape")
@@ -146,6 +150,8 @@ def told(found: Inside, words: list[str]) -> list[str]:
 def save(saver: Saver, found: Inside, common: Common) -> tuple[str, str]:
     """(what became of the words, what became of the picture)"""
     entry = found.line.entry
+    if identity.look(["\n".join((*found.facts, *found.words))])[0]:  # its name may stay findable, what stands in it may not
+        return "identity paper", "no picture"
     words = common.own(entry.kind, found.words)
     result = "nothing inside"
     if words or found.facts or found.picture:

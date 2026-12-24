@@ -95,7 +95,7 @@ def test_a_pass_of_one_firm_is_worth_nothing_in_another(settings, x, y):
     pass_x, pass_y = x.make_pass("user:5"), y.make_pass("user:5")
     for firm, right, wrong, words in ((x, pass_x, pass_y, "11 lakh"), (y, pass_y, pass_x, "22 lakh")):
         with firm.login("chat") as con:
-            ids = list(range(1, 200))
+            ids = list(range(1, 5000))
             rows = con.execute("SELECT body FROM get_pieces(%s, %s)", (right, ids)).fetchall()
             assert any(words in r[0] for r in rows)
             with pytest.raises(psycopg.Error, match="pass not valid"):

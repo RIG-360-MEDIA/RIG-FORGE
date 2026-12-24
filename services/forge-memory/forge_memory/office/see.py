@@ -7,6 +7,7 @@ A photo of an identity card or a cheque may be called IMG_2001: its name does no
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -81,21 +82,26 @@ def kind_of_file(ending: str | None) -> str:
     return KINDS.get(ending or "", "picture")
 
 
+def print_of(meaning: bytes) -> str:
+    """A changed picture keeps its number; by this it is known that it looks different now."""
+    return hashlib.sha256(bytes(meaning)).hexdigest()[:16]
+
+
 def bring_up(con: psycopg.Connection, store: IndexStore, model: str) -> tuple[int, int, int]:
     """(pictures there, written, taken out). Everything is compared each time: there are few enough."""
-    held: dict[int, tuple[list[str], str]] = {}
+    held: dict[int, tuple[list[str], str, str]] = {}
     offset = None
     while True:
-        page, offset = store.client.scroll(store.collection, limit=2000, offset=offset, with_payload=["who", "kind"], with_vectors=False)
-        held.update({int(point.id): (sorted((point.payload or {}).get("who") or []), (point.payload or {}).get("kind") or "") for point in page if point.id != MARKER_ID})
+        page, offset = store.client.scroll(store.collection, limit=2000, offset=offset, with_payload=["who", "kind", "print"], with_vectors=False)
+        held.update({int(point.id): (sorted((point.payload or {}).get("who") or []), (point.payload or {}).get("kind") or "", (point.payload or {}).get("print") or "") for point in page if point.id != MARKER_ID})
         if offset is None:
             break
     there, written = set(), 0
     for rows in _wanted(con, model):
         there.update(row[0] for row in rows)
-        new = [row for row in rows if held.get(row[0]) != (sorted(row[3]), kind_of_file(row[4]))]
+        new = [row for row in rows if held.get(row[0]) != (sorted(row[3]), kind_of_file(row[4]), print_of(row[1]))]
         if new:
-            store.client.upsert(store.collection, [m.PointStruct(id=row[0], vector={LOOKS: unpack(row[1])}, payload={"who": sorted(row[3]), "kind": kind_of_file(row[4])}) for row in new], wait=True)
+            store.client.upsert(store.collection, [m.PointStruct(id=row[0], vector={LOOKS: unpack(row[1])}, payload={"who": sorted(row[3]), "kind": kind_of_file(row[4]), "print": print_of(row[1])}) for row in new], wait=True)
             written += len(new)
     gone = [number for number in held if number not in there]
     for start in range(0, len(gone), 1000):

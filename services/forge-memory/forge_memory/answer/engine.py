@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -462,7 +462,8 @@ class Answerer:
         lines += [say("not_all_rules", language)] if work.checked else []
         lines += [say("part_down", language)] if work.model_away and work.open else []
         need = say(f"need_{work.ask}", language) if work.ask else ""  # what is proven is shown together with what is still needed
-        text = "\n\n".join(t for t in (work.short, _grouped(work.parts, language), _still_open(work.open, language), need) if t)
+        points = _grouped(work.parts, language)
+        text = "\n\n".join(t for t in (_short(work.short, points), points, _still_open(work.open, language), need) if t)
         return Reply("ask" if need else "answered", language, text, work.parts, DETAILS[work.ask] if need else "", list(dict.fromkeys(lines)),
                      say("note", language), seconds=seconds, place=asked.place, open=work.open, looked=work.trail)
 
@@ -617,14 +618,13 @@ class Answerer:
         lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
         if parts and all(part.case_left for part in parts):
             lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
+        later: dict[str, dict[str, set[int]]] = {"changed_by": {}, "changed_seen": {}}
         for page in pages:
             lines += [say("unseen_change", language, page=page.page)] if page.unseen_change else []
-            changed: dict[str, list[int]] = {}
+            kind = "changed_seen" if any(part.change_seen and part.source is page for part in parts) else "changed_by"
             for change in page.changes:
                 if change not in used and change in by_piece:
-                    changed.setdefault(_name(by_piece[change]), []).append(by_piece[change].page)
-            seen = any(part.change_seen and part.source is page for part in parts)
-            lines += [say("changed_seen" if seen else "changed_by", language, paper=paper, page=", ".join(map(str, sorted(set(numbers))))) for paper, numbers in changed.items()]
+                    later[kind].setdefault(_name(by_piece[change]), set()).add(by_piece[change].page)
             if "not sorted for sure" in page.words:  # the database holds another paper of this law and could not place it
                 lines.append(say("maybe_newer", language, paper=_name(page)))
             if WARNING in page.words:  # what was written down about the paper itself, for example that a court has stopped a part of it
@@ -633,7 +633,25 @@ class Answerer:
                 lines.append(say("only_in", language, page=page.page, name=page.only_in))
             if page.state in OFFICE_STATES:
                 lines.append(say(OFFICE_STATES[page.state], language, paper=_name(page)))
-        return list(dict.fromkeys(lines))
+        later["changed_seen"] = {paper: numbers for paper, numbers in later["changed_seen"].items() if paper not in later["changed_by"]}
+        changes = [say(kind, language, papers=_papers(papers, language)) for kind, papers in later.items() if papers]
+        return list(dict.fromkeys([*changes, *lines]))
+
+
+def _papers(papers: Mapping[str, set[int]], language: str) -> str:
+    """All of them in one line, the newest last. The name that several changes of one law share is said once."""
+    told, law = [], None
+    for paper, numbers in sorted(papers.items()):
+        title, cut, change = paper.partition(": ")
+        told.append(say("page_of", language, paper=change if cut and title == law else paper, pages=", ".join(map(str, sorted(numbers)))))
+        law = title if cut else None
+    return "; ".join(told)
+
+
+def _short(short: str, below: str) -> str:
+    """The direct reply, unless the points below say it in the same words."""
+    said = " ".join(below.lower().split())
+    return "" if all(" ".join(sentence.lower().split()) in said for sentence in re.split(r"(?<=[^\d][.।])\s+", short.strip())) else short
 
 
 def _name(paper: Hit | Draft) -> str:
@@ -661,8 +679,8 @@ def _grouped(parts: Sequence[Part], language: str) -> str:
     parts = [replace(part, text=calculated(part.text, language)) if part.source.origin == "sum" else part for part in _with_places(parts)]
     groups = {origin: [part.text for part in parts if part.source.origin == origin] for origin in ("law", "project", "office", "sum")}
     if not groups["project"] and not groups["office"]:
-        return "\n".join(part.text for part in parts)
-    return "\n\n".join("\n".join([say(f"from_{origin}", language), *texts]) for origin, texts in groups.items() if texts)
+        return "\n".join(dict.fromkeys(part.text for part in parts))
+    return "\n\n".join("\n".join([say(f"from_{origin}", language), *dict.fromkeys(texts)]) for origin, texts in groups.items() if texts)
 
 
 def _still_open(open_: Sequence[str], language: str) -> str:

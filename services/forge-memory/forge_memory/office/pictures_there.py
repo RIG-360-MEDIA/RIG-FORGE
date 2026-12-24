@@ -31,6 +31,7 @@ from .rules import Rules, RulesError
 PICTURE_READER = ("office-pictures", "1")
 SIDE, QUALITY, LEAST = 800, 76, 160  # dots of the longest side; anything smaller than LEAST is an icon
 MOST_DOTS = 250_000_000
+OPENED = ("JPEG", "PNG", "BMP", "DIB", "TIFF", "GIF", "WEBP", "PSD", "ICO")  # no kind that starts another program to be drawn
 TAKEN, DAY = 36867, 306  # numbers of the two days inside a photo
 
 
@@ -40,7 +41,7 @@ def shrink(data: bytes) -> dict:
 
     Image.MAX_IMAGE_PIXELS = MOST_DOTS
     try:
-        with Image.open(io.BytesIO(data)) as picture:
+        with Image.open(io.BytesIO(data), formats=OPENED) as picture:
             wide, high = picture.size
             if max(wide, high) < LEAST:
                 return {"problem": "an icon"}

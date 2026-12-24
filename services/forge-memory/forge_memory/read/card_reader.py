@@ -1,7 +1,7 @@
 """One process that holds the figure reader on the graphics card, for all readers of this computer. It gives the same answer as the reader on the processor, many times faster.
 
-FORGE_OCR_DEVICE=cuda python -m forge_memory.read.card_reader --port 55475
-Private to this computer. When it is away or the card is full, each reader does the page itself: nothing is lost, it only takes longer.
+FORGE_OCR_DEVICE=cuda python -m forge_memory.read.card_reader --at /run/user/1000/forge-ocr/a
+It listens at a file in a folder that only this user can open, not at a port: nobody else can ask it, and nobody can stand in for it. When it is away or the card is full, each reader does the page itself: nothing is lost, it only takes longer.
 """
 
 from __future__ import annotations
@@ -9,12 +9,16 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
 import queue
+import socket
+import socketserver
 import sys
 import threading
 import time
 from concurrent.futures import Future
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from typing import Any
 
 from .numbers import Line, PictureReader
@@ -35,7 +39,8 @@ def from_plain(rows: list) -> list[Line]:
 def ask(address: str, pixels: Any) -> list[Line] | None:
     """The lines of the picture, or None when the shared reader can not do it."""
     high, wide = pixels.shape[:2]
-    line = http.client.HTTPConnection(address.removeprefix("http://"), timeout=PATIENCE)
+    line = _Line("reader", timeout=PATIENCE)
+    line.at = address
     try:
         line.request("POST", f"/{high}/{wide}", pixels.tobytes())
         answer = line.getresponse()
@@ -45,6 +50,15 @@ def ask(address: str, pixels: Any) -> list[Line] | None:
         return None
     finally:
         line.close()
+
+
+class _Line(http.client.HTTPConnection):
+    at = ""
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.at)
 
 
 class Desk:
@@ -83,7 +97,17 @@ class Desk:
             self.done, self.took, self.since = 0, 0.0, time.monotonic()
 
 
-def serve(port: int, engines: int) -> ThreadingHTTPServer:
+def _private(at: Path) -> Path:
+    """The folder belongs to this user and is closed to all others. What an earlier reader left there is cleared."""
+    at.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = at.parent.stat()
+    if folder.st_uid != os.getuid() or folder.st_mode & 0o077:
+        raise PermissionError(f"{at.parent} is open to others")
+    at.unlink(missing_ok=True)
+    return at
+
+
+def serve(at: Path, engines: int) -> socketserver.ThreadingUnixStreamServer:
     import numpy
 
     desk = Desk(engines)
@@ -108,15 +132,18 @@ def serve(port: int, engines: int) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(body)
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Door)
+    server = socketserver.ThreadingUnixStreamServer(str(_private(at)), Door)
+    server.daemon_threads = True
+    server.request_queue_size = 64
+    return server
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="card_reader", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--port", type=int, default=55475)
+    parser.add_argument("--at", type=Path, required=True)
     parser.add_argument("--engines", type=int, default=2)
     args = parser.parse_args()
-    server = serve(args.port, args.engines)
+    server = serve(args.at, args.engines)
     print("ready", flush=True)
     server.serve_forever()
     return 0

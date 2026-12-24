@@ -15,7 +15,7 @@ import zlib
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
-from .pictures_there import LEAST, shrink
+from .pictures_there import LEAST, OPENED, shrink
 
 MOST_WORDS, MOST_TEXTS = 9_000, 6_000  # letters and lines kept of one file
 DWG_BUFFER, DWG_OBJECTS = 8 << 20, 400 << 20
@@ -83,7 +83,7 @@ def preview(data: bytes | None) -> dict | None:
     if not data:
         return None
     try:
-        with Image.open(io.BytesIO(data)) as picture:
+        with Image.open(io.BytesIO(data), formats=OPENED) as picture:
             if max(picture.size) < 60 or max(picture.size) > 20_000:
                 return None
             picture.load()

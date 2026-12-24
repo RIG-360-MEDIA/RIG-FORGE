@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.engine import Answerer, Place, _source_text
+from forge_memory.answer.engine import Answerer, Place, _papers, _short, _source_text
 from forge_memory.read.ask import NoAnswer
 from forge_memory.search.found import Draft, Found, Hit
 
@@ -397,3 +397,14 @@ def test_a_calculation_is_shown_in_the_language_of_the_answer():
     line = "तहखाना: 600 sqm ≥ 500 sqm: yes (the page does not say in so many words that this is the limit, please check)"
     assert calculated(line, "hi").startswith("तहखाना: 600 sqm ≥ 500 sqm: हाँ (") and "please" not in calculated(line, "hi")
     assert calculated(line, "en") == line and calculated("Total: 2 + 3 = 5", "hinglish") == "Total: 2 + 3 = 5"
+
+
+def test_several_changes_are_told_in_one_line():
+    papers = {"Sample Rules, 2017: change of 2026-07-29": {6, 5}, "Sample Rules, 2017: change of 2025-06-26": {3}, "Other Act (2020-01-01)": {1}}
+    assert _papers(papers, "en") == "Other Act (2020-01-01), page 1; Sample Rules, 2017: change of 2025-06-26, page 3; change of 2026-07-29, page 5, 6"
+
+
+def test_the_direct_reply_is_left_out_when_the_points_say_the_same():
+    points = "The front gap is 4 m.\nThe height is 18 m."
+    assert _short("The front gap is 4 m. The height is 18 m.", points) == "" and _short("", points) == ""
+    assert _short("Yes, it fits: the front gap is 4 m.", points).startswith("Yes")

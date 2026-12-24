@@ -56,7 +56,7 @@ class Eyes:
 
         rows = []
         for data in small:
-            with Image.open(io.BytesIO(data)) as picture:
+            with Image.open(io.BytesIO(data), formats=("JPEG",)) as picture:
                 rows.append(np.asarray(picture.convert("RGB").resize((384, 384), Image.Resampling.BICUBIC), dtype=np.float32) / 127.5 - 1)
         ready = torch.from_numpy(np.stack(rows)).permute(0, 3, 1, 2)
         with torch.inference_mode():
