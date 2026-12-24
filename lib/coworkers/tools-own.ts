@@ -42,9 +42,9 @@ const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().m
 
 /** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
 const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
-  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf, s.extras.mostRupees, s.extras.mostMinutes]) })
+  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf, s.extras.mostRupees, s.extras.mostMinutes, s.extras.folder ?? null]) })
 /** Is this the job that was asked for? How often it still runs goes down by itself, so it is not compared. */
-const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf, a.mostRupees, a.mostMinutes]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf, b.mostRupees, b.mostMinutes])
+const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf, a.mostRupees, a.mostMinutes, a.folder ?? null]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf, b.mostRupees, b.mostMinutes, b.folder ?? null])
 /** What somebody changed since the coworker's own change, or null. A watch only says that it was on. */
 function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   if (!s) return 'it is not there any more.'

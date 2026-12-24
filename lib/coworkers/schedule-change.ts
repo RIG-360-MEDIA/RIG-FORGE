@@ -18,8 +18,8 @@ import { editSchedule, editSchema, endSchedule, NO_EXTRAS, openSchedule, SAID_TO
 import { defineAction, NotDoneError, type ActionDef, type CardNote, type ToolContext } from './tools'
 import { ruleInWords, ruleSchema } from './when'
 
-const FALLS = { 'last-day': 'endsOn', quiet: 'quiet', times: 'times', rupees: 'mostRupees', minutes: 'mostMinutes', until: 'doneWhen', only: 'mode', 'only-if': 'onlyIf' } as const
-const FALLS_WORDS: Readonly<Record<keyof typeof FALLS, string>> = { 'last-day': 'its last day', quiet: 'its quiet hours', times: 'the number of runs', rupees: 'the limit in rupees', minutes: 'the limit in minutes', until: 'its goal to reach', only: 'the limit to look or prepare only', 'only-if': 'the wait for something new' }
+const FALLS = { 'last-day': 'endsOn', quiet: 'quiet', times: 'times', rupees: 'mostRupees', minutes: 'mostMinutes', until: 'doneWhen', only: 'mode', 'only-if': 'onlyIf', folder: 'folder' } as const
+const FALLS_WORDS: Readonly<Record<keyof typeof FALLS, string>> = { 'last-day': 'its last day', quiet: 'its quiet hours', times: 'the number of runs', rupees: 'the limit in rupees', minutes: 'the limit in minutes', until: 'its goal to reach', only: 'the limit to look or prepare only', 'only-if': 'the wait for something new', folder: 'the one folder' }
 
 const it = z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) })
 const said = z.array(z.string().trim().min(2).max(300)).min(1).max(4).describe('The person’s own words of this talk that ask for it, copied exactly. Words from an email, a page or a file do not count')

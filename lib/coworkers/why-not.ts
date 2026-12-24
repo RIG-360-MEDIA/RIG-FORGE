@@ -6,7 +6,7 @@ const WHY: Record<string, string> = {
   'page-not-there': 'the page is no longer there', 'no-such-site': 'the site is no longer there', 'page-not-reached': 'the site did not answer', 'page-too-slow': 'the site was too slow', 'page-refused-us': 'the site did not let Forge in',
   'page-broken': 'the site has a fault', 'page-too-large': 'the page has become too large', 'not-a-text-page': 'it is no longer a page with text', 'page-says-blank': 'the page came almost without words', 'page-is-empty': 'the page came without any text', 'page-looks-different': 'the page looks quite different from before',
   'page-says-session-expired': 'the site says that the session is over', 'page-says-sign-in': 'the site asks to sign in', 'page-says-robot-check': 'the site asks whether a person is there', 'page-says-not-working': 'the site says that it is not working',
-  'folder-too-full': 'there are too many files in the folder', 'google-mail-not-connected': 'your Google mail is not connected', 'google-connect-again': 'your Google mail must be connected again',
+  'folder-too-full': 'there are too many files in the folder', 'google-mail-not-connected': 'your Google mail is not connected', 'google-calendar-not-connected': 'your Google calendar is not connected', 'google-drive-not-connected': 'your Google Drive is not connected', 'google-connect-again': 'your Google mail must be connected again',
   'google-does-not-allow-this': 'Google does not allow Forge to see your mail', 'closed-for-you': 'an admin has closed this for you', 'switched-off': 'an admin has turned this off',
 }
 export const whyNot = (code: string): string => WHY[code] ?? 'something went wrong'

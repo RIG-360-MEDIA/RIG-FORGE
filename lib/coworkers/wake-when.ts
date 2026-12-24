@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 
 import { AGAIN_LIMITS, comeBack, keptDays, mayComeBack, readWhen, type StillHere } from './again'
 import type { CoworkerDb, Query } from './db'
+import { googleTrouble, GOOGLE_KINDS } from './google-look'
 import { newThings } from './happenings'
 import { labelRank, type Label } from './labels'
 import { noHidden } from './letters'
@@ -19,8 +20,10 @@ import { whyNot } from './why-not'
 import { asData, stamp } from './words'
 
 const DAY = 86_400_000
-export const WAKE_ON = ['new-file', 'proposal-reply', 'question', 'mail'] as const
+export const WAKE_ON = ['new-file', 'proposal-reply', 'question', 'mail', 'event', 'drive-file'] as const
 export type WakeOn = (typeof WAKE_ON)[number]
+/** From the person's own Google: it belongs to no project of Forge. */
+const atGoogle = (on: WakeOn): boolean => GOOGLE_KINDS.some((k) => k === on)
 export const WAKE_LIMITS = { days: 60, usual: 14, open: 10 } as const
 /** So many are looked at in one round; the ones that waited longest come first. */
 const A_ROUND = 100
@@ -60,7 +63,7 @@ export async function wakeWhen(q: Query, who: Person, jobId: string, a: WakeInpu
   if (n!.today >= AGAIN_LIMITS.perDay) return no('twenty-today')
   const id = randomUUID()
   await q(`INSERT INTO "CoworkerAgain" ("id","organizationId","userId","jobId","why","at","createdAt","on","projectId","waitId","byPerson") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8,$9,$10,$11::boolean)`,
-    id, who.orgId, who.userId, jobId, why.slice(0, 2000), until.toISOString(), now.toISOString(), a.on, a.on === 'mail' ? null : a.projectId, a.waitId, a.byPerson)
+    id, who.orgId, who.userId, jobId, why.slice(0, 2000), until.toISOString(), now.toISOString(), a.on, a.on === 'mail' || atGoogle(a.on) ? null : a.projectId, a.waitId, a.byPerson)
   return { ok: true, id, until }
 }
 
@@ -72,7 +75,7 @@ async function whatCame(q: Query, w: Waits): Promise<Came | 'given-up' | null> {
   const who = { orgId: w.organizationId, userId: w.userId }
   if (w.on !== 'mail') {
     const things = await newThings(q, who, { id: w.id, projectId: w.projectId, createdAt: w.createdAt, freshFrom: w.freshFrom }, w.on)
-    return things.length === 0 ? null : { text: `This came, and you waited for it:\n${asData(things.map((t) => t.line).join('\n'))}`, label: 'work' }
+    return things.length === 0 ? null : { text: `This came, and you waited for it:\n${asData(things.map((t) => t.line).join('\n'))}`, label: atGoogle(w.on) ? 'private' : 'work' }
   }
   const [m] = await q<{ state: string; name: string; about: string; sentence: string | null; mailId: string | null }>(`SELECT "state","name","about","sentence","mailId" FROM "CoworkerReplyWait" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3`, w.waitId, w.organizationId, w.userId)
   if (!m || m.state === 'stopped') return 'given-up'
@@ -81,7 +84,7 @@ async function whatCame(q: Query, w: Waits): Promise<Came | 'given-up' | null> {
   return { text: `The answer you waited for came by email:\n${asData(`From: ${m.name}\nAbout: ${m.about}\n${m.sentence ?? ''}`)}${read}`, label: 'private' }
 }
 
-const NAMES: Readonly<Record<WakeOn, string>> = { 'new-file': 'a new file', 'proposal-reply': 'an answer to a proposal', question: 'a question or an answer from a site', mail: 'an answer by email' }
+const NAMES: Readonly<Record<WakeOn, string>> = { 'new-file': 'a new file', 'proposal-reply': 'an answer to a proposal', question: 'a question or an answer from a site', mail: 'an answer by email', event: 'a change in the calendar', 'drive-file': 'a new file in Google Drive' }
 
 /** The worker calls this often. One that breaks does not keep the others waiting; the first fault is thrown at the end. */
 export async function wakeByWhatCame(db: CoworkerDb, now: Date, stillHere?: StillHere): Promise<number> {
@@ -107,8 +110,9 @@ async function one(q: Query, id: string, now: Date, stillHere?: StillHere): Prom
   // While the job is still at work, or its person has twenty open, it stays and is looked at again.
   if (may === 'later' || (came === null && w.at > now)) return false
   await end('done')
-  const rests = came === null && w.on === 'mail' ? await restsBecause(q, { orgId: w.organizationId, userId: w.userId }) : null
-  const said = came?.text ?? `You waited for ${NAMES[w.on]} since ${stamp(w.createdAt)}. Until ${stamp(w.at)} nothing came.${rests ? ` Forge could not look at emails: ${whyNot(rests)}. So it may have come all the same.` : ''}`
+  const who = { orgId: w.organizationId, userId: w.userId }
+  const rests = came !== null ? null : w.on === 'mail' ? await restsBecause(q, who) : atGoogle(w.on) ? await googleTrouble(q, who) : null
+  const said = came?.text ?? `You waited for ${NAMES[w.on]} since ${stamp(w.createdAt)}. Until ${stamp(w.at)} nothing came.${rests ? ` Forge could not look ${w.on === 'mail' ? 'at emails' : 'into Google'}: ${whyNot(rests)}. So it may have come all the same.` : ''}`
   const then = w.byPerson ? `The person wrote what you should do then:\n${w.why}` : `Your own note on why you waited:\n${asData(w.why)}`
   // It is as private and as careful from here on as what came.
   if (came) await q(`UPDATE "CoworkerJob" SET "sawOutsideText" = true, "label" = GREATEST("label", $3::smallint) WHERE "organizationId" = $1 AND "id" = $2`, w.organizationId, w.jobId, labelRank(came.label))

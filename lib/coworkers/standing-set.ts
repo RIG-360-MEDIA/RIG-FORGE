@@ -19,7 +19,9 @@ export const extrasSchema = z.strictObject({
   doneWhen: z.string().trim().min(3).max(500).nullable(),
   endsOn: z.iso.date().nullable(),
   quiet: z.strictObject({ from: clock, to: clock }).refine((h) => h.from !== h.to, 'the hours are the same').nullable(),
-  onlyIf: z.enum(['new-file', 'proposal-reply', 'question']).nullable(),
+  onlyIf: z.enum(['new-file', 'proposal-reply', 'question', 'event', 'drive-file']).nullable(),
+  /** For `drive-file`: only files of the folder with this name. */
+  folder: z.string().trim().min(1).max(200).nullable().optional(),
   /** So many more runs by itself, then it ends. */
   times: z.int().min(1).max(999).nullable().optional(),
   /** For one that is started by something in Forge: until this day it only writes what it would do. Left out: two weeks. null: it works at once. */
@@ -32,11 +34,11 @@ export type Extras = z.infer<typeof extrasSchema>
 export const NO_EXTRAS: Extras = { mode: null, doneWhen: null, endsOn: null, quiet: null, onlyIf: null, times: null }
 
 export async function keepExtras(q: Query, orgId: string, id: string, x: Extras, now: Date): Promise<void> {
-  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10, "mostMicros" = $11::bigint, "mostMinutes" = $12::int WHERE "organizationId" = $1 AND "id" = $2`,
-    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil, x.mostRupees ? Math.round(x.mostRupees * 1_000_000) : null, x.mostMinutes ?? null)
+  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10, "mostMicros" = $11::bigint, "mostMinutes" = $12::int, "driveFolder" = $13 WHERE "organizationId" = $1 AND "id" = $2`,
+    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil, x.mostRupees ? Math.round(x.mostRupees * 1_000_000) : null, x.mostMinutes ?? null, x.onlyIf === 'drive-file' ? x.folder ?? null : null)
 }
 export const extrasOf = (s: StandingRow): Extras => ({
-  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil, mostRupees: s.mostMicros === null ? null : Number(s.mostMicros) / 1_000_000, mostMinutes: s.mostMinutes,
+  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil, mostRupees: s.mostMicros === null ? null : Number(s.mostMicros) / 1_000_000, mostMinutes: s.mostMinutes, folder: s.driveFolder,
 })
 
 export type SettingsFault = 'never-comes' | 'only-its-time'
@@ -48,12 +50,12 @@ export function settingsFault(kind: string, rule: Rule, x: Extras, now: Date): S
 }
 
 const MODES: Readonly<Record<NonNullable<Extras['mode']>, string>> = { look: 'Only reads, and puts what it finds on cards', watch: 'Only reads and reports', prepare: 'Only prepares: nothing is sent or changed' }
-const ONLY_IF: Readonly<Record<NonNullable<Extras['onlyIf']>, string>> = { 'new-file': 'Only when a new file has come in', 'proposal-reply': 'Only when a proposal was answered', question: 'Only when somebody has asked a question' }
+const ONLY_IF: Readonly<Record<NonNullable<Extras['onlyIf']>, string>> = { 'new-file': 'Only when a new file has come in', 'proposal-reply': 'Only when a proposal was answered', question: 'Only when somebody has asked a question', event: 'Only when an event in the calendar is new, moved or cancelled', 'drive-file': 'Only when a new file is in Google Drive' }
 const day = (d: string): string => dayInWords(new Date(`${d}T12:00:00+05:30`))
 /** Every setting as one line: on the card a person agrees to, and in the list. */
 export function settingsInWords(x: Extras): string[] {
   return [
-    ...(x.mode ? [MODES[x.mode]] : []), ...(x.onlyIf ? [ONLY_IF[x.onlyIf]] : []), ...(x.quiet ? [`Not between ${clockInWords(x.quiet.from)} and ${clockInWords(x.quiet.to)}`] : []),
+    ...(x.mode ? [MODES[x.mode]] : []), ...(x.onlyIf ? [`${ONLY_IF[x.onlyIf]}${x.onlyIf === 'drive-file' && x.folder ? `, in the folder "${x.folder}"` : ''}`] : []), ...(x.quiet ? [`Not between ${clockInWords(x.quiet.from)} and ${clockInWords(x.quiet.to)}`] : []),
     ...(x.times ? [x.times === 1 ? 'Runs once more, then it ends' : `Runs ${x.times} more times, then it ends`] : []), ...(x.endsOn ? [`Last day: ${day(x.endsOn)}`] : []), ...(x.doneWhen ? [`Until this is reached: ${x.doneWhen}`] : []),
     ...(x.mostRupees ? [`Each run costs at most ${rupees(x.mostRupees * 1_000_000)}`] : []), ...(x.mostMinutes ? [`Each run works at most ${x.mostMinutes === 1 ? 'one minute' : `${x.mostMinutes} minutes`}`] : []),
     ...(x.tryUntil ? [`Until ${day(x.tryUntil)} it only writes what it would do`] : []),

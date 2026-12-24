@@ -21,6 +21,7 @@ import { LookOver } from './look-over'
 import { Notes } from './notes'
 import { suggestAction } from './offer-work'
 import { Offers } from './offers'
+import { GoogleLook } from './google-look'
 import { MailLook } from './mail-look'
 import { MailNotes } from './mail-notes'
 import { MailStarts } from './mail-starts'
@@ -149,6 +150,7 @@ export function assemble(parts: WorkerParts): Crew {
   const mailNotes = new MailNotes({ db, mail: p.google.mail, host: p.forgeHosts[0] ?? '' })
   const replies = new ReplyWatch({ db, mail: p.google.mail })
   const mailRound = new MailLook({ db, parts: [starts, replies, mailNotes], stillHere, mayWork: house.mayWork, onError: p.onError })
+  const googleRound = new GoogleLook({ db, google: p.google, stillHere, mayWork: house.mayWork, onError: p.onError })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
@@ -173,7 +175,7 @@ export function assemble(parts: WorkerParts): Crew {
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
     jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()) },
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await googleRound.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()) },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })
@@ -187,7 +189,7 @@ export function assemble(parts: WorkerParts): Crew {
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError, house.mayWork)
   // Looking at emails and listening to recordings have their own rounds too, so that a slow Google never holds up a job.
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
-  const groups = [mailRound, errands, slow, readers, ear, house, ...workers]
+  const groups = [mailRound, googleRound, errands, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

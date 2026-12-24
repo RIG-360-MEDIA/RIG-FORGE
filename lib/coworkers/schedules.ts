@@ -117,7 +117,7 @@ export class Schedules {
       const files = a.files && a.files.length > 0 ? await keepWithSchedule(q, who, id, a.files, now) : null
       if (files && !files.ok) throw new TakenBack(files.why === 'too-many-files' || files.why === 'too-big' ? files.why : 'files-not-found')
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
-      return { ok: true as const, id, nextAt, missing: await missingNow(q, who, { kind: a.kind, goal, coworkerId: a.coworkerId, needsComputer: a.needsComputer }) }
+      return { ok: true as const, id, nextAt, missing: await missingNow(q, who, { kind: a.kind, goal, coworkerId: a.coworkerId, needsComputer: a.needsComputer, onlyIf: a.extras?.onlyIf ?? null }) }
     }).catch((e: unknown) => { if (e instanceof TakenBack) return { ok: false as const, why: e.why }; throw e })
   }
 
