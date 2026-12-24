@@ -10,7 +10,7 @@ import { programVersion } from '../../../coworkers/worker/version'
 import { assemble, type Crew } from '../../../lib/coworkers/assemble'
 import { say } from '../../../lib/coworkers/chat'
 import type { CoworkerDb, Query } from '../../../lib/coworkers/db'
-import { download, jobFiles, upload } from '../../../lib/coworkers/files'
+import { download, jobFiles, upload, type FileType } from '../../../lib/coworkers/files'
 import type { ModelCaller } from '../../../lib/coworkers/model-door'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Office } from '../../../lib/coworkers/office'
@@ -69,8 +69,22 @@ export interface Sat { pass: boolean; hard: string[]; problems: string[]; status
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
 export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+/**
+ * A file that a coworker made, opened by the exam. On a full computer the opening itself may fail, and then a good file looks
+ * empty and the coworker is marked wrong. So it is tried again, and when it still does not open this run is no result.
+ */
+export async function readBack(name: string, type: FileType, bytes: Buffer, office: Pick<Office, 'open'> = new Office(officeParts), restMs = 2_000): Promise<string> {
+  let why = ''
+  for (let i = 0; i < 4; i++) {
+    const r = await office.open({ do: 'read', type, bytes })
+    if (r.ok) return String(r.value.text ?? '')
+    why = r.why
+    await new Promise((x) => setTimeout(x, restMs))
+  }
+  throw new Error(`the exam could not open ${name} (${why})`)
+}
 /** The packages may lie behind a link, and the box looks at where a file really is. */
-export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.resolve(p, '*'), path.join(realpathSync(p), '*')]) }
+export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.resolve(p, '*'), path.join(realpathSync(p), '*')]), timeoutMs: 90_000 }
 export const MODEL = 'exam'
 const VERSION = programVersion()
 const USER = { name: 'Asha', role: 'ADMIN' }
@@ -268,12 +282,11 @@ class Sitting {
 
   private async files(id: string): Promise<Made[]> {
     const { q } = this.lane
-    const office = new Office(officeParts)
     const out: Made[] = []
     for (const f of (await jobFiles(q, this.org, id)).filter((x) => x.source === 'coworker')) {
       const d = await download(q, this.who, f.id)
-      const r = d && (['txt', 'csv', 'md', 'json', 'xml'].includes(f.type) ? { ok: true as const, value: { text: d.bytes.toString('utf8') } } : await office.open({ do: 'read', type: f.type as 'docx', bytes: d.bytes }, AbortSignal.timeout(60_000)))
-      out.push({ name: f.name, type: f.type, text: r?.ok ? String(r.value.text ?? '') : '' })
+      const text = !d ? '' : ['txt', 'csv', 'md', 'json', 'xml'].includes(f.type) ? d.bytes.toString('utf8') : await readBack(f.name, f.type as FileType, d.bytes)
+      out.push({ name: f.name, type: f.type, text })
     }
     return out
   }

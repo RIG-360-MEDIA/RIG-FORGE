@@ -11,6 +11,8 @@ import { test } from 'node:test'
 import { isDown, markDown, places, watched } from '../../coworkers-lab/exam/line-down'
 import { realModel } from '../../coworkers-lab/exam/model'
 import { dgxLines, ownModel } from '../../coworkers-lab/exam/own'
+import { watchClock } from '../../coworkers-lab/exam/awake'
+import { readBack } from '../../coworkers-lab/exam/one'
 import { noOtherSettings, officeWorks } from '../../coworkers-lab/exam/own-settings'
 import { clean, keepSecret } from '../../coworkers-lab/exam/secret'
 import { settings } from '../../coworkers-lab/exam/settings'
@@ -91,6 +93,25 @@ test('the exam does not begin where no documents can be made', async () => {
   await officeWorks()
   await assert.rejects(officeWorks({ open: async () => ({ ok: false, why: 'cannot-be-opened' }) }), /no word file can be made here \(cannot-be-opened\)/)
   await assert.rejects(officeWorks({ open: async (w) => ({ ok: true, value: w.do === 'make' ? { bytes: new Uint8Array(3) } : { text: '' } }) }), /it came back empty/)
+})
+
+test('a file the exam cannot open is tried again, and then the run is no result: it is never a mark against the coworker', async () => {
+  let n = 0
+  const opens = (after: number) => ({ open: async () => (++n > after ? { ok: true as const, value: { text: 'Mango Grove' } } : { ok: false as const, why: 'took-too-long' }) })
+  assert.equal(await readBack('a.docx', 'docx', Buffer.from('x'), opens(3), 1), 'Mango Grove')
+  assert.equal(n, 4)
+  n = 0
+  await assert.rejects(readBack('a.docx', 'docx', Buffer.from('x'), opens(9), 1), /the exam could not open a\.docx \(took-too-long\)/)
+  assert.equal(n, 4)
+})
+
+test('the clock shows when this computer slept in the middle of a job', () => {
+  let t = 0
+  const c = watchClock(5_000, () => t)
+  t = 5_000 + 61 * 60_000
+  assert.equal(c.end(), 61 * 60_000)
+  const quick = watchClock(5_000, () => 7)
+  assert.equal(quick.end(), 0)
 })
 
 test('a key is taken out in every form it may come back in', () => {

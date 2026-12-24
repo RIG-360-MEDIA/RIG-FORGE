@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client'
 
 import { prismaCoworkerDb } from '../../../lib/coworkers/db'
 import { ModelFault, type ModelCaller } from '../../../lib/coworkers/model-door'
+import { SLEPT_MS, watchClock } from './awake'
 import { carry, type Task } from './lane'
 import { Copies, type Answer, type Sitters } from './lanes'
 import { markDown, watched } from './line-down'
@@ -30,11 +31,11 @@ export class InsideLanes implements Sitters {
   private readonly free: Room[] = []
   private readonly all_: Room[] = []
   private readonly wait: Array<(r: Room) => void> = []
-  private constructor(private readonly copies: Copies, private readonly model: Own, private readonly soFar: SoFar, private readonly sit: typeof carry) {}
+  private constructor(private readonly copies: Copies, private readonly model: Own, private readonly soFar: SoFar, private readonly sit: typeof carry, private readonly clock: typeof watchClock) {}
 
-  /** `sit` only for tests. */
-  static async open(n: number, model: Own, soFar: SoFar, sit: typeof carry = carry): Promise<InsideLanes> {
-    const l = new InsideLanes(await Copies.open(), model, soFar, sit)
+  /** `sit` and `clock` only for tests. */
+  static async open(n: number, model: Own, soFar: SoFar, sit: typeof carry = carry, clock: typeof watchClock = watchClock): Promise<InsideLanes> {
+    const l = new InsideLanes(await Copies.open(), model, soFar, sit, clock)
     try { for (let i = 0; i < n; i++) l.add(await l.copies.make(5)) } catch (e) { await l.close(); throw e }
     return l
   }
@@ -82,7 +83,10 @@ export class InsideLanes implements Sitters {
 
   private async once<T>(room: Room, task: Task): Promise<Answer<T> | { over: string }> {
     for (let n = 0; n < TRIES; n++) {
+      const clock = this.clock()
       const r = await watched(() => this.sit(room, task, this.model))
+      // Sat again from the start: this computer slept in the middle of it.
+      if (clock.end() > SLEPT_MS) continue
       if (r.down === null && r.error === null) return { line: r.got as T }
       if (r.down === null) {
         if (!(await room.q('SELECT 1').then(() => true, () => false))) return { over: 'The database of the exam does not answer any more.' }
@@ -92,7 +96,7 @@ export class InsideLanes implements Sitters {
       const s = await this.model.own.state()
       if (!s.on) return { over: s.why }
     }
-    return { over: `The machine says that it is on, but the same task lost it ${TRIES} times.` }
+    return { over: `The machine says that it is on, but the same task lost it ${TRIES} times, or this computer slept in the middle of it.` }
   }
 
   async alone<T>(task: Task): Promise<Answer<T>> { return (await this.all<T>([task]))[0]! }

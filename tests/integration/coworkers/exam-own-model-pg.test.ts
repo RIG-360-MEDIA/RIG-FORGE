@@ -177,6 +177,17 @@ test('several jobs in one program: each sees its own head, at most six questions
   })
 })
 
+test('a job this computer slept through is sat again from the start, and only the second one counts', { skip, timeout: 300_000 }, async () => {
+  await inFolder(async (dir, m) => {
+    const model = ownModel('dgx', m.env(), { againMs: [5], anyTime: true })
+    const gaps = [61 * 60_000, 0]
+    let sat = 0
+    const sit = (async () => ({ no: ++sat })) as never
+    const lanes = await InsideLanes.open(1, model, SoFar.open(dir, { commit: 'abcdef1234', program: 'p', worker: NAME, set: 'open' }, '2027-01-02'), sit, () => ({ end: () => gaps.shift() ?? 0 }))
+    try { assert.deepEqual(await lanes.all([{ kind: 'job', job: 'site-report', run: 0, arm: 'team', worker: 'careful', seed: 1 }]), [{ line: { no: 2 } }]) } finally { await lanes.close() }
+  })
+})
+
 test('the gates that ask no model are left to the scripts, and the result says whether those passed', { skip, timeout: 300_000 }, async () => {
   assert.deepEqual(GATES.filter((g) => !g.asks).map((g) => g.id), ['self-check', 'replay', 'page'])
   await inFolder(async (dir, m) => {
