@@ -2,6 +2,8 @@
  * Takes the tables out of a file, cell by cell. Part of the boxed program (box.mjs): it gets bytes and gives rows, and
  * opens nothing itself. Numbers of an Excel file come as they are stored, not as they are shown, so sums stay exact.
  */
+import { no, openZip, Say } from './parts.mjs'
+
 const MAX_CELLS = 400_000
 
 const unescape = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
@@ -19,10 +21,33 @@ export async function markOpen(zip, bytes) {
   return any ? zip.generateAsync({ type: 'uint8array' }) : bytes
 }
 
-export async function xlsxTables(zip, bytes) {
+/** Opens a workbook of any kind. Macros in it are neither read nor run. */
+async function bookOf(bytes, type, rows, stubs) {
   const all = await import('xlsx')
   const X = all.default ?? all // the part that knows dates is only in the whole of it
-  const book = X.read(await markOpen(zip, bytes), { type: 'array', cellFormula: true, cellHTML: false, cellNF: true, sheetRows: 20_001 })
+  const zip = type === 'xls' ? null : await openZip(bytes)
+  if (type === 'ods' && zip.file('META-INF/manifest.xml') && /encryption-data/.test(await zip.file('META-INF/manifest.xml').async('string'))) no('locked-with-a-password')
+  try { return { X, book: X.read(type === 'xlsx' ? await markOpen(zip, bytes) : bytes, { type: 'array', cellFormula: true, cellHTML: false, cellNF: true, sheetStubs: stubs, bookVBA: false, sheetRows: rows }) } } catch (e) { if (e instanceof Say) throw e; return no(/password|encrypt/i.test(String(e?.message)) ? 'locked-with-a-password' : 'cannot-be-opened') }
+}
+export async function sheetText(bytes, type, more = []) {
+  const { X, book } = await bookOf(bytes, type, 20_000, true)
+  const notes = [...more]
+  const text = book.SheetNames.map((name, n) => {
+    if (book.Workbook?.Sheets?.[n]?.Hidden) notes.push(`The sheet "${name}" is hidden.`)
+    const s = book.Sheets[name]
+    const rows = new Map()
+    for (const [at, c] of Object.entries(s)) {
+      if (at.startsWith('!') || c.v === undefined && !c.f) continue
+      const { r } = X.utils.decode_cell(at)
+      rows.set(r, [...(rows.get(r) ?? []), `${at}: ${c.v === OPEN ? '(not worked out yet)' : c.w ?? c.v ?? ''}${c.f ? ` (=${c.f})` : ''}`])
+    }
+    return `[sheet ${name}]\n${[...rows.values()].map((r) => r.join(' | ')).join('\n')}`
+  }).join('\n\n')
+  return { text, notes }
+}
+
+export async function sheetTables(bytes, type) {
+  const { X, book } = await bookOf(bytes, type, 20_001, false)
   return book.SheetNames.map((name, n) => {
     const s = book.Sheets[name]
     if (!s['!ref']) return { name, rows: [], hidden: false }
@@ -85,7 +110,7 @@ export function textTables(text) {
   }
   return [{ name: 'table 1', rows: rows.map((r) => r.map((c) => c.trim())).filter((r, i, all) => i < all.length - 1 || r.some((c) => c !== '')) }]
 }
-function pipeTables(text) {
+export function pipeTables(text) {
   const out = []
   let rows = []
   const close = () => { if (rows.length > 1) out.push({ name: `table ${out.length + 1}`, rows }); rows = [] }

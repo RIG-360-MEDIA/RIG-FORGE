@@ -126,7 +126,7 @@ export const takeLearn: Taker = async (q, who, o, now) => {
   const ask = `${old
     ? `Work the person's correction into the skill "${old.name}". Take its whole text, change only what the correction is about, and save it under the same name with skills__save. In "why", say in one line what is new.`
     : 'Write down how the work below is done, so that it can be done the same way again. Save it once with skills__save: numbered steps in plain words, what to look at, in what order, what to check at the end, when to ask. Work the corrections in.'}
-Only the method: no names, addresses, amounts or dates of this one job. Where something changes each time, write a blank such as {client}. Do not do the work itself again. If you do not see skills__save, open the group "skills" with tools__open.`
+Only the method: no names, addresses, amounts or dates of this one job. Where something changes each time, write a blank such as {client}, {last day: date} or {tone: formal | friendly = formal}. Do not do the work itself again. If you do not see skills__save, open the group "skills" with tools__open.`
   const goal = `${ask}\n\nThe work, as Forge recorded it:\n${asData(past)}${old ? `\n\nThe skill as it is now:\n${asData({ name: old.name, useWhen: old.useWhen, steps: old.steps })}` : ''}`
   // Too long together: the record is only a help, and the coworker can read the skill itself.
   const short = `${ask}\n\nWhat the person asked for and corrected:\n${asData({ asked: cutText(past.asked, 600), corrections: past.corrections })}${old ? '\n\nRead the skill first with skills__find and skills__read.' : ''}`

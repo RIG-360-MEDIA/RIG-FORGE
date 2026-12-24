@@ -9,7 +9,7 @@ import type { CoworkerDb, Query } from './db'
 import { typedAddresses } from './coverage'
 import { lockAction, lockJob, rememberKnown, setStatus, type ActionRow, type JobRow } from './gate'
 import { labelOfTyped, labelRank } from './labels'
-import { answerFor } from './tools-person'
+import { answerFor, type Answered } from './tools-person'
 import { typedWords } from './typed-words'
 import { appendRecord } from './record'
 
@@ -36,13 +36,13 @@ export interface ApprovalConfig {
 
 export type ApprovalFailure =
   | 'nothing-chosen' | 'too-many' | 'not-found' | 'different-jobs' | 'not-your-decision' | 'already-answered' | 'expired'
-  | 'answer-missing' | 'content-changed' | 'job-not-active' | 'check-needed' | 'check-failed'
+  | 'answer-missing' | 'content-changed' | 'job-not-active' | 'check-needed' | 'check-failed' | 'not-known-yet'
 export type ApprovalResult = { ok: true; approved: string[] } | { ok: false; why: ApprovalFailure }
 
 const STEP_UP_TTL_MS = 2 * 60 * 1000
 const MAX_PER_CARD = 20
 const MAX_WORDS = 2000
-const ACTIVE = ['planning', 'working', 'waiting']
+const ACTIVE = ['queued', 'planning', 'working', 'waiting']
 
 export function actionSetHash(shown: readonly ShownAction[]): string {
   const items = shown.map((s) => ({ id: s.id, hash: s.hash })).sort((a, b) => (a.id < b.id ? -1 : 1))
@@ -97,8 +97,12 @@ export class Approvals {
     })
   }
 
-  /** `did`: the person did it themselves, so the coworker must neither do it nor call it undone. `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
-  async reject(orgId: string, userId: string, actionId: string, words?: string, did = false): Promise<ApprovalResult> {
+  /**
+   * `did`: the person did it themselves, so the coworker must neither do it nor call it undone. `words` are the person's own
+   * reason. The coworker reads them as an instruction from them, not as outside text. `shownHash`: what the page showed. A no
+   * or an answer meant for another card must not land on this one.
+   */
+  async reject(orgId: string, userId: string, actionId: string, words?: string, did = false, shownHash?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -107,6 +111,7 @@ export class Approvals {
       // What coworkers ask each other is not a card for the person.
       if (!a || a.tool === 'team' || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
       await setStatus(q, a, 'rejected', did ? 'done-by-person' : 'rejected', now)
       const said = words?.trim().slice(0, MAX_WORDS)
       if (said) {
@@ -119,7 +124,7 @@ export class Approvals {
   }
 
   /** The person's answer to a question. It is never a yes to anything: nothing runs because of it. */
-  async answer(orgId: string, userId: string, actionId: string, answers: readonly string[]): Promise<ApprovalResult> {
+  async answer(orgId: string, userId: string, actionId: string, answers: readonly Answered[], shownHash?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -127,9 +132,10 @@ export class Approvals {
       const [a] = found.actions
       if (!a || a.tool !== 'person' || found.job.userId !== userId) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
       const result = answerFor(a.args, answers)
       if (!result) return { ok: false, why: 'answer-missing' }
-      const text = answers.join('\n')
+      const text = answers.map((x) => (typeof x === 'string' ? x : x.join('; '))).join('\n')
       await setStatus(q, a, 'done', null, now, result)
       await typed(q, found.job, text)
       await appendRecord(q, { orgId, event: 'answered', jobId: a.jobId, actionId: a.id, actorId: userId, summary: text, contentHash: a.hash }, now)

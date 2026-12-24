@@ -16,6 +16,7 @@ import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { shownFor } from './shown'
 import { stepWords } from './step-words'
+import { partsOf } from './memory-typed'
 import { skillFor } from './skills'
 import { typedWords } from './typed-words'
 import { firstWords } from './title'
@@ -27,9 +28,9 @@ const JOB_DAYS = 7
 const JOB_STEPS = 200
 export const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
 
-export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'blanks-open' | 'too-many-jobs' | 'empty' | 'too-long' | 'files-not-found'
-export type StartResult = { ok: true; id: string } | { ok: false; why: StartFailure }
-export interface StartInput { goal: string; coworkerId: string; /** Empty: the usual one of the coworker, the person or the firm. 'auto': Forge chooses. */ modelId?: string | null; projectId?: string | null; skillId?: string | null; /** What the person filled into the blanks of the skill. */ blanks?: Readonly<Record<string, string>>; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; /** May be asked when the job is stuck. */ strongModelId?: string | null; turn?: { scheduleId: string; dueAt: Date }; /** A coworker wrote the goal and the person pressed Start: as private and as careful as where it came from, and no address in it counts as typed by the person. */ notTyped?: { label: number; fromOutside: boolean } }
+export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'blanks-open' | 'blank-does-not-fit' | 'too-many-jobs' | 'empty' | 'too-long' | 'files-not-found'
+export type StartResult = { ok: true; id: string } | { ok: false; why: StartFailure; /** The blanks it is about. */ which?: string[] }
+export interface StartInput { goal: string; coworkerId: string; /** Empty: the usual one of the coworker, the person or the firm. 'auto': Forge chooses. */ modelId?: string | null; projectId?: string | null; skillId?: string | null; /** What the person filled into the blanks of the skill. */ blanks?: Readonly<Record<string, string>>; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; /** Which parts of the goal were typed, as the page saw it. */ parts?: unknown; /** May be asked when the job is stuck. */ strongModelId?: string | null; turn?: { scheduleId: string; dueAt: Date }; /** A coworker wrote the goal and the person pressed Start: as private and as careful as where it came from, and no address in it counts as typed by the person. */ notTyped?: { label: number; fromOutside: boolean } }
 
 /** Forge's own rule for projects: its people, its lead, and the firm's admins. */
 export async function mayWorkOn(q: Query, who: Person, projectId: string): Promise<boolean> {
@@ -47,6 +48,9 @@ export function projectsOf(q: Query, who: Person, only: string | null = null): P
 
 /** How strict a job is from its first word on. The picker asks the same, so it never offers what is refused a moment later. */
 export const labelAtStart = (goal: string, files: boolean, skill: Label | null): Label => strictest(files ? 'private' : labelOfTyped(goal), skill ?? 'public')
+
+/** A repeating job with files is private from its first word on, like any job that was given files. */
+const hasFiles = async (q: Query, orgId: string, scheduleId: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "CoworkerScheduleFile" WHERE "organizationId" = $1 AND "scheduleId" = $2 LIMIT 1`, orgId, scheduleId)).length > 0
 
 /** Call inside a transaction, and take it back if this says no after `files-not-found`. */
 export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' | 'mail' }, now: Date): Promise<StartResult> {
@@ -69,12 +73,13 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
   if (input.skillId && !skill) return { ok: false, why: 'no-such-skill' }
   const way = skill && fillBlanks(skill.steps, input.blanks ?? {})
   if (way && way.missing.length > 0) return { ok: false, why: 'blanks-open' }
+  if (way?.wrong) return { ok: false, why: 'blank-does-not-fit', which: way.wrong }
   const shown = input.shownId ? await shownFor(q, who, input.shownId, now) : null
   if (input.shownId && !shown) return { ok: false, why: 'no-such-skill' }
   const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[])`, who.orgId, who.userId, OPEN)
   if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
   // An email starts it: from the first question on only a model inside may read it.
-  const begins = input.by === 'mail' ? 'private' : strictest(labelAtStart([goal, ...Object.values(input.blanks ?? {})].join('\n'), files.length > 0, skill?.label ?? null), LABELS[input.notTyped?.label ?? 0] ?? 'private')
+  const begins = input.by === 'mail' ? 'private' : strictest(labelAtStart([goal, ...Object.values(input.blanks ?? {})].join('\n'), files.length > 0 || (input.turn !== undefined && (await hasFiles(q, who.orgId, input.turn.scheduleId))), skill?.label ?? null), LABELS[input.notTyped?.label ?? 0] ?? 'private')
   const label = labelRank(begins)
   const model = await chooseModel(q, who, { coworkerId: coworker.id, tools: coworker.tools, label: begins, job: input.modelId, now })
   if (!model.ok) return { ok: false, why: 'no-such-model' }
@@ -85,6 +90,9 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
     id, who.orgId, who.userId, input.coworkerId, goal, model.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), label, JOB_STEPS,
     input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill && way ? `${skill.name}\n${way.text}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, (skill?.fromOutside ?? shown !== null) || (input.notTyped?.fromOutside ?? false), input.planFirst ? 'asked' : null, strong, firstWords(goal), model.by, model.why,
   )
+  // Only what comes from the page was typed by the person now. The first words of a repeating job, a watch, a call or an offer were put together by Forge.
+  const parts = input.by || input.turn || input.notTyped ? partsOf(goal, [{ from: 0, to: goal.length, how: 'link' }]) : input.parts === undefined ? undefined : partsOf(input.goal, input.parts)
+  if (parts !== undefined) await q(`UPDATE "CoworkerJob" SET "goalParts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, JSON.stringify(parts))
   for (const line of model.fell) await addMessage(q, who.orgId, id, 'note', `${line} ${model.name} does this job.`, null, now)
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
   if (!input.notTyped) await rememberKnown(q, who.orgId, id, [...typedAddresses(goal), ...typedWords(goal)])

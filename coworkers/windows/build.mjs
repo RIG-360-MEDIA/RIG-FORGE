@@ -6,7 +6,7 @@ import path from 'node:path'
 const CSC = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'
 
 export function compile(source, out, { lab = false, window = false, link = [], main = null } = {}) {
-  const args = ['-nologo', '-optimize', '-warn:4', '-platform:x64', window ? '-target:winexe' : '-target:exe', ...(lab ? ['-define:LAB'] : []), ...(main ? [`-main:${main}`] : []), `-out:${path.resolve(out)}`, ...link.map((l) => `-link:${path.resolve(l)}`), '-r:System.Web.Extensions.dll', ...[source].flat().map((s) => path.resolve(s))]
+  const args = ['-nologo', '-optimize', '-warn:4', '-platform:x64', window ? '-target:winexe' : '-target:exe', ...(lab ? ['-define:LAB'] : []), ...(main ? [`-main:${main}`] : []), `-out:${path.resolve(out)}`, ...link.map((l) => `-link:${path.resolve(l)}`), '-r:System.Web.Extensions.dll', '-r:System.IO.Compression.dll', ...[source].flat().map((s) => path.resolve(s))]
   const r = spawnSync(CSC, args, { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(r.stdout + r.stderr)
 }
@@ -21,7 +21,7 @@ export function buildGuard(out, lab = false, source = 'coworkers/windows/Guard.c
     execFileSync(path.join(tmp, 'Interop.exe'), [tmp])
     const link = [path.join(tmp, 'UIA.dll')]
     compile([source, ...PARTS], out, { lab, link, main: 'Guard' })
-    if (helper) compile([source, process.env.COWORKERS_HELPER_SOURCE || 'coworkers/windows/Helper.cs', process.env.COWORKERS_FILES_SOURCE || 'coworkers/windows/Files.cs', process.env.COWORKERS_WATCH_SOURCE || 'coworkers/windows/Watch.cs', ...PARTS], helper, { lab, link, main: 'Start', window: !lab })
+    if (helper) compile([source, process.env.COWORKERS_HELPER_SOURCE || 'coworkers/windows/Helper.cs', process.env.COWORKERS_FILES_SOURCE || 'coworkers/windows/Files.cs', process.env.COWORKERS_WATCH_SOURCE || 'coworkers/windows/Watch.cs', process.env.COWORKERS_INSIDE_SOURCE || 'coworkers/windows/Inside.cs', ...PARTS], helper, { lab, link, main: 'Start', window: !lab })
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

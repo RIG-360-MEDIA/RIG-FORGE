@@ -5,7 +5,7 @@
  */
 import { fork } from 'node:child_process'
 
-import type { FileType } from './files'
+import type { BoxType } from './file-kinds'
 
 export type Block =
   | { kind: 'heading'; level: 1 | 2 | 3; text: string }
@@ -13,14 +13,31 @@ export type Block =
   | { kind: 'list'; numbered: boolean; items: string[] }
   | { kind: 'table'; rows: string[][] }
   | { kind: 'page-break' }
+  /** `file`: the name of a picture that is handed over beside the blocks. */
+  | { kind: 'picture'; file: string; caption: string; width: 'full' | 'half' }
 export type OfficeWork =
   /** `layout`: for a PDF, also what runs off a page or lies on top of other text. */
-  | { do: 'read'; type: FileType; bytes: Uint8Array; layout?: true }
-  | { do: 'tables'; type: 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt'; bytes: Uint8Array }
+  | { do: 'read'; type: BoxType; bytes: Uint8Array; layout?: true }
+  | { do: 'tables'; type: BoxType; bytes: Uint8Array }
   | { do: 'make'; type: 'word' | 'excel' | 'slides' | 'pdf'; spec: unknown }
   | { do: 'pdf'; what: 'merge' | 'pages' | 'rotate' | 'mark' | 'fill'; files: Uint8Array[]; options: unknown }
   | { do: 'fields'; bytes: Uint8Array }
   | { do: 'compare'; a: string; b: string }
+  /** The places of an Office file by name, and its blanks. */
+  | { do: 'places'; kind: 'word' | 'sheet' | 'slides'; bytes: Uint8Array }
+  /** Some places changed, the rest as it was. */
+  | { do: 'change'; kind: 'word' | 'sheet' | 'slides'; bytes: Uint8Array; what: unknown }
+  /** The picture of a scanned page, as a person sees it. */
+  | { do: 'page'; bytes: Uint8Array; page: number }
+  /** A picture the right way up, and no longer than `most` points on its long side. */
+  | { do: 'picture'; bytes: Uint8Array; most?: number }
+  /** Comments and tracked changes of a Word file; and some of them settled. */
+  | { do: 'remarks'; bytes: Uint8Array }
+  | { do: 'settle'; bytes: Uint8Array; what: { accept: string[]; refuse: string[]; answers: Array<{ comment: string; text: string | null; close: boolean }>; remove: string[]; at: string } }
+  /** The files in a ZIP file, `only` some of them or all. */
+  | { do: 'unpack'; bytes: Uint8Array; only: string[] | null }
+  /** Answers of formulas, written into a changed sheet. */
+  | { do: 'answers'; bytes: Uint8Array; answers: unknown }
 export interface OfficeConfig {
   /** Full path of box.mjs. */
   box: string

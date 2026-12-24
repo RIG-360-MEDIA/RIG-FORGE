@@ -92,6 +92,10 @@ export interface ActionDef<A = unknown> {
   asksModel?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
+  /** Adds what only the program can know, such as the page as it is now. Once, before the question; it is stored with the step. */
+  prepare?: (args: A, ctx: ToolContext) => Promise<A>
+  /** The part of the details the person reads and judges. Figures nobody read are looked for only there. */
+  told?: (args: A) => unknown
   /** A draft that lasts after the job, such as rows in the person's own register. It runs without a card, and the person may still take it back. Only counts for risk D. */
   lasting?: true
   /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
@@ -100,8 +104,8 @@ export interface ActionDef<A = unknown> {
   passing?: readonly string[]
   /** Like `passing`, but only after a no: what the window looked like. Once it was done, another look means that it moved on. */
   passingAfterNo?: readonly string[]
-  /** The same details a second time are always a mistake, unless the person writes something new: a mail, a form, a post. */
-  once?: true
+  /** The same details a second time are always a mistake, unless the person writes something new: a mail, a form, a post. A function when that hangs on the details. */
+  once?: true | ((args: A) => boolean)
   /** The people a send reaches, when `outgoing` does not show them as mail addresses. */
   toWhom?: (args: A) => readonly string[]
   /** For an action that takes a change back: is the thing still as the coworker left it? Null when it is, else one line about how it is now. */

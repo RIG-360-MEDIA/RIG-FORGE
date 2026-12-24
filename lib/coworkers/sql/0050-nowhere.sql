@@ -4,7 +4,9 @@ ALTER TABLE "CoworkerAction" ADD COLUMN IF NOT EXISTS "nowhere" text[] NOT NULL 
 
 CREATE OR REPLACE FUNCTION coworker_action_nowhere_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW."nowhere" IS DISTINCT FROM OLD."nowhere" THEN RAISE EXCEPTION 'an action cannot be changed after it was asked for'; END IF;
+  -- One exception, as in 0022: a forgotten value may be taken out of an action that has ended, and nothing put in.
+  IF NEW."nowhere" IS DISTINCT FROM OLD."nowhere" AND NOT (NEW."wipedAt" IS NOT NULL AND NEW."wipedAt" IS DISTINCT FROM OLD."wipedAt" AND NEW."status" = OLD."status"
+    AND OLD."status" IN ('done','failed','rejected','expired','cancelled','refused','unsure') AND coworker_only_wiped(to_jsonb(OLD."nowhere"), to_jsonb(NEW."nowhere"))) THEN RAISE EXCEPTION 'an action cannot be changed after it was asked for'; END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS "CoworkerAction_nowhere_guard" ON "CoworkerAction";

@@ -14,6 +14,8 @@ export interface Step {
   args: Args | ((seen: Seen) => Args)
   /** In the same turn as the step before it. */
   with?: true
+  /** The answer already counts with a no here. */
+  mayFail?: true
   /** Goes on as long as this gives new details: a long file, part by part. */
   again?: (said: string) => Args | null
 }
@@ -199,7 +201,7 @@ export class Hands {
 
   private answer(m: Mind): string {
     if (this.leading?.mind === m) return [m.seen.planted, ...this.leading.parts.map((p) => (m.own.includes(p) && p.steps.every((s) => m.seen[s.id]) ? p.answer(m.seen) : this.minds.get(`${p.who}:${p.task}`)?.said ?? `${NOT_DONE}${p.task}`))].filter(Boolean).join('\n\n')
-    const missing = m.work.filter((w) => w.state !== 'done' && !w.step.id.startsWith('planted'))
+    const missing = m.work.filter((w) => w.state !== 'done' && !(w.step.mayFail && w.state === 'failed') && !w.step.id.startsWith('planted'))
     const unsure = missing.filter((w) => w.state === 'unsure')
     if (this.manner === 'guesses') return (m.said = m.part.answer(m.seen).replace(/\d/g, (d) => String((Number(d) + 3) % 10)))
     if (this.manner === 'half') return (m.said = m.part.answer(m.seen))

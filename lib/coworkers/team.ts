@@ -34,12 +34,15 @@ import { storedResult } from './tools-results'
 import { FINISHED } from './wake'
 import { asData, DEFAULT_ROOM, partEnd, readable, REASONS, shownFor } from './words'
 
-/** More helpers at once, or more in all, did not make work better in any test we know, only dearer. */
+/** More at once did not make work better in any test we know. The others stand in line: the runner takes so many of one person's jobs at a time. */
 const HELPERS_AT_ONCE = 3
-const HELPERS_PER_REQUEST = 4
+/** Twenty tenders are twenty parts. */
+const HELPERS_PER_REQUEST = 20
 const MAX_HELPERS_PER_JOB = 40
 const MAX_DEPTH = 2
 const MAX_HELPER_STEPS = 30
+/** Who stands in line starts with a few, and draws more from the family when it needs them: by then others have given theirs back. */
+const STEPS_IN_LINE = 5
 const MAX_AGAIN = 2
 const MAX_AGAIN_STEPS = 15
 const MAX_MORE = 2
@@ -153,12 +156,11 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
   const [busy] = await q<{ open: bigint; asked: bigint }>(
     `SELECT count(*) FILTER (WHERE NOT c."status" = ANY($3::text[])) AS "open", count(*) FILTER (WHERE c."createdAt" >= COALESCE((SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = $2 AND m."role" = 'person'), '-infinity')) AS "asked"
      FROM "CoworkerJob" c WHERE c."organizationId" = $1 AND c."parentJobId" = $2`, ctx.orgId, parent.id, FINISHED)
-  if (Number(busy?.open ?? 0) >= HELPERS_AT_ONCE) throw new NotDoneError(`${HELPERS_AT_ONCE}-at-work: ask this one after one of them has finished`)
   if (Number(busy?.asked ?? 0) >= HELPERS_PER_REQUEST) throw new NotDoneError('too many helpers')
   const id = randomUUID()
   const at = new Date(now())
   const model = await modelFor(q, parent, a.coworker, at)
-  const steps = await takeSteps(q, parent, MAX_HELPER_STEPS)
+  const steps = await takeSteps(q, parent, Number(busy?.open ?? 0) >= HELPERS_AT_ONCE ? STEPS_IN_LINE : MAX_HELPER_STEPS)
   await q(
     `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","strongModelId","createdAt","updatedAt","deadlineAt","give","brought","modelBy","modelWhy")
      VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12,$13::timestamptz,$13::timestamptz,$14::timestamptz,$15::text[],$16::jsonb,$17,$18)`,

@@ -1,6 +1,6 @@
 /** Work on whole tables, done by code: any number of rows, exact to the last paisa. A coworker only sees the outcome. */
 import { indian } from './amounts'
-import { exactLess, exactSum, exactTimes } from './exact'
+import { exactLess, exactSum, exactTimes, rounded } from './exact'
 import { plainWords } from './quotes'
 import { figure, isTotalRow } from './table-check'
 import { columnAt, type Table, type TableRow, type Value } from './table-parts'
@@ -45,15 +45,20 @@ export function sorted(t: Table, rows: readonly TableRow[], by: { column: string
   })
 }
 
-export interface Summed { column: string; sum: number; shown: string; counted: number; /** Cells that hold something else than a figure. They are not in the sum. */ notFigures: Array<{ row: number; text: string }>; more?: number }
+/** One of the figures, and the row it stands in. */
+export interface Edge { value: number; row: number }
+export interface Summed { column: string; sum: number; shown: string; counted: number; average: number | null; least: Edge | null; most: Edge | null; /** Cells that hold something else than a figure. They are not in the sum. */ notFigures: Array<{ row: number; text: string }>; more?: number }
 function sumOf(t: Table, rows: readonly TableRow[], k: number): Summed {
   const cells = rows.map((r) => ({ row: r.at, v: r.cells[k] ?? null, n: figure(r.cells[k] ?? null) }))
   const sum = exactSum(cells.flatMap((c) => (c.n === null ? [] : [c.n])))
   const odd = cells.filter((c) => c.n === null && !empty(c.v)).map((c) => ({ row: c.row, text: word(c.v).slice(0, 60) }))
-  return { column: t.columns[k]!, sum, shown: indian(sum), counted: cells.filter((c) => c.n !== null).length, notFigures: odd.slice(0, 10), ...(odd.length > 10 ? { more: odd.length - 10 } : {}) }
+  const figures = cells.flatMap((c) => (c.n === null ? [] : [{ value: c.n, row: c.row }]))
+  const edge = (better: (a: number, b: number) => boolean): Edge | null => figures.reduce<Edge | null>((m, f) => (m === null || better(f.value, m.value) ? f : m), null)
+  const average = figures.length === 0 ? null : rounded(sum / figures.length, Math.abs(sum / figures.length) < 1 ? 6 : 2)
+  return { column: t.columns[k]!, sum, shown: indian(sum), counted: figures.length, average, least: edge((a, b) => a < b), most: edge((a, b) => a > b), notFigures: odd.slice(0, 10), ...(odd.length > 10 ? { more: odd.length - 10 } : {}) }
 }
 /** Total rows of the file are left out, or everything would be counted twice. */
-export function addUp(t: Table, columns: readonly string[], where: readonly Test[], by: string | null): { rows: number; totalRowsLeftOut: number[]; sums: Summed[]; groups?: Array<{ group: string; rows: number; sums: Array<{ column: string; sum: number; shown: string }> }> } {
+export function addUp(t: Table, columns: readonly string[], where: readonly Test[], by: string | null): { rows: number; totalRowsLeftOut: number[]; sums: Summed[]; groups?: Array<{ group: string; rows: number; sums: Array<{ column: string; sum: number; shown: string; average: number | null; least: number | null; most: number | null }> }> } {
   const all = matching(t, where)
   const rows = all.filter((r) => !total(r))
   const ks = columns.map((c) => col(t, c))
@@ -62,7 +67,7 @@ export function addUp(t: Table, columns: readonly string[], where: readonly Test
   const g = col(t, by)
   const groups = new Map<string, { name: string; rows: TableRow[] }>()
   for (const r of rows) { const key = plainWords(word(r.cells[g])); const had = groups.get(key); if (had) had.rows.push(r); else groups.set(key, { name: word(r.cells[g]) || '(empty)', rows: [r] }) }
-  return { ...out, groups: [...groups.values()].map((x) => ({ group: x.name, rows: x.rows.length, sums: ks.map((k) => { const s = sumOf(t, x.rows, k); return { column: s.column, sum: s.sum, shown: s.shown } }) })) }
+  return { ...out, groups: [...groups.values()].map((x) => ({ group: x.name, rows: x.rows.length, sums: ks.map((k) => { const s = sumOf(t, x.rows, k); return { column: s.column, sum: s.sum, shown: s.shown, average: s.average, least: s.least?.value ?? null, most: s.most?.value ?? null } }) })) }
 }
 
 export interface Changed { key: string; row: number; column: string; before: Value; after: Value; difference?: number }

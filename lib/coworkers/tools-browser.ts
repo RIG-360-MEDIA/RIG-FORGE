@@ -5,6 +5,8 @@
  */
 import { z } from 'zod'
 
+import { siteProof } from './browser-proof'
+import { recipients } from './browser-typed'
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { all, list, maybe, T, YES } from './gives'
@@ -27,7 +29,7 @@ const looked = z.object({
   buttons: z.array(z.object({ label: z.string(), sendsTo: z.string().nullable() })),
 })
 const read = z.object({ address: z.string(), title: z.string(), text: z.string() })
-const sent = z.object({ sent: z.literal(true), address: z.string().optional(), title: z.string().optional(), text: z.string(), note: z.string().optional() })
+const sent = z.object({ sent: z.literal(true), address: z.string().optional(), title: z.string().optional(), text: z.string(), fresh: z.string().optional(), note: z.string().optional() })
 
 /** The computer's answer is outside data like any other: checked before use. */
 async function ask<T>(sender: CommandSender, ctx: ToolContext, what: string, args: unknown, effect: boolean, shape: z.ZodType<T>): Promise<T> {
@@ -79,8 +81,14 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           summary: (a) => `Send the form on ${siteOf(a.address)} with ${Object.keys(a.values).length} values ("${a.button}")`,
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),
           outsideFirm: () => true,
+          told: (a) => a.values,
+          passingAfterNo: ['check'], toWhom: (a) => recipients(a.values),
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
-          run: async (a, ctx) => ({ result: await ask(sender, ctx, 'forms.submit', a, true, sent), label: 'private', outsideText: true, known: a.sendsTo ? [a.sendsTo] : [] }),
+          run: async (a, ctx) => {
+            const { fresh, ...result } = await ask(sender, ctx, 'forms.submit', a, true, sent)
+            const proof = siteProof(fresh)
+            return { result, label: 'private', outsideText: true, known: a.sendsTo ? [a.sendsTo] : [], ...(proof ? { proof } : {}) }
+          },
           cannotCheck: 'A website does not say whether it got a form. The person can see it on the page, or by the email it sends.',
         }),
       },

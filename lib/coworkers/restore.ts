@@ -90,7 +90,7 @@ export class Restorer {
 
   private async someJobs(q: Query, org: string, seen: string | null): Promise<Partial<FirmPlace> | null> {
     const rows = await q<{ id: string; parentJobId: string | null }>(
-      `UPDATE "CoworkerJob" SET "status" = 'paused', "statusReason" = 'restored', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND "id" IN (
+      `UPDATE "CoworkerJob" SET "status" = 'paused', "statusReason" = 'restored', "heldForCheck" = NULL, "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND "id" IN (
          SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND NOT "status" = ANY($2::text[]) AND "status" <> 'paused' ORDER BY "createdAt","id" LIMIT 100 FOR UPDATE) RETURNING "id","parentJobId"`, org, FINISHED)
     if (rows.length === 0) return null
     const tops = rows.filter((r) => !r.parentJobId)
@@ -130,6 +130,10 @@ export class Restorer {
     await q(`UPDATE "CoworkerSchedule" SET "freshFrom" = $2::timestamptz WHERE "organizationId" = $1 AND "onlyIf" IS NOT NULL`, org, at)
     // A look that was due since the copy was taken then. A board begins no card before its person says so.
     await q(`UPDATE "CoworkerAgain" SET "status" = 'dropped' WHERE "organizationId" = $1 AND "status" = 'open' AND "at" <= $2::timestamptz`, org, at)
+    // A talk that goes on when something comes: only what comes from now on. An email may have woken it already, so that one is asked for again.
+    await q(`UPDATE "CoworkerAgain" SET "freshFrom" = $2::timestamptz WHERE "organizationId" = $1 AND "status" = 'open' AND "on" IS NOT NULL AND "on" <> 'mail'`, org, at)
+    const waits = await q<{ userId: string }>(`WITH a AS (UPDATE "CoworkerAgain" SET "status" = 'dropped' WHERE "organizationId" = $1 AND "status" = 'open' AND "on" = 'mail' RETURNING "userId") SELECT DISTINCT "userId" FROM a ORDER BY 1`, org)
+    if (waits.length > 0 && (await hasBell(q))) for (const w of waits) await ring(q, org, w.userId, 'A talk no longer waits for an email', 'An older copy of Forge was put back. A talk of yours should go on when an email comes, and it may have done so already. Look at it, and ask for it again if you still want it.', now)
     const boards = await q<{ userId: string }>(`WITH b AS (UPDATE "CoworkerBoard" SET "state" = 'paused' WHERE "organizationId" = $1 AND "state" = 'on' RETURNING "userId") SELECT DISTINCT "userId" FROM b ORDER BY 1`, org)
     if (boards.length > 0 && (await hasBell(q))) for (const b of boards) await ring(q, org, b.userId, 'Your work board is paused', 'An older copy of Forge was put back. Some of its cards may be done already. Look at them, then let it go on.', now)
     // The same for emails that start jobs: only those from now on. And an answer to an older note must not go into its job a second time.

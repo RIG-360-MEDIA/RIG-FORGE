@@ -2,6 +2,7 @@
 import { z } from 'zod'
 
 import type { CoworkerDb, Query } from './db'
+import { hasWords } from './file-kinds'
 import { jobFiles, rootJob } from './files'
 import { faultsIn, freshAsk, FRESH_RULES, type Finished } from './fresh-look'
 import { list, T } from './gives'
@@ -10,7 +11,6 @@ import { wantedOf } from './second-look'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const MOST_FILES = 3
-const READABLE = ['docx', 'xlsx', 'pptx', 'pdf', 'txt', 'md', 'csv']
 
 export interface ReviewConfig {
   db: CoworkerDb
@@ -31,7 +31,7 @@ export function reviewTool(o: ReviewConfig): ToolDef {
           const got = await o.db.tx(async (q) => {
             const root = (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId
             // The newest one of each name: an older one was replaced by it.
-            const files = [...new Map((await jobFiles(q, ctx.orgId, ctx.jobId)).filter((f) => f.source === 'coworker' && READABLE.includes(f.type)).map((f) => [f.name, f])).values()].slice(-MOST_FILES)
+            const files = [...new Map((await jobFiles(q, ctx.orgId, ctx.jobId)).filter((f) => f.source === 'coworker' && hasWords(f.type)).map((f) => [f.name, f])).values()].slice(-MOST_FILES)
             return { files, facts: await goodFacts(q, ctx.orgId, root), want: await wantedOf(q, ctx.orgId, root, new Date(o.now?.() ?? Date.now())) }
           })
           if (got.files.length === 0 && got.facts.length === 0 && a.answer.length < 400) return { result: { looked: false, faults: [] }, label: 'private', outsideText: false }

@@ -7,7 +7,7 @@
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verify } from 'node:crypto'
 
 import { canonicalJson, sha256Hex } from './canonical'
-import { computerFor, freeName, helloSchema, isOnline, renameComputer, screenState, type ComputerKind, type ScreenState } from './computers'
+import { computerFor, freeName, helloSchema, isOnline, renameComputer, screenState, type ComputerKind, type ScreenState, NEWEST_HELPER } from './computers'
 import type { CoworkerDb, Query } from './db'
 import { namesFor } from './mates'
 import { appendRecord } from './record'
@@ -97,7 +97,7 @@ export class Link {
     const rows = await this.cfg.db.tx((q) =>
       q<ComputerRow>(`SELECT * FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt"`, who.orgId, who.userId),
     )
-    return rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, createdAt: r.createdAt, seenAt: r.seenAt, online: isOnline(r, this.now()), state: r.state, old: r.kind === 'windows' && r.version < 2 }))
+    return rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, createdAt: r.createdAt, seenAt: r.seenAt, online: isOnline(r, this.now()), state: r.state, old: r.kind === 'windows' && r.version < NEWEST_HELPER }))
   }
 
   /** The name as it is kept now: another one of theirs may have this name already. Null when it is not theirs, or is no name. */
@@ -169,6 +169,11 @@ export class Link {
       if (rows.length === 1) await q(`UPDATE "CoworkerAction" a SET "lookAt" = $3::timestamptz FROM "CoworkerCommand" c WHERE c."id" = $1 AND c."goingAt" IS NOT NULL AND a."organizationId" = c."organizationId" AND a."id" = c."actionId" AND a."organizationId" = $2 AND a."status" = 'unsure'`, commandId, c.organizationId, now.toISOString())
       return { kept: rows.length === 1 }
     })
+  }
+
+  /** Is this request really from a connected computer? For sound that is only turned into text. */
+  async known(r: SignedRequest): Promise<boolean> {
+    return (await this.signed(r, async () => true)) === true
   }
 
   /** What the person showed on this computer. They started it there; Forge cannot. */

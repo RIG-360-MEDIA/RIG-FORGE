@@ -42,6 +42,16 @@ test('the answer is taken from where it was written: beside the call, in it, or 
   assert.equal(done(await promise.end()), 'The file is made.')
 })
 
+test('a word on what it is about to do, beside the call that ends the job, is not the answer', async () => {
+  const fin = (text: string): Out => ({ text, calls: [['job.finish', { state: 'done' }]] })
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'hours' }]] : a.n === 2 ? fin("Two things changed. I'll name the old and new ones before finishing.") : fin('The store opens early now, before it opened late.')))
+  assert.equal(done(await w.end()), 'The store opens early now, before it opened late.')
+  assert.match(texts(w.asks.at(-1)!), /Write the answer itself, whole/)
+  // Said once: a coworker that means it is not held for ever.
+  const again = new World((a) => (a.n === 1 ? [['web.read', { id: 'hours' }]] : fin('Done. I will look again on Monday.')))
+  assert.match(done(await again.end()), /look again on Monday/)
+})
+
 test('the last check names what was looked up too, so it is not looked up again', async () => {
   const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'hours' }]] : a.n === 2 ? [['files.make', { id: 'hours' }]] : 'The hours are in the file.'))
   done(await w.end())

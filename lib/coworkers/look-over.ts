@@ -5,9 +5,11 @@
  */
 import { randomUUID } from 'node:crypto'
 
+import { letGoOn } from './check-back'
+import { FOR_JOB, unlooked } from './check-things'
 import type { CoworkerDb, Query } from './db'
 import { keepText } from './files'
-import { lookOverAsk, outcomesIn, TYPE_OF, type LookedOver, type OneCheck, type ThingKind } from './look-over-words'
+import { lookOverAsk, outcomesIn, TYPE_OF, type LookedOver, type OneCheck, type Paper, type ThingKind } from './look-over-words'
 import type { ModelDoor } from './model-door'
 import type { OfficeAnswer, OfficeWork } from './office'
 import { appendRecord } from './record'
@@ -18,8 +20,9 @@ const LOST_MS = 45 * 60_000
 const MOST_TRIES = 3
 /** Work that was finished longer ago is left alone, also when a check is turned on today. */
 const FRESH_MS = 24 * 3_600_000
-/** A shorter answer is only a word in passing. */
-const LEAST_ANSWER = 200
+/** So many other papers of the job are read next to the work. */
+const MOST_PAPERS = 6
+const OFFICE_TYPES = ['docx', 'pdf', 'xlsx', 'pptx']
 
 interface Row { id: string; organizationId: string; userId: string; jobId: string; kind: ThingKind; target: string; name: string; tries: number; startedAt: Date }
 export interface LookOverConfig {
@@ -32,20 +35,11 @@ export interface LookOverConfig {
   now?: () => number
 }
 
-/** Files and answers of jobs that rest now, for which a check is on and which nobody has looked over. `$1` now, `$2` oldest, `$3` shortest answer. */
-const NEXT = `WITH "on" AS (SELECT "organizationId", k AS "kind", min("acceptedAt") AS "since" FROM "CoworkerFirmCheck", unnest("kinds") k WHERE "status" = 'on' GROUP BY 1, 2),
-  "rests" AS (SELECT j.* FROM "CoworkerJob" j WHERE j."organizationId" IN (SELECT "organizationId" FROM "on") AND j."parentJobId" IS NULL AND j."checkId" IS NULL AND j."status" IN ('done','waiting') AND j."updatedAt" > $2::timestamptz),
-  "things" AS (
-    SELECT j."organizationId", j."userId", j."id" AS "jobId", o."kind", f."id" AS "target", f."name", f."createdAt" FROM "rests" j JOIN "CoworkerFile" f ON f."organizationId" = j."organizationId" AND f."jobId" = j."id" AND f."source" = 'coworker'
-      JOIN "on" o ON o."organizationId" = j."organizationId" AND f."type" = CASE o."kind" WHEN 'word' THEN 'docx' WHEN 'pdf' THEN 'pdf' WHEN 'excel' THEN 'xlsx' WHEN 'slides' THEN 'pptx' END AND f."createdAt" >= o."since"
-      WHERE NOT EXISTS (SELECT 1 FROM "CoworkerFile" n WHERE n."organizationId" = f."organizationId" AND n."jobId" = f."jobId" AND n."source" = 'coworker' AND n."name" = f."name" AND n."no" > f."no")
-    UNION ALL
-    SELECT j."organizationId", j."userId", j."id", 'answer', m."id", left(m."text", 80), m."createdAt" FROM "rests" j JOIN "on" o ON o."organizationId" = j."organizationId" AND o."kind" = 'answer'
-      JOIN LATERAL (SELECT * FROM "CoworkerMessage" x WHERE x."organizationId" = j."organizationId" AND x."jobId" = j."id" AND x."role" = 'coworker' ORDER BY x."seq" DESC LIMIT 1) m ON length(m."text") >= $3::int AND m."createdAt" >= o."since"
-      WHERE j."status" = 'done')
+/** Files and answers of jobs that rest now, for which a check is on and which nobody has looked over. Work a job waits for comes first. `$1` now, `$2` oldest. */
+const NEXT = `WITH ${unlooked(`j."organizationId" IN (SELECT "organizationId" FROM "CoworkerFirmCheck" WHERE "status" = 'on') AND j."status" IN ('done','waiting') AND j."updatedAt" > $2::timestamptz`, false)}
   INSERT INTO "CoworkerLookOver" ("id","organizationId","userId","jobId","kind","target","name","startedAt")
-  SELECT gen_random_uuid()::text, t."organizationId", t."userId", t."jobId", t."kind", t."target", t."name", $1::timestamptz FROM "things" t
-    WHERE NOT EXISTS (SELECT 1 FROM "CoworkerLookOver" l WHERE l."organizationId" = t."organizationId" AND l."target" = t."target") ORDER BY t."createdAt" LIMIT 1
+  SELECT gen_random_uuid()::text, t."organizationId", t."userId", t."jobId", t."kind", t."target", t."name", $1::timestamptz FROM "things" t JOIN "rests" r ON r."id" = t."jobId"
+    ORDER BY (r."statusReason" IS NOT DISTINCT FROM 'being-checked') DESC, t."createdAt" LIMIT 1
   ON CONFLICT DO NOTHING RETURNING *`
 
 export class LookOver {
@@ -74,7 +68,7 @@ export class LookOver {
       `UPDATE "CoworkerLookOver" SET "status" = 'running', "startedAt" = $1::timestamptz, "tries" = "tries" + 1 WHERE "id" = (SELECT "id" FROM "CoworkerLookOver" WHERE ("status" = 'again' AND "startedAt" <= $3::timestamptz) OR ("status" = 'running' AND "startedAt" <= $2::timestamptz) ORDER BY "startedAt" LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,
       now.toISOString(), new Date(now.getTime() - LOST_MS).toISOString(), new Date(now.getTime() - 60_000).toISOString())
     if (open) return open
-    const [next] = await q<Row>(NEXT, now.toISOString(), new Date(now.getTime() - FRESH_MS).toISOString(), LEAST_ANSWER)
+    const [next] = await q<Row>(NEXT, now.toISOString(), new Date(now.getTime() - FRESH_MS).toISOString())
     return next ?? null
   }
 
@@ -92,28 +86,48 @@ export class LookOver {
 
   private async read(l: Row, job: { id: string; projectId: string | null }): Promise<LookedOver> {
     const none = (why: string): LookedOver => ({ why, whole: false, checks: [] })
-    const checks = await this.cfg.db.tx((q) => q<OneCheck>(`SELECT "id","name","level","onlyFor","text" FROM "CoworkerFirmCheck" WHERE "organizationId" = $1 AND "status" = 'on' AND $2 = ANY("kinds") ORDER BY "createdAt", "id"`, l.organizationId, l.kind))
+    const checks = await this.cfg.db.tx((q) => q<OneCheck>(`SELECT c."id",c."name",c."level",c."onlyFor",c."text" FROM "CoworkerFirmCheck" c JOIN "CoworkerJob" j ON j."organizationId" = c."organizationId" AND j."id" = $3 WHERE c."organizationId" = $1 AND c."status" = 'on' AND $2 = ANY(c."kinds") AND ${FOR_JOB} ORDER BY c."createdAt", c."id"`, l.organizationId, l.kind, l.jobId))
     if (checks.length === 0) return none('not-read')
     const text = await this.words(l)
-    if (text === null || text.replace(/\[(page|sheet|slide) [^\]\n]*\]|\(no text on this page[^)]*\)/g, '').trim() === '') return none('no-words')
-    const { ask, whole } = lookOverAsk({ kind: l.kind, name: l.name, text }, checks)
+    if (text === null || text.replace(/\[(page|sheet|slide) [^\]\n]*\]|\((?:no text on this page|most of this page is|an empty page|a drawing made of lines)[^)]*\)/g, '').trim() === '') return none('no-words')
+    const papers = await this.papers(l)
+    const { ask, whole } = lookOverAsk({ kind: l.kind, name: l.name, text }, checks, papers)
     const who = { orgId: l.organizationId, userId: l.userId, projectId: job.projectId, coworkerId: CHECKER, jobId: job.id }
     const said = await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), 'look-over', ask, 'coworker', AbortSignal.timeout(LOST_MS))
     if (!said.ok) { if (said.why === 'model-away' || said.why === 'model-failed') throw new Error(`the reader did not answer: ${said.why}`); return none(said.why) }
-    const found = outcomesIn(said.reply.text, text, whole, checks)
+    const found = outcomesIn(said.reply.text, text, whole, checks, papers)
     if (!found) throw new Error('the reader gave no clear answer')
-    return { why: null, whole, checks: found }
+    return { why: null, whole, ...(papers.length > 0 ? { papers: papers.map((p) => p.name) } : {}), checks: found }
   }
 
   /** The words of the thing: kept already, or taken out once in the locked box. */
   private async words(l: Row): Promise<string | null> {
     if (l.kind === 'answer') return (await this.cfg.db.tx((q) => q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3`, l.organizationId, l.jobId, l.target)))[0]?.text ?? null
-    const [f] = await this.cfg.db.tx((q) => q<{ bytes: Uint8Array; text: string | null }>(`SELECT "bytes","text" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3`, l.organizationId, l.jobId, l.target))
+    return this.fileWords(l, l.target, TYPE_OF[l.kind])
+  }
+
+  /** What the person gave to the job and what else was made in it: the newest of each name. Never a paper of another job. */
+  private async papers(l: Row): Promise<Paper[]> {
+    const rows = await this.cfg.db.tx((q) => q<{ id: string; name: string; type: string }>(
+      `SELECT f."id", f."name", f."type" FROM "CoworkerFile" f JOIN "CoworkerJob" j ON j."organizationId" = $1 AND j."id" = $2 WHERE f."organizationId" = $1 AND f."jobId" = $2 AND f."id" <> $3 AND f."name" <> $4 AND (f."text" IS NOT NULL OR f."type" = ANY($5::text[]))
+         AND ($6 <> 'answer' OR j."label" >= 2)
+         AND NOT EXISTS (SELECT 1 FROM "CoworkerFile" n WHERE n."organizationId" = $1 AND n."jobId" = $2 AND n."name" = f."name" AND n."no" > f."no") ORDER BY (f."source" = 'coworker'), f."createdAt", f."id" LIMIT ${MOST_PAPERS}`,
+      l.organizationId, l.jobId, l.target, l.name, OFFICE_TYPES, l.kind))
+    const papers: Paper[] = []
+    for (const r of rows) {
+      const text = await this.fileWords(l, r.id, r.type)
+      if (text !== null && text.trim() !== '') papers.push({ name: r.name, text })
+    }
+    return papers
+  }
+
+  private async fileWords(l: Row, id: string, type: string): Promise<string | null> {
+    const [f] = await this.cfg.db.tx((q) => q<{ bytes: Uint8Array; text: string | null }>(`SELECT "bytes","text" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3`, l.organizationId, l.jobId, id))
     if (!f || f.text !== null) return f?.text ?? null
-    const r = await this.cfg.office.open({ do: 'read', type: TYPE_OF[l.kind] as 'pdf', bytes: Buffer.from(f.bytes) })
+    const r = await this.cfg.office.open({ do: 'read', type: type as 'pdf', bytes: Buffer.from(f.bytes) })
     if (!r.ok) return null
     const text = String(r.value.text).replaceAll('\u0000', '')
-    await this.cfg.db.tx((q) => keepText(q, l.organizationId, l.target, text, Array.isArray(r.value.notes) ? r.value.notes.map(String) : []))
+    await this.cfg.db.tx((q) => keepText(q, l.organizationId, id, text, Array.isArray(r.value.notes) ? r.value.notes.map(String) : []))
     return text
   }
 
@@ -129,6 +143,7 @@ export class LookOver {
       if (done.length === 0) return
       const open = result.checks.filter((c) => c.state === 'faults' || c.state === 'missing').length
       await appendRecord(q, { orgId: l.organizationId, event: 'looked-over', jobId: l.jobId, actorId: CHECKER, summary: result.why ? `not looked over: ${result.why}` : `${result.checks.length} checks of the firm, ${open} do not fit` }, now)
+      await letGoOn(q, l.organizationId, l.jobId, now)
     })
     return true
   }

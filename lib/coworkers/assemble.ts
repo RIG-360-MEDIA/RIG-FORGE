@@ -3,11 +3,18 @@ import { Alerts, type AlertsConfig } from './alerts'
 import type { Book } from './book'
 import { computerFor } from './computers'
 import type { CoworkerDb } from './db'
+import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
+import { modelReader } from './scans'
+import { tidyOne } from './dictation-run'
 import { Ear, wipeRecordings } from './recordings'
 import type { SpeechPlace } from './speech'
 import type { ForgeDoor } from './forge'
+import { BrowserDoor } from './browser-door'
+import { BrowserHands } from './browser-hands'
+import { Recipes } from './browser-recipes'
+import { SiteSignIns } from './browser-signins'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { KeptPages } from './kept'
@@ -15,10 +22,13 @@ import { CommandSender } from './link'
 import { AskChanged, ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
 import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
+import { memoryCare } from './memory-care'
+import { forgetById } from './memory-forget'
 import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
 import { Notes } from './notes'
+import { answerAside } from './aside-answer'
 import { suggestAction } from './offer-work'
 import { Offers } from './offers'
 import { MailLook } from './mail-look'
@@ -51,8 +61,9 @@ import { Skills } from './skills'
 import { staffOf } from './staff'
 import { wakeForNewMonth } from './stand-still'
 import { teamTool } from './team'
-import { issueTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
+import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { turnEnded } from './turns'
+import { withdrawAction } from './card-aside'
 import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { CHECKER, CHECK_TOOL, checkTools } from './tools-check'
@@ -75,6 +86,8 @@ import { windowActions } from './tools-window'
 import { personTool } from './tools-person'
 import { pictureTools } from './tools-pictures'
 import { resultTools } from './tools-results'
+import { recipeTools } from './tools-recipes'
+import { siteTools } from './tools-site'
 import { socialTools } from './tools-social'
 import { wordsFrom } from './library-words'
 import { standingRound } from './standing-round'
@@ -105,10 +118,16 @@ export interface WorkerParts {
   /** What a model's own machine says it reads at once. Without it the number in the model list is believed. */
   sizeOf?: SizeReader
   search: SearchService
+  /** A service that keeps old pages. Null or left out: no copies. */
+  copiesUrl?: string | null
   fetcher: Parameters<typeof webTools>[0]['fetcher']
   forge: ForgeDoor
   google: GoogleDoor
   office: { box: string; readable: readonly string[] }
+  /** Where the coworkers' own browser program runs. Null: only the person's Chrome can be used. */
+  ownBrowser?: string | null
+  /** Locks the sign-ins people keep for their coworkers. */
+  signInSecret?: string
   /** The speech program on our own machine, for long recordings. */
   speech?: SpeechPlace | null
   /** Jobs at the same time. */
@@ -132,7 +151,7 @@ export interface Crew { registry: ToolRegistry; workers: Worker[]; house: House;
 
 export function assemble(parts: WorkerParts): Crew {
   const alerts = new Alerts({ db: parts.db, ping: parts.ping })
-  const house: House = new House({ watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
+  const house: House = new House({ forget: forgetById, watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
   // Everything that goes wrong is counted on its way to the log.
   const p: WorkerParts = { ...parts, onError: (part, e) => { house.faults.note(part, e); parts.onError(part, e) } }
   const { db, keys } = p
@@ -149,6 +168,9 @@ export function assemble(parts: WorkerParts): Crew {
   const replies = new ReplyWatch({ db, mail: p.google.mail })
   const mailRound = new MailLook({ db, parts: [starts, replies, mailNotes], stillHere, mayWork: house.mayWork, onError: p.onError })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
+  const siteSignIns = new SiteSignIns({ db, secret: p.signInSecret ?? '' })
+  const recipes = new Recipes({ db })
+  const hands = new BrowserHands(p.ownBrowser ? new BrowserDoor('worker', { url: p.ownBrowser, privateKey: p.commandKey }) : null, sender, siteSignIns)
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
   const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
@@ -159,8 +181,8 @@ export function assemble(parts: WorkerParts): Crew {
   const signIns = new SignInRunner({ db, fetcher: p.fetcher, plugins })
   const registry = new ToolRegistry([
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
-    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender, windowActions({ db, sender, look })),
-    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...registerTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(suggestAction(db)), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, copiesUrl: p.copiesUrl, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...siteTools({ hands, db, forgeHosts: p.forgeHosts }), ...recipeTools({ hands, db, recipes, forgeHosts: p.forgeHosts }), ...appTools(sender, windowActions({ db, sender, look })),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...registerTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
@@ -171,22 +193,24 @@ export function assemble(parts: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()) },
-    runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await recipes.tidy() },
+    runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })
   const looks = new ModelLooks({ db })
   const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
-  const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
+  const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }, { name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
   // A check of a model takes minutes, so it has a round of its own and holds none of the others up.
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError, house.mayWork)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError, house.mayWork)
   // Looking at emails and listening to recordings have their own rounds too, so that a slow Google never holds up a job.
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
-  const groups = [mailRound, errands, slow, readers, ear, house, ...workers]
+  // The person looks at the box and waits: nothing slow may stand before it.
+  const dictated = new Errands([{ name: 'tidy dictated words', go: () => tidyOne({ db, door, keys, stillHere }) }], p.onError, house.mayWork)
+  const groups = [mailRound, errands, dictated, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

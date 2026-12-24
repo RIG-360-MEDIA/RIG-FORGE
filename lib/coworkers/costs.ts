@@ -35,6 +35,16 @@ export async function costOfJob(q: Query, orgId: string, jobId: string): Promise
   return { models, all: { calls: add('calls'), failed: add('failed'), tokensIn: add('tokensIn'), tokensOut: add('tokensOut'), rupees: add('rupees'), noPrice: add('noPrice') } }
 }
 
+/** The same sum for each of several jobs at once. Call only for jobs this person may see. */
+export async function costOfRuns(q: Query, orgId: string, jobIds: readonly string[]): Promise<Map<string, Used>> {
+  if (jobIds.length === 0) return new Map()
+  const rows = await q<SumDb & { root: string }>(
+    `WITH RECURSIVE team AS (SELECT "id" AS "root", "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) UNION SELECT t."root", c."id" FROM "CoworkerJob" c JOIN team t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1),
+       looks AS (SELECT l."jobId" AS "root", j."id" FROM "CoworkerJob" j JOIN "CoworkerLookOver" l ON l."organizationId" = $1 AND l."id" = j."checkId" AND l."jobId" = ANY($2::text[]) WHERE j."organizationId" = $1)
+     SELECT f."root", ${SUMS} FROM (SELECT * FROM team UNION SELECT * FROM looks) f JOIN (${CALLS}) c ON c."jobId" = f."id" GROUP BY f."root"`, orgId, jobIds)
+  return new Map(rows.map((r) => [r.root, used(r)]))
+}
+
 /** Null for anyone who is not an admin. */
 export async function firmCosts(db: CoworkerDb, who: Person, span: { from: Date; to: Date }): Promise<FirmCosts | null> {
   return db.tx(async (q) => {

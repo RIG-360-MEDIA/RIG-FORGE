@@ -113,7 +113,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
       const named = mailText(f.mail.payload, null).files.find((x) => x.id === a.attachment.id)
       if (!named || !sameText(named.name, a.attachment.name)) throw new NotDoneError('no-such-attachment')
       const k = await keep(db, c, 'computer', named.name, f.bytes)
-      if (!k.ok) throw new NotDoneError(['unknown-type', 'old-or-locked', 'has-macros'].includes(k.why) ? `not-a-kind-forge-opens: ${k.why}` : k.why)
+      if (!k.ok) throw new NotDoneError(['unknown-type', 'locked', 'other-packing'].includes(k.why) ? `not-a-kind-forge-opens: ${k.why}` : k.why)
       return { ...outside({ file: shortName(k.file), name: k.file.name, bytes: k.file.size }), cover: { same: [[`${f.mail.id}/${a.attachment.id}`, shortName(k.file)]] } }
     },
   })

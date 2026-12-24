@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { hasWords } from './file-kinds'
 import { useBook, type BookRow, type PartRow, type Point } from './library'
 import { splitDocument, type Split } from './library-split'
 import { tell } from './notify'
@@ -28,11 +29,11 @@ const READ_TRIES = 3
 const IDLE_RUNS = 4
 const WAIT_MS = 30 * 60_000
 const CLAIM_MS = 10 * 60_000
+const NEXT_PAGES_MS = 20_000
 const MAX_READING = 5
 const MAX_BOOKS = 200
 const MAX_CARDS = 5
 export const MAX_POINTS = 25
-const READABLE = ['pdf', 'docx', 'pptx', 'xlsx', 'txt', 'md', 'csv', 'xml', 'json']
 const AGAIN = 'look-again: '
 export const bookLink = (id: string): string => `/dashboard/coworkers?document=${encodeURIComponent(id)}`
 
@@ -44,7 +45,7 @@ export async function learnDocument(q: Query, who: Person, a: LearnInput, now: D
   if (name === '' || name.length > 120 || useWhen === '' || useWhen.length > 300) return { ok: false, why: 'empty' }
   const [f] = await q<{ id: string; name: string; type: string }>(`SELECT "id","name","type" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND octet_length("bytes") > 0 AND ($4::text IS NULL OR "jobId" = $4)`, who.orgId, who.userId, a.fileId, fromJob)
   if (!f) return { ok: false, why: 'no-such-file' }
-  if (!READABLE.includes(f.type)) return { ok: false, why: 'no-words-in-it' }
+  if (!hasWords(f.type)) return { ok: false, why: 'no-words-in-it' }
   if ((await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled" LIMIT 1`, who.orgId, a.modelId)).length === 0) return { ok: false, why: 'no-such-model' }
   await q(`SELECT pg_advisory_xact_lock(7245, hashtext($1))::text`, who.orgId)
   const [n] = await q<{ all: number; mine: number }>(`SELECT count(*)::int AS "all", (count(*) FILTER (WHERE "userId" = $2 AND "state" = 'reading'))::int AS "mine" FROM "CoworkerBook" WHERE "organizationId" = $1`, who.orgId, who.userId)
@@ -78,6 +79,11 @@ export async function bookRound(db: CoworkerDb, words: Words, stillHere: StillHe
       now.toISOString(), new Date(now.getTime() - CLAIM_MS).toISOString()))
     if (!b) break
     const got = b.fileId ? await words(b.organizationId, b.fileId) : { ok: false as const, why: 'no-such-file' }
+    // A scan is read a minute at a time. Soon after, the next pages; this is no failed try.
+    if (!got.ok && got.why === 'still-reading') {
+      await db.tx((q) => q(`UPDATE "CoworkerBook" SET "readTries" = 0, "takenAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "state" = 'reading'`, b.organizationId, b.id, new Date(now.getTime() - CLAIM_MS + NEXT_PAGES_MS).toISOString()))
+      break
+    }
     const split = got.ok ? splitDocument(got.text) : got.why
     await db.tx((q) => putParts(q, b, split, now))
   }
@@ -89,7 +95,7 @@ export async function bookRound(db: CoworkerDb, words: Words, stillHere: StillHe
 
 /** Words for a fault, as the person reads them. */
 const FAULT: Readonly<Record<string, string>> = {
-  'nothing-to-read': 'No words were found in it. A scan has only pictures of words: make it searchable first.', 'too-long': 'It is too long to learn at once. Split it into volumes and give each one.', 'no-such-file': 'The file is no longer there. Give it again.',
+  'nothing-to-read': 'No words were found in it. A scan has only pictures of words: make it searchable first.', 'scan-not-readable': 'Its pages are scans, and no model that can see pictures could read them now. Try again when one is running.', 'too-long': 'It is too long to learn at once. Split it into volumes and give each one.', 'no-such-file': 'The file is no longer there. Give it again.',
   'nothing-learned': 'The coworker could not write down one chapter.', stopped: 'You stopped it. It can go on where it was.', 'no-progress': 'It did not get on after several tries. Try another model, or try again later.',
 }
 async function stuck(q: Query, b: Book, why: string, now: Date): Promise<void> {

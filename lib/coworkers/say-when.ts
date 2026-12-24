@@ -21,7 +21,7 @@ const MONTHS: readonly string[] = [
   'january|jan|janvari|janwari|जनवरी', 'february|feb|farvari|farwari|फरवरी', 'march|mar|मार्च', 'april|apr|aprail|अप्रैल', 'may|मई', 'june|jun|जून', 'july|jul|julai|जुलाई', 'august|aug|agast|अगस्त',
   'september|sept?|sitambar|सितंबर|सितम्बर', 'october|oct|aktubar|अक्टूबर', 'november|nov|navambar|नवंबर|नवम्बर', 'december|dec|disambar|दिसंबर|दिसम्बर',
 ]
-const NUMBERS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, saat: 7, das: 10, एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, सात: 7, दस: 10 }
+const NUMBERS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7, aath: 8, nau: 9, das: 10, barah: 12, एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, छह: 6, छः: 6, सात: 7, आठ: 8, नौ: 9, दस: 10, बारह: 12 }
 const COUNT = `\\d{1,2}|${Object.keys(NUMBERS).join('|')}`
 const countOf = (s: string): number => NUMBERS[s] ?? Number(s)
 
@@ -118,22 +118,45 @@ export function readLength(text: string): LengthRead | null {
   return d ? { times: null, days: countOf((d[1] ?? d[4])!) * (d[2] ?? d[5] ? 1 : 7), words: d[0].trim() } : null
 }
 
-export interface RepeatRead { every: 'day' | 'week' | 'month' | 'too-often'; days: number[]; date: number | null; second: boolean; words: string[] }
+export interface Nth { nth: 1 | 2 | 3 | 4 | 'last'; day: number | 'working' }
+const NTH: ReadonlyArray<readonly [Nth['nth'], string]> = [
+  [1, 'first|1st|pehla|pehle|pahla|pahle|पहला|पहले'], [2, 'second|2nd|doosra|dusra|doosre|dusre|दूसरा|दूसरे'], [3, 'third|3rd|teesra|tisra|teesre|tisre|तीसरा|तीसरे'],
+  [4, 'fourth|4th|chautha|chauthe|चौथा|चौथे'], ['last', 'last|final|aakhiri|aakhri|akhiri|akhri|antim|आखिरी|आखरी|अंतिम'],
+]
+const WORKDAY = 'working days?|work ?days?|weekdays?|business days?|kaam ka din|kaam ke din|kaamkaaji din|kamkaji din|कामकाजी दिन|कार्य दिवस|कार्यदिवस|काम का दिन|काम के दिन'
+const MONTH = 'months?|mahine|mahina|maah|महीने|महीना|माह'
+/** Names for so many months, from the rarest. */
+const SPANS: ReadonlyArray<readonly [number, string]> = [
+  [12, `(?:(?:every|each|per|har|हर|प्रत्येक) (?:year|saal|sal|साल|वर्ष))|yearly|annually|saalana|salana|सालाना|वार्षिक`], [6, '(?:(?:every|each) )?half[- ]?year(?:ly)?|(?:har )?chhamahi|chhahmahi|(?:हर )?छमाही'],
+  [3, '(?:(?:every|each) )?quarter(?:ly)?|(?:har )?timahi|(?:हर )?तिमाही'],
+]
+export interface RepeatRead { every: 'day' | 'week' | 'month' | 'too-often'; days: number[]; date: number | null; /** "The second Tuesday", "the last working day" of the month. */ nth: Nth | null; /** 3: only every third month. */ months: number; second: boolean; words: string[] }
 const EACH = 'every|each|har|हर|प्रत्येक|prati'
 /** "every Monday and Thursday", "roz", "हर महीने 5 तारीख". Null when nothing says that it repeats. */
 export function readRepeat(text: string): RepeatRead | null {
   const t = plainText(text)
   const words: string[] = []
   const find = (re: string): RegExpExecArray | null => { const m = new RegExp(re, 'u').exec(t); if (m) words.push(m[0].trim()); return m }
-  const none = { days: [], date: null, second: false }
+  const none = { days: [], date: null, nth: null, months: 1, second: false }
   if (find(`${word(EACH)} (?:(?:${COUNT}) )?${word('minutes?|hours?|ghante|ghanta|घंटे|मिनट')}|${word('hourly')}`)) return { every: 'too-often', ...none, words }
   const second = find(`${word(EACH)} ${word('second|other|two|2|do|दो|दूसरे|dusre')} ${word('weeks?|hafte|hafton|हफ्ते|सप्ताह')}|${word('fortnightly|every fortnight|bi-?weekly')}`) !== null
-  const month = find(`${word(EACH)} ${word('months?|mahine|mahina|महीने|महीना|माह')}|${word('monthly')}`)
-  if (month) {
-    const d = find(`(?:${word('on|the|on the')} )?(?<!\\d)(\\d{1,2})(?: ?(?:st|nd|rd|th)(?![\\p{L}])| ${word('tarikh|taareekh|tareekh|तारीख')})`)
-    return { every: 'month', ...none, date: d && Number(d[1]) >= 1 && Number(d[1]) <= 31 ? Number(d[1]) : null, words }
-  }
   const names = DAYS.join('|')
+  const nths = NTH.map(([, w]) => w).join('|')
+  const span = SPANS.find(([, w]) => find(word(w)) !== null)?.[0]
+  const many = span ? null : find(`${word(EACH)} (?:(${COUNT}|other|second|doosre|dusre|दूसरे) )?${word(MONTH)}|${word('monthly')}`)
+  // "Every last Friday of the month": the word for each stands before the day.
+  const one = `(?:${word('on|on the|the|ke|ka|ki|के|का|की')} )?(${word(nths)}) (${word(`${names}|${WORKDAY}`)})(?: ${word('of (?:the|a) month|of')})?`
+  const alone = span || many ? null : find(`${word(EACH)} ${one}(?<= of (?:the|a) month)`)
+  if (span || many || alone) {
+    const n = alone ?? find(one)
+    const months = span ?? (many?.[1] ? (NUMBERS[many[1]] ?? (Number(many[1]) || 2)) : 1)
+    if (months < 1 || months > 12) return { every: 'month', ...none, words }
+    if (n) return { every: 'month', ...none, months, nth: { nth: NTH.find(([, w]) => new RegExp(`^${word(w)}$`, 'u').test(n[1]!))![0], day: new RegExp(`^${word(WORKDAY)}$`, 'u').test(n[2]!) ? 'working' : DAYS.findIndex((d) => new RegExp(`^${word(d)}$`, 'u').test(n[2]!)) + 1 }, words }
+    // "At the end of every month" is its last day, whichever that is.
+    if (find(`${word('(?:at |by |on )?the (?:end|last day)(?: of)?|month end|(?:ke|ki|ka) (?:ant|aakhir|akhir|aakhiri din|akhri din)(?: mein| me)?|(?:के|का|की) (?:अंत|आखिर|आखिरी दिन|अंतिम दिन)(?: में)?')}`)) return { every: 'month', ...none, months, date: 31, words }
+    const d = find(`(?:${word('on|the|on the|ki|की')} )?(?<!\\d)(\\d{1,2})(?: ?(?:st|nd|rd|th)(?![\\p{L}])| ${word('tarikh|taareekh|tareekh|तारीख')})(?! (?:of )?${word(MONTHS.join('|'))})`)
+    return { every: 'month', ...none, months, date: d && Number(d[1]) >= 1 && Number(d[1]) <= 31 ? Number(d[1]) : null, words }
+  }
   const range = find(`(?:${word('from')} )?${word(names)} ${word('to|se|से')} ${word(names)}(?: ${word('tak|तक')})?`)
   const listed = range ? null : find(`(?:${word(EACH)} )(?:${word('second|other')} )?${word(names)}(?:(?:,? ${word('and|aur|or|और|व|&')} |, ?)${word(names)})*|(?<![\\p{L}\\p{M}])(?:on )?(?:${names.split('|').filter((n) => n.endsWith('s?')).map((n) => n.replace('s?', 's')).join('|')})(?![\\p{L}\\p{M}])`)
   const got = (s: string): number[] => DAYS.map((d, i) => [new RegExp(word(d), 'u').exec(s)?.index ?? -1, i + 1] as const).filter(([at]) => at >= 0).sort((a, b) => a[0] - b[0]).map(([, d]) => d)

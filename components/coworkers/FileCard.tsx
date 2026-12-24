@@ -2,11 +2,13 @@
 
 import { Download, X } from 'lucide-react'
 
+import type { JobFile } from './api'
 import css from './coworkers.module.css'
 
 const KIND: Record<string, string> = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', png: 'Picture', jpg: 'Picture', csv: 'Table' }
 export const sizeOf = (n: number): string => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 const typeOf = (name: string): string => name.split('.').at(-1)?.toLowerCase() ?? ''
+export const linkTo = (id: string): string => `/api/coworkers/files/${encodeURIComponent(id)}`
 
 function Inside({ name, size, note }: { name: string; size: number; note?: string }) {
   return (
@@ -20,14 +22,15 @@ function Inside({ name, size, note }: { name: string; size: number; note?: strin
   )
 }
 
-/** A file in the talk. A tap saves it to this device. */
-export default function FileCard({ id, name, size, gone = false }: { id: string; name: string; size: number; gone?: boolean }) {
+/** A file in the talk. A tap opens it here; the arrow saves it to this device. */
+export default function FileCard({ file, onOpen }: { file: JobFile; onOpen: (f: JobFile) => void }) {
+  const { id, name, size, gone } = file
   if (gone) return <span className={css.file}><Inside name={name} size={size} note="Wiped after use" /></span>
   return (
-    <a className={css.file} href={`/api/coworkers/files/${encodeURIComponent(id)}`} download={name} aria-label={`Download ${name}`}>
-      <Inside name={name} size={size} />
-      <Download size={16} aria-hidden="true" className="shrink-0 text-[color:var(--soft)]" />
-    </a>
+    <span className={css.file}>
+      <button type="button" className={css.opens} aria-label={`Open ${name}`} onClick={() => onOpen(file)}><Inside name={name} size={size} /></button>
+      <a className={css.bare} href={linkTo(id)} download={name} aria-label={`Download ${name}`}><Download size={16} aria-hidden="true" /></a>
+    </span>
   )
 }
 
