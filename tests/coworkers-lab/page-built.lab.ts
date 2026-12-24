@@ -3,6 +3,8 @@
 //   node --import tsx --test tests/coworkers-lab/page-built.lab.ts
 import './plain-ok'
 import assert from 'node:assert/strict'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 
 import { makeOffer } from '../../lib/coworkers/offers'
@@ -31,6 +33,17 @@ test('built: a job from the page to its answer, and "Make a task" makes one real
   await card.getByRole('button', { name: 'Make a task' }).click()
   await card.waitFor({ state: 'detached' })
   assert.deepEqual(await app.t.q(`SELECT "title","projectId","organizationId" AS "org" FROM "Task"`), [{ title: 'Send Meera the door list', projectId: 'lake', org: 'firm-a' }])
+})
+
+test('built: no text in the whole build lost a backslash on the way', { skip }, () => {
+  // A doubled backslash and a letter must not come out as one backslash and the sign that letter stands for.
+  const odd: string[] = []
+  for (const f of readdirSync('.next-suite-dev-built', { recursive: true, encoding: 'utf8' })) {
+    if (!f.endsWith('.js') || f.startsWith('cache')) continue
+    for (const m of readFileSync(path.join('.next-suite-dev-built', f), 'utf8').matchAll(/(?<!\\)\\\\\\[bfv](?![\w'"`])/g)) odd.push(`${f}: ${m.input.slice(Math.max(0, m.index - 40), m.index + 40)}`)
+  }
+  if (process.env.COWORKERS_SHOTS) { mkdirSync(process.env.COWORKERS_SHOTS, { recursive: true }); writeFileSync(path.join(process.env.COWORKERS_SHOTS, 'failed-odd.txt'), odd.join('\n')) }
+  assert.deepEqual(odd.slice(0, 5), [])
 })
 
 test('built: another company sees nothing of it, and nobody gets in without signing in', { skip }, async () => {
