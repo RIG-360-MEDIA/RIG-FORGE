@@ -310,7 +310,9 @@ export class ModelDoor {
       const job = (await lockJob(q, c.orgId, c.jobId)) as AskingJob | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
       // A side question of the person may be answered while the job itself waits. Only for a question that is really stored.
-      const beside = requestKey.startsWith('aside:') && (await q(`SELECT 1 AS x FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'waiting'`, c.orgId, job.id, requestKey.slice(6))).length === 1
+      const beside = (requestKey.startsWith('aside:') && (await q(`SELECT 1 AS x FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'waiting'`, c.orgId, job.id, requestKey.slice(6))).length === 1) ||
+        // An approved step runs while its job still waits. What it brings has its lines looked at all the same, as long as that step is under way.
+        (requestKey.startsWith('planted:') && (await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'running'`, c.orgId, job.id, requestKey.split(':')[1] ?? '')).length === 1)
       if (!(beside ? BESIDE : requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       if (c.run !== undefined && job.runs !== c.run) return no('job-taken-over')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))

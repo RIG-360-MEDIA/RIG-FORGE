@@ -225,6 +225,19 @@ describe('a firm leaves', { skip }, () => {
     assert.equal(await w.count('CoworkerRecord', 'firm-a', '"seq" = 1'), 1)
   })
 
+  test('a firm whose services have not answered yet is waited for, and the next firm goes on meanwhile', async () => {
+    await w.fill(asha, 'A1')
+    must(await begin()); await pack(); must(await confirm({ withoutFiles: true }))
+    await w.q(`UPDATE "CoworkerSignIn" SET "status" = 'ending' WHERE "organizationId" = 'firm-a'`)
+    await w.q(`UPDATE "CoworkerLeaving" SET "place" = "place" || '{"signedOut":true}' WHERE "organizationId" = 'firm-a' AND "kind" = 'firm'`)
+    assert.equal(await deleter.runOne(), false)
+    await w.q(`INSERT INTO "CoworkerLeaving" ("id","organizationId","kind","byUserId","status","askedAt","confirmedBy","confirmedAt","counts","place") SELECT 'next','firm-next','firm',"byUserId",'deleting',"askedAt","confirmedBy","confirmedAt" + interval '1 second','{}',"place" FROM "CoworkerLeaving" WHERE "organizationId" = 'firm-a' AND "kind" = 'firm'`)
+    assert.equal(await deleter.runOne(), true)
+    assert.equal(await w.count('CoworkerFirmGone', 'firm-next'), 1)
+    assert.equal((await view()).state, 'deleting')
+    assert.ok(await w.count('CoworkerJob', 'firm-a') > 0, 'nothing of the first firm is touched before')
+  })
+
   test('a table this program has never heard of holds it up, and says its name', async () => {
     await w.t.prisma.$executeRawUnsafe(`CREATE TABLE "CoworkerNewThing" ("organizationId" text NOT NULL, "words" text)`)
     await w.q(`INSERT INTO "CoworkerNewThing" VALUES ('firm-a','left behind'), ('firm-b','theirs')`)
