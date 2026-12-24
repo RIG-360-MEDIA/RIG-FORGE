@@ -150,3 +150,17 @@ test('who has something the other lacks', () => {
   assert.equal(hasMore('w10', 'w01'), true, 'programs too')
   for (const id of ['w03', 'w04', 'w05', 'w06', 'w07', 'w08', 'w09', 'w11']) assert.equal(hasMore(id, 'w01'), false, id)
 })
+
+test('what a coworker has not is known by name, with the one it may ask for it', () => {
+  const every = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`))
+  for (const c of COWORKERS) {
+    const d = defOf(c, registry)
+    const has = d.tools.map((t) => t.gateName)
+    assert.deepEqual(has.filter((n) => n in d.lacks!), [], c.name)
+    // Steps of the program itself are nobody's to know.
+    assert.deepEqual(every.filter((n) => !has.includes(n) && !(n in d.lacks!)).sort(), ['review.look', 'team.answer', 'team.collect', 'team.more'].filter((n) => every.includes(n)).sort(), c.name)
+    if (c.asks.length === 0) assert.deepEqual([...new Set(Object.values(d.lacks!))].filter((w) => w !== ''), [], c.name)
+  }
+  assert.equal(defOf(COWORKERS[0]!, registry).lacks!['apps.click'], 'w10 (Desktop)')
+  assert.equal(defOf(COWORKERS[0]!, registry).lacks!['forms.submit'], 'w02 (Browser)')
+})

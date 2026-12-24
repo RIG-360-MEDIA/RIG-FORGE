@@ -9,6 +9,7 @@ import ts from 'typescript'
 const LIB = 'lib/coworkers'
 /** Outside things each file may use. Not named here = none. */
 const ALLOWED: Record<string, readonly string[]> = {
+  'asked-values.ts': ['zod'],
   'link.ts': ['node:crypto'], 'files.ts': ['node:crypto'], 'tools-files.ts': ['zod'], 'tools-pc.ts': ['node:crypto', 'zod'],
   // Forge's own functions, run as the person inside their firm. Only the tools use these two files.
   'forge.ts': ['node:util', '@/lib/assistant/tools/bylaws', '@/lib/assistant/tools/members', '@/lib/assistant/tools/projects', '@/lib/assistant/tools/tasks', '@/lib/assistant/tools/tickets', '@/lib/chat/forgie', '@/lib/chat/service', '@/lib/db', '@/lib/org-features', '@/lib/payment-types', '@/lib/payments', '@/lib/proposal-pdf', '@/lib/proposal-types', '@/lib/proposals', '@/lib/tenant-context'],
@@ -92,7 +93,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })

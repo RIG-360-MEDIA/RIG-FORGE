@@ -19,9 +19,9 @@ export interface Coworker {
 /** Memory and company knowledge, for everyone. */
 const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'library.*', 'pictures.*', 'watch.news'] as const
 /** How every coworker works: its plan, reading long results again, reaching the person, and asking back when another coworker gave the task. */
-export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'standing.*', 'review.look'] as const
+export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'team.more', 'standing.*', 'review.look'] as const
 /** Done by the engine itself, never the model's to call. */
-const INSIDE = ['team.collect', 'team.answer', 'review.look']
+const INSIDE = ['team.collect', 'team.answer', 'team.more', 'review.look']
 
 const HEAD: Coworker = {
   id: 'w01', name: 'Head', does: 'Plans the work, shares it out and checks it',
@@ -77,11 +77,14 @@ function oneOf(schema: Record<string, unknown>, field: string, choices: readonly
 }
 
 export function defOf(c: Coworker, registry: ToolRegistry): CoworkerDef {
-  const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`)).filter((n) => !INSIDE.includes(n) && c.tools.some((p) => fits(p, n)))
+  const every = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`)).filter((n) => !INSIDE.includes(n))
+  const names = every.filter((n) => c.tools.some((p) => fits(p, n)))
+  const whoHas = (n: string): string => { const has = c.asks.map(findCoworker).find((a) => a?.tools.some((p) => fits(p, n))); return has ? `${has.id} (${has.name})` : '' }
   const team = c.asks.map((a) => findCoworker(a)).filter((a) => a !== null).map((a) => `${a.id}: ${a.name}. ${a.does}.`)
   const how = (group: string): { how?: string } => { const id = Object.keys(KNOWS).find((k) => KNOWS[k]!.includes(group)); return id && id !== c.id ? { how: findCoworker(id)!.instructions } : {} }
   return {
     id: c.id, instructions: team.length > 0 ? `${c.instructions}\nCoworkers you may ask:\n${team.join('\n')}` : c.instructions, tools: toolsForModel(registry, names).map((t) => (t.gateName === 'team.ask' && c.asks.length > 0 ? { ...t, parameters: oneOf(t.parameters, 'coworker', c.asks) } : t)),
+    lacks: Object.fromEntries(every.filter((n) => !names.includes(n)).map((n) => [n, whoHas(n)])),
     shelf: { first: c.first ?? MOST_USED.filter((n) => names.includes(n)).slice(0, FIRST_FOR_OWN), about: Object.fromEntries(registry.list().map((t) => [t.id, { about: t.about ?? t.name, ...how(t.id) }])) },
   }
 }
