@@ -1,5 +1,6 @@
 /** When two sources or two coworkers give different values for one thing: a small table made by the program. Never an average, never a quiet choice. */
 import { NOTHING_FOUND } from './asked-values'
+import { ours } from './planted'
 import { heldBy, plainWords, sameValue, valuesIn } from './values'
 import { dayInWords } from './when'
 import { asData, isRecord } from './words'
@@ -51,4 +52,4 @@ function names(answer: string, value: string): boolean {
   return ` ${plainWords(answer).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')} `.includes(` ${plainWords(value).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `)
 }
 
-export const WHAT_TO_DO = 'These differ. Do not average and do not choose in silence. Take the official or the newer source and say why, or ask the person. Say in your answer that they differ.'
+export const WHAT_TO_DO = ours('These differ. Do not average and do not choose in silence. Take the official or the newer source and say why, or ask the person. Say in your answer that they differ.')

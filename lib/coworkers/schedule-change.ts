@@ -6,6 +6,7 @@
 import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
+import { folderNote, folderStop, keptAs, type FolderEyes, type FolderKept } from './drive-folder'
 import { all, T, YES } from './gives'
 import { appeared } from './look-back'
 import { DROP, KEEP, saidNow } from './remind-change'
@@ -46,14 +47,21 @@ interface Parts {
   scheduleOf: (c: ToolContext, a: { schedule: { id: string; goal: string } }) => Promise<ScheduleView>
   listOf: (c: Pick<ToolContext, 'orgId' | 'userId'>) => Promise<ScheduleView[]>
   filesOf: (c: Pick<ToolContext, 'orgId' | 'jobId'>, files: ChangeArgs['files']) => Promise<string[] | string>
+  folders: FolderEyes | null
   asItIs: (s: ScheduleView) => unknown
   sinceThen: (still: unknown, s: ScheduleView | undefined) => string | null
 }
 
+/** What falls away with it is named too, or a take-back would bring the job back without its folder: wider than it was. */
+function lostWith(a: Pick<ChangeArgs, 'settings' | 'without'>): Edit {
+  const starts = a.settings?.onlyIf ?? (a.without?.includes('only-if') ? 'nothing' : null)
+  return { ...(a.without?.includes('folder') || (starts && starts !== 'drive-file') ? { folder: null, folderId: null, folderOwner: null } : {}), ...(starts && starts !== 'event' ? { outsideToo: null } : {}) }
+}
+
 /** Only what is named changes. */
-function wantedOf(a: Pick<ChangeArgs, 'goal' | 'rule' | 'settings' | 'without'>): Edit {
+function wantedOf(a: Pick<ChangeArgs, 'goal' | 'rule' | 'settings' | 'without'>, kept: Partial<FolderKept> = {}): Edit {
   const set = Object.entries(extrasFrom(a.settings)).filter(([, v]) => v !== null && v !== undefined)
-  return { ...(a.goal ? { goal: a.goal } : {}), ...(a.rule ? { rule: a.rule } : {}), ...Object.fromEntries((a.without ?? []).map((k) => [FALLS[k], null])), ...Object.fromEntries(set) }
+  return { ...(a.goal ? { goal: a.goal } : {}), ...(a.rule ? { rule: a.rule } : {}), ...Object.fromEntries((a.without ?? []).map((k) => [FALLS[k], null])), ...Object.fromEntries(set), ...lostWith(a), ...kept }
 }
 const valueOf = (s: ScheduleView, k: string): unknown => (k === 'goal' ? s.goal : k === 'rule' ? s.rule : ((s.extras as unknown as Record<string, unknown>)[k] ?? null))
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
@@ -98,7 +106,10 @@ export function changeActions(p: Parts): Record<string, ActionDef<never>> {
         const files = await p.filesOf(c, a.files)
         const stop = (await changeFault(p, a, c, s)) ?? (typeof files === 'string' ? files : null)
         if (stop) return { stop, notes: [] }
+        const f = await folderStop(p.db, p.folders, c, a.settings)
+        if ('stop' in f) return { stop: f.stop, notes: [] }
         const notes: CardNote[] = [
+          ...(f.folder ? [folderNote(f.folder)] : []),
           ...(a.rule ? [{ kind: 'info' as const, text: `Until now: ${s.when}` }] : []), ...(a.goal ? [{ kind: 'info' as const, text: `The task until now: ${small(s.goal)}` }] : []),
           ...((a.settings || a.without) && s.settings.length > 0 ? [{ kind: 'info' as const, text: `Settings until now: ${s.settings.join('. ')}` }] : []),
           ...(a.files ?? []).filter((f) => s.files.some((x) => x.toLowerCase() === f.name.toLowerCase())).map((f) => ({ kind: 'warn' as const, text: `${f.name} takes the place of the file with this name. The old one is not kept.` })),
@@ -112,7 +123,9 @@ export function changeActions(p: Parts): Record<string, ActionDef<never>> {
         if (fault) throw new NotDoneError(fault)
         const files = await p.filesOf(c, a.files)
         if (typeof files === 'string') throw new NotDoneError(files)
-        const wanted = wantedOf(a)
+        const f = await folderStop(p.db, p.folders, c, a.settings)
+        if ('stop' in f) throw new NotDoneError(f.stop)
+        const wanted = wantedOf(a, f.folder ? keptAs(f.folder) : {})
         const done = await p.db.tx(async (q) => {
           const r = await editSchedule(q, c, s.id, wanted, at())
           if (!r.ok) throw new NotDoneError(r.why)

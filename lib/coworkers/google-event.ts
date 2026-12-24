@@ -19,13 +19,16 @@ export function eventNow(e: RawEvent): EventNow {
 }
 
 /** An event as the look for changes needs it. */
-export interface EventSeen { id: string; /** One event that repeats is one thing, however many days it has. */ series: string | null; title: string; start: string; end: string; cancelled: boolean; created: string; updated: string }
-export interface SeenAtGoogle extends RawEvent { id?: string | null; recurringEventId?: string | null; created?: string | null; updated?: string | null }
+export interface EventSeen { id: string; /** One event that repeats is one thing, however many days it has. */ series: string | null; title: string; start: string; end: string; cancelled: boolean; created: string; updated: string; /** Who invites. null: Google does not say, or the invitation came by email and could name anybody. */ by: { address: string; me: boolean } | null }
+export interface SeenAtGoogle extends RawEvent { id?: string | null; recurringEventId?: string | null; created?: string | null; updated?: string | null; organizer?: { email?: string | null; self?: boolean | null } | null }
+/** Google gives an event that did not begin in a Google calendar a number of its own kind. Its organizer is only what the email said. */
+const cameByMail = (id: string): boolean => id.startsWith('_')
 export const eventSeen = (e: SeenAtGoogle): EventSeen => ({
   id: e.id ?? '', series: e.recurringEventId ?? null, title: e.summary || '(no title)', start: e.start?.dateTime ?? e.start?.date ?? '', end: e.end?.dateTime ?? e.end?.date ?? '',
   cancelled: e.status === 'cancelled', created: e.created ?? '', updated: e.updated ?? '',
+  by: e.organizer?.self ? { address: e.organizer.email ?? '', me: true } : e.organizer?.email && !cameByMail(e.id ?? '_') ? { address: e.organizer.email, me: false } : null,
 })
-export interface FileSeen { id: string; name: string; at: string; folder: string | null; by: string | null }
+export interface FileSeen { id: string; name: string; at: string; folder: string | null; folderId: string | null; by: string | null; /** The owner's address, and whether that is the person. A file in a shared drive has none. */ owner: string | null; mine: boolean }
 
 const moment = (s: string): string => (Number.isFinite(Date.parse(s)) ? new Date(s).toISOString() : s)
 /** How an event stands, in small plain values: two of these can be compared later. The notes may be long, so only their mark is kept. */

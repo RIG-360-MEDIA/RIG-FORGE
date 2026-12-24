@@ -55,7 +55,7 @@ export function standingTools(db: CoworkerDb, now: () => number = Date.now): Too
       }),
       wait: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ until: T }),
-        describe: 'Go on with this talk by yourself as soon as something comes: a new file in a project, an answer to a proposal, a question or answer from a site, an email that is awaited, an event made, moved or cancelled in their calendar, or a new file in Google Drive. Better than looking again and again. Then finish this answer; do not wait.',
+        describe: 'Go on with this talk by yourself as soon as something comes: a new file in a project, an answer to a proposal, a question or answer from a site, an email that is awaited, an event made, moved or cancelled in their calendar, or a new file in Google Drive (both only by them or a colleague). Better than looking again and again. Then finish this answer; do not wait.',
         args: z.strictObject({
           for: z.enum(['new-file', 'proposal-answer', 'site-question', 'email', 'calendar-change', 'drive-file']), project: z.string().max(60).nullable().describe('Id of the project, or null for all of the person’s projects. null for the last three'),
           answer: z.string().max(60).nullable().describe('For an email: the id from mailwatch__answer. Else null'), until: z.string().max(20).nullable().describe(`Indian time as 2027-01-07 09:00: if nothing came by then you hear that. At most ${WAKE_LIMITS.days} days. null is ${WAKE_LIMITS.usual} days`),

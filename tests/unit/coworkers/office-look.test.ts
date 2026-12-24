@@ -35,6 +35,7 @@ test('Word: too wide, empty pages, unreadable words, a picture pulled out of sha
   assert.deepEqual(await word(table(14_000, '<w:tblLayout w:type="fixed"/>')), ['table 1 is wider than the page: its right side is cut off'])
   assert.deepEqual(await word(para(run('x')) + BREAK + para('') + BREAK + para(run('y'))), ['there is an empty page in it: two page breaks follow each other'])
   assert.deepEqual(await word(para(run('x')) + BREAK + BREAK + BREAK), ['there are 2 empty pages in it: page breaks follow each other', 'the last page is empty: nothing stands after the last page break'])
+  assert.deepEqual(await word(para(`${run('x')}<w:r><w:br w:type="page"/></w:r>`)), ['the last page is empty: nothing stands after the last page break'])
   assert.deepEqual(await word(para(run('दिखता नहीं', '<w:color w:val="FEFEFE"/>')) + para(run('y', '<w:color w:val="1F2937"/><w:shd w:val="clear" w:fill="1E2836"/>'))), ['text in 2 places has nearly the colour of its ground and cannot be read'])
   assert.deepEqual(await word(para(image(1_800_000, 1_800_000)), PICTURE), ['picture 1 in the text is pulled out of shape'])
   assert.deepEqual(await word(para(image(18_000_000, 9_000_000)), PICTURE), ['picture 1 is wider than the page'])
@@ -70,7 +71,7 @@ test('a column too narrow for its numbers shows ####; one that is wide enough, o
   assert.deepEqual(await look('sheet', book(9)), ['column A of the sheet is too narrow: 1 number shows as ####'])
   assert.deepEqual(await look('sheet', book(null)), ['column A of the sheet is too narrow: 1 number shows as ####'])
   assert.deepEqual(await look('sheet', book(16)), [])
-  assert.deepEqual(await look('sheet', book(9, 'General')), [])
+  assert.deepEqual(await look('sheet', book(5, 'General')), [], 'Excel writes a plain number shorter by itself')
   assert.deepEqual([await look('sheet', book(9, LAKH)), await look('sheet', book(13, LAKH))], [['column A of the sheet is too narrow: 1 number shows as ####'], []])
 })
 

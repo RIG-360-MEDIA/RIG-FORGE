@@ -26,7 +26,7 @@ const INDIA = 330 * 60_000
 export interface StandingRow {
   id: string; organizationId: string; userId: string; mode: JobMode | null; doneWhen: string | null; endsOn: string | null; quietFrom: string | null; quietTo: string | null
   notes: string; notesNo: number; notesOutside: boolean; notesLabel: number; lastGoodAt: Date | null
-  goal: string; onlyIf: Happening | null; /** Only files of this Drive folder. */ driveFolder: string | null; /** Runs it still has. */ timesLeft: number | null; /** Until this day it only writes what it would do. */ tryUntil: string | null
+  goal: string; onlyIf: Happening | null; /** Only files of this Drive folder. */ driveFolder: string | null; driveFolderId: string | null; driveFolderOwner: string | null; /** Invitations from outside the firm count too. */ outsideToo: boolean; /** Runs it still has. */ timesLeft: number | null; /** Until this day it only writes what it would do. */ tryUntil: string | null
   /** What one run may cost and how long it may work. */ mostMicros: bigint | null; mostMinutes: number | null
 }
 /** Fixed on the job at its start. */
