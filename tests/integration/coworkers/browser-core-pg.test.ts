@@ -121,7 +121,7 @@ test('the same filled form is not sent a second time, also when the site gave it
   portal.changes.length = 0
   assert.equal(whyOf(await sendOne(w, form('b2'))), 'done-already')
   assert.equal((await sendOne(w, form('c3'), 'Rao & Daughters')).status, 'waiting', 'another value is another form')
-  w.s.clock.ms += 60_000
+  w.s.clock.ms += 2_000
   assert.ok((await say(t.db, w.job, w.job.jobId, 'They lost it, send it again', new Date(w.s.clock.ms))).ok)
   const again = await sendOne(w, form('d4'))
   assert.deepEqual([again.status, (await stored(again)).reason], ['waiting', 'repeat'])
