@@ -121,7 +121,7 @@ test('a new file in Drive starts one run; with a folder only files of that folde
   assert.deepEqual(await w.go(), [])
 })
 
-test('a stranger who shares a file, or a folder with the same name, starts nothing; a colleague does', { skip }, async () => {
+test('a stranger who shares a file starts nothing; a colleague does', { skip }, async () => {
   const w = await world()
   const stranger = { owner: 'somebody@gmail.com' }
   await w.make('drive-file')
@@ -132,8 +132,13 @@ test('a stranger who shares a file, or a folder with the same name, starts nothi
   w.file('c1', 'From Ravi.pdf')
   w.file('m1', 'My own.pdf', null, { mine: true, owner: 'asha.home@gmail.com' })
   assert.match((await w.go()).join(), /From Ravi\.pdf[^]*My own\.pdf/)
-  await t.q(`DELETE FROM "CoworkerSchedule"`); await t.q(`DELETE FROM "CoworkerGoogleNews"`)
+})
+
+test('a folder with the same name as the watched one starts nothing, whoever shares it', { skip }, async () => {
+  const w = await world()
+  const stranger = { owner: 'somebody@gmail.com' }
   await w.make('drive-file', { folder: 'Tenders', folderId: 'dir-Tenders', folderOwner: 'asha@example.com' })
+  await w.go()
   w.file('s3', 'Fake.pdf', 'Tenders', { ...stranger, folderId: 'dir-of-the-stranger' })
   w.file('c2', 'Ravi in his own folder.pdf', 'Tenders', { folderId: 'dir-of-ravi' })
   assert.deepEqual(await w.go(), [], 'the same name is not the same folder')
@@ -174,6 +179,33 @@ test('who invites is only believed when the event began in a Google calendar', (
   assert.equal(of({ organizer: undefined }), null)
 })
 
+test('what came between the making of the job and the first look is news, and what one look saw a moment ago is not told again', { skip }, async () => {
+  const w = await world()
+  await w.make('event'); await w.make('drive-file')
+  w.s.clock.ms += MINUTE
+  w.event('quick')
+  assert.match((await w.go()).join(), /^New in the calendar: "Meeting quick"/)
+  w.s.clock.ms += 5 * MINUTE
+  w.file('f1', 'Late.pdf'); w.event('late')
+  assert.equal((await w.go(1)).length, 2)
+  // The next look goes back a little, so it sees both once more.
+  w.s.clock.ms -= 5 * MINUTE
+  await t.q(`UPDATE "CoworkerGoogleLook" SET "lookAt" = $1::timestamptz`, iso(w.now()))
+  assert.deepEqual(await w.go(), [])
+  assert.deepEqual(w.faults, [])
+})
+
+test('news of a colleague, and news from before the job was made, start nothing', { skip }, async () => {
+  const w = await world()
+  const news = (who: string, key: string, at: number) => t.q(`INSERT INTO "CoworkerGoogleNews" ("organizationId","userId","key","kind","ref","line","outside","at") VALUES ('firm-a',$1,$2,'drive-file',$2,$2,false,$3::timestamptz)`, who, key, iso(at))
+  await news('asha', 'before', w.now() - MINUTE)
+  await w.make('drive-file')
+  await news('ravi', 'his', w.now() + MINUTE)
+  assert.deepEqual(await w.go(), [])
+  await news('asha', 'hers', w.now())
+  assert.deepEqual(await w.go(), ['hers'])
+})
+
 test('what the coworker did itself is no news; the same done by the person is', { skip }, async () => {
   const w = await world()
   await w.make('event')
@@ -182,7 +214,10 @@ test('what the coworker did itself is no news; the same done by the person is', 
   const act = (id: string, args: object, result: object) => t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","result","createdAt","startedAt","finishedAt") VALUES ($1,'firm-a','did',$1,'calendar','add','C',$2::jsonb,repeat('a',64),'x','done',$3::jsonb,$4::timestamptz,$4::timestamptz,$4::timestamptz)`, id, JSON.stringify(args), JSON.stringify(result), iso(w.now()))
   await act('a1', {}, { id: 'mine' })
   w.event('mine')
-  assert.deepEqual(await w.go(), [])
+  // In the same minute the person makes one too.
+  w.event('hers')
+  const got = await w.go()
+  assert.ok(got.length === 1 && /"Meeting hers"/.test(got[0]!) && !/"Meeting mine"/.test(got[0]!), got.join())
   w.s.clock.ms += 10 * MINUTE
   w.event('mine', { start: iso(w.now() + 7 * DAY), end: iso(w.now() + 7 * DAY + MINUTE) })
   assert.match((await w.go())[0]!, /^Moved/)
@@ -249,6 +284,28 @@ test('a talk goes on when the calendar changes; if Google could not be read it s
   await w.look.look()
   assert.equal(await wakeByWhatCame(t.db, new Date(w.now() + 15 * DAY)), 1)
   assert.match(await said('two'), /You waited for a new file in Google Drive .* Forge could not look into Google: your Google Drive is not connected/)
+})
+
+test('a waiting talk: an invitation from outside wakes it only when the person said so, and a coworker cannot say it for them', { skip }, async () => {
+  const w = await world()
+  const wait = async (id: string, more: { byPerson: boolean; outsideToo?: boolean }): Promise<void> => {
+    await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","modelId","status","createdAt","updatedAt","deadlineAt") VALUES ($1,'firm-a','asha','w03','Plan','qwen','done',now(),now(),now() + interval '30 days')`, id)
+    assert.ok((await t.db.tx((q) => wakeWhen(q, asha, id, { on: 'event', projectId: null, waitId: null, until: null, why: 'Make a new plan for the day', ...more }, new Date(w.now())))).ok, id)
+  }
+  const woken = async (): Promise<string[]> => (await t.q<{ jobId: string }>(`SELECT DISTINCT "jobId" FROM "CoworkerMessage" WHERE "text" LIKE '%This came, and you waited for it%' ORDER BY 1`)).map((m) => m.jobId)
+  await wait('strict', { byPerson: true }); await wait('wide', { byPerson: true, outsideToo: true }); await wait('sly', { byPerson: false, outsideToo: true })
+  const come = async (id: string, address: string): Promise<void> => {
+    w.s.clock.ms += 6 * MINUTE
+    w.event(id, { by: { address, me: false } })
+    w.s.clock.ms += MINUTE
+    await w.look.look()
+    await wakeByWhatCame(t.db, new Date(w.now()))
+  }
+  await w.look.look()
+  await come('x1', 'stranger@gmail.com')
+  assert.deepEqual(await woken(), ['wide'])
+  await come('r1', 'ravi@example.com')
+  assert.deepEqual(await woken(), ['sly', 'strict', 'wide'])
 })
 
 test('a job that waits for the calendar says that Google is missing, whatever its task says', { skip }, async () => {
