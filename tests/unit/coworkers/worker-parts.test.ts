@@ -22,14 +22,18 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   const good = {
     DATABASE_URL: 'postgres://x', COWORKERS_ORG_IDS: 'a, b', COWORKERS_FORGE_HOSTS: 'forge.test', COWORKERS_TICKET_KEY: `k1:${randomBytes(32).toString('base64')}`,
     COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), COWORKERS_COMMAND_KEY: pub(pair), COWORKERS_KEY_OPEN_AI: 'model-key',
+    COWORKERS_BOOK_DIR: '/srv/coworkers-book',
   }
   const r = readSettings(good)
   assert.ok(r.ok)
   assert.deepEqual([r.settings.orgIds, r.settings.atOnce, r.settings.searchUrl, r.settings.modelKey('open-ai'), r.settings.modelKey('nope'), r.settings.modelKey('../X')], [['a', 'b'], 4, null, 'model-key', null, null])
   assert.equal(r.settings.modelKey('dgx'), null, 'not set')
+  assert.equal(r.settings.bookDir, '/srv/coworkers-book')
   const wrong: Array<[string, string]> = [
     ['DATABASE_URL', ''], ['COWORKERS_ORG_IDS', ' , '], ['COWORKERS_FORGE_HOSTS', ''], ['COWORKERS_TICKET_KEY', `k1:${Buffer.from('short-secret').toString('base64')}`], ['COWORKERS_TICKET_KEYS_OLD', 'bad'],
     ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
+    // The list of what was deleted: without its own folder a restore would bring deleted things back.
+    ['COWORKERS_BOOK_DIR', ''], ['COWORKERS_BOOK_DIR', 'book/here'],
   ]
   for (const [name, value] of wrong) {
     const got = readSettings({ ...good, [name]: value })
@@ -40,7 +44,7 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
     if (value.trim().length > 3) assert.ok(!got.problems[0]!.includes(value))
   }
   const none = readSettings({})
-  assert.equal(none.ok === false && none.problems.length, 5)
+  assert.equal(none.ok === false && none.problems.length, 6)
 })
 
 test('told to stop, the worker lets go of its jobs at once, so another one can take them up', async () => {
