@@ -61,6 +61,18 @@ test('what must be right and is not goes back once with the rule; then the job i
   assert.deepEqual((await w.said(jobId)).map((m) => m.role), ['coworker', 'news', 'coworker'])
 })
 
+test('only what must be right sends the work back; what is merely good to have is shown to the person', { skip }, async () => {
+  await on(); await on({ ...EMD, name: 'Greeting', level: 'high', text: 'The answer should greet the reader.' })
+  const no = (ask: ModelAsk, name: string): number => Number(new RegExp(`(\\d+)\\. ${name}`).exec(ask.messages.map((m) => m.text).join('\n'))![1])
+  const w = await world([`EMD Rs 2,00,000. ${LONG}`], (_x, ask) => JSON.stringify({ checks: [{ n: no(ask, 'EMD'), is: 'fits' }, { n: no(ask, 'Greeting'), is: 'missing', what: 'a greeting' }] }))
+  const { jobId } = await w.job('Write the bid')
+  await w.drain()
+  assert.equal(await w.read(), 1); await w.drain()
+  assert.deepEqual([(await w.row(jobId)).status, w.heard.length, (await w.said(jobId)).map((m) => m.role)], ['done', 1, ['coworker']])
+  const [look] = await r.t.q<{ result: { checks: Array<{ name: string; state: string }> } }>(`SELECT "result" FROM "CoworkerLookOver" WHERE "jobId" = $1`, jobId)
+  assert.deepEqual(look!.result.checks.map((c) => `${c.name}: ${c.state}`).sort(), ['EMD: fits', 'Greeting: missing'])
+})
+
 test('when all fits the job ends with the same answer, said once, and the coworker is not asked again', { skip }, async () => {
   await on()
   const w = await world([`EMD Rs 2,00,000. ${LONG}`])
@@ -153,7 +165,8 @@ test('the reader compares with the other papers of this job only, and quotes bot
   const tender = '[page 1]\nTender for the ward\n\n[page 4]\nबोली १२० दिन तक मान्य रहेगी। Bids shall remain valid for 120 days.'
   let quote = 'Bids shall remain valid for 120 days'
   const w = await world([], () => JSON.stringify({ checks: [{ n: 1, is: 'fault', faults: [{ quote: 'valid for 60 days', paper: 1, paperQuote: quote, why: 'The tender asks for 120.' }] }] }))
-  const other = await job('p1'); await file(other, 1, 'Secret of another job.pdf', 'other words', 'person', 'pdf'); await r.t.q(`UPDATE "CoworkerJob" SET "status" = 'stopped' WHERE "id" = $1`, other)
+  // So many that they would push the papers of this job out of the list.
+  const other = await job('p1'); for (let i = 1; i <= 8; i++) await file(other, i, `Secret of another job ${i}.pdf`, 'other words', 'person', 'pdf'); await r.t.q(`UPDATE "CoworkerJob" SET "status" = 'stopped' WHERE "id" = $1`, other)
   const id = await job('p1')
   await file(id, 1, 'Tender.pdf', 'an older one', 'person', 'pdf'); await file(id, 2, 'Tender.pdf', tender, 'person', 'pdf')
   await file(id, 3, 'Bid.docx', 'Our bid is valid for 60 days.')
