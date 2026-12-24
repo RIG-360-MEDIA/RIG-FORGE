@@ -44,8 +44,8 @@ const later = true as const
 /** In the order in which a firm is taken away: what hangs on something else comes before it. */
 export const TABLES: Readonly<Record<string, TableRule>> = {
   // What hangs on a talk.
-  CoworkerMark: { person: 'firm', talk: 'with', files: TALK, later },
-  CoworkerAside: { person: 'gone', talk: 'with', files: TALK, later },
+  CoworkerMark: { person: 'firm', talk: 'with', files: TALK },
+  CoworkerAside: { person: 'gone', talk: 'with', files: TALK },
   CoworkerAgain: { person: 'firm', talk: 'with', files: INSIDE },
   CoworkerForgetJob: { person: 'none', talk: 'with', files: INSIDE },
   CoworkerNoteUse: { person: 'none', talk: 'with', files: INSIDE },
@@ -114,8 +114,9 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerSkill: { person: 'mine', talk: 'none', files: 'rows', only: `"scope" <> 'me'` },
   CoworkerBook: { person: 'mine', talk: 'stays', files: INSIDE, bite: 5 },
   CoworkerSound: { person: 'gone', talk: 'none', files: PRIVATE, bite: 2 },
+  CoworkerDictation: { person: 'gone', talk: 'none', files: INSIDE },
   CoworkerWord: { person: 'gone', talk: 'none', files: 'rows', only: `"userId" = ''` },
-  CoworkerMateVersion: { person: 'gone', talk: 'none', files: PRIVATE, later },
+  CoworkerMateVersion: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerMate: { person: 'step', talk: 'none', files: PRIVATE },
   CoworkerPerson: { person: 'gone', talk: 'none', files: INSIDE },
   // Devices, keys and sign-ins.

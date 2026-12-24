@@ -1,5 +1,5 @@
 /** Putting a waiting job back in the line. A job waits for one reason at a time, and is only woken for that one. */
-import { ASIDE_NEWS } from './aside'
+import { ASIDE_NEWS } from './card-aside'
 import type { Query } from './db'
 
 export const FINISHED: readonly string[] = ['done', 'stopped', 'failed']

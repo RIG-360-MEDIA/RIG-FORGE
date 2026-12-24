@@ -10,6 +10,7 @@ import type { Said } from './engine'
 import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
+import { isOff } from './off'
 import { noHidden } from './letters'
 import { lookAgain } from './memory-again'
 import { atMessage, momentNote } from './memory-moment'
@@ -19,7 +20,7 @@ import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
 import { wakeStanding } from './stand-still'
 import { typedWords } from './typed-words'
-import { setAside, tellAside } from './aside'
+import { setAside, tellAside } from './card-aside'
 import { FINISHED, wake, wakeLead, UNREAD } from './wake'
 
 export const MAX_MESSAGE = 8000
@@ -29,56 +30,61 @@ const HELPER_STEPS = 10
 const JOB_DAYS = 7
 const MAX_OPEN_JOBS = 20
 
-export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'empty' | 'no-such-job' | 'too-many-messages' | 'too-old' | 'steps-gone' | 'too-many-jobs' | 'files-not-found' }
+export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'empty' | 'no-such-job' | 'too-many-messages' | 'too-old' | 'steps-gone' | 'too-many-jobs' | 'files-not-found' | 'switched-off' }
 
 class NoFiles extends Error {}
+class NotSaid extends Error { constructor(readonly answer: SayResult) { super('not said') } }
 
 export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = [], /** Spoken while the last answer was read aloud: so many letters of it were heard. */ heardTo: number | null = null, /** Which parts were typed, as the page saw it. */ parts?: unknown): Promise<SayResult> {
+  return db.tx((q) => sayIn(q, who, jobId, raw, now, files, drops, heardTo, parts)).catch(noFiles)
+}
+const noFiles = (e: unknown): SayResult => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' }; throw e }
+
+async function sayIn(q: Query, who: Person, jobId: string, raw: string, now: Date, files: readonly string[], drops: readonly string[], heardTo: number | null = null, parts?: unknown): Promise<SayResult> {
   // What was pasted may hold orders nobody can see. The person would not know that they wrote them.
   const text = noHidden(raw).trim()
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
-  return db.tx(async (q): Promise<SayResult> => {
-    await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
-    const [job] = await q<{ status: string; skillId: string | null; method: string | null; stepsGone: boolean; heard: number }>(
-      `SELECT "status","skillId","method","heard",("stepsGoneAt" IS NOT NULL OR EXISTS (SELECT 1 FROM "CoworkerLeaving" l WHERE l."organizationId" = $1 AND l."kind" = 'person' AND l."userId" = $3 AND l."askedAt" >= "CoworkerJob"."createdAt")) AS "stepsGone" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
-    if (!job) return { ok: false, why: 'no-such-job' }
-    // A job is read again from its first step. Without its steps it would do things a second time.
-    if (job.stepsGone) return { ok: false, why: 'steps-gone' }
-    if (job.skillId?.startsWith('shown:') && job.method === null) return { ok: false, why: 'too-old' }
-    const said = await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, jobId)
-    if (said.length >= MAX_MESSAGES) return { ok: false, why: 'too-many-messages' }
-    // After a restore every open job stands still until its person writes again.
-    const still = job.status === 'paused'
-    const reopened = still || FINISHED.includes(job.status)
-    if (reopened && !still) {
-      const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])`, who.orgId, who.userId, FINISHED)
-      if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
-    }
-    const aloud = heardTo === null ? null : await cutOff(q, who.orgId, jobId, heardTo)
-    const messageId = await addMessage(q, who.orgId, jobId, 'person', text, reopened ? readAt(job) : null, now, drops)
-    if (aloud) await q(`UPDATE "CoworkerMessage" SET "aloud" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, aloud)
-    if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
-    await rememberKnown(q, who.orgId, jobId, [...typedAddresses(text), ...typedWords(text)])
-    if (parts !== undefined) await q(`UPDATE "CoworkerMessage" SET "parts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, JSON.stringify(partsOf(raw, parts)))
-    await atMessage(q, who, jobId, messageId, text, now)
-    await q(
-      `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
-         "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
-         "answer" = CASE WHEN $6::boolean THEN NULL ELSE "answer" END, "shownBy" = CASE WHEN $6::boolean THEN NULL ELSE "shownBy" END, "maxSteps" = CASE WHEN $6::boolean THEN "steps" + $7::int ELSE GREATEST("maxSteps", "steps" + $8::int) END
-       WHERE "organizationId" = $1 AND "id" = $2`,
-      who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
-    )
-    const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
-    // It stands still for money or for its model. It looks again, and says so again when nothing changed.
-    await wakeStanding(q, { orgId: who.orgId, jobIds: [jobId, ...team] }, now)
-    // After the helpers: one of them holds its own job while it waits for the record.
-    await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
-    await closeQuestions(q, who, [jobId, ...team], now)
-    if (!reopened) await setAside(q, who.orgId, [jobId, ...team], now)
-    if (still) await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "status" = 'paused'`, who.orgId, team, now.toISOString())
-    if (team.length > 0) await wakeLead(q, who.orgId, jobId, now)
-    return { ok: true, reopened }
-  }).catch((e: unknown) => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' as const }; throw e })
+  await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
+  const [job] = await q<{ status: string; coworkerId: string; skillId: string | null; method: string | null; stepsGone: boolean; heard: number }>(
+    `SELECT "status","coworkerId","skillId","method","heard",("stepsGoneAt" IS NOT NULL OR EXISTS (SELECT 1 FROM "CoworkerLeaving" l WHERE l."organizationId" = $1 AND l."kind" = 'person' AND l."userId" = $3 AND l."askedAt" >= "CoworkerJob"."createdAt")) AS "stepsGone" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
+  if (!job) return { ok: false, why: 'no-such-job' }
+  // A job is read again from its first step. Without its steps it would do things a second time.
+  if (job.stepsGone) return { ok: false, why: 'steps-gone' }
+  if (await isOff(q, who.orgId, job.coworkerId, who.userId)) return { ok: false, why: 'switched-off' }
+  if (job.skillId?.startsWith('shown:') && job.method === null) return { ok: false, why: 'too-old' }
+  const said = await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, jobId)
+  if (said.length >= MAX_MESSAGES) return { ok: false, why: 'too-many-messages' }
+  // After a restore every open job stands still until its person writes again.
+  const still = job.status === 'paused'
+  const reopened = still || FINISHED.includes(job.status)
+  if (reopened && !still) {
+    const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])`, who.orgId, who.userId, FINISHED)
+    if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
+  }
+  const aloud = heardTo === null ? null : await cutOff(q, who.orgId, jobId, heardTo)
+  const messageId = await addMessage(q, who.orgId, jobId, 'person', text, reopened ? readAt(job) : null, now, drops)
+  if (aloud) await q(`UPDATE "CoworkerMessage" SET "aloud" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, aloud)
+  if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
+  await rememberKnown(q, who.orgId, jobId, [...typedAddresses(text), ...typedWords(text)])
+  if (parts !== undefined) await q(`UPDATE "CoworkerMessage" SET "parts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, JSON.stringify(partsOf(raw, parts)))
+  await atMessage(q, who, jobId, messageId, text, now)
+  await q(
+    `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
+       "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
+       "answer" = CASE WHEN $6::boolean THEN NULL ELSE "answer" END, "shownBy" = CASE WHEN $6::boolean THEN NULL ELSE "shownBy" END, "maxSteps" = CASE WHEN $6::boolean THEN "steps" + $7::int ELSE GREATEST("maxSteps", "steps" + $8::int) END
+     WHERE "organizationId" = $1 AND "id" = $2`,
+    who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
+  )
+  const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
+  // It stands still for money or for its model. It looks again, and says so again when nothing changed.
+  await wakeStanding(q, { orgId: who.orgId, jobIds: [jobId, ...team] }, now)
+  // After the helpers: one of them holds its own job while it waits for the record.
+  await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
+  await closeQuestions(q, who, [jobId, ...team], now)
+  if (!reopened) await setAside(q, who.orgId, [jobId, ...team], now)
+  if (still) await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "status" = 'paused'`, who.orgId, team, now.toISOString())
+  if (team.length > 0) await wakeLead(q, who.orgId, jobId, now)
+  return { ok: true, reopened }
 }
 
 /** The coworker may not go on as if the person knew what was never read out. Kept with the message, so every later run tells the same. */
@@ -196,9 +202,14 @@ export async function keepLimits(q: Query, orgId: string, rootId: string, limits
 
 /** The person takes a limit back. The coworkers hear it as a message, at a fixed place, like all else the person says. */
 export async function dropLimit(db: CoworkerDb, who: Person, jobId: string, limitId: string, now = new Date()): Promise<SayResult> {
-  const [l] = await db.tx((q) => q<{ quote: string }>(
-    `UPDATE "CoworkerLimit" l SET "goneAt" = $5::timestamptz FROM "CoworkerJob" j WHERE l."organizationId" = $1 AND l."jobId" = $2 AND l."id" = $3 AND l."goneAt" IS NULL AND j."id" = l."jobId" AND j."organizationId" = $1 AND j."userId" = $4 RETURNING l."quote"`,
-    who.orgId, jobId, limitId, who.userId, now.toISOString()))
-  if (!l) return { ok: false, why: 'no-such-job' }
-  return say(db, who, jobId, `You no longer have to keep to this: "${l.quote}"`, now, [], [l.quote])
+  return db.tx(async (q): Promise<SayResult> => {
+    const [l] = await q<{ quote: string }>(
+      `UPDATE "CoworkerLimit" l SET "goneAt" = $5::timestamptz FROM "CoworkerJob" j WHERE l."organizationId" = $1 AND l."jobId" = $2 AND l."id" = $3 AND l."goneAt" IS NULL AND j."id" = l."jobId" AND j."organizationId" = $1 AND j."userId" = $4 RETURNING l."quote"`,
+      who.orgId, jobId, limitId, who.userId, now.toISOString())
+    if (!l) return { ok: false, why: 'no-such-job' }
+    const r = await sayIn(q, who, jobId, `You no longer have to keep to this: "${l.quote}"`, now, [], [l.quote])
+    // The coworkers cannot be told: then the limit stays, so both sides still agree on it.
+    if (!r.ok) throw new NotSaid(r)
+    return r
+  }).catch((e: unknown) => { if (e instanceof NotSaid) return e.answer; throw e })
 }

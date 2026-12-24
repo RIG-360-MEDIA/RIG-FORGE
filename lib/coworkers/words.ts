@@ -53,7 +53,9 @@ export const FINISH_TOOL = {
 }
 
 /** When another coworker asked for certain values, they come back one by one, so nothing has to be searched out of the text. */
-export const finishTool = (give: readonly string[], helper = false, proof = false): typeof FINISH_TOOL => { const t = withValues(give, helper ? FOR_HELPERS : FINISH_TOOL); return proof ? withProof(t) : t }
+export const finishTool = (give: readonly string[], helper = false, proof = false): typeof FINISH_TOOL => { const t = withValues(give, helper ? FOR_HELPERS : FOR_THE_PERSON); return proof ? withProof(t) : t }
+/** Shown as buttons under the answer (see `replies.ts`). */
+const FOR_THE_PERSON: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, replies: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 40 }, description: 'Up to 3 short things the person may want to ask next, in their words. Never a yes' } } as never } }
 const withProof = (base: typeof FINISH_TOOL): typeof FINISH_TOOL => ({ ...base, parameters: { ...base.parameters, properties: { ...base.parameters.properties, proof: { type: 'array', maxItems: 3, items: { type: 'object', additionalProperties: false, required: ['line', 'step'], properties: { line: { type: 'integer' }, step: { type: 'string' } } }, description: 'For each line of "Finished when" in your plan: its number and the id of the step that shows it, such as t3c0' } } as never } })
 const FOR_HELPERS: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, state: { enum: ['done', 'stuck', 'not-mine'], description: 'stuck: you cannot go on. not-mine: this is not your kind of work; say in notDone what kind it is' } } } }
 const withValues = (give: readonly string[], base: typeof FINISH_TOOL): typeof FINISH_TOOL => (give.length === 0 ? base : {

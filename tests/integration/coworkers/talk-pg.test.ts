@@ -453,7 +453,7 @@ test('what a helper read can be read by the leader, and by no other job', { skip
   const { jobId } = await w.job()
   await w.drain()
   assert.match(w.heard.find((h) => h.coworker === 'w03' && h.turn === 2)!.last, /"sources":\["t1c0: Read page p1"\]/)
-  assert.equal((await job(jobId)).answer, 'exact 61,250')
+  assert.equal((await job(jobId)).answer, 'exact 61,250', 'a figure looked up in what the helper read is not called unknown')
   assert.match(w.heard.find((h) => h.coworker === 'w03' && h.turn === 3)!.last, /no-such-step/)
   const other = await w.job('other')
   await w.drain()

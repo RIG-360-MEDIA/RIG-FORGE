@@ -1,96 +1,44 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { api, type Choices, type Repeat } from './api'
+import type { Choices, Repeat } from './api'
+import Awaited from './Awaited'
+import { Trouble, useLoad } from './bits'
+import Callers from './Callers'
 import css from './coworkers.module.css'
-import Face from './Face'
+import MailStarts from './MailStarts'
+import Reminders from './Reminders'
+import type { Draft } from './repeatDraft'
+import RepeatJobs from './RepeatJobs'
+import Watching, { watchesOf } from './Watching'
 
-const WHY: Record<string, string> = {
-  'last-one-still-open': 'Skipped once: the last one is still open.', 'person-left': 'Paused.', 'failed-many-times': 'Paused: it could not finish five times in a row.', 'computer-was-off': 'Skipped once: your PC was off all day.',
-  'waiting-for-computer': 'Waiting for your PC to be on.', 'too-many-jobs': 'Waiting: you have 20 jobs open.', 'nothing-due': 'Nothing was due last time.', 'no-such-model': 'Paused: its AI model is gone.', 'no-such-project': 'Paused: you are not on that project any more.', 'no-such-coworker': 'Paused: that coworker is gone.',
-}
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const when = (d: string): string => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
-type Every = 'day' | 'week' | 'month' | 'once'
-interface Draft { goal: string; coworkerId: string; every: Every; days: number[]; date: number; on: string; time: string; needsComputer: boolean; projectId: string; modelId: string }
+const TABS = [['jobs', 'Jobs'], ['watching', 'Watching'], ['reminders', 'Reminders'], ['answers', 'Answers'], ['emails', 'Emails'], ['programs', 'Other programs']] as const
+type Tab = (typeof TABS)[number][0]
+interface RepeatsProps { choices: Choices; tab?: string; first?: string; news?: boolean; start?: Partial<Draft> | null; onJob: (id: string) => void; /** Words for the box of a new job. */ onWrite: (text: string) => void }
 
-/** Jobs that start by themselves: what, who, when; pause, remove, and what happened last time. */
-export default function Repeats({ choices, onJob }: { choices: Choices; onJob: (id: string) => void }) {
-  const [list, setList] = useState<Repeat[] | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const load = useCallback(() => api<{ schedules: Repeat[] }>('schedules').then((r) => setList(r.schedules)), [])
-  useEffect(() => { load().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.')) }, [load])
-  const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(true)
-    setError(null)
-    let ok = true
-    await fn().catch((e: unknown) => { ok = false; setError(e instanceof Error ? e.message : 'Something went wrong.') })
-    await load().catch(() => {})
-    setBusy(false)
-    return ok
-  }
-  const modelId = choices.models[0]?.id ?? ''
-  const save = async (d: Draft) => {
-    const rule = d.every === 'once' ? { every: d.every, on: d.on, time: d.time } : d.every === 'week' ? { every: d.every, days: d.days, time: d.time } : d.every === 'month' ? { every: d.every, date: d.date, time: d.time } : { every: d.every, time: d.time }
-    if (await act(() => api('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId, projectId: d.projectId || null, rule, needsComputer: d.needsComputer }))) setDraft(null)
-  }
-  const deadlines = list?.find((s) => s.kind === 'deadlines')
-  const set = (more: Partial<Draft>) => setDraft((d) => d && { ...d, ...more })
-  const row = (s: Repeat) => (
-    <li key={s.id} className="flex items-start gap-3 border-b border-[color:var(--line)] py-4">
-      <Face id={s.coworkerId} size={40} />
-      <div className="min-w-0 flex-1">
-        <h3 className="break-words font-semibold">{s.goal}</h3>
-        <p className="text-sm text-[color:var(--soft)]">{s.when}{s.nextAt && ` · next ${when(s.nextAt)}`}{s.status === 'ended' && ' · finished'}</p>
-        {s.reason && <p className="text-[13px] text-[color:var(--soft)]">{WHY[s.reason] ?? 'Paused.'}</p>}
-        <span className="mt-1 flex gap-4 text-[13px]">
-          {s.lastJob && <button type="button" className={css.text} onClick={() => onJob(s.lastJob!.id)}>See the last one</button>}
-          <button type="button" className={css.text} disabled={busy} onClick={() => { if (window.confirm('Remove this repeating job?')) void act(() => api('schedules/remove', { id: s.id })) }}>Remove</button>
-        </span>
-      </div>
-      {s.status !== 'ended' && <input type="checkbox" role="switch" aria-label={`Run: ${s.goal}`} className={css.switch} checked={s.status === 'on'} disabled={busy} onChange={(e) => void act(() => api('schedules/turn', { id: s.id, on: e.target.checked }))} />}
-    </li>
-  )
+/** Everything that begins by itself or waits for a day: one place, one part at a time. */
+export default function Repeats({ choices, tab: opened, first, news, start, onJob, onWrite }: RepeatsProps) {
+  const list = useLoad<{ schedules: Repeat[] }>('schedules')
+  const [picked, setPicked] = useState<Tab | null>(TABS.find(([id]) => id === opened)?.[0] ?? null)
+  // A link to one thing does not say whether it is a job or something that is watched.
+  const tab: Tab = picked ?? (first && watchesOf(list.data?.schedules ?? []).some((s) => s.id === first) ? 'watching' : 'jobs')
   return (
     <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>
       <h2 className="text-[1.6rem] font-medium tracking-tight">Repeating jobs</h2>
       <p className="mt-2 text-sm text-[color:var(--soft)]">They start by themselves, even when your PC is off. They still ask before anything is sent. Times are Indian time.</p>
-      {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
-      {!draft && <button type="button" className={cn(css.pill, css.solid, 'mt-5')} disabled={!modelId} onClick={() => setDraft({ goal: '', coworkerId: choices.coworkers[0]?.id ?? '', every: 'week', days: [1], date: 1, on: '', time: '09:00', needsComputer: false, projectId: '', modelId })}>New repeating job</button>}
-      {draft && (
-        <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); void save(draft) }}>
-          <label className={css.label}>What should get done?<textarea autoFocus required rows={3} maxLength={8000} className={css.field} value={draft.goal} placeholder="List late tasks in my projects and draft a reminder for each" onChange={(e) => set({ goal: e.target.value })} /></label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className={css.label}>Who<select className={css.field} value={draft.coworkerId} onChange={(e) => set({ coworkerId: e.target.value })}>{choices.coworkers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            {choices.models.length > 1 && <label className={css.label}>AI model<select className={css.field} value={draft.modelId} onChange={(e) => set({ modelId: e.target.value })}>{choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
-            {choices.projects.length > 0 && <label className={css.label}>Project<select className={css.field} value={draft.projectId} onChange={(e) => set({ projectId: e.target.value })}><option value="">No project</option>{choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-            <label className={css.label}>How often<select className={css.field} value={draft.every} onChange={(e) => set({ every: e.target.value as Every })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option><option value="once">Once</option></select></label>
-            {draft.every === 'once' && <label className={css.label}>Date<input required type="date" className={css.field} value={draft.on} onChange={(e) => set({ on: e.target.value })} /></label>}
-            {draft.every === 'month' && <label className={css.label}>Day of the month<input required type="number" min={1} max={31} className={css.field} value={draft.date} onChange={(e) => set({ date: Number(e.target.value) })} /></label>}
-            <label className={css.label}>Time<input required type="time" className={css.field} value={draft.time} onChange={(e) => set({ time: e.target.value })} /></label>
-          </div>
-          {draft.every === 'week' && (
-            <fieldset className="flex flex-wrap gap-1.5"><legend className="sr-only">Days</legend>
-              {DAYS.map((d, i) => <button key={d} type="button" aria-pressed={draft.days.includes(i + 1)} className={cn(css.pill, css.day, draft.days.includes(i + 1) && css.solid)} onClick={() => set({ days: draft.days.includes(i + 1) ? draft.days.filter((x) => x !== i + 1) : [...draft.days, i + 1] })}>{d}</button>)}
-            </fieldset>
-          )}
-          <label className="flex items-center gap-3 text-sm"><input type="checkbox" role="switch" className={css.switch} checked={draft.needsComputer} onChange={(e) => set({ needsComputer: e.target.checked })} />Needs my PC: wait until it is on</label>
-          <span className="flex gap-2"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy || (draft.every === 'week' && draft.days.length === 0)}>Save</button><button type="button" className={css.pill} onClick={() => setDraft(null)}>Cancel</button></span>
-        </form>
-      )}
-      {list && !deadlines && !draft && modelId && (
-        <div className="mt-6 flex items-center gap-3 border-b border-[color:var(--line)] pb-4">
-          <Face id="w06" size={40} />
-          <span className="min-w-0 flex-1"><strong className="block font-semibold">Drafts before deadlines</strong><span className="text-sm text-[color:var(--soft)]">Every weekday at 9 am, Projects looks for tasks due in 3 days, tomorrow, today or just late, and writes the reminders for you to check.</span></span>
-          <button type="button" className={css.pill} disabled={busy} onClick={() => void act(() => api('schedules', { kind: 'deadlines', goal: '', coworkerId: 'w06', modelId, projectId: null, rule: { every: 'week', days: [1, 2, 3, 4, 5], time: '09:00' }, needsComputer: false }))}>Turn on</button>
-        </div>
-      )}
-      <ul className="mt-2 flex flex-col">{list?.map(row)}</ul>
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="What starts them">
+        {TABS.map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} className={cn(css.pill, tab === id && css.solid)} onClick={() => setPicked(id)}>{name}</button>)}
+      </div>
+      {(tab === 'jobs' || tab === 'watching') && <Trouble words={list.error} />}
+      {tab === 'jobs' && <RepeatJobs choices={choices} list={list} first={first} start={start} onJob={onJob} />}
+      {tab === 'watching' && <Watching list={list} first={first} news={news} onJob={onJob} />}
+      {tab === 'reminders' && <Reminders onJob={onJob} />}
+      {tab === 'answers' && <Awaited first={first} onWrite={onWrite} />}
+      {tab === 'emails' && <MailStarts choices={choices} onJob={onJob} />}
+      {tab === 'programs' && <Callers choices={choices} first={first} onJob={onJob} />}
     </div>
   )
 }

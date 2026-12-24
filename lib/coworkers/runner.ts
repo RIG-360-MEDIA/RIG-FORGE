@@ -27,7 +27,7 @@ import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
 import { withOpenParts } from './turns'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
-import { setAsideLate } from './aside'
+import { setAsideLate } from './card-aside'
 import { CAN_GO_ON, FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { standsFor, standStill, tellNear, type Stands } from './stand-still'
@@ -53,6 +53,7 @@ export interface RunnerConfig {
   gate: Gate
   door: ModelDoor
   keys: TicketKeys
+  /** `jobId`: one that someone made works in this job as it was when the job began. */
   coworker: (orgId: string, id: string, userId: string, jobId: string) => Promise<CoworkerDef | null>
   now?: () => number
   leaseMs?: number

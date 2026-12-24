@@ -3,8 +3,10 @@ import { Alerts, type AlertsConfig } from './alerts'
 import type { Book } from './book'
 import { computerFor } from './computers'
 import type { CoworkerDb } from './db'
+import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
+import { tidyOne } from './dictation-run'
 import { Ear, wipeRecordings } from './recordings'
 import type { SpeechPlace } from './speech'
 import type { ForgeDoor } from './forge'
@@ -21,6 +23,7 @@ import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
 import { Notes } from './notes'
+import { answerAside } from './aside-answer'
 import { suggestAction } from './offer-work'
 import { Offers } from './offers'
 import { MailLook } from './mail-look'
@@ -55,7 +58,7 @@ import { wakeForNewMonth } from './stand-still'
 import { teamTool } from './team'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { turnEnded } from './turns'
-import { withdrawAction } from './aside'
+import { withdrawAction } from './card-aside'
 import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { CHECKER, CHECK_TOOL, checkTools } from './tools-check'
@@ -181,14 +184,16 @@ export function assemble(parts: WorkerParts): Crew {
   const looks = new ModelLooks({ db })
   const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
-  const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
+  const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }, { name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
   // A check of a model takes minutes, so it has a round of its own and holds none of the others up.
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError, house.mayWork)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError, house.mayWork)
   // Looking at emails and listening to recordings have their own rounds too, so that a slow Google never holds up a job.
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
-  const groups = [mailRound, errands, slow, readers, ear, house, ...workers]
+  // The person looks at the box and waits: nothing slow may stand before it.
+  const dictated = new Errands([{ name: 'tidy dictated words', go: () => tidyOne({ db, door, keys, stillHere }) }], p.onError, house.mayWork)
+  const groups = [mailRound, errands, dictated, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

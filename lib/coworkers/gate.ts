@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { closeAside } from './aside'
+import { closeAside } from './card-aside'
 import { leftOpen, mayHaveOpen } from './left-open'
 import { ownWords } from './own-words'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
@@ -164,7 +164,7 @@ const REQUEST_STATES = ['planning', 'working']
 const EXECUTE_STATES = ['queued', 'planning', 'working', 'waiting']
 
 const hasEffect = (r: Risk): boolean => r === 'C' || r === 'S' || r === 'X'
-const knownHash = (v: string): string => sha256Hex(`known.${v.trim()}`)
+export const knownHash = (v: string): string => sha256Hex(`known.${v.trim()}`)
 
 export class Gate {
   private readonly now: () => number

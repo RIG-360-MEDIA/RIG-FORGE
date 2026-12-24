@@ -14,6 +14,28 @@ export function isStop(text: string): boolean {
   return STOP.has(once.join(' ')) || once.every((x) => STOP.has(x))
 }
 
+/** The part of it that can also answer a question. */
+const NO = new Set(['no', 'no no', 'nahi', 'nahin', 'नहीं', 'नही'].map((w) => w.normalize('NFC')))
+export const isNo = (text: string): boolean => { const once = plain(text).filter((x, i, w) => x !== w[i - 1]).join(' '); return NO.has(once) }
+const WAIT = new Set(['wait', 'hold on', 'one minute', 'one moment', 'ruko', 'ruk jao', 'ruko zara', 'rukiye', 'ek minute', 'ek minat', 'thehro', 'रुको', 'रुक जाओ', 'रुकिए', 'रुकिये', 'एक मिनट', 'ठहरो'].map((w) => w.normalize('NFC')))
+/** "One minute" to a question is no answer: the person is thinking, and the question stays open. */
+export const isWait = (text: string): boolean => WAIT.has(plain(text).filter((x, i, w) => x !== w[i - 1]).join(' '))
+
+const PLACES: ReadonlyArray<ReadonlySet<string>> = [['first', 'one', '1', 'pehla', 'pehli', 'पहला', 'पहली'], ['second', 'two', '2', 'doosra', 'doosri', 'dusra', 'dusri', 'दूसरा', 'दूसरी'], ['third', 'three', '3', 'teesra', 'teesri', 'तीसरा', 'तीसरी'], ['fourth', 'four', '4', 'chautha', 'chauthi', 'चौथा', 'चौथी']].map((w) => new Set(w.map((x) => x.normalize('NFC'))))
+const POINTS = new Set(['first', 'second', 'third', 'fourth', 'option', 'number', 'choice'])
+/** A spoken choice in the exact words of the card: said as it stands, or as "the second one". Anything else stays what was said. */
+export function choiceSaid(text: string, choices: readonly string[]): string {
+  const said = plain(text)
+  const same = choices.filter((c) => plain(c).join(' ') === said.join(' '))
+  if (same.length === 1) return same[0]!
+  const w = said.filter((x) => !['the', 'one', 'option', 'number', 'choice', 'wala', 'wali', 'वाला', 'वाली'].includes(x) || said.length === 1)
+  const short = w.length === 0 ? said.filter((x) => x === 'one') : w
+  const at = short.length === 1 ? PLACES.findIndex((p) => p.has(short[0]!)) : -1
+  // A bare "2" may be an amount. It is a place only where the words say so, or where no choice is a number.
+  const place = said.some((x) => POINTS.has(x) || /^(?:pehl|d(?:oo|u)sr|teesr|chauth|पहल|दूसर|तीसर|चौथ)/.test(x)) || !choices.some((c) => /\p{N}/u.test(c))
+  return (place && choices[at]) || text
+}
+
 const YES = new Set(['yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'approve', 'approved', 'allow', 'allowed', 'confirm', 'confirmed', 'proceed', 'agreed', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'hai', 'hain', 'bilkul', 'kar', 'karo', 'do', 'kardo', 'bhej', 'bhejo', 'bhejdo', 'हाँ', 'हां', 'जी', 'ठीक', 'है', 'बिल्कुल', 'कर', 'दो', 'करो', 'भेज', 'भेजो', 'मंज़ूर', 'मंजूर', 'it', 'send', 'go', 'ahead', 'please', 'that', 'is', 'fine', 'do', 'press', 'the', 'button'])
 const SURE = new Set(['yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'approve', 'approved', 'allow', 'confirm', 'confirmed', 'proceed', 'agreed', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'bilkul', 'karo', 'kardo', 'bhejo', 'bhejdo', 'send', 'ahead', 'fine', 'press', 'हाँ', 'हां', 'जी', 'ठीक', 'बिल्कुल', 'करो', 'भेजो', 'भेज', 'मंज़ूर', 'मंजूर'].map((w) => w.normalize('NFC')))
 const YES_ = new Set([...YES].map((w) => w.normalize('NFC')))

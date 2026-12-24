@@ -87,7 +87,7 @@ export async function adminWorld(forge?: (t: TestDb) => Promise<void>): Promise<
     const own: Record<string, Row> = {
       CoworkerAction: { id: `act-${jobId}`, risk: 'C', hash: 'a'.repeat(64), status: 'done', fit: 'fits', undoes: null, sameAs: null, requestKey: `t1c1-${mark}`, finishedAt: at(1) },
       CoworkerModelCall: { modelId: 'qwen', status: 'done', reason: null, reservedMicros: 5, costMicros: 5, finishedAt: at(1), createdAt: at(1) },
-      CoworkerMessage: { role: 'person' }, CoworkerFile: { source: 'coworker', type: 'txt', name: `${mark}.txt`, size: mark.length, no: 1, actionId: `act-${jobId}`, goneAt: null },
+      CoworkerMessage: { id: `msg-${jobId}`, role: 'person' }, CoworkerMark: { messageId: `msg-${jobId}`, why: 'slow' }, CoworkerAside: { status: 'done' }, CoworkerMateVersion: { mateId: `own-${mark}-${user}`, no: 1, tools: ['web'] }, CoworkerFile: { source: 'coworker', type: 'txt', name: `${mark}.txt`, size: mark.length, no: 1, actionId: `act-${jobId}`, goneAt: null },
       CoworkerCommand: { computerId: `pc-${mark}`, actionId: `act-${jobId}`, hasEffect: true, status: 'done', expiresAt: at(-1) },
       CoworkerComputer: { id: `pc-${mark}`, kind: 'windows', publicKey: `pub-${mark}`, removedAt: null, seenAt: at(0) }, CoworkerPasskey: { id: `key-${mark}`, removedAt: null }, CoworkerPasskeySetup: { kind: 'add', expiresAt: at(-1), challenge: `c-${mark}`, usedAt: null },
       CoworkerStepUp: { challenge: `s-${mark}`, expiresAt: at(-1), usedAt: null }, CoworkerPairing: { codeHash: `h-${mark}`, expiresAt: at(-1), usedAt: null },
@@ -142,8 +142,8 @@ export async function adminWorld(forge?: (t: TestDb) => Promise<void>): Promise<
 
 /** What the rules of the database want of a row, for every test that does not say it itself. */
 const PLAIN = (mark: string, at: (d: number) => Date): Record<string, Row> => ({
-  CoworkerModel: { service: null, addedBy: null, addedAt: null, passedAt: null, changedAt: null, removedAt: null, settings: {}, marks: ['chat', 'tools'] }, CoworkerPerson: { mailNotes: 'off', mailNotesWhy: null }, CoworkerComputer: { state: 'open', about: null }, CoworkerCommand: { goingAt: null, heardAt: null },
-  CoworkerTable: { no: 1, part: 0, columns: ['Item'], rows: [{ at: 1, cells: [mark] }] }, CoworkerJobComputer: { kind: 'windows' }, CoworkerSound: { status: 'done', why: null, lease: null, leaseUntil: null }, CoworkerWord: { word: `word ${mark}`.slice(0, 60) },
+  CoworkerModel: { service: null, addedBy: null, addedAt: null, passedAt: null, changedAt: null, removedAt: null, settings: {}, marks: ['chat', 'tools'] }, CoworkerPerson: { notices: 'all', mailNotes: 'off', mailNotesWhy: null }, CoworkerComputer: { state: 'open', about: null }, CoworkerCommand: { goingAt: null, heardAt: null },
+  CoworkerTable: { no: 1, part: 0, columns: ['Item'], rows: [{ at: 1, cells: [mark] }] }, CoworkerJobComputer: { kind: 'windows' }, CoworkerSound: { status: 'done', why: null, lease: null, leaseUntil: null }, CoworkerDictation: { status: 'done' }, CoworkerWord: { word: `word ${mark}`.slice(0, 60) },
   CoworkerMailStart: { from: 'ravi@build.example', status: 'on', statusReason: null }, CoworkerMailSeen: { state: 'started', why: null }, CoworkerReplyWait: { address: 'ravi@build.example', state: 'over', hint: null },
   CoworkerMailNote: { mark: `${mark}`.padEnd(26, 'm').slice(0, 26), state: 'sent' }, CoworkerMailAnswer: { state: 'taken', why: null },
   CoworkerModelExam: { mark: 'hindi' }, CoworkerModelLook: { state: 'done' }, CoworkerModelChange: { state: 'counts' }, CoworkerMoneyAsk: { scope: 'job', state: 'refused' }, CoworkerModelChoice: { modelId: 'qwen' }, CoworkerCompare: { leftModel: 'qwen', rightModel: 'other', pick: 'left' },

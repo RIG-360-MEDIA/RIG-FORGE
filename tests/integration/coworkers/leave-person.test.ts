@@ -162,6 +162,9 @@ describe('a person leaves', { skip }, () => {
     assert.equal(why(await say(w.db, ravi, mine, 'Go on', new Date(w.now()))), 'steps-gone')
     w.clock.ms += 1000
     const fresh = await w.job(ravi, 0)
+    // Coming back means that an admin lets them work again. Until then the page says at once that they are stopped.
+    assert.equal(why(await say(w.db, ravi, fresh, 'Go on', new Date(w.now()))), 'switched-off')
+    await w.q(`DELETE FROM "CoworkerSwitch" WHERE "organizationId" = 'firm-a' AND "scope" = 'person' AND "target" = 'ravi'`)
     assert.equal((await say(w.db, ravi, fresh, 'Go on', new Date(w.now()))).ok, true)
   })
 

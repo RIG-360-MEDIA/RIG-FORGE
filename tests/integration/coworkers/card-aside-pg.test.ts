@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
-import { ASIDE_AFTER_MS, withdrawAction } from '../../../lib/coworkers/aside'
+import { ASIDE_AFTER_MS, withdrawAction } from '../../../lib/coworkers/card-aside'
 import { say } from '../../../lib/coworkers/chat'
 import { Desk } from '../../../lib/coworkers/desk'
 import type { EngineTool } from '../../../lib/coworkers/engine'

@@ -194,6 +194,7 @@ test('outside before, and the talk is long and private now: the new model inside
   assert.equal((await jobRow(t, id)).statusReason, 'needs-other-model')
   await w.change(id, 'little')
   await w.drain()
+  // How often the small one has to make it short depends on how long our own rules are. Who does it does not.
   assert.deepEqual([w.by().slice(0, 5), [...new Set(w.by().slice(5).map((x) => x.replace('fold:', '')))]], [['atlas', 'atlas', 'atlas', 'atlas', 'fold:little'], ['little']])
   assert.ok(!w.asked.filter((a) => a.model === 'atlas').some((a) => a.text.includes('12 lakh')))
   assert.equal((await jobRow(t, id)).status, 'done')
