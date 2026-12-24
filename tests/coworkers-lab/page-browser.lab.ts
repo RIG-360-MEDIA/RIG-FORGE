@@ -64,7 +64,7 @@ function clock(page: Page): { stop: () => Record<string, { n: number; middle: nu
     const at = new URL(r.url()).pathname.split('/coworkers/browser/')[1]
     if (!at) return
     const kinds = at === 'hands' ? [...(r.postData() ?? '').matchAll(/"kind":"(\w+)","type":"(\w+)"/g)].map((m) => `${m[1]} ${m[2]}`) : []
-    const what = at !== 'hands' ? at : kinds.length === 0 ? 'hands other' : kinds.some((k) => k.startsWith('key')) ? 'hands type' : kinds.some((k) => k !== 'mouse move') ? 'hands press' : 'hands move'
+    const what = at !== 'hands' ? at : kinds.length === 0 ? 'hands other' : kinds.includes('mouse down') || kinds.includes('mouse up') ? 'hands press' : kinds.some((k) => k.startsWith('key')) ? 'hands type' : kinds.some((k) => k !== 'mouse move') ? 'hands press' : 'hands move'
     ;(took[what] ??= []).push(Math.round(r.timing().responseEnd))
   }
   page.on('requestfinished', heard)
@@ -174,6 +174,15 @@ test('the next job: still signed in with a new browser, the ready steps run afte
   await steps.getByRole('button', { name: 'Remove: Open a tender' }).waitFor()
   await app.shot(page, 'b5-ready-steps', { at: steps })
 
+  // What the page heard each time it asked whether a browser is open: yes or no, nothing else.
+  const heard: string[] = []
+  page.on('response', (r) => {
+    if (!r.url().includes('/browser/state')) return
+    void r.json().then((x: { data?: { open?: boolean } }) => {
+      heard.push(x.data?.open ? 'open' : 'closed')
+      if (process.env.COWORKERS_SHOTS) writeFileSync(path.join(process.env.COWORKERS_SHOTS, 'failed-heard.txt'), heard.join(', '))
+    }, () => {})
+  })
   // The browser of before is gone, as after a night.
   await kit.program.browsers.tidy(Date.now() + 5 * 3_600_000)
   const seen = (a: Asked): Reply => (/Welcome, asha/.test(a.all) && /Tender T-103/.test(a.all) ? 'It is there, and signed in.' : `It is not there: ${a.last.slice(0, 300)}`)

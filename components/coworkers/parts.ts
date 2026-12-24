@@ -10,6 +10,13 @@ export type Made = NonNullable<NonNullable<Job['steps'][number]['seen']>['made']
 /** A reason may be, or end with, one of the program's own words. Those are never shown raw. */
 export const cardWhy = (why: string): string => why.replace(/(^|: )([a-z][a-z0-9]*(?:-[a-z0-9]+)+)\.?$/, (_all, lead: string, code: string) => `${lead}${lead ? whyNot(code) : whyNot(code).replace(/^./, (c) => c.toUpperCase())}.`)
 
+/**
+ * When to ask again whether a page is open: at each new step on a website, and once more when it has ended. While the
+ * first step runs, the browser may not have opened its page yet. Ready steps open pages too.
+ */
+export const websiteMoves = (steps: ReadonlyArray<{ tool: string; status: string }>): number =>
+  steps.filter((s) => s.tool === 'site' || s.tool === 'recipe').reduce((n, s) => n + (s.status === 'approved' || s.status === 'running' ? 1 : 2), 0)
+
 export interface BoardRow { key: number; title: string; task: string; /** It begins when the one above is done. */ after: boolean }
 
 /** Each card waits for the one above it, unless the person says that it may begin at once. */
