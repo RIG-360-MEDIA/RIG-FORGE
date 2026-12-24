@@ -2,7 +2,7 @@
  * Which notes fit a question. Code decides, no model: words as typed and words as they sound, rare words counting more
  * than common ones. "None fits" is a normal answer: too many notes make a small model worse, not better.
  */
-import { sameSound, soundKey, soundOf, wordsOf } from './memory-sound'
+import { oneOf, sameSound, soundKey, soundOf, wordsOf } from './memory-sound'
 import { meaningOf } from './memory-words'
 
 export interface Pickable { id: string; topic: string; text: string; sound: string | null; changedAt: Date; projectId?: string | null; writtenBy?: string | null; /** What somebody would say when this matters. */ phrases?: readonly string[] }
@@ -34,10 +34,10 @@ const TOPIC_COUNTS = 1.6
 
 /** The phrase that is fully said in this text, in whatever spelling or of the two languages, or null. */
 export const heard = (phrases: readonly string[], text: string): string | null => (phrases.length === 0 ? null : hearer(text)(phrases))
+const withOne = (words: readonly string[]): string[] => [...new Set([...words, ...words.map(oneOf)])]
 function hearer(text: string): (phrases: readonly string[]) => string | null {
   const said = wordsOf(text.slice(0, 8000))
-  // "rates" is "rate": the sound key alone needs longer words for that.
-  const words = [...new Set([...said, ...said.filter((w) => /^[a-z]{3,}[^s]s$/.test(w)).map((w) => w.slice(0, -1))])]
+  const words = withOne(said)
   const [exact, keys, meanings] = [new Set(words), words.map(soundKey), new Set(words.map(meaningOf).filter((m) => m !== null))]
   const says = (w: string): boolean => { const [key, means] = [soundKey(w), meaningOf(w)]; return exact.has(w) || (means !== null && meanings.has(means)) || keys.some((k) => sameSound(key, k) >= 0.7) }
   return (phrases) => phrases.find((p) => { const want = contentWords(p); return want.length > 0 && want.every(says) }) ?? null
@@ -53,11 +53,11 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
     const [topic, all] = [wordsOf(n.topic), wordsOf(`${n.topic} ${n.text}`)]
     // The stored keys are for topic and text together, in the same order.
     const keys = !bySound ? [] : n.sound?.split(' ') ?? soundOf(`${n.topic} ${n.text}`).split(' ')
-    return { topic: new Set(topic), topicKeys: bySound ? topic.map(soundKey) : [], words: new Set(all), keys: [...new Set(keys)], meanings: new Set(byTrade ? all.map(meaningOf).filter((m) => m !== null) : []) }
+    return { topic: new Set(withOne(topic)), topicKeys: bySound ? topic.map(soundKey) : [], words: new Set(withOne(all)), keys: [...new Set(keys)], meanings: new Set(byTrade ? all.map(meaningOf).filter((m) => m !== null) : []) }
   })
   const heardBefore = new Map<string, number>()
   const hit = (a: { w: string; key: string; means: string | null }, words: ReadonlySet<string>, keys: readonly string[]): number => {
-    if (words.has(a.w)) return 1
+    if (words.has(a.w) || words.has(oneOf(a.w))) return 1
     let best = 0
     for (const k of keys) {
       // A firm can have thousands of notes, and the same words stand in most of them.

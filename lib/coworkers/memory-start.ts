@@ -34,7 +34,8 @@ const isCard = (n: NoteDb): boolean => n.scope === 'me' && n.topic.toLowerCase()
 export interface StartingJob { id: string; organizationId: string; userId: string; projectId: string | null; coworkerId: string; goal: string }
 export interface StartNotes { text: string; /** The firm's own rules, given apart. */ firm?: string; /** What work for outsiders is told about the firm. */ house?: string; /** Ordinary notes of the firm that fit. */ knows?: string; /** Names of the firm’s notes that nearly fit. */ also?: string; /** How many notes were not given, and a few of their names. */ more?: string; /** One of them came from outside text, so the job now holds some. */ outside: boolean }
 
-export function chooseForStart(notes: readonly NoteDb[], job: Pick<StartingJob, 'coworkerId' | 'goal'> & { about?: string }): { rules: NoteDb[]; chosen: NoteDb[]; why: ReadonlyMap<string, WhyUsed>; /** Fit a little, but not enough to be given. */ near: NoteDb[]; left: number } {
+/** `had`: told in this job already. They are ranked too: else the next best would count as the best once the best was told. */
+export function chooseForStart(notes: readonly NoteDb[], job: About, had: ReadonlySet<string> = NONE): { rules: NoteDb[]; chosen: NoteDb[]; why: ReadonlyMap<string, WhyUsed>; /** Fit a little, but not enough to be given. */ near: NoteDb[]; left: number } {
   const usable = usableIn(notes, job)
   const byPerson = (n: NoteDb): number => (n.writtenBy === 'coworker' ? 1 : 0)
   // The page about the person first, then what they pinned, most used first.
@@ -43,32 +44,42 @@ export function chooseForStart(notes: readonly NoteDb[], job: Pick<StartingJob, 
   const rest = usable.filter((n) => !rules.includes(n))
   const weight = (r: Ranked<NoteDb>): number => r.score * (r.note.scope === 'project' ? THIS_PROJECT : 1)
   const ranked = [...rank(job.goal, rest)].sort((a, b) => weight(b) - weight(a))
-  const fitting: NoteDb[] = []
-  for (const { note } of ranked.filter((r) => r.strong)) {
-    // One from outside text at most, and nothing twice in other words.
-    if ((note.fromOutside && fitting.some((n) => n.fromOutside)) || [...rules, ...fitting].some((n) => sameFact(n.text, note.text))) continue
-    fitting.push(note)
-  }
-  const chosen = fit(fitting.slice(0, MOST_NOTES), NOTES_ROOM)
+  const chosen = fit(fitting(ranked, MOST_NOTES, rules, had), NOTES_ROOM)
   const why = new Map<string, WhyUsed>([...rules.map((n) => [n.id, 'rule'] as const), ...ranked.map((r) => [r.note.id, r.phrase ? 'phrase' : 'words'] as const)])
-  return { rules, chosen, why, near: ranked.map((r) => r.note).filter((n) => !chosen.includes(n) && !n.fromOutside).slice(0, MOST_NAMED), left: usable.length - rules.length - chosen.length }
+  return { rules, chosen, why, near: ranked.map((r) => r.note).filter((n) => !chosen.includes(n) && !had.has(n.id) && !n.fromOutside).slice(0, MOST_NAMED), left: usable.length - rules.length - chosen.length }
 }
 
+const NONE: ReadonlySet<string> = new Set()
 type About = Pick<StartingJob, 'coworkerId' | 'goal'> & { about?: string }
 function usableIn(notes: readonly NoteDb[], job: About): NoteDb[] {
   const out = goesOut(job.coworkerId, `${job.about ?? ''} ${job.goal}`)
   return notes.filter((n) => n.wrong < TOO_WRONG && !(out && areaNow(n) === 'personal'))
 }
 
+/** The best that fit, until there are enough: one from outside text at most, and nothing twice in other words. A firm can have thousands that fit. */
+function fitting(ranked: ReadonlyArray<Ranked<NoteDb>>, most: number, given: readonly NoteDb[], had: ReadonlySet<string>): NoteDb[] {
+  const out: NoteDb[] = []
+  for (const { note } of ranked.filter((r) => r.strong && !had.has(r.note.id))) {
+    if (out.length === most) break
+    if ((note.fromOutside && out.some((n) => n.fromOutside)) || [...given, ...out].some((n) => sameFact(n.text, note.text))) continue
+    out.push(note)
+  }
+  return out
+}
+
 /**
  * The firm's ordinary notes. A small model often does not think of looking them up, so those that fit are given, and
  * those that nearly fit are named. One that shares no more than a passing word is not named. `given`: told already.
  */
-export function firmFits(notes: readonly NoteDb[], job: About, given: readonly NoteDb[], most: number): { chosen: NoteDb[]; near: NoteDb[]; why: ReadonlyMap<string, WhyUsed> } {
-  const ranked = rank(job.goal, usableIn(notes, job)).filter((r) => r.fits && !given.some((g) => sameFact(g.text, r.note.text)))
-  const fitting = ranked.filter((r) => r.strong).map((r) => r.note).filter((n, i, all) => (!n.fromOutside || all.findIndex((x) => x.fromOutside) === i) && !all.slice(0, i).some((x) => sameFact(x.text, n.text)))
-  const chosen = fit(fitting.slice(0, most), FIRM_ROOM, firmLine)
-  return { chosen, why: new Map(ranked.map((r) => [r.note.id, r.phrase ? 'phrase' : 'words'])), near: ranked.map((r) => r.note).filter((n) => !chosen.includes(n) && !n.fromOutside).slice(0, MOST_NAMED) }
+export function firmFits(notes: readonly NoteDb[], job: About, given: readonly NoteDb[], most: number, had: ReadonlySet<string> = NONE): { chosen: NoteDb[]; near: NoteDb[]; why: ReadonlyMap<string, WhyUsed> } {
+  const ranked = rank(job.goal, usableIn(notes, job)).filter((r) => r.fits)
+  const chosen = fit(fitting(ranked, most, given, had), FIRM_ROOM, firmLine)
+  const near: NoteDb[] = []
+  for (const { note } of ranked) {
+    if (near.length === MOST_NAMED) break
+    if (!chosen.includes(note) && !had.has(note.id) && !note.fromOutside && !given.some((g) => sameFact(g.text, note.text))) near.push(note)
+  }
+  return { chosen, near, why: new Map(ranked.map((r) => [r.note.id, r.phrase ? 'phrase' : 'words'])) }
 }
 
 function fit(notes: readonly NoteDb[], room: number, line = noteLine): NoteDb[] {
@@ -117,11 +128,11 @@ export function firmRules(notes: readonly NoteDb[]): NoteDb[] {
 export async function chooseForMessage(q: Query, job: StartingJob, message: string, now: Date): Promise<StartNotes> {
   const had = new Set((await q<{ id: string }>(`SELECT "noteId" AS id FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "jobId" = $2`, job.organizationId, job.id)).map((r) => r.id))
   // What was noted in this very job stands in its talk already.
-  const live = (await liveNotes(q, job, now, true)).filter((n) => !had.has(n.id) && !n.always && n.jobId !== job.id)
+  const live = (await liveNotes(q, job, now, true)).filter((n) => !n.always && n.jobId !== job.id)
   const about = { coworkerId: job.coworkerId, goal: message, about: job.goal }
-  const { chosen, why } = chooseForStart(live.filter((n) => n.scope !== 'firm'), about)
+  const { chosen, why } = chooseForStart(live.filter((n) => n.scope !== 'firm'), about, had)
   const mine = chosen.slice(0, MOST_LATER)
-  const knows = firmFits(live.filter((n) => n.scope === 'firm'), about, mine, MOST_FIRM_LATER)
+  const knows = firmFits(live.filter((n) => n.scope === 'firm'), about, mine, MOST_FIRM_LATER, had)
   const [own, theirs] = [await given(q, job, mine, why, now), await given(q, job, knows.chosen, knows.why, now, firmLine)]
   return { text: own.text, outside: own.outside || theirs.outside, knows: theirs.text, also: named(knows.near) }
 }

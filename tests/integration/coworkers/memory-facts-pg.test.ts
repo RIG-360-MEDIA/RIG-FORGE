@@ -82,7 +82,7 @@ test('one sentence from an admin, one yes: every place is changed, the one with 
   assert.deepEqual(card!.args.places.map((p) => [p.name, p.was, p.now]).sort(), [
     ['Extra work', 'Small jobs beside the plan: fee 4500 each', 'Small jobs beside the plan: fee 5,200 each'],
     ['Fees for small jobs', 'Our fee for small jobs is Rs 4,500.', 'Our fee for small jobs is Rs 5,200.'],
-    ['Offer for a small job', '2. Write the offer with our fee of Rs 4,500.', '2. Write the offer with our fee of Rs 5,200.'],
+    ['Offer for a small job', 'Write the offer with our fee of Rs 4,500.', 'Write the offer with our fee of Rs 5,200.'],
     ['Send the list of small jobs with the fee of Rs 4,500 to me', 'Send the list of small jobs with the fee of Rs 4,500 to me', 'Send the list of small jobs with the fee of Rs 5,200 to me'],
     ['What we tell new clients', 'For small jobs the fee starts at Rs. 4,500/-.', 'For small jobs the fee starts at Rs. 5,200/-.'],
   ])

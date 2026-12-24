@@ -67,6 +67,8 @@ export function soundKey(word: string): string {
 const WORD = /[\p{L}\p{M}\p{N}]+/gu
 /** The two joiners inside Hindi spelling do not end a word, and a word is the same with or without them. */
 export const wordsOf = (text: string): string[] => noJoiners(text.normalize('NFC')).toLowerCase().match(WORD) ?? []
+/** "Fees" is "fee", "schools" is "school": the sound key alone needs longer words for that. */
+export const oneOf = (w: string): string => (/^[a-z]{2,}[^s\W\d_]s$/.test(w) ? w.slice(0, -1) : w)
 /** What is stored beside a note. */
 export const soundOf = (text: string): string => wordsOf(text).map(soundKey).filter((k) => k !== '').join(' ')
 

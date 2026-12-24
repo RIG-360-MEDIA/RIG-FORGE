@@ -39,7 +39,7 @@ describe('the addresses of memory', { skip }, () => {
     for (const p of PATHS) at[p] = (await import(`../../../app/api/coworkers/${p}/route`)) as (typeof at)[At]
     await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
     for (const [id, org, role] of PEOPLE) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x',$4::"Role",false,now())`, id, org, `${id}@forge.test`, role)
-    await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,true)`)
+    await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true)`)
     ask = async (who, path, body, origin = 'https://forge.example') => {
       const p = PEOPLE.find(([id]) => id === who)
       const token = p && signToken({ userId: p[0], email: `${p[0]}@forge.test`, role: p[2], organizationId: p[1], isOnboarding: false, isExternal: false, mustChangePassword: false } as never)
@@ -73,7 +73,7 @@ describe('the addresses of memory', { skip }, () => {
     }
     // An admin keeps things on purpose: it is said, and the question stays.
     await hold('person', 'asha')
-    assert.deepEqual(await ask('asha', 'notes/week', { id: asks[0]!.id, answer: 'forget' }), { status: 409, data: undefined, error: 'on-hold' })
+    assert.deepEqual(await ask('asha', 'notes/week', { id: asks[0]!.id, answer: 'forget' }), { status: 409, data: null, error: 'on-hold' })
     assert.equal((await open()).length, 1)
     await endHolds()
     assert.equal((await ask('asha', 'notes/week', { id: asks[0]!.id, answer: 'forget' })).status, 200)
