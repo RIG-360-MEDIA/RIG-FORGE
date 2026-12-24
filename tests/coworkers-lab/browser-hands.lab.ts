@@ -274,6 +274,18 @@ test('a page that waits for the person to sign in is still there an hour later; 
   assert.equal(await there(), false)
 })
 
+test('a page with a card that waits for a yes is still there an hour later', { timeout: 90_000 }, async () => {
+  const j = job({ userId: 'card-person' })
+  portal.setPage('/card', '<form method=post action="/save?via=form"><label>Firm <input name=firm></label><button>Hand in</button></form>')
+  const p = await j.open('/card')
+  const ready = await j.say('ready', { page: p.page, n: Number(/\[(\d+) button\] Hand in/.exec(p.text)![1]), name: 'Hand in' })
+  assert.equal(ready.status, 'done', JSON.stringify(ready))
+  await kit.program.browsers.tidy(Date.now() + 60 * 60_000)
+  assert.notEqual(await kit.program.browsers.find(j.who), null)
+  await kit.program.browsers.tidy(Date.now() + 121 * 60_000)
+  assert.equal(await kit.program.browsers.find(j.who), null)
+})
+
 test('a box asking "are you sure?" and a new window are shown to the person who drives', { timeout: 120_000 }, async () => {
   const j = job()
   portal.changes.length = 0
