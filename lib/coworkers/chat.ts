@@ -11,6 +11,9 @@ import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import { noHidden } from './letters'
+import { lookAgain } from './memory-again'
+import { atMessage, momentNote } from './memory-moment'
+import { partsOf } from './memory-typed'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
@@ -30,7 +33,7 @@ export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'emp
 
 class NoFiles extends Error {}
 
-export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = [], /** Spoken while the last answer was read aloud: so many letters of it were heard. */ heardTo: number | null = null): Promise<SayResult> {
+export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = [], /** Spoken while the last answer was read aloud: so many letters of it were heard. */ heardTo: number | null = null, /** Which parts were typed, as the page saw it. */ parts?: unknown): Promise<SayResult> {
   // What was pasted may hold orders nobody can see. The person would not know that they wrote them.
   const text = noHidden(raw).trim()
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
@@ -56,6 +59,8 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     if (aloud) await q(`UPDATE "CoworkerMessage" SET "aloud" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, aloud)
     if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
     await rememberKnown(q, who.orgId, jobId, [...typedAddresses(text), ...typedWords(text)])
+    if (parts !== undefined) await q(`UPDATE "CoworkerMessage" SET "parts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, JSON.stringify(partsOf(raw, parts)))
+    await atMessage(q, who, jobId, messageId, text, now)
     await q(
       `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
          "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
@@ -148,18 +153,19 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     if (!job) return []
     if (place > job.heard) {
       await tellAside(q, orgId, jobId, now)
+      if (answer === null) await lookAgain(q, orgId, jobId, now)
       const fresh = await unread(q, orgId, jobId)
       if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, place)
       if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL`, orgId, jobId, place)
       if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; aloud: string | null; news: { step: string | null; state: 'done' | 'failed' | 'unsure'; undone?: boolean; again?: boolean; aside?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "aloud" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; aloud: string | null; extra: string | null; news: { step: string | null; state: 'done' | 'failed' | 'unsure'; undone?: boolean; again?: boolean; aside?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "aloud", "extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
     // It had stopped in the middle of its turn. What it said then stands right after this place, and was written first.
     const [mine] = rows.length > 0 && place % 2 === 1 ? await q<{ text: string }>(
       `SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'coworker' AND "turn" = $3::int + 1
          AND "seq" < (SELECT min("seq") FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int) ORDER BY "seq" DESC LIMIT 1`, orgId, jobId, place) : []
-    for (const r of rows) out.push({ text: r.text, more: (await filesNote(q, orgId, jobId, r.id)) + (r.aloud ? `\n\n(${r.aloud})` : ''), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
+    for (const r of rows) out.push({ text: r.text, more: momentNote(r.extra) + (await filesNote(q, orgId, jobId, r.id)) + (r.aloud ? `\n\n(${r.aloud})` : ''), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
     return mine ? out.map((x, i) => (i === 0 ? { ...x, mine: mine.text } : x)) : out
   })
 }

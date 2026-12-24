@@ -309,11 +309,11 @@ export const personsWords = (said: readonly string[]): string => `What the perso
 
 const cut = (s: string, most: number): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= most ? t : `${t.slice(0, Math.floor(most * 0.7))} … ${t.slice(-Math.floor(most * 0.3))}` }
 /** Repeated after every result, because what was read last weighs most, and outside text may try to put itself in its place. */
-export function askedNote(asked: readonly string[], limits: readonly string[], helper: boolean): string {
+export function askedNote(asked: readonly string[], limits: readonly string[], helper: boolean, firmRules = ''): string {
   const rows = asked.slice(-7)
   const long = (i: number): number => (i === rows.length - 1 ? 600 : i === rows.length - 2 ? 300 : 120)
   const list = rows.length === 1 ? cut(rows[0]!, 600) : rows.map((r, i) => `${asked.length - rows.length + i + 1}. ${cut(r, long(i))}`).join('\n')
-  return `Keep in mind. ${helper ? 'Your task' : 'What the person asked, in their words'}${rows.length > 1 ? ' (the newest counts most)' : ''}:\n${list}${limits.length > 0 ? `\n${LIMITS_HEAD}\n${limits.map((l) => `- ${l}`).join('\n')}` : ''}`
+  return `Keep in mind. ${helper ? 'Your task' : 'What the person asked, in their words'}${rows.length > 1 ? ' (the newest counts most)' : ''}:\n${list}${limits.length > 0 ? `\n${LIMITS_HEAD}\n${limits.map((l) => `- ${l}`).join('\n')}` : ''}${firmRules ? `\nRules of the firm:\n${firmRules}` : ''}`
 }
 export const LIMITS_HEAD = 'Limits the person set, word for word:'
 

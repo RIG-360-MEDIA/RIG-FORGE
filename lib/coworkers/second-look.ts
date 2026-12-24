@@ -8,6 +8,8 @@ import type { Query } from './db'
 import { outgoingText, ReadFigures, unsourced } from './figures'
 import { middle } from './fold'
 import { limitsOf } from './limits'
+import { neverSaid } from './memory-firm'
+import { toldFromMemory } from './memory-told'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import { planAfter } from './plan'
 import type { TicketClaims } from './ticket'
@@ -120,6 +122,12 @@ function looksIn(text: string): Looked[] {
   return found
 }
 
+/** Words the firm never writes stand in it: found by code, whatever the model said. Like any "no" it goes back, and after a few the person decides. */
+export async function houseWords(q: Query, orgId: string, args: unknown, looked: Looked): Promise<Looked> {
+  const words = await neverSaid(q, orgId, args)
+  return words.length === 0 ? looked : { fit: 'no', why: `It says ${words.slice(0, 3).map((w) => `"${w}"`).join(', ')}. The firm never writes that.`.slice(0, WHY_CHARS) }
+}
+
 /** Only the person's own words, from the job they started, whoever of the team is acting. */
 export async function wantedOf(q: Query, orgId: string, rootId: string, now: Date): Promise<Wanted> {
   const [job] = await q<{ goal: string; method: string | null; planFirst: string | null; createdAt: Date }>(`SELECT "goal","method","planFirst","createdAt" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, orgId, rootId)
@@ -159,7 +167,7 @@ export async function nowhereIn(q: Query, orgId: string, rootId: string, args: u
      SELECT "result" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM team) AND "status" = 'done' AND "risk" = 'R' AND "tool" NOT IN ('results','team','plan') ORDER BY "finishedAt" DESC LIMIT 300`, orgId, rootId)
   results.reverse().forEach((r) => read.add(r.result))
   const { said } = await wantedOf(q, orgId, rootId, now)
-  read.add([...said, stamp(now)])
+  read.add([...said, ...(await toldFromMemory(q, orgId, rootId)), stamp(now)])
   return unsourced(text, read, true).slice(0, MOST_NOWHERE).map((u) => u.value)
 }
 

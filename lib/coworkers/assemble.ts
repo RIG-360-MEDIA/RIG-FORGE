@@ -15,6 +15,8 @@ import { CommandSender } from './link'
 import { AskChanged, ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
 import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
+import { memoryCare } from './memory-care'
+import { forgetById } from './memory-forget'
 import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
@@ -51,7 +53,7 @@ import { Skills } from './skills'
 import { staffOf } from './staff'
 import { wakeForNewMonth } from './stand-still'
 import { teamTool } from './team'
-import { issueTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
+import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { turnEnded } from './turns'
 import { withdrawAction } from './aside'
 import { ToolRegistry } from './tools'
@@ -132,7 +134,7 @@ export interface Crew { registry: ToolRegistry; workers: Worker[]; house: House;
 
 export function assemble(parts: WorkerParts): Crew {
   const alerts = new Alerts({ db: parts.db, ping: parts.ping })
-  const house: House = new House({ watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
+  const house: House = new House({ forget: forgetById, watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
   // Everything that goes wrong is counted on its way to the log.
   const p: WorkerParts = { ...parts, onError: (part, e) => { house.faults.note(part, e); parts.onError(part, e) } }
   const { db, keys } = p
@@ -171,7 +173,7 @@ export function assemble(parts: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
     tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()) },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
