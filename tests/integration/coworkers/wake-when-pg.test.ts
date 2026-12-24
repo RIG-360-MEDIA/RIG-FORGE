@@ -63,11 +63,11 @@ test('while the big stop is on nothing wakes, and nothing is lost: it wakes when
   await r.ok(wake('asha', id, { projectId: 'p1' }))
   await file(Date.now() + 50, 'Plan.pdf')
   for (const [scope, target] of [['all', '*'], ['coworker', 'w03'], ['person', 'asha']]) {
-    await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy") VALUES ('firm-a',$1,$2,'boss')`, scope, target)
+    await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-a',$1,$2,'boss',now())`, scope, target)
     assert.deepEqual([await look(), (await row(id)).status, await state()], [0, 'done', ['open']], scope)
     await r.t.q(`DELETE FROM "CoworkerSwitch"`)
   }
-  await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy") VALUES ('firm-b','all','*','zoya')`)
+  await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-b','all','*','zoya',now())`)
   assert.equal(await look(), 1, 'the stop of another firm is not ours')
   await r.t.q(`DELETE FROM "CoworkerSwitch"`)
 })

@@ -3,7 +3,8 @@ import { z } from 'zod'
 
 import { AGAIN_LIMITS, lookAgain, type AgainFault } from './again'
 import type { CoworkerDb } from './db'
-import { all, N, T, YES } from './gives'
+import { all, list, N, T, YES } from './gives'
+import { changeArgs, changeReminder, openDates } from './remind-change'
 import { remindArgs, remindFrom } from './remind-from'
 import { MAX_NOTES } from './standing'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
@@ -24,7 +25,7 @@ const NO_WAKE: Readonly<Record<WakeFault, string>> = {
 
 export function standingTools(db: CoworkerDb, now: () => number = Date.now): ToolDef[] {
   return [{
-    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, remind the person on a day, notes for the next run',
+    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, remind the person on a day, move or end a reminder, notes for the next run',
     actions: {
       notes: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ kept: YES }),
@@ -72,6 +73,21 @@ export function standingTools(db: CoworkerDb, now: () => number = Date.now): Too
         describe: 'Remind the person on one day or a list of days: what they promised ("I will send it on Friday"), what they wait for, or all dates of a tender in one call. It only rings their bell; nothing is sent.',
         args: remindArgs, summary: (a) => `Remind of ${a.title}: ${a.dates.slice(0, 3).map((d) => d.on).join(', ')}${a.dates.length > 3 ? ' …' : ''}`,
         run: async (a, c) => ({ result: await db.tx((q) => remindFrom(q, a, c, new Date(now()))), label: 'private', outsideText: false }),
+      }),
+      reminders: defineAction({
+        risk: 'R', returns: list({ id: T, title: T, what: T, on: T, time: T }),
+        describe: 'The open reminders of the person, with their ids. Look here first when they speak of something they promised or wait for: it may only have moved, or be done.',
+        args: z.strictObject({}), summary: () => 'Look at the open reminders',
+        run: async (_a, c) => {
+          const open = await db.tx((q) => openDates(q, c, new Date(now())))
+          return { result: open.map((d) => ({ id: d.id, title: d.title, what: d.what, on: d.on, time: d.time, ...(d.state === 'told' ? { rang: true } : {}) })), label: 'private', outsideText: open.some((d) => d.fromOutside) }
+        },
+      }),
+      change: defineAction({
+        risk: 'D', planFirst: 'open', returns: all({ changed: YES, what: T, from: T, to: T }),
+        describe: 'The person says that something they have a reminder of is on another day ("make it Monday"), done ("sent it") or not needed: change that reminder. Never make a second one for the same thing.',
+        args: changeArgs, summary: (a) => (a.to === 'another-day' ? `Move a reminder${a.on ? ` to ${a.on}` : ''}${a.time ? ` ${a.time}` : ''}: "${a.quote}"` : `Reminder ${a.to === 'done' ? 'done' : 'not needed'}: "${a.quote}"`),
+        run: async (a, c) => { const r = await db.tx((q) => changeReminder(q, a, c, new Date(now()))); return { result: r.result, label: 'private', outsideText: r.fromOutside } },
       }),
       wording: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ card: z.enum(['made', 'there-already']) }),

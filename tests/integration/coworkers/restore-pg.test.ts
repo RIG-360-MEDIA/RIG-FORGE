@@ -125,6 +125,7 @@ describe('an older copy is put back', { skip }, () => {
     await again('g1', w.at(0)); await again('g2', w.at(-3))
     // Two that go on when something comes: a file in Forge is counted from now, an answer by email may have been used already.
     await w.put('CoworkerAgain', { ...mine, id: 'g3', jobId: job, why: 'Compare', at: w.at(-3), status: 'open', createdAt: w.at(1), on: 'new-file', projectId: null, waitId: null, freshFrom: null, byPerson: true })
+    await w.put('CoworkerReplyWait', { ...mine, id: 'gone', jobId: job, name: 'Ravi', address: 'ravi@example.com', about: 'the plan', quote: 'when Ravi answers', until: null, state: 'waiting', since: w.at(1), lateAt: null })
     await w.put('CoworkerAgain', { ...mine, id: 'g4', jobId: job, why: 'Answer', at: w.at(-3), status: 'open', createdAt: w.at(1), on: 'mail', projectId: null, waitId: 'gone', freshFrom: null, byPerson: true })
     await house.start(); await house.beat()
     const putBack = await w.copy()
