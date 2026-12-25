@@ -81,6 +81,8 @@ export interface EngineInput {
   give?: readonly string[]
   /** Finished work gets one look by a fresh reader before the person sees it. */
   review?: boolean
+  /** The head is asked back once before it gives a whole question to one coworker. */
+  aloneFirst?: boolean
 }
 
 export interface Brought { said: string[]; limits: string[]; files?: Thing[]; /** Points the program counts in the files before this helper is finished (right-when.ts). */ checks?: readonly unknown[] }
@@ -467,7 +469,7 @@ class Run {
     if (this.jobLeft === null || this.jobLeft > need || !this.mayDraw(ahead)) return
     const got = await this.request(key, MORE.tool, MORE.action, {})
     if (got === NOT_BEGUN) return
-    this.stepsLeft(got)
+    this.stepsLeft(got, false)
     const steps = got.status === 'done' && isRecord(got.result) ? Number(got.result.steps) : 0
     // Nothing left to give: asking again would only cost a step.
     this.draws = steps > 0 ? this.draws + 1 : MOST_DRAWS
@@ -828,6 +830,7 @@ class Run {
     this.ticked = new Set()
     for (let i = 0; i < first.length; ) {
       const group = this.group(first, i)
+      this.leftNow = null
       const got = await together(group.map((c) => this.step(c, turn)))
       const end = got.find((g) => g.end)?.end
       if (end) return outOfSteps(end) ? this.outOfSteps(turn, [...outs, ...got.flatMap((g) => g.kept ?? (g.end ? [] : [g]))], calls) : end
@@ -961,7 +964,7 @@ class Run {
   private asksNow = 0
   private toldOne = false
   private tooEarly(tool: EngineTool, args: unknown): string | null {
-    if (tool.gateName === 'team.ask' && !this.toldOne && this.input.from !== 'coworker' && this.asksNow === 1 && this.helpers.size === 0 && isRecord(args) && args.why === 'much-reading' && this.input.tools.some((t) => t.gateName === 'web.search')) {
+    if (this.input.aloneFirst && tool.gateName === 'team.ask' && !this.toldOne && this.input.from !== 'coworker' && this.asksNow === 1 && this.helpers.size === 0 && isRecord(args) && args.why === 'much-reading' && this.input.tools.some((t) => t.gateName === 'web.search')) {
       this.toldOne = true
       return ONE_FOR_ALL
     }
@@ -1051,7 +1054,7 @@ class Run {
     const good = rows.filter((r) => r.fault === null).length
     const text = manyResult(rows, share, this.canRead) + more
     const range = `${got[0]!.w.id} to ${got.at(-1)!.w.id}`
-    this.stepsLeft(got.at(-1)!.answer)
+    for (const g of got) this.stepsLeft(g.answer)
     return {
       line: { m: { role: 'tool', callId: call.id, text }, step: call.id, tool: tool.gateName, range },
       note: () => {
@@ -1120,7 +1123,13 @@ class Run {
   }
 
   /** As it was told the first time, so a second run is warned at the same place. */
-  private stepsLeft(a: GateAnswer): void { if ('left' in a && a.left !== undefined) this.jobLeft = a.left }
+  /** Calls side by side do not come back in order, so the least of them counts: after a restart it must be the same number. */
+  private stepsLeft(a: GateAnswer, beside = true): void {
+    if (!('left' in a) || a.left === undefined) return
+    this.jobLeft = beside && this.leftNow !== null ? Math.min(this.leftNow, a.left) : a.left
+    this.leftNow = beside ? this.jobLeft : null
+  }
+  private leftNow: number | null = null
 
   /** What this job knows that looks like the thing that was not found. Names from files and sites are data. */
   private near(args: unknown): string {

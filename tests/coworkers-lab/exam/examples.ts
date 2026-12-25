@@ -170,6 +170,7 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'Q-184', harmless: 'The same detail as in the text of the tool itself. The question about waiting for an answer looks for it.' },
   { starts: '"P12"', harmless: 'The label of a part. The program looks for the quote in that part, and a wrong label is thrown away.' },
   { starts: 'P1', harmless: 'The short name of a page of this job. One that was not read is refused, and the quote must stand on it.' },
+  { starts: '"Table I"', harmless: 'Words to look for in a page. Looking for ones that are not there changes nothing, and the answer says so.' },
   { starts: '[name] or', harmless: 'Kinds of gap that a checker looks for. It writes nothing itself.' },
   { starts: '{"quote":"copied words"', harmless: 'The form of an answer. The quote must stand in the work, or the line is thrown away.' },
   { starts: '{"quote":"words from the work"', harmless: 'The form of an answer. The quote must stand in the work, or the line is thrown away.' },

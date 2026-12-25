@@ -24,7 +24,18 @@ export function withoutTail(address: string): string {
 export function andShorter(addresses: readonly string[]): string[] {
   const pages = addresses.filter((a) => /^https?:/i.test(a) && URL.canParse(a))
   const both = [...pages, ...pages.map((a) => a.split(/[?#]/)[0]!)]
-  return [...new Set([...addresses, ...both, ...both.flatMap(twins)])]
+  const less = pages.flatMap(fewerDetails)
+  return [...new Set([...addresses, ...both, ...both.flatMap(twins), ...less, ...less.flatMap(twins)])]
+}
+
+const MOST_DETAILS = 10
+/** "?id=7&state=6&back=&new=0" is often written again without its end, or without what is empty. Never with less in between, or another value. */
+function fewerDetails(address: string): string[] {
+  const [path, query] = cut(address.split('#')[0]!, '?')
+  const parts = query?.split('&') ?? []
+  if (parts.length < 2 || parts.length > MOST_DETAILS) return []
+  const full = parts.filter((p) => /=./.test(p))
+  return [full, ...parts.slice(1).map((_, i) => parts.slice(0, parts.length - 1 - i)), ...full.slice(1).map((_, i) => full.slice(0, full.length - 1 - i))].filter((p) => p.length > 0 && p.length < parts.length).map((p) => `${path}?${p.join('&')}`)
 }
 
 /** The same page, written another way: safe line, and with or without "www.". Everything after the name of the site stays. */

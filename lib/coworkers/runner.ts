@@ -72,6 +72,8 @@ export interface RunnerConfig {
   checks?: boolean
   /** One look by a fresh reader at finished work (see fresh-look.ts). Needs the tool review.look. */
   review?: boolean
+  /** See EngineInput.aloneFirst. */
+  aloneFirst?: boolean
 }
 
 type Job = JobRow & { ownPlan: boolean; heldForCheck: Date | null; checkId: string | null; mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
@@ -243,7 +245,7 @@ export class Runner {
     ])
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
-      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files, give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId,
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files, give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId, aloneFirst: this.cfg.aloneFirst,
       personName: whose,
       more: whoseNote(whose) + methodNote(job) + standingNote(job) + skills + momentNote(remembered) + attached + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
     }

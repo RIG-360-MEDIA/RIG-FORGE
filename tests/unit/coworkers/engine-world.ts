@@ -39,6 +39,8 @@ export class World {
   now = T0
   /** How many steps the job has after one more, as the gate counts them when a step begins. */
   stepsLeft?: () => number
+  /** How long a step takes, so that the first of two may end last. */
+  takes: (key: string) => number = () => 1
   constructor(private readonly model: (a: Ask) => Out | Promise<Out>, private readonly tool: (name: string, args: Record<string, unknown>, key: string) => unknown = () => ({ ok: true }), readonly input: Partial<EngineInput> = {}, private readonly count: (guess: number) => number = () => 1, private readonly tooLongAt = Infinity) {}
 
   private tick(): void { if (this.left-- <= 0) throw new Error('killed') }
@@ -93,7 +95,7 @@ export class World {
   private pending = new Map<string, { name: string; args: Record<string, unknown>; hash: string }>()
   private async carryOut(key: string, name: string, args: Record<string, unknown>, hash: string): Promise<GateAnswer> {
     this.most = Math.max(this.most, ++this.running)
-    await new Promise((r) => setTimeout(r, 1))
+    await new Promise((r) => setTimeout(r, this.takes(key)))
     this.running -= 1
     let answer: GateAnswer
     const left = this.stepsLeft?.()

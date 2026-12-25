@@ -52,9 +52,34 @@ test('words are looked for in a whole page at once', () => {
 test('the whole question for one coworker is asked back once, several parts at once are not', async () => {
   const tools = [...TOOLS.filter((t) => t.gateName !== 'web.search'), T('web.search', 'R', true)]
   const ask = (n: number): [string, unknown] => ['team.ask', { coworker: `w0${n}`, why: 'much-reading', task: 'Find it.' }]
-  const go = async (calls: Array<[string, unknown]>, input = {}) => { const w = new World((a) => (a.n === 1 ? calls : 'It is nil.'), undefined, { tools, ...input }); await w.run().catch(() => null); return w }
+  const go = async (calls: Array<[string, unknown]>, input = {}) => { const w = new World((a) => (a.n === 1 ? calls : 'It is nil.'), undefined, { tools, aloneFirst: true, ...input }); await w.run().catch(() => null); return w }
   const one = await go([ask(1)])
   assert.ok(one.asks[1]!.last.includes(ONE_FOR_ALL) && !one.ran.some((x) => x.startsWith('team.ask')), JSON.stringify(one.ran))
   assert.ok((await go([ask(1), ask(2)])).ran.filter((x) => x.startsWith('team.ask')).length === 2)
   assert.ok((await go([ask(1)], { tools: TOOLS.filter((t) => t.gateName !== 'web.search') })).ran.some((x) => x.startsWith('team.ask')), 'who cannot search has to ask')
+  assert.ok((await go([ask(1)], { aloneFirst: false })).ran.some((x) => x.startsWith('team.ask')))
+})
+
+test('after a restart it draws more steps where it drew them before, also when two reads ended the other way round', async () => {
+  for (let start = 14; start < 26; start++) {
+    let left = start
+    const drawn: string[] = []
+    const w: World = new World((a) => (a.n <= 8 ? [['web.read', { id: `a${a.n}` }], ['web.read', { id: `b${a.n}` }]] : a.n === 9 ? [['mail.send', { id: 'x' }]] : 'All read.'), (name, args, key) => {
+      if (name !== 'team.more') return { text: `page ${String(args.id)}` }
+      drawn.push(key)
+      left += 15
+      return { steps: 15 }
+    }, { from: 'coworker' })
+    // The first began first and has one more left, and it ends last.
+    let calls = 0
+    w.stepsLeft = () => { if (calls++ % 2 === 1) return left + 1; left -= 2; return left }
+    w.takes = (key) => (key.endsWith('c0') ? 6 : 1)
+    assert.equal((await w.run()).state, 'waiting', `${start}`)
+    const before = [...drawn]
+    await w.yes()
+    assert.equal((await w.run()).state, 'done', `${start}`)
+    // What it draws after the yes comes after all it drew before.
+    assert.deepEqual([drawn.slice(0, before.length), drawn.slice(before.length).filter((k) => k !== 't10m')], [before, []], `${start}`)
+    if (start < 25) assert.equal(before.length, 1, `${start}`)
+  }
 })
