@@ -63,6 +63,8 @@ async function tell(r: Record<string, string>): Promise<{ ok: boolean; why?: str
   await until('an answer', () => said.slice(n).some((x) => 'ok' in JSON.parse(x)))
   return Object.assign({}, ...said.slice(n).map((x) => JSON.parse(x) as Obj))
 }
+/** The web side refuses everything, as after "Remove". */
+let gone = false
 /** What the web side tells of the firm's own programs. */
 let offers: Obj[] | null = null
 function send(what: string, args: Obj = {}, o: { yes?: boolean; job?: string; by?: string; programs?: Obj[] } = {}): { id: string; first: Promise<Said>; end: Promise<Said> } {
@@ -100,6 +102,7 @@ before(async () => {
     if (where === 'hello') { hellos.push(b); out = { session: `s${hellos.length}` } }
     if (where === 'next') { state = b.state; for (let i = 0; i < 8 && queue.length === 0; i++) await sleep(25); out = { command: queue.shift() ?? null, now: Date.now(), ...(offers ? { programs: offers } : {}) } }
     if (where === 'result') { const id = String(b.commandId); results.set(id, [...(results.get(id) ?? []), { status: b.status as Said['status'], result: (b.result ?? {}) as Obj }]); out = { kept: true, ...(stopAll && b.status === 'going' ? { stop: true } : {}) } }
+    if (gone && where !== 'pair') out = null
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
   })())
   await new Promise<void>((r) => server.listen(0, 'localhost', r))
@@ -350,6 +353,39 @@ test('power lost in the middle: no file is lost or doubled, and Forge hears that
   assert.ok(a.length > 0 && b.length > 0, `${a.length} ${b.length}`)
   assert.equal(new Set([...a, ...b]).size, 12)
   assert.equal(a.length + b.length, 12)
+})
+
+/** What is left where it was after the work ended: it must be more than nothing, and stay the same. */
+const rest = async (from: string, to: string): Promise<void> => {
+  await sleep(500)
+  const n = readdirSync(P(from)).length
+  assert.ok(n > 0, 'the rest stays where it was')
+  await sleep(700)
+  assert.equal(readdirSync(P(from)).length, n, 'nothing moves any more')
+  assert.equal(readdirSync(P(from)).length + readdirSync(P(to)).length, 12)
+}
+
+test('disconnected here in the middle: the work ends after the file in hand, and the window says how far it was', { skip }, async () => {
+  const w = send('pc.move', await dozen('in4', 'out4'), yes)
+  await w.first
+  const { said: text } = (await tell({ do: 'forget' })) as { said?: string }
+  assert.match(text!, /^This PC is no longer connected\. The work on files .* So far: \d+ of 12\.$/)
+  await rest('in4', 'out4')
+  await restart()
+  assert.equal((await tell({ do: 'connect', address: at, code: 'AAAAA-AAAAA', name: 'Lab PC' })).ok, true)
+  await until('connected', () => last() === 'Connected')
+})
+
+test('removed in Forge in the middle: the refused question ends the work', { skip }, async () => {
+  const w = send('pc.move', await dozen('in5', 'out5'), yes)
+  await w.first
+  gone = true
+  await until('it noticed', () => last() === 'Removed in Forge')
+  await rest('in5', 'out5')
+  gone = false
+  await restart()
+  assert.equal((await tell({ do: 'connect', address: at, code: 'AAAAA-AAAAA', name: 'Lab PC' })).ok, true)
+  await until('connected', () => last() === 'Connected')
 })
 
 interface Look { window: number; seen: string; title: string; program: string; filled: Obj; items: Array<{ key: string; name: string; role: string; press: string | null }> }

@@ -242,6 +242,31 @@ test('removing a computer, or leaving the firm, ends it at once', { skip }, asyn
   assert.deepEqual(events, ['computer-added', 'computer-removed', 'computer-added'])
 })
 
+test('work that goes on hears "stop" when its computer is removed or its person left; a stranger hears nothing', { skip }, async () => {
+  const w = world()
+  const going = async (pc: Pc, id: string) => w.link.result(pc.req('result'), pc.session, id, { status: 'going', result: { done: 3, of: 40 } })
+  const begin = async (): Promise<{ pc: Pc; id: string }> => {
+    const pc = await w.joined()
+    const sent = w.sender.send(w.ctx(), 'chrome', 'x', {}, true).catch(() => undefined)
+    const id = idOf(await take(pc))
+    assert.deepEqual(await going(pc, id), { kept: true })
+    await sent
+    return { pc, id }
+  }
+  const one = await begin()
+  w.left.add('asha')
+  assert.deepEqual(await going(one.pc, one.id), { kept: false, stop: true })
+  assert.equal(await one.pc.done(one.id), null, 'anything else is refused as before')
+  w.left.clear()
+  assert.deepEqual(await going(one.pc, one.id), { kept: true })
+  assert.equal(await w.link.remove(w.who, one.pc.id), true)
+  assert.deepEqual(await going(one.pc, one.id), { kept: false, stop: true })
+  assert.equal(await one.pc.done(one.id), null)
+  assert.equal(await w.link.result(one.pc.req('result', '', { signature: 'AAAA' }), one.pc.session, one.id, { status: 'going', result: null }), null, 'not signed with its key')
+  const [c] = await t.q<{ s: string; r: unknown }>(`SELECT "status" AS s, "result" AS r FROM "CoworkerCommand" WHERE "id" = $1`, one.id)
+  assert.deepEqual(c, { s: 'going', r: { done: 3, of: 40 } }, 'Forge keeps how far it was when it last heard')
+})
+
 test('waiting for a command: it comes when it is there, and the wait ends when the link does', { skip }, async () => {
   const w = world()
   const pc = await w.joined()

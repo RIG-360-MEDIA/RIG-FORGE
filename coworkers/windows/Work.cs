@@ -9,7 +9,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 /// How far a piece of work is. The person can stop it between two files.
-class HowFar { public volatile int done; public volatile int of; public volatile bool stop; public Action onStep = () => { }; public void At(int n, int all) {
+class HowFar { public string job; public volatile int done; public volatile int of; public volatile bool stop; public Action onStep = () => { }; public void At(int n, int all) {
     done = n; of = all; onStep();
 #if LAB
     var slow = Environment.GetEnvironmentVariable("FORGE_LAB_SLOW"); if (slow != null && of > 5) Thread.Sleep(int.Parse(slow)); // so that a test has long work
@@ -25,6 +25,8 @@ class LongWork {
   readonly object gate = new object();
   readonly Dictionary<string, HowFar> live = new Dictionary<string, HowFar>();
   readonly Dictionary<string, DateTime> told = new Dictionary<string, DateTime>();
+  /// The change in its first seconds. It may become long, but is not in the list yet.
+  public volatile HowFar first;
   public readonly int soonMs, everyMs;
   public LongWork(string home) {
     dir = Path.Combine(home, "work");
@@ -52,7 +54,16 @@ class LongWork {
     }) { IsBackground = true }.Start();
     return new { done = far.done, of = far.of };
   }
-  public void Stop(string job) { lock (gate) foreach (var f in Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : new string[0]) { HowFar far; var w = Read(f); if (w != null && w.job == job && live.TryGetValue(w.id, out far)) far.stop = true; } }
+  HowFar[] All() { return live.Values.Concat(new[] { first }).Where(x => x != null).Distinct().ToArray(); }
+  public void Stop(string job) { lock (gate) foreach (var f in All()) if (f.job == job) f.stop = true; }
+  /// Everything ends after the file in hand. Says how far it was; empty when nothing was going on.
+  public string StopAll() {
+    lock (gate) {
+      var all = All();
+      foreach (var f in all) f.stop = true;
+      return string.Join("", all.Where(x => x.done < x.of).Select(x => " The work on files that was going on ends after the file in hand. So far: " + x.done + " of " + x.of + "."));
+    }
+  }
   Long_ Read(string f) { try { return json.Deserialize<Long_>(File.ReadAllText(f)); } catch (ArgumentException) { return null; } catch (InvalidOperationException) { return null; } catch (IOException) { return null; } }
 
   /// Called whenever the link is there. `say` gives false when Forge no longer wants the work.

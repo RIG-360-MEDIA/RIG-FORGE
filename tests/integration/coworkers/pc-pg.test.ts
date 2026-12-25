@@ -406,6 +406,34 @@ test('a job stopped in Forge stops the long work at the next file', { skip }, as
   assert.ok(pc.files.has(W('d5.txt')), 'the rest stays where it was')
 })
 
+test('an admin turns off or closes the tool, or the person: long work on the PC stops at the next file', { skip }, async () => {
+  let args: unknown
+  const { w, pc, round, rows } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : 'Ready.'))
+  args = forty(pc)
+  pc.longFrom = 20
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes()
+  const hears = async (): Promise<boolean> => { await pc.far(1); return pc.told.at(-1)!.stop === true }
+  const off = (org: string, scope: string, target: string) => t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ($1,$2,$3,'boss',now())`, org, scope, target)
+  const [{ coworkerId }] = await t.q<{ coworkerId: string }>(`SELECT "coworkerId" FROM "CoworkerJob" WHERE "id" = $1`, jobId) as [{ coworkerId: string }]
+  try {
+    // Another firm, another tool, another person: no reason to stop.
+    await off('firm-b', 'tool', 'pc'); await off('firm-a', 'tool', 'mail'); await off('firm-a', 'person', 'ben')
+    assert.equal(await hears(), false)
+    for (const [org, scope, target] of [['firm-a', 'tool', 'pc'], ['*', 'tool', 'pc'], ['firm-a', 'person', 'asha'], ['firm-a', 'coworker', coworkerId], ['firm-a', 'all', 'all']] as const) {
+      await off(org, scope, target)
+      assert.equal(await hears(), true, `${org} ${scope}`)
+      await t.q(`DELETE FROM "CoworkerSwitch" WHERE "organizationId" = $1 AND "scope" = $2 AND "target" = $3`, org, scope, target)
+      assert.equal(await hears(), false, 'and only because of that')
+    }
+    await t.q(`INSERT INTO "CoworkerRight" ("id","organizationId","forKind","forId","what","except","byUserId","createdAt") VALUES ('shut','firm-a','person','asha','tools:pc','{}','boss',now())`)
+    assert.equal(await hears(), true, 'closed for this person')
+  } finally { await t.q(`DELETE FROM "CoworkerSwitch"`); await t.q(`DELETE FROM "CoworkerRight" WHERE "id" = 'shut'`) }
+  await pc.goOn(); await round()
+  assert.equal((await rows(jobId))[0]!.reason, 'stopped-by-person')
+  assert.ok(pc.files.has(W('d5.txt')), 'the rest stays where it was')
+})
+
 test('two computers: Forge does not guess. The person says which, and the job stays there', { skip }, async () => {
   const look: [string, unknown] = ['pc.list', { folder: 'C:\\Work' }]
   const { w, pcs, rows, through } = await world(steps(() => [look, ['computers.list', {}], ['computers.use', { name: 'site laptop' }], look, look]), [{ name: 'Office PC' }, { name: 'Site laptop' }, { name: 'Office PC', who: { orgId: 'firm-a', userId: 'ben' } }, { name: 'Office PC', who: { orgId: 'firm-b', userId: 'asha' } }])
