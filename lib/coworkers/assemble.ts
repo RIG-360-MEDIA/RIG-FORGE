@@ -1,5 +1,8 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
 import { Alerts, type AlertsConfig } from './alerts'
+import { Autodesk } from './autodesk'
+import { AutodeskKeys } from './autodesk-keys'
+import type { AutodeskApp } from './autodesk-sign-in'
 import type { Book } from './book'
 import { computerFor } from './computers'
 import type { CoworkerDb } from './db'
@@ -75,6 +78,7 @@ import { ToolRegistry } from './tools'
 import { addedNames, addedTools, lookAtNew, withAdded } from './tools-added'
 import { CHECKER, CHECK_TOOL, checkTools } from './tools-check'
 import { appTools } from './tools-apps'
+import { autodeskTools } from './tools-autodesk'
 import { browserTools } from './tools-browser'
 import { fileTools, fileWords } from './tools-files'
 import { tableTools } from './tools-tables'
@@ -132,6 +136,8 @@ export interface WorkerParts {
   google: GoogleDoor
   /** Forge's number and secret at Microsoft. Left out or empty: Microsoft is not set up. */
   microsoft?: { clientId: string; clientSecret: string }
+  /** Forge's own number at Autodesk. Null or left out: the tools say that it is not set up. */
+  autodesk?: AutodeskApp | null
   office: { box: string; readable: readonly string[] }
   /** Where the coworkers' own browser program runs. Null: only the person's Chrome can be used. */
   ownBrowser?: string | null
@@ -193,7 +199,9 @@ export function assemble(parts: WorkerParts): Crew {
   const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), computer: (who: Person & { jobId: string }) => db.tx(async (q) => (await computerFor(q, who, 'windows', 'pc.list', Date.now())).id), mail: mailLook(accounts) }
   const watcher = new Watcher({ db, eyes, stillHere, onError: p.onError })
   const signIns = new SignInRunner({ db, fetcher: p.fetcher, plugins })
+  const autodeskKeys = new AutodeskKeys({ db, fetcher: p.fetcher, app: p.autodesk ?? null })
   const registry = new ToolRegistry([
+    ...autodeskTools(new Autodesk({ keys: autodeskKeys, fetcher: p.fetcher }), db),
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db, folders: (who, a) => p.google.drive.folders(who, a) }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, copiesUrl: p.copiesUrl, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...siteTools({ hands, db, forgeHosts: p.forgeHosts, look }), ...recipeTools({ hands, db, recipes, forgeHosts: p.forgeHosts }), ...appTools(sender, windowActions({ db, sender, look })),
     ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...registerTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look, office }), ...forgeTools(p.forge, db), ...googleTools(accounts, db, ask), ...oneDriveTools({ drive: oneDrive(graph), graph, db, office }), ...dayTools({ google: accounts, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: accounts, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
@@ -208,14 +216,14 @@ export function assemble(parts: WorkerParts): Crew {
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
     jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: alsoPromises(memoryCare({ db, notes, ask: secondLook.ask }), { db, ask: secondLook.ask, stillHere }), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await googleRound.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await microsoft.tidy(stillHere); await recipes.tidy() },
+    tidy: async () => { await notes.clean(); await autodeskKeys.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await googleRound.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await microsoft.tidy(stillHere); await recipes.tidy() },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && withAdded(defOf(c, registry), await addedNames(db, plugins, { orgId, userId })) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })
   const looks = new ModelLooks({ db })
   const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
-  const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }, { name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'sign in to Microsoft', go: () => microsoft.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
+  const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }, { name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'sign in to Microsoft', go: () => microsoft.runOne() }, { name: 'sign in to Autodesk', go: () => autodeskKeys.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
   // A check of a model takes minutes, so it has a round of its own and holds none of the others up.
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError, house.mayWork)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })

@@ -6,6 +6,7 @@ import { cn } from '@/components/ui/cn'
 
 import Admin, { ADMIN_PARTS } from './Admin'
 import type { Choices } from './api'
+import Autodesk, { AutodeskSwitch } from './Autodesk'
 import Computers from './Computers'
 import Costs from './Costs'
 import css from './coworkers.module.css'
@@ -48,12 +49,12 @@ export default function Settings({ start, said, jobId, choices, onChanged, onAdd
         {tab === 'models' && <Models coworkers={choices.coworkers} start={start === 'models' ? 'money' : undefined} />}
         {tab === 'usage' && <><Usage />{choices.isAdmin && <Costs />}</>}
         {tab === 'ask' && <OwnRules projects={choices.projects} />}
-        {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div><div className="mt-8 empty:hidden"><SignIns /></div><div className="mt-8"><Microsoft said={start === 'devices' ? said : undefined} /></div></>}
+        {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div><div className="mt-8 empty:hidden"><Autodesk said={start === 'devices' ? said : undefined} /></div><div className="mt-8 empty:hidden"><SignIns /></div><div className="mt-8"><Microsoft said={start === 'devices' ? said : undefined} /></div></>}
         {tab === 'checks' && <FirmChecks projects={choices.projects} />}
         {tab === 'words' && <VoiceWords isAdmin={choices.isAdmin} />}
         {tab === 'record' && <RecordList projects={choices.projects} onJob={onJob} />}
         {tab === 'care' && <Admin inside part={start && ADMIN_PARTS.includes(start) ? start : 'stop'} jobId={jobId} onPlace={go} onChanged={onChanged} />}
-        {tab === 'tools' && choices.isAdmin && <><Tools said={start === 'tools' ? said : undefined} /><div className="mt-8"><MicrosoftForFirm /></div></>}
+        {tab === 'tools' && choices.isAdmin && <><AutodeskSwitch /><Tools said={start === 'tools' ? said : undefined} /><div className="mt-8"><MicrosoftForFirm /></div></>}
         {tab === 'rights' && choices.isAdmin && <Rights />}
         {tab === 'health' && choices.isAdmin && <Troubles />}
         {tab === 'rules' && <Rules hasDevice={hasDevice} onAddDevice={onAddDevice} />}

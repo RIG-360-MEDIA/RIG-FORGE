@@ -119,6 +119,8 @@ export class Restorer {
     await q(`DELETE FROM "CoworkerMicrosoft" WHERE "organizationId" = $1`, org)
     // An admin may have turned it off since. It stays off until one turns it on again.
     await q(`DELETE FROM "CoworkerMicrosoftFirm" WHERE "organizationId" = $1`, org)
+    // A renewal key of Autodesk works once. The one in this copy was used since, so only the person can sign in again.
+    await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'over', "why" = CASE WHEN "status" = 'in' THEN 'connect-again' ELSE 'too-late' END, "stateHash" = NULL, "verifier" = NULL, "code" = NULL, "access" = NULL, "refresh" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('open','back','in')`, org, at)
     // It may have started a job already. The person looks and presses.
     await q(`UPDATE "CoworkerCall" SET "state" = 'held', "why" = 'restored', "tryAt" = NULL WHERE "organizationId" = $1 AND "state" = 'waits'`, org)
     await q(`UPDATE "CoworkerRigAccess" SET "endedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "endedAt" IS NULL`, org, at)

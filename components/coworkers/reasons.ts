@@ -37,6 +37,9 @@ export const REASONS: Record<string, string> = {
   'no-room': 'What every job reads is full. Shorten it, or take another one out.', 'one-like-it': 'There is one like it already.', 'too-personal': 'Private things are not kept for a project or the company.', 'name-is-taken': 'Another note has this name now. Change that one first.', 'already-over': 'That day has already passed.',
   // The coworker's own browser.
   'no-page-open': 'The page is closed.', 'not-your-turn': 'The coworker still has the browser.', 'own-browser-away': 'The coworker’s browser does not answer just now.', 'own-browser-broken': 'The coworker’s browser does not answer just now.', 'browser-stopped': 'The coworker’s browser does not answer just now.', 'browsers-busy': 'All browsers are in use. The coworker tries again.',
+  // Autodesk.
+  'autodesk-not-set-up': 'Autodesk is not set up in Forge yet. Whoever runs Forge has to register it there first.', 'autodesk-off': 'An admin has not turned on Autodesk for your company.', 'autodesk-refused': 'Autodesk did not agree to the sign-in.', 'autodesk-wrong-answer': 'The answer did not belong to this sign-in, so nothing was taken over. Begin again.',
+  'autodesk-too-late': 'The sign-in took too long. Begin again.', 'autodesk-cut-off': 'The sign-in was cut off. Begin again.', 'autodesk-signed-out': 'Autodesk was turned off in the meantime.',
   // Setting something up.
   'office-not-working': 'The program for documents does not run. Ask whoever runs Forge.',
 }

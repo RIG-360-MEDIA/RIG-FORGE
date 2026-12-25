@@ -28,6 +28,8 @@ export const THINGS: Readonly<Record<string, { name: string; acts: readonly stri
   'drive-look': { name: 'Looking in Google Drive', acts: ['drive.search', 'drive.list', 'drive.read'] },
   onedrive: { name: 'Saving or changing files in OneDrive and SharePoint', acts: ['onedrive.create', 'onedrive.update', 'onedrive.restore'] },
   'onedrive-look': { name: 'Looking in OneDrive and SharePoint', acts: ['onedrive.search', 'onedrive.list', 'onedrive.read', 'onedrive.bring', 'onedrive.versions'] },
+  'autodesk-look': { name: 'Looking in Autodesk', acts: ['autodesk.projects', 'autodesk.files', 'autodesk.versions', 'autodesk.issues', 'autodesk.issue'] },
+  'autodesk-get': { name: 'Bringing in a file from Autodesk', acts: ['autodesk.download'] },
   projects: { name: 'Changing a project', acts: ['projects.create', 'projects.update', 'projects.add-member'] },
   tasks: { name: 'Creating or changing tasks', acts: ['tasks.create', 'tasks.status'] },
   tickets: { name: 'Creating tickets', acts: ['tickets.create'] },

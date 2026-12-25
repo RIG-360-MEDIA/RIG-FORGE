@@ -26,6 +26,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // What an admin asked to be checked: the wish, the worker's side of it, and the one tool that tries a connection.
   'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
   // Signing in to a tool server: the rules, the page's side, and the worker's side that goes out by the checked way. Keys are locked with Forge's own lock.
+  'autodesk.ts': ['node:crypto', 'zod'], 'autodesk-sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'tools-autodesk.ts': ['zod'],
   'oauth.ts': ['zod'], 'sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'sign-in-run.ts': ['node:crypto', '@/lib/secret-box'],
   // Microsoft 365: the page's side makes the address and takes the answer; the worker's side has the keys and goes out by the checked way.
   'owner-lock.ts': ['node:crypto'], 'microsoft-signin.ts': ['node:crypto'], 'microsoft-keys.ts': ['zod'], 'onedrive.ts': ['node:crypto'], 'outlook-shape.ts': ['node:crypto'], 'tools-onedrive.ts': ['zod'],
@@ -97,7 +98,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'page-kind.ts', 'plan.ts', 'planted.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'own-names.ts', 'page-kind.ts', 'plan.ts', 'planted.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })
@@ -115,7 +116,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-change', 'tools-unpack', 'tools-remarks', 'scans', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'microsoft-keys', 'graph', 'onedrive', 'outlook-mail', 'outlook-calendar', 'two-accounts', 'tools-onedrive', 'social', 'tools-social', 'assemble', 'worker-settings', 'keep-run', 'person-wipe', 'firm-files', 'firm-gone', 'house', 'restore', 'restore-again']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-change', 'tools-unpack', 'tools-remarks', 'scans', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'microsoft-keys', 'graph', 'onedrive', 'outlook-mail', 'outlook-calendar', 'two-accounts', 'tools-onedrive', 'autodesk', 'autodesk-keys', 'tools-autodesk', 'social', 'tools-social', 'assemble', 'worker-settings', 'keep-run', 'person-wipe', 'firm-files', 'firm-gone', 'house', 'restore', 'restore-again']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

@@ -1,6 +1,7 @@
 /** The worker's settings, checked before it starts. A missing one stops it with its name, never its value. */
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 
+import { autodeskApp, type AutodeskApp } from './autodesk-sign-in'
 import { DGX_KEY } from './own-model'
 import type { TicketKey, TicketKeys } from './ticket'
 
@@ -27,6 +28,8 @@ export interface WorkerSettings {
   modelPlaces: number
   /** Read whole emails, write drafts and use labels. Only after Google gave Forge that wider permission. */
   wholeMail: boolean
+  /** Forge's own number and secret at Autodesk. Null: Autodesk says that it is not set up. */
+  autodesk: AutodeskApp | null
   /** A stored key by its name, such as "openai" for COWORKERS_KEY_OPENAI. */
   modelKey: (ref: string) => string | null
 }
@@ -73,11 +76,13 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   const modelPlaces = count('COWORKERS_MODEL_PLACES', 2, 50)
   const wholeMail = env.COWORKERS_FULL_MAIL === 'on'
   need('COWORKERS_FULL_MAIL', wholeMail || !env.COWORKERS_FULL_MAIL || env.COWORKERS_FULL_MAIL === 'off', 'is "on" or "off"')
+  const autodesk = autodeskApp(env)
+  need('APS_CLIENT_ID', autodesk !== null || (!env.APS_CLIENT_ID && !env.APS_CLIENT_SECRET), 'and APS_CLIENT_SECRET belong together: one is missing, or holds letters that cannot be right')
   if (problems.length > 0 || !current) return { ok: false, problems }
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail, autodesk,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }

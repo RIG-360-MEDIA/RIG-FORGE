@@ -58,6 +58,11 @@ test('counts, years, list numbers, links, files, ids, standards and step names a
   for (const [s, v] of [['Pay Rs.5000 now.', '5000'], ['Pay INR45,000 now.', '45,000'], ['It is 3.5m wide.', '3.5 m'], ['About 5lakh.', '5,00,000'], ['On 15-Jan-2027.', '15 January 2027']] as const) assert.deepEqual(values(s, r), [v], s)
 })
 
+test('a number of an order or a drawing is a name, also in bold or in code marks', () => {
+  for (const t of ['The site gave **RC-5732**.', 'It is `RC-5732`.', 'Sheet *A-1042* is new.', 'Open **01-plan.pdf** first.']) assert.doesNotMatch(plain(t), /\d/, t)
+  assert.match(plain('It costs **5732**.'), /5732/, 'a bold amount still counts')
+  assert.deepEqual(values('The number is **RC-5732**.', read('Taken in as RC-5732')), [])
+})
 test('what a helper did not find is not taken for read, unless it stands in another place too', () => {
   const helper = `The setback is 4.5 m and the plot 1200 sqm.\n\n${NOWHERE}4.5 m.`
   assert.deepEqual(values('Setback 4.5 m, plot 1200 sqm.', read({ answer: helper })), ['4.5 m'])

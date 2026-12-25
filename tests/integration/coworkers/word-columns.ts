@@ -130,7 +130,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
       CoworkerCheck: ['kind', 'target', 'status', 'result'], CoworkerModel: ['name', 'remoteModel', 'address', 'keyRef', 'marks', 'settings', 'service', 'addedBy'],
       CoworkerModelKey: ['secret', 'setBy'], CoworkerModelUse: ['roles', 'people', 'setBy'], CoworkerModelExam: ['mark', 'exam', 'score'], CoworkerModelLook: ['service', 'address', 'secret', 'state', 'why', 'models'],
       CoworkerSignIn: ['status', 'why', 'said', 'redirectUri', 'resource', 'issuer', 'server', 'clientSecret', 'clientAuth', 'scope', 'wants', 'address', 'verifier', 'code', 'refresh', 'access'],
-      CoworkerSignInClient: ['issuer', 'redirectUri', 'clientSecret', 'clientAuth', 'from'], CoworkerSite: ['site', 'rules'],
+      CoworkerAutodeskSignIn: ['status', 'why', 'said', 'redirectUri', 'verifier', 'code', 'access', 'refresh'], CoworkerSignInClient: ['issuer', 'redirectUri', 'clientSecret', 'clientAuth', 'from'], CoworkerSite: ['site', 'rules'],
     },
   },
   {

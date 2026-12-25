@@ -63,6 +63,7 @@ test('the address goes to Microsoft alone, and asks only for the parts that were
   const p = u.searchParams
   assert.deepEqual([p.get('redirect_uri'), p.get('response_type'), p.get('code_challenge_method'), p.get('scope')], [`${FORGE}/api/coworkers/microsoft/signed-in`, 'code', 'S256', 'offline_access User.Read Files.ReadWrite.All Sites.Read.All'])
   assert.ok(!/Mail|Calendar/.test(p.get('scope')!))
+  assert.equal(p.get('prompt'), 'select_account', 'the person chooses the account')
   assert.match(new URL(await address(asha, ['mail'])).searchParams.get('scope')!, /^offline_access User\.Read Mail\.ReadWrite Mail\.Send MailboxSettings\.Read$/)
   assert.match(new URL(await address(asha, ['calendar'])).searchParams.get('scope')!, /^offline_access User\.Read Calendars\.ReadWrite MailboxSettings\.Read$/)
   assert.deepEqual(await page.begin(asha, [], FORGE), { ok: false, why: 'microsoft-no-part' })

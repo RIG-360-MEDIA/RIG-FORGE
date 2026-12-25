@@ -43,7 +43,7 @@ export class PretendDiary {
     if (p === '/me/calendar/getSchedule') {
       const b = r.json() as Data
       const [from, to] = [ms(b.startTime), ms(b.endTime)]
-      return { status: 200, body: { value: b.schedules.map((who: string) => (this.hidden.has(who) || !who.endsWith('@studio.example') ? { scheduleId: who, error: { message: 'not to be seen', responseCode: 'ErrorMailRecipientNotFound' } } : { scheduleId: who, availabilityView: '0', scheduleItems: [...this.entries.values()].filter((e) => e.account === who && ms(e.data.start) < to && ms(e.data.end) > from).map((e) => ({ status: e.data.showAs, start: e.data.start, end: e.data.end })) })) } }
+      return { status: 200, body: { value: b.schedules.map((who: string) => (this.hidden.has(who) || !who.endsWith('@studio.example') ? { scheduleId: who, scheduleItems: [], error: { message: 'not to be seen', responseCode: 'ErrorMailRecipientNotFound' } } : { scheduleId: who, availabilityView: '0', scheduleItems: [...this.entries.values()].filter((e) => e.account === who && ms(e.data.start) < to && ms(e.data.end) > from).map((e) => ({ status: e.data.showAs, start: e.data.start, end: e.data.end })) })) } }
     }
     if (p === '/me/events' && r.method === 'POST') {
       const b = r.json() as Data

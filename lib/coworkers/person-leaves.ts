@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
+import { endAutodesk } from './autodesk-sign-in'
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { lockAction, setStatus } from './gate'
@@ -172,6 +173,7 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
 
   const callers = await q<{ id: string }>(`UPDATE "CoworkerCaller" SET "status" = 'ended', "secret" = 'v1:gone', "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' RETURNING "id"`, ...mine, at)
   await q(`UPDATE "CoworkerCall" SET "state" = 'dropped', "why" = 'ended' WHERE "organizationId" = $1 AND "userId" = $2 AND "state" IN ('waits','held')`, ...mine)
+  const autodesk = await endAutodesk(q, orgId, userId, 'signed-out', o.now)
   const services = await q<{ id: string }>(`SELECT DISTINCT s."pluginId" AS "id" FROM "CoworkerSignIn" s WHERE s."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in')`, ...mine)
   for (const s of services) {
     await endSignIns(q, orgId, s.id, o.now)
@@ -197,7 +199,7 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
   await q(`INSERT INTO "CoworkerLeaving" ("id","organizationId","kind","userId","byUserId","status","askedAt") VALUES ($1,$2,'person',$3,$4,'doing',$5::timestamptz) ON CONFLICT DO NOTHING`, randomUUID(), orgId, userId, o.by, at)
   // Known by the book at once: a restore a minute later must not bring any of it back.
   await q(`INSERT INTO "CoworkerGone" ("organizationId","kind","ref") VALUES ($1,'person',$2)`, ...mine)
-  await appendRecord(q, { orgId, event: 'person-left', actorId: o.by, summary: `someone left: ${pcs.length} computers, ${keys.length} devices, ${callers.length} addresses, ${services.length} sign-ins and ${repeats.length} repeating jobs ended` }, o.now)
+  await appendRecord(q, { orgId, event: 'person-left', actorId: o.by, summary: `someone left: ${pcs.length} computers, ${keys.length} devices, ${callers.length} addresses, ${services.length + autodesk} sign-ins and ${repeats.length} repeating jobs ended` }, o.now)
 }
 
 async function dropCards(q: Query, orgId: string, which: string, userId: string, to: 'cancelled' | 'expired', reason: string, o: { by: string; now: Date }): Promise<void> {

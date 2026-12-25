@@ -6,6 +6,8 @@ import { after, before, beforeEach, test } from 'node:test'
 
 import { keep } from '../../../lib/coworkers/files'
 import type { GoogleDoor } from '../../../lib/coworkers/google'
+import { outlookMail } from '../../../lib/coworkers/outlook-mail'
+import { placeOf } from '../../../lib/coworkers/outlook-shape'
 import { NotDoneError } from '../../../lib/coworkers/tools'
 import { googleTools } from '../../../lib/coworkers/tools-google'
 import { mailWatchTools, type WatchConfig } from '../../../lib/coworkers/tools-mail-watch'
@@ -82,6 +84,15 @@ it('reads one email and a whole talk, names its files and brings one into the jo
   const f = res(await g.wish('mail.file', { message: a.id, attachment: { id: r.attachments[0].id, name: 'Sheet.txt' } }, s))
   assert.equal(f.bytes, 11)
   failed(await g.wish('mail.file', { message: a.id, attachment: { id: r.attachments[0].id, name: 'Other.txt' } }, s), /^no-such-attachment/)
+})
+
+it('the way to Outlook itself refuses an email that changed since, and never fetches a file that only lies in the cloud', async () => {
+  const a = m.add(ME, { from: HIM, subject: 'Model', text: 'Here it is', files: [{ name: 'Model in the cloud', bytes: '', kind: 'reference' }] })
+  const [door, me] = [outlookMail(g.graph, g.now), { orgId: 'firm-a', userId: 'asha' }]
+  assert.equal((await door.get(me, `${a.id}~CQ${a.key}`, false)).id.startsWith(a.id), true)
+  await assert.rejects(door.get(me, `${a.id}~CQ${a.key + 1}`, false), /^NotDoneError: changed-meanwhile/)
+  await assert.rejects(door.file(me, a.id, placeOf(a.files[0]!.id)), /^NotDoneError: no-such-attachment/)
+  assert.equal(g.ms.seen.some((r) => r.path.endsWith('/$value')), false)
 })
 
 it('a planted order in an email is information: it is cleaned, marked as from outside, and nothing is done', async () => {
