@@ -29,7 +29,7 @@ test('what a task needs is read from its words, also in Hindi, and nothing else 
   const of = (goal: string, over: object = {}): string => needsOf({ kind: 'job', goal, needsComputer: false, ...over }).join()
   for (const [goal, needs] of [
     ['Read my new emails', 'mail'], ['मेरे नए ईमेल पढ़ो', 'mail'], ['Mere naye mail padho', 'mail'], ['Look at my calendar for tomorrow', 'calendar'], ['मेरा कैलेंडर देखो', 'calendar'], ['Put the list in my Google Drive', 'drive'],
-    ['Tidy the folder on my PC', 'pc'], ['Read my mail and my calendar', 'mail,calendar'],
+    ['Tidy the folder on my PC', 'pc'], ['Read my mail and my calendar', 'mail,calendar'], ['Take the plans from OneDrive', 'onedrive'], ['Look into SharePoint', 'onedrive'],
     ['Look at the tender page', ''], ['Find out how the hard drive market does', ''], ['Write to the people who emailed', ''], ['Prices of a computer shop', ''],
   ] as const) assert.equal(of(goal), needs, goal)
   assert.equal(of('Tidy the plans', { needsComputer: true }), 'pc')
@@ -45,6 +45,18 @@ test('without the sign-in it is made and marked, with what is missing; the mark 
   await google(MAIL)
   assert.deepEqual(await shown(), [])
   assert.deepEqual((await make()).missing, [])
+})
+
+test('mail at Outlook counts as mail, but not for a job that a new email starts; and an ended sign-in is named', { skip }, async () => {
+  await r.t.q(`INSERT INTO "CoworkerMicrosoftFirm" ("organizationId","on","byUserId","changedAt") VALUES ('firm-a',true,'boss',now()) ON CONFLICT DO NOTHING`)
+  await r.t.q(`INSERT INTO "CoworkerMicrosoft" ("organizationId","userId","parts","granted","refresh","since","createdAt","changedAt") VALUES ('firm-a','asha','{mail}','{mail}','v1:x',now(),now(),now())`)
+  await make()
+  assert.deepEqual(await shown(), [])
+  assert.deepEqual((await make({ goal: 'Read the plans in my OneDrive', coworkerId: 'w08' })).missing.map((m) => [m.need, m.connect]), [['onedrive', 'microsoft']])
+  await r.t.q(`UPDATE "CoworkerMicrosoft" SET "refresh" = NULL`)
+  assert.deepEqual((await make()).missing.map((m) => [m.need, m.why, m.connect]), [['mail', 'connect-again', 'microsoft']])
+  await r.t.q(`DELETE FROM "CoworkerMicrosoft"`)
+  await r.t.q(`DELETE FROM "CoworkerMicrosoftFirm"`)
 })
 
 test('somebody else’s sign-in is no sign-in of mine', { skip }, async () => {

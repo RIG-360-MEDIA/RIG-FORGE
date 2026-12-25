@@ -36,6 +36,8 @@ const MOST_CLASHES = 5
 function whyNot(name: string, e: unknown): string {
   const why = e instanceof NotDoneError ? e.message : ''
   if (/not-connected/.test(why)) return `${name}: not connected, so it was not looked at.`
+  if (/^microsoft-connect-again/.test(why)) return `${name}: your sign-in to Microsoft has ended, so it was not looked at. Sign in again under Settings, Devices.`
+  if (/^microsoft-does-not-allow/.test(why)) return `${name}: Microsoft does not allow Forge to read it.`
   if (/does-not-allow|not-allowed/.test(why)) return `${name}: Google does not allow Forge to read it. Connect Google again.`
   return `${name}: could not be read just now.`
 }

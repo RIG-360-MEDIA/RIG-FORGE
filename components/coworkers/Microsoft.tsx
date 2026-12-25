@@ -44,7 +44,7 @@ function Now({ view: v, said }: { view: View; said?: string }) {
   if (v.state === 'finishing') return <p role="status" className="mt-3 text-sm">Almost done…</p>
   return (
     <>
-      {v.state === 'in' && <p role="status" className="mt-3 text-sm">Signed in{v.account && <> as <Plain text={v.account} /></>}{v.since && <span className="text-[color:var(--soft)]">, as it is now since {when(v.since)}</span>}.</p>}
+      {v.state === 'in' && <p role="status" className="mt-3 text-sm">Signed in{v.account && <> as <Plain text={v.account} /></>}{v.since && <span className="text-[color:var(--soft)]">, since {when(v.since)}</span>}.</p>}
       {failed && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{wordsFor(failed)}</p>}
     </>
   )
