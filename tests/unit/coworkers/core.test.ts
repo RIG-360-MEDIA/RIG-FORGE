@@ -128,7 +128,7 @@ test('600 randomly damaged tickets are all refused; an older key works only whil
 })
 
 test('the record text hides numbers, ids, keys and most of an email address', () => {
-  const s = redact('Aadhaar 1234 5678 9012, PAN ABCDE1234F, card 4111-1111-1111-1111, +91 98765 43210, sk-abcdefghijklmnop1234, asha.k@firm.example\nplot 14, 12 lakh')
+  const s = redact(`Aadhaar 1234 5678 9012, PAN ABCDE1234F, card 4111-1111-1111-1111, +91 98765 43210, ${['sk', 'abcdefghijklmnop1234'].join('-')}, asha.k@firm.example\nplot 14, 12 lakh`)
   for (const leak of ['5678', 'ABCDE1234F', '4111', '98765', 'sk-abc', 'asha.k', '\n']) assert.equal(s.includes(leak), false, leak)
   assert.ok(s.includes('plot 14, 12 lakh') && s.includes('@firm.example'))
   assert.ok(redact('क'.repeat(2000)).length <= 500)

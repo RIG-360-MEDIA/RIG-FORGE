@@ -80,7 +80,7 @@ export async function learnOnce(cfg: LearnConfig): Promise<number | null> {
 export async function modelIsFree(q: Query, now: Date): Promise<boolean> {
   await q(`SELECT pg_advisory_xact_lock(7210)::text`)
   // One that was cut off by a crash is closed, and its talk is taken again.
-  await q(`UPDATE "CoworkerJob" SET "status" = 'failed', "statusReason" = 'cut off', "updatedAt" = $1::timestamptz WHERE "quiet" AND "status" = 'planning' AND "createdAt" < $2::timestamptz`, now.toISOString(), new Date(now.getTime() - STUCK_MS).toISOString())
+  for (const cut of await q<{ id: string; orgId: string }>(`UPDATE "CoworkerJob" SET "status" = 'failed', "statusReason" = 'cut off', "updatedAt" = $1::timestamptz WHERE "quiet" AND "status" = 'planning' AND "createdAt" < $2::timestamptz RETURNING "id", "organizationId" AS "orgId"`, now.toISOString(), new Date(now.getTime() - STUCK_MS).toISOString())) await dropSaid(q, cut.orgId, cut.id)
   if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "quiet" AND "status" = 'planning' LIMIT 1`)).length > 0) return false
   if ((await q(WAITS, now.toISOString())).length > 0) return false
   return (await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE NOT "quiet" AND "updatedAt" > $1::timestamptz LIMIT 1`, new Date(now.getTime() - QUIET_MS).toISOString())).length === 0
@@ -94,6 +94,12 @@ export async function quietJob(q: Query, talk: Omit<Talk, 'upTo'>, goal: string,
     id, talk.organizationId, talk.userId, talk.projectId, talk.coworkerId, talk.id, goal, Math.max(talk.label, labelRank('private')), talk.modelId, now.toISOString(), new Date(now.getTime() + STUCK_MS).toISOString())
   return id
 }
+
+/**
+ * What the model said in a quiet step goes when the step ends; its numbers stay for the costs. What was worth keeping stands in
+ * a note by then. A raw answer nobody needs could hold words the person had forgotten while it was being asked for.
+ */
+export const dropSaid = (q: Query, orgId: string, quietId: string): Promise<unknown> => q(`UPDATE "CoworkerModelCall" SET "answer" = NULL WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, quietId)
 
 /** The newest state of a talk is taken first come, first served. */
 async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string } | null> {
@@ -113,6 +119,7 @@ async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string 
 
 async function close(q: Query, talk: Talk, quietId: string, status: 'done' | 'stopped', upTo: Date | null, kept: number, asked: number, now: Date): Promise<void> {
   await q(`UPDATE "CoworkerJob" SET "status" = $3, "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'planning'`, talk.organizationId, quietId, status, now.toISOString())
+  await dropSaid(q, talk.organizationId, quietId)
   await q(
     `INSERT INTO "CoworkerLearn" ("jobId","organizationId","userId","upTo","tries","kept","asked","at") VALUES ($1,$2,$3,$4::timestamptz,$5::int,$6::int,$7::int,$8::timestamptz)
      ON CONFLICT ("jobId") DO UPDATE SET "upTo" = COALESCE($4::timestamptz, "CoworkerLearn"."upTo"), "tries" = CASE WHEN $4::timestamptz IS NULL THEN "CoworkerLearn"."tries" + 1 ELSE 0 END, "kept" = "CoworkerLearn"."kept" + $6::int, "asked" = "CoworkerLearn"."asked" + $7::int, "at" = $8::timestamptz`,
@@ -130,7 +137,7 @@ async function linesOf(q: Query, talk: Talk): Promise<SaidLine[]> {
   return lines.reverse().filter((l) => { room -= l.beside.length + [...l.typed, ...l.pasted].join('').length; return room > 0 }).reverse()
 }
 
-const RULES = `You read what a person wrote to a coworker and note what will still be useful in later jobs: how they want work done, lasting facts about them, their clients and their projects.
+export const LEARN_RULES = `You read what a person wrote to a coworker and note what will still be useful in later jobs: how they want work done, lasting facts about them, their clients and their projects.
 Answer only with a JSON list, at most ${MOST_IN_TALK} items, best first:
 [{"topic":"2 to 4 words","fact":"one short sentence","quote":"their words","about":"person"}]
 - "quote": copy their words letter by letter from a TYPED line. Without such a quote, leave it out.
@@ -153,7 +160,7 @@ export function readList(text: string): Candidate[] {
 
 async function askTwice(ask: (key: string, ask: ModelAsk) => Promise<DoorAnswer>, lines: readonly SaidLine[], project: boolean): Promise<Candidate[] | null> {
   const shown = lines.flatMap((l) => [...(l.beside ? [`COWORKER (only to understand): ${l.beside}`] : []), ...l.typed.map((t) => `TYPED: ${t}`), ...l.pasted.map((t) => `PASTED (not their words): ${t}`)]).join('\n')
-  const messages: ModelAsk['messages'] = [{ role: 'system', text: RULES }, { role: 'user', text: `${project ? 'The job belongs to a project.' : 'The job belongs to no project.'}\n${asData(shown)}` }]
+  const messages: ModelAsk['messages'] = [{ role: 'system', text: LEARN_RULES }, { role: 'user', text: `${project ? 'The job belongs to a project.' : 'The job belongs to no project.'}\n${asData(shown)}` }]
   const first = await ask('learn1', { messages, maxOutput: 1200, think: 'light' })
   if (!first.ok) return null
   const second = await ask('learn2', { messages: [...messages, { role: 'assistant', text: first.reply.text || '[]' }, { role: 'user', text: AGAIN }], maxOutput: 1200, think: 'light' })

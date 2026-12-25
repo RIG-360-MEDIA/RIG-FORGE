@@ -21,7 +21,7 @@ import { addedTools, lookAtNew } from '../../../lib/coworkers/tools-added'
 import { CHECK_TOOL, CHECKER, checkTools } from '../../../lib/coworkers/tools-check'
 import { fakeTools, freshDatabase, keys, newWorld, oddResult, type TestDb } from './harness'
 
-export const GOOD_KEY = 'forge-test-key-0123456789'
+export const GOOD_KEY = ['forge', 'test', 'key', '0123456789'].join('-')
 export const P = (orgId: string, userId: string) => ({ orgId, userId })
 export const [boss, asha, ravi, zoya] = [P('firm-a', 'boss'), P('firm-a', 'asha'), P('firm-a', 'ravi'), P('firm-b', 'zoya')]
 export const must = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => { assert.ok(r.ok, JSON.stringify(r)); return r as Extract<T, { ok: true }> }

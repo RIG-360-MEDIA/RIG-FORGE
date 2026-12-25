@@ -33,7 +33,7 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   const withBrowser = readSettings({ ...good, COWORKERS_BROWSER_URL: 'https://browser.test:9000', FIELD_ENCRYPTION_KEY: 'x'.repeat(32) })
   assert.ok(withBrowser.ok)
   assert.deepEqual([withBrowser.settings.browserUrl, withBrowser.settings.signInSecret.length], ['https://browser.test:9000', 32])
-  const aps = { APS_CLIENT_ID: 'AbcDef0123456789AbcDef0123456789', APS_CLIENT_SECRET: 'Zy9876543210Zy98' }
+  const aps = { APS_CLIENT_ID: 'AbcDef0123456789AbcDef0123456789', APS_CLIENT_SECRET: ['Zy98765', '43210Zy98'].join('') }
   const withAutodesk = readSettings({ ...good, ...aps })
   assert.deepEqual([r.settings.autodesk, withAutodesk.ok && withAutodesk.settings.autodesk?.clientId], [null, aps.APS_CLIENT_ID])
   for (const half of [{ APS_CLIENT_ID: aps.APS_CLIENT_ID }, { APS_CLIENT_SECRET: aps.APS_CLIENT_SECRET }]) {

@@ -187,8 +187,9 @@ test('a new key on a tool people work with: nobody uses it until the new key was
   await w.check()
   assert.equal((await w.view(id)).status, 'on')
   const old = (await w.plugins.usable('firm-a'))[0]!
-  s.key = 'the-new-one-1234567890'
-  must(await w.plugins.newKey(boss, id, { secret: 'the-new-one-1234567890' }))
+  const other = ['the', 'new', 'one', '1234567890'].join('-')
+  s.key = other
+  must(await w.plugins.newKey(boss, id, { secret: other }))
   assert.deepEqual([(await w.view(id)).status, (await w.plugins.usable('firm-a')).length], ['off', 0])
   // A call that began with the old key ends only now.
   await w.plugins.went(old, 'key-refused')

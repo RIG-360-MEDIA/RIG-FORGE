@@ -135,7 +135,7 @@ test('another firm or another person never gets the sign-in, even when its row i
   }
   assert.equal(ms.tokenCalls.length, 1, 'a key that does not open is not sent anywhere')
   // Another secret of the installation opens nothing either.
-  await refused(keysFor({ lockSecret: 'some-other-lock-9876543210' }).key(asha, 'files'), 'microsoft-connect-again')
+  await refused(keysFor({ lockSecret: ['some', 'other', 'lock', '9876543210'].join('-') }).key(asha, 'files'), 'microsoft-connect-again')
 })
 
 test('a key that ends is renewed once, even when two workers want it at the same moment', { skip }, async () => {

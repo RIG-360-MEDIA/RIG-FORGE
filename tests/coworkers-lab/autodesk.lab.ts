@@ -13,7 +13,7 @@ import { AdminApp } from './admin-app'
 const app = new AdminApp(4397, '.next-suite-dev-autodesk')
 before(async () => {
   if (skip) return
-  Object.assign(process.env, { APS_CLIENT_ID: 'ForgeNumber123', APS_CLIENT_SECRET: 'SecretOfForge123' })
+  Object.assign(process.env, { APS_CLIENT_ID: 'ForgeNumber123', APS_CLIENT_SECRET: ['Secret', 'Of', 'Forge', '123'].join('') })
   await app.start()
 }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })

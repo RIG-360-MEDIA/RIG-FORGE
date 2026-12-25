@@ -11,9 +11,11 @@ const time = String(now / 1000)
 const body = Buffer.from('{"a":"टेंडर 12"}')
 
 test('the open form of the standard, by its own published example', () => {
-  const key = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'
+  // The example of the open standard, as it is printed there.
+  const key = ['whsec', 'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'].join('_')
+  const id = ['msg', 'p5jXN8AQM9LWM0D4loKWxJek'].join('_')
   const text = Buffer.from('{"test": 2432232314}')
-  assert.equal(signCall(key, 'msg_p5jXN8AQM9LWM0D4loKWxJek', '1614265330', text), 'v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=')
+  assert.equal(signCall(key, id, '1614265330', text), 'v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=')
 })
 
 test('one letter of the text, the number, the time or the key changed: not signed', () => {

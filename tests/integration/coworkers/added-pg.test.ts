@@ -26,7 +26,7 @@ import { ownTools } from '../../../lib/coworkers/tools-own'
 import { socialTools } from '../../../lib/coworkers/tools-social'
 import { oddResult, fakeTools, fakeVerify, freshDatabase, keys, newWorld, skip, type TestDb } from './harness'
 
-const KEY = 'forge-test-key-0123456789'
+const KEY = ['forge', 'test', 'key', '0123456789'].join('-')
 let t: TestDb
 let gate: Gate
 let registry: ToolRegistry

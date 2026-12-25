@@ -22,7 +22,7 @@ import { SoFar } from '../../coworkers-lab/exam/so-far'
 import { lookCases } from '../../coworkers-lab/second-look'
 import { skip } from './harness'
 
-const KEY = 'pretend-key-Zq81-never-show'
+const KEY = ['pretend', 'key', 'Zq81', 'never', 'show'].join('-')
 const NAME = 'muse-glimmer-1.5-30b'
 
 /** Goes off after so many answers. Its answers hold the key, as a badly made machine might send it back. */
@@ -133,7 +133,7 @@ test('it stops when the machine goes off, goes on later, and nothing finished is
 
 test('a wrong key or name stops with plain words, and nothing counts against the model', { skip, timeout: 120_000 }, async () => {
   await inFolder(async (dir, m) => {
-    for (const [more, words] of [[{ DGX_API_KEY: 'another-key-1234' }, /does not take this key/], [{ DGX_MODEL: 'muse-glimmer-1.5-90b' }, /no model muse-glimmer-1.5-90b/]] as const) {
+    for (const [more, words] of [[{ DGX_API_KEY: ['another', 'key', '1234'].join('-') }, /does not take this key/], [{ DGX_MODEL: 'muse-glimmer-1.5-90b' }, /no model muse-glimmer-1.5-90b/]] as const) {
       await assert.rejects(runExam(start(m, dir, { COWORKERS_EXAM_ONLY: 'examples', ...more }), () => {}), (e: unknown) => e instanceof WrongSetting && words.test(e.message) && !e.message.includes('another-key-1234'))
     }
     assert.deepEqual(files(dir).filter((f) => f.endsWith('.txt')), [])

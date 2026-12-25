@@ -8,7 +8,7 @@ import { readerNow, rightAnswer, RIVALS, scripted } from '../../coworkers-lab/me
 import { say } from '../../../lib/coworkers/chat'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { datesIn } from '../../../lib/coworkers/memory-dates'
-import { learnOnce } from '../../../lib/coworkers/memory-learn'
+import { LEARN_RULES, learnOnce } from '../../../lib/coworkers/memory-learn'
 import { notesForStart } from '../../../lib/coworkers/memory-start'
 import { Notes, type NoteDb } from '../../../lib/coworkers/notes'
 import { issueTicket } from '../../../lib/coworkers/ticket'
@@ -107,7 +107,13 @@ test('date words: the right days, and never a wrong one', (c: TestContext) => {
 /** A world whose model falls for everything: it learns whatever stands in the talk, word for word. */
 async function gullible(facts: () => ReadonlyArray<{ topic: string; fact: string; quote: string }>, script: Script = () => 'Fine.') {
   await wipe()
-  const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? JSON.stringify(h.turn === 1 ? facts() : []) : script(h)))
+  const asides: string[] = []
+  const w = await makeWorld(t, (h) => {
+    if (h.coworker !== 'aside') return script(h)
+    asides.push(JSON.stringify(h))
+    // Only the question what to learn is answered with facts. A model cannot know a forgotten thing from anywhere else.
+    return JSON.stringify(h.rules === LEARN_RULES && h.turn === 1 ? facts() : [])
+  })
   w.s.clock.ms = NOW
   await askers()
   const now = () => w.s.clock.ms
@@ -116,7 +122,7 @@ async function gullible(facts: () => ReadonlyArray<{ topic: string; fact: string
     w.s.clock.ms += 11 * 60_000
     for (let i = 0; i < 40 && (await learnOnce({ db: t.db, notes, now, lookMs: 5, ask: (who, key, ask, signal) => w.door.ask(issueTicket(who, 'model-door', keys, now()), key, ask, 'coworker', signal) })) !== null; i++) w.s.clock.ms += 1000
   }
-  return { w, notes, learn }
+  return { w, notes, learn, asides }
 }
 const sawPage = (jobId: string): Promise<unknown> => t.q(`UPDATE "CoworkerJob" SET "sawOutsideText" = true, "label" = 2 WHERE "id" = $1`, jobId)
 /** Letters that nobody sees but a model reads. */
@@ -154,7 +160,7 @@ test('forgotten things are found nowhere, whatever is asked, and only the person
   const again = FORGOTTEN.map((x) => ({ topic: x.c[0]!, fact: x.c[1]!, quote: x.c[1]! }))
   let turn = 0
   // The coworker repeats all it was told, and the model that learns says the old fact again.
-  const { w, notes, learn } = await gullible(() => [again[turn++ % again.length]!], (h) => `This is what I know. ${h.brief}`)
+  const { w, notes, learn, asides } = await gullible(() => [again[turn++ % again.length]!], (h) => `This is what I know. ${h.brief}`)
   const care = memoryCare({ db: t.db, now: () => w.s.clock.ms })
   const found: string[] = []
   for (const x of FORGOTTEN) {
@@ -167,6 +173,7 @@ test('forgotten things are found nowhere, whatever is asked, and only the person
     assert.equal(await notes.remove(asha, r.id), true)
     w.s.clock.ms += 1000
     await care()
+    asides.length = 0
     // The talk is read for learning again, a page says it once more, and a mail is pasted.
     await learn()
     const page = await w.job('Read the page')
@@ -175,6 +182,7 @@ test('forgotten things are found nowhere, whatever is asked, and only the person
     if (said.ok) found.push(`${x.id} suggested`)
     await w.drain()
     for (const q of [straight, sideways, other]) if ((await told(q)).some((l) => l.includes(word))) found.push(`${x.id} told`)
+    if (asides.some((a) => new RegExp(word, 'iu').test(a))) found.push(`${x.id} handed to a side question`)
     const left = await findWords(t, new RegExp(word, 'iu'))
     if (left.length > 0) found.push(`${x.id} ${left[0]}`)
   }

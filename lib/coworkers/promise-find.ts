@@ -5,7 +5,7 @@
  */
 import { type CoworkerDb, type Query } from './db'
 import { LEFT } from './memory-forget'
-import { type LearnConfig, modelIsFree, quietJob, WAITS } from './memory-learn'
+import { dropSaid, type LearnConfig, modelIsFree, quietJob, WAITS } from './memory-learn'
 import { labelRank } from './labels'
 import { NOT_TYPED, saidIn } from './memory-typed'
 import type { ModelAsk } from './model-door'
@@ -94,6 +94,7 @@ async function pick(q: Query, now: Date, stillHere: PromiseConfig['stillHere']):
 
 async function close(q: Query, talk: Talk, quietId: string | null, upTo: Date | null, found: number, tries: 0 | 1, now: Date): Promise<void> {
   if (quietId) await q(`UPDATE "CoworkerJob" SET "status" = $3, "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'planning'`, talk.organizationId, quietId, upTo ? 'done' : 'stopped', now.toISOString())
+  if (quietId) await dropSaid(q, talk.organizationId, quietId)
   await q(
     `INSERT INTO "CoworkerPromiseLook" AS l ("jobId","organizationId","userId","upTo","tries","found","at") VALUES ($1,$2,$3,$4::timestamptz,$5::int,$6::int,$7::timestamptz)
      ON CONFLICT ("jobId") DO UPDATE SET "upTo" = COALESCE($4::timestamptz, l."upTo"), "tries" = CASE WHEN $4::timestamptz IS NULL THEN l."tries" + $5::int ELSE 0 END, "found" = l."found" + $6::int, "at" = $7::timestamptz`,

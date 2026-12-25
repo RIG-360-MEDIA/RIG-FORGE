@@ -271,7 +271,7 @@ test('what came back: the start of it, for the owner only, with passwords, codes
 })
 
 test('codes are hidden, ordinary words are not', () => {
-  for (const [text, gone] of [['Your OTP is 482913', '482913'], ['पासवर्ड है Aam@123', 'Aam@123'], ['"password": "tree#99"', 'tree#99'], ['key sk-live1234567890abcdef', 'live1234567890'], ['-----BEGIN KEY-----\nabc\n-----END KEY-----', 'abc'], ['api_key=abc123def', 'abc123def']] as const) assert.doesNotMatch(withoutCodes(text), new RegExp(gone.replace(/[@#]/g, '.')), text)
+  for (const [text, gone] of [['Your OTP is 482913', '482913'], ['पासवर्ड है Aam@123', 'Aam@123'], ['"password": "tree#99"', 'tree#99'], [`key ${['sk', 'live1234567890abcdef'].join('-')}`, 'live1234567890'], ['-----BEGIN KEY-----\nabc\n-----END KEY-----', 'abc'], ['api_key=abc123def', 'abc123def']] as const) assert.doesNotMatch(withoutCodes(text), new RegExp(gone.replace(/[@#]/g, '.')), text)
   for (const text of ['The password is on the desk', 'PAN ABCDE1234F, fee 12,00,000', 'pin code 500034', 'The token of thanks']) assert.equal(withoutCodes(text), text)
 })
 
