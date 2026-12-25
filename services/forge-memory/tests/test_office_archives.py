@@ -14,6 +14,7 @@ pytest.importorskip("forge_ingest")
 from forge_memory.office.archives import clean_name, map_words, read_container  # noqa: E402
 from forge_memory.office.limits import MB, Limits  # noqa: E402
 from forge_memory.office.mail import msg, slides, word  # noqa: E402
+from test_office_load import one  # noqa: E402,F401
 
 LIMITS = Limits()
 
@@ -125,3 +126,20 @@ def test_an_outlook_mail_is_read() -> None:
                 "__attach_version1.0_#00000000/__substg1.0_37010102": b"Opening on Monday"})
     said = "\n".join(msg(file, LIMITS, 0))
     assert "Subject: Tender dates" in said and "Friday" in said and "Attached: dates.txt" in said and "Monday" in said
+
+
+def test_archives_and_old_papers_travel_and_load_with_the_rights_of_the_file(one, tmp_path) -> None:
+    from forge_memory.db import login
+    from forge_memory.office import load, read_there, scans, scans_there
+
+    one.rules.append(("/partners", ["group:partners"]))
+    one.put("/partners/pack.zip", zipped({"minutes.txt": b"Waterproofing test of the terrace " * 4}))
+    one.put("/partners/note.rtf", b"{\\rtf1 Parapet height to be checked on site before casting}")
+    assert one.read("--kinds", "archive,mail,map,old") == 0 and one.load("--kinds", "archive,mail,map,old") == 0
+    assert one.who("pack.zip") == ["group:partners"]
+    said = " ".join(r[0] for r in one.ask("SELECT c.body FROM item i JOIN item_version v ON v.item_id = i.id JOIN reading r ON r.hash = v.hash AND r.live "
+                                          "JOIN piece c ON c.reading_id = r.id WHERE i.title = 'pack.zip' ORDER BY c.seq"))
+    assert "Inside the archive: minutes.txt" in said and "Waterproofing" in said
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        assert scans.old_jobs(worker, loader, set()) == []  # the fuller reading is there already

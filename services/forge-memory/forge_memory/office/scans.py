@@ -9,6 +9,7 @@ second try. Rights belong to the item and are not touched: who may see the file 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -27,14 +28,19 @@ from ..config import Settings, kind_of
 from ..db import login
 from ..read.save import language
 from . import identity
+from .child import Reader
+from .limits import Limits
 from .listing import Entry
 from .pieces import Piece, heading_of, pieces_of
-from .readers import Page, Read
+from .read_there import without_identity
+from .readers import Page, Read, from_plain
 from .save import RECIPE, SAME_FILE
 from .scans_there import DPI, LONGEST, page_words, read_frame
 from .words import is_rubbish, tidy
 
 READER, READER_VERSION = "office-scan", "1"
+OPENER = "office-open"
+OLD = ("doc", "dot", "xls", "ppt", "pps", "ppsx", "rtf")
 FIRST_READER = "office-fast"
 
 
@@ -66,6 +72,16 @@ def jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str],
         found.append([file_hash, server, "/" + path, size, pages])
         total += len(pages)
     return found
+
+
+def old_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:
+    """Old office papers that are known by their name only: [fingerprint, server, path, bytes, []]."""
+    rows = worker.execute(
+        "SELECT o.hash, o.bytes FROM reading r JOIN original o ON o.hash = r.hash WHERE r.live AND r.reader = %s AND o.media = ANY(%s) "
+        "ORDER BY md5(o.hash)", (FIRST_READER, list(OLD))).fetchall()
+    where = places(loader, [row[0] for row in rows])
+    return [[file_hash, server, "/" + path, size, []] for file_hash, size in rows if file_hash in where and file_hash not in done
+            for server, _, path in (where[file_hash].partition("/"),)]
 
 
 def done_before(file: Path) -> set[str]:
@@ -147,6 +163,32 @@ class Taker:
                             "(SELECT item_id FROM item_version WHERE hash = %s) AND details ? 'waiting'", (left, file_hash))
         return "read" if any(read.values()) else "read, no words"
 
+    def open(self, file_hash: str, data: bytes, opener: Reader) -> str:
+        """An old office paper: what is inside takes the place of the bare name."""
+        entry = self._entry(file_hash)
+        if entry is None:
+            return "no longer in the list"
+        got = opener.ask(f"old:{entry.ending}", data)
+        read = got if isinstance(got, Read) else from_plain(json.loads(got))
+        read = without_identity(read)
+        if read is None:
+            return "identity paper"
+        if not any(page.text for page in read.pages):
+            return f"not opened: {read.state}"
+        with self.worker.transaction():
+            con = self.worker
+            con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, file_hash))
+            old = con.execute("SELECT reader FROM reading WHERE hash = %s AND live", (file_hash,)).fetchone()
+            if old is None or old[0] != FIRST_READER:
+                return "nothing new"
+            reading = self._reading(file_hash, OPENER, len(read.pages))
+            for page in read.pages:
+                con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, %s)", (reading, page.n, "text"))
+            self._pieces(reading, [(piece, heading_of(entry)) for piece in pieces_of(entry, read)])
+            con.execute("SELECT use_reading(%s)", (reading,))
+            con.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, "old", "partial" if read.problems else "ok", "; ".join(read.problems)[:500] or None))
+        return "opened"
+
     def _entry(self, file_hash: str) -> Entry | None:
         place = places(self.loader, [file_hash]).get(file_hash)
         if place is None:
@@ -154,13 +196,26 @@ class Taker:
         server, _, path = place.partition("/")
         return Entry(server, "/" + path, 0, 0)
 
+    def _reading(self, file_hash: str, reader: str, in_file: int) -> int:
+        again = self.worker.execute("SELECT coalesce(max(again) + 1, 0) FROM reading WHERE hash = %s AND reader = %s AND reader_version = %s",
+                                    (file_hash, reader, READER_VERSION)).fetchone()[0]
+        return self.worker.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file, again) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                                   (file_hash, reader, READER_VERSION, in_file, again)).fetchone()[0]
+
+    def _pieces(self, new: int, pieces: list[tuple[Piece, str]]) -> None:
+        con = self.worker
+        for seq, (piece, head) in enumerate(pieces, 1):
+            number = con.execute("INSERT INTO piece (reading_id, seq, kind, heading, body, lang) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                                 (new, seq, piece.kind, head, piece.body, language(piece.body))).fetchone()[0]
+            con.execute("INSERT INTO piece_place (piece_id, page, sheet, cell_range) VALUES (%s, %s, %s, %s)", (number, piece.page, piece.sheet, piece.cells))
+            body = f"{head}\n{piece.body}"
+            con.execute("INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s)",
+                        (number, "table" if piece.kind == "table" else "text", body, hashlib.sha256(body.encode()).hexdigest(), language(piece.body), self.recipe))
+
     def _new_reading(self, file_hash: str, old: int, in_file: int, entry: Entry, read: dict[int, str]) -> int:
         """The old pages and pieces, with the pages that were just read in place of their pictures."""
         con = self.worker
-        again = con.execute("SELECT coalesce(max(again) + 1, 0) FROM reading WHERE hash = %s AND reader = %s AND reader_version = %s",
-                            (file_hash, READER, READER_VERSION)).fetchone()[0]
-        new = con.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file, again) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                          (file_hash, READER, READER_VERSION, in_file, again)).fetchone()[0]
+        new = self._reading(file_hash, READER, in_file)
         for n, how in con.execute("SELECT n, how FROM page WHERE reading_id = %s ORDER BY n", (old,)).fetchall():
             if n in read:
                 how = "scan_read" if read[n] else "text"
@@ -174,13 +229,7 @@ class Taker:
         pieces = [(Piece(kind, body, page, sheet, cells), head) for kind, head, body, page, sheet, cells in kept]
         pieces += [(piece, heading) for piece in fresh]
         pieces.sort(key=lambda both: both[0].page)
-        for seq, (piece, head) in enumerate(pieces, 1):
-            number = con.execute("INSERT INTO piece (reading_id, seq, kind, heading, body, lang) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-                                 (new, seq, piece.kind, head, piece.body, language(piece.body))).fetchone()[0]
-            con.execute("INSERT INTO piece_place (piece_id, page, sheet, cell_range) VALUES (%s, %s, %s, %s)", (number, piece.page, piece.sheet, piece.cells))
-            body = f"{head}\n{piece.body}"
-            con.execute("INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s)",
-                        (number, "table" if piece.kind == "table" else "text", body, hashlib.sha256(body.encode()).hexdigest(), language(piece.body), self.recipe))
+        self._pieces(new, pieces)
         return new
 
 
@@ -206,7 +255,7 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
             if counts.total() and sum(n for (of, _), n in counts.items() if of == "files") % 100 == 0:
                 tell(f"{sum(n for (of, _), n in counts.items() if of == 'files')} files, {sum(n for (of, _), n in counts.items() if of == 'pages')} pages")
 
-    with ThreadPoolExecutor(workers) as pool:
+    with ThreadPoolExecutor(workers) as pool, contextlib.closing(Reader(Limits())) as opener:
         while frame := read_frame(source):
             head, blobs = frame
             if "end" in head:
@@ -216,6 +265,17 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
                 counts["pages", f"not sent: {head['why']}"] += len(head["pages"])
                 if head["why"] != "URLError":
                     taker.note(head["hash"], head["why"])
+                continue
+            if head["how"] == "file":
+                try:
+                    what = taker.open(head["hash"], blobs[0], opener)
+                except psycopg.OperationalError:
+                    raise
+                except psycopg.Error as problem:
+                    what = f"failed: {type(problem).__name__}"
+                counts["files", what] += 1
+                if not what.startswith("failed"):
+                    taker.note(head["hash"], what)
                 continue
             try:
                 futures = {}
@@ -241,7 +301,7 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
 
 def main(words: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scans", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("jobs", "take"))
+    parser.add_argument("step", choices=("jobs", "old", "take"))
     parser.add_argument("database")
     parser.add_argument("--done", type=Path, required=True)
     parser.add_argument("--pages", type=int, default=0, help="jobs: a sample of about so many pages")
@@ -254,8 +314,9 @@ def main(words: list[str] | None = None) -> int:
     settings = Settings.from_env()
     with login(settings, args.database, "loader", autocommit=True) as loader:
         with login(settings, args.database, "worker", autocommit=True) as worker:
-            if args.step == "jobs":
-                for job in jobs(worker, loader, done_before(args.done), args.pages):
+            if args.step != "take":
+                done = done_before(args.done)
+                for job in jobs(worker, loader, done, args.pages) if args.step == "jobs" else old_jobs(worker, loader, done):
                     print(json.dumps(job))
                 return 0
             counts = take(sys.stdin.buffer, Taker(worker, loader, args.done), args.workers, not args.no_hindi, lambda line: print(line, flush=True))

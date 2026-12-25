@@ -21,7 +21,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
-from .batch import READER_VERSION, Writer, write_line
+from .batch import OPENED_KINDS, READER_VERSION, Writer, write_line
 from .child import Reader
 from .identity import look
 from .limits import MB, Limits, Pause, go_gently
@@ -214,9 +214,11 @@ class Run:
 
 
 def _kind(job: Job, data: bytes) -> str:
-    """Some files with an old ending are new inside."""
+    """Some files with an old ending are new inside. What is opened by archives.py goes with its ending: "archive:zip"."""
     new = {"doc": "word", "xls": "excel", "ppt": "slides"}.get(job.entry.ending)
-    return new if new and data.startswith(b"PK\x03\x04") else job.entry.kind
+    if new and data.startswith(b"PK\x03\x04"):
+        return new
+    return f"{job.entry.kind}:{job.entry.ending}" if job.entry.kind in ("old", *OPENED_KINDS) else job.entry.kind
 
 
 def table_of(counts: Counter, first: str = "kind") -> str:
@@ -250,8 +252,8 @@ def _arguments(words: list[str] | None) -> argparse.Namespace:
 def main(words: list[str] | None = None) -> int:
     args = _arguments(words)
     kinds = args.kinds.split(",")
-    if not set(kinds) <= set(ALL_KINDS):
-        print(f"kinds are: {', '.join(ALL_KINDS)}")
+    if not set(kinds) <= {*ALL_KINDS, *OPENED_KINDS}:
+        print(f"kinds are: {', '.join((*ALL_KINDS, *OPENED_KINDS))}")
         return 2
     try:
         rules, (entries, bad) = Rules.read(args.rules), read_list(args.list)

@@ -21,6 +21,7 @@ HASH = re.compile(r"^[0-9a-f]{64}$")
 MOST_LINE, MOST_PAGES, MOST_PAGE, MOST_TABLES = 64_000_000, 5000, 400_000, 5000
 FILES, LETTERS, MINUTES = 500, 60_000_000, 10  # a packet is closed at the first of these
 READY = "batch-*.jsonl.gz"
+OPENED_KINDS = ("archive", "mail", "map")  # opened by archives.py; old office papers are among ALL_KINDS already
 
 
 class BadLine(ValueError):
@@ -141,7 +142,7 @@ def check(data: Mapping) -> Line:
         others = tuple((place.server, place.path) for place in (entry_of([*other, 0, 0]) for other in data["others"]))
     except (ValueError, TypeError, OverflowError):
         raise BadLine("a place that can not be") from None
-    _need(entry.kind in ALL_KINDS and len(others) <= 5000, "a place that can not be")
+    _need(entry.kind in (*ALL_KINDS, *OPENED_KINDS) and len(others) <= 5000, "a place that can not be")
     who, file_hash, at = data["who"], data["hash"], data["at"]
     _need(isinstance(who, list) and 0 < len(who) <= 200 and all(isinstance(name, str) and NAME.match(name) for name in who), "names that can not be")
     _need(isinstance(file_hash, str) and bool(HASH.match(file_hash)), "no fingerprint")

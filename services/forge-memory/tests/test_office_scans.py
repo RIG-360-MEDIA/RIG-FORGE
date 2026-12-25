@@ -15,7 +15,7 @@ import pypdfium2 as pdfium  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 from forge_memory.db import login  # noqa: E402
-from forge_memory.office import scans, scans_there  # noqa: E402
+from forge_memory.office import read_there, scans, scans_there  # noqa: E402
 from test_office_load import Loader, one  # noqa: E402,F401
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -128,3 +128,25 @@ def test_pages_read_beside_the_drive_send_only_words(one: Loader, tmp_path) -> N
         stream.seek(0)
         counts = scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 2, tell=lambda _: None)
     assert counts["files", "read"] == 1 and "Parapet" in words(one, "notes.pdf")
+
+
+def test_an_old_paper_known_by_name_is_opened_once(one: Loader, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(read_there, "_kind", lambda job, data: job.entry.kind)  # as the reader of before did: by name only
+    one.rules.append(("/partners", ["group:partners"]))
+    one.put("/partners/old.rtf", b"not yet opened {\\rtf1}")
+    one.put("/partners/note.rtf", b"{\\rtf1 Parapet height to be checked on site before casting}")
+    one.both()
+    counts = run_old(one, tmp_path)
+    assert counts["files", "opened"] == 1
+    assert "Parapet" in words(one, "note.rtf") and one.who("note.rtf") == ["group:partners"]
+    assert run_old(one, tmp_path)["files", "opened"] == 0
+
+
+def run_old(one: Loader, tmp_path) -> scans.Counter:
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        stream = io.BytesIO()
+        for job in scans.old_jobs(worker, loader, scans.done_before(tmp_path / "done.jsonl")):
+            scans_there.write_frame(stream, *scans_there.prepare(job, one.drive.address))
+        stream.seek(0)
+        return scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 1, tell=lambda _: None)

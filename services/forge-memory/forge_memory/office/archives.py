@@ -51,6 +51,8 @@ def read_container(ending: str, data: bytes, limits: Limits) -> Read:
     except Locked:
         return Read("locked", problems=("the file has a password",))
     except Exception as problem:  # noqa: BLE001
+        if ending in OLDER:
+            return Read("name_only", problems=(f"an old paper that could not be opened ({type(problem).__name__})",))
         return Read("damaged", problems=(f"the file could not be read ({type(problem).__name__})",))
     if not any(texts):
         return Read("name_only", problems=("no words were found in it",))

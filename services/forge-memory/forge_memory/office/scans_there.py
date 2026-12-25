@@ -146,6 +146,8 @@ def prepare(job: list, connector: str, read: bool = False) -> tuple[dict, list[b
             return {**head, "how": "failed", "why": "too large"}, []
         if hashlib.sha256(data).hexdigest() != file_hash:
             return {**head, "how": "failed", "why": "changed since it was listed"}, []
+        if not pages:  # an old office paper: small, so it travels whole and is opened over there
+            return {**head, "how": "file"}, [data]
         if read:
             return {**head, "how": "texts"}, [json.dumps(read_here(data, pages)).encode()]
         if len(data) <= PAGE_BYTES * len(pages):
