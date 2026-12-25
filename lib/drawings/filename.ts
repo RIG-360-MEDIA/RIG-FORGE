@@ -1,6 +1,6 @@
 /**
  * Drawing names from NAS file names, e.g. "A-101_R2_Ground Floor Plan.pdf",
- * "ST000 - Column Center Line.pdf" or "TRIJYA_TOWER_FRAMING_PLAN_30-09-2021_-SH-4.pdf".
+ * "ST000 - Column Center Line.pdf" or "SAMPLE_BLOCK_FRAMING_PLAN_01-01-2020_-SH-4.pdf".
  * Tuned on the firm's real index (scripts/drawing-register-real-check.ts
  * prints the measured parse rate). Pure.
  */
