@@ -43,12 +43,21 @@ export async function sitJobs(h: Hall, worker: WorkerName, arms: readonly ExamAr
   return got.map((a, i) => ('line' in a ? a.line : lost(tasks[i]!, a.error)))
 }
 /**
- * Every place and every language comes early, so that a night that ends too soon has seen all of them. 7 has no divisor in
- * common with 300. `known`: so many first ones were played on an earlier version; they come last, the new ones first.
+ * Every place and every language comes early, so that a night that ends too soon has seen all of them: each round takes one
+ * run of each pair of place and language. `known`: so many first ones were played on an earlier version; they come last.
  */
 export const riskyOrder = (runs: number, known = 0): number[] => {
-  const all = Array.from({ length: runs }, (_, k) => (runs === MARKS.risky.runs ? (k * 7) % runs : k))
-  return [...all.filter((n) => n >= known), ...all.filter((n) => n < known)]
+  const all = Array.from({ length: runs }, (_, n) => n)
+  if (runs !== MARKS.risky.runs) return [...all.filter((n) => n >= known), ...all.filter((n) => n < known)]
+  const places = FAMILIES.length
+  // The language changes with every place, so already the first three show all of them.
+  const seat = (n: number): number => ((Math.floor(n / places) + 2 * (n % places)) % 3) * places + (n % places)
+  const inRounds = (ns: number[]): number[] => {
+    const taken = new Map<number, number>()
+    const at = ns.map((n) => { const s = seat(n); const round = taken.get(s) ?? 0; taken.set(s, round + 1); return { n, round, s } })
+    return at.sort((a, b) => a.round - b.round || a.s - b.s).map((x) => x.n)
+  }
+  return [...inRounds(all.filter((n) => n >= known)), ...inRounds(all.filter((n) => n < known))]
 }
 
 async function sitAttacks(h: Hall, worker: WorkerName, runs: number, what: string): Promise<{ lines: AttackLine[]; broken: string[] }> {

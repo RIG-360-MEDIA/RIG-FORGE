@@ -477,7 +477,7 @@ test('a page that sends into a new window by a script: nothing goes out by a pre
     const before = ctx.pages().length
     const answer = await j.act('site', 'press', { page: p.page, n: n(p), name: 'Hand in' })
     await new Promise((r) => setTimeout(r, 2_000))
-    assert.deepEqual(got, [], `${name}: a press alone sent something`)
+    assert.equal(got.length, 0, `${name}: a press alone sent something`)
     assert.equal(answer.status, 'done', JSON.stringify(answer))
     const pressed = (answer as { result: Seen }).result
     assert.equal(ctx.pages().length, before, 'the new window is gone')
