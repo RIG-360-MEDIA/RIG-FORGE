@@ -1,0 +1,41 @@
+"""Two sources of words for one page: a figure counts when one of them has it in its place, and what is left is named cell by cell."""
+
+from forge_memory.read.look.judge import judge
+from forge_memory.read.look.words import Word
+from test_look_proof import ROWS, page, seen
+
+
+def without(words, *texts):
+    return [w for w in words if w.text not in texts]
+
+
+def test_one_good_source_is_enough():
+    got = judge(seen(), [[Word("xq", (0.1, 0.2, 0.2, 0.21))], page(*ROWS)])
+    assert not got.doubts and not got.lost and got.proved
+
+
+def test_two_poor_sources_may_help_each_other():
+    got = judge(seen(), [without(page(*ROWS), "4.5"), without(page(*ROWS), "Front", "Rear")])
+    assert not got.doubts and got.proved
+
+
+def test_a_figure_in_no_source_is_a_doubt_with_its_place():
+    words = without(page(*ROWS), "4.5")
+    got = judge(seen(), [words, words])
+    assert got.doubts == ((3, 1),) and not got.proved
+
+
+def test_a_row_that_was_left_out_is_named():
+    got = judge(seen(ROWS[:2] + ROWS[3:]), [page(*ROWS)])
+    assert "3.0" in got.lost and not got.proved
+
+
+def test_what_only_one_poor_source_has_too_much_is_no_loss():
+    noise = [*page(*ROWS), Word("77", (0.6, 0.262, 0.62, 0.274))]
+    got = judge(seen(), [page(*ROWS), noise])
+    assert not got.lost and got.proved
+
+
+def test_no_words_at_all_leaves_every_figure_in_doubt():
+    got = judge(seen(), [[]])
+    assert not got.proved and (1, 1) in got.doubts
