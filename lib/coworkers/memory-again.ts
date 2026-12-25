@@ -10,6 +10,7 @@ import type { Query } from './db'
 import { labelRank } from './labels'
 import { heard, subjectOf } from './memory-pick'
 import { storeParts } from './memory-moment'
+import { leadsOut } from './memory-rules'
 import { liveNotes, noteLine, type StartingJob } from './memory-start'
 import { isCommon } from './memory-trace'
 import { usedBy } from './memory-used'
@@ -47,6 +48,6 @@ export async function lookAgain(q: Query, orgId: string, jobId: string, now: Dat
   if (found.length === 0) return
   await usedBy(q, orgId, jobId, found.map((n) => ({ id: n.id, why: 'read' as const })), 'start', now)
   await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news","extra") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,'{"step":null,"state":"done"}'::jsonb,$6)`,
-    randomUUID(), orgId, jobId, 'What you just read touches something that is remembered.', now.toISOString(), storeParts({ notes: found.map(noteLine).join('\n') }))
-  await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "sawOutsideText" = "sawOutsideText" OR $4::boolean WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, labelRank('private'), found.some((n) => n.fromOutside))
+    randomUUID(), orgId, jobId, 'What you just read touches something that is remembered.', now.toISOString(), storeParts({ notes: found.map((n) => noteLine(n, job.userId)).join('\n') }))
+  await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "sawOutsideText" = "sawOutsideText" OR $4::boolean WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, labelRank('private'), found.some((n) => leadsOut(n, job.userId)))
 }

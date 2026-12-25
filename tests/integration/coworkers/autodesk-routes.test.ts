@@ -28,7 +28,7 @@ test('beginning gives the address at Autodesk, with Forge as the place to come b
   assert.equal((await r.post('asha', 'autodesk', { what: 'begin', comments: false }, { origin: 'https://evil.example' })).status, 403)
   const { address } = await r.ok<{ address: string }>(r.post('asha', 'autodesk', { what: 'begin', comments: false }))
   const u = new URL(address)
-  assert.deepEqual([u.origin, u.searchParams.get('redirect_uri'), u.searchParams.get('scope'), u.searchParams.get('client_id')], ['https://developer.api.autodesk.com', 'https://forge.example/api/coworkers/autodesk/signed-in', 'data:read', 'ForgeNumber123'])
+  assert.deepEqual([u.origin, u.searchParams.get('redirect_uri'), u.searchParams.get('scope'), u.searchParams.get('client_id')], ['https://developer.api.autodesk.com', 'https://forge.example/api/coworkers/autodesk/signed-in', 'openid email data:read', 'ForgeNumber123'])
   assert.ok(!address.includes(SECRET))
   assert.equal((await r.post('asha', 'autodesk', { what: 'begin', comments: false, userId: 'ravi' })).status, 400, 'nobody begins for somebody else')
 })

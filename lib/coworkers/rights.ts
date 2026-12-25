@@ -32,6 +32,7 @@ export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly
   mail: { name: 'Email', tools: ['mail', 'mailbox', 'mailwatch', 'day'] },
   calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
+  onedrive: { name: 'OneDrive and SharePoint', tools: ['onedrive'] },
   autodesk: { name: 'Autodesk project files and issues', tools: ['autodesk'] },
   social: { name: 'Social media', tools: ['social'] },
   repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'board', 'watch', 'mailwatch'] },
@@ -83,6 +84,15 @@ export async function asItBegan(q: Query, who: Person, c: Coworker | null, jobId
 export async function isClosed(q: Query, job: { organizationId: string; userId: string; coworkerId: string }, tool: string): Promise<boolean> {
   const without = await closedFor(q, { orgId: job.organizationId, userId: job.userId })
   return without.includes(`coworker:${job.coworkerId}`) || closedTools(without).has(tool)
+}
+
+/** Is there an off switch of the firm, or of RIG for every firm, on this tool, this coworker, this person or everything? */
+export async function switchedOff(q: Query, job: { organizationId: string; userId: string; coworkerId: string }, tool: string): Promise<boolean> {
+  return (await q(
+    `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
+       AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+    job.organizationId, tool, job.coworkerId, job.userId,
+  )).length > 0
 }
 
 export type ForWhom = { kind: 'everyone' } | { kind: 'role' | 'custom-role' | 'person'; id: string }

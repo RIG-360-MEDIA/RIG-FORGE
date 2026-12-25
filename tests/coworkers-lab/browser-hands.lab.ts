@@ -28,7 +28,7 @@ const why = (e: unknown): string => (e as { why?: string }).why ?? String(e)
 const refusal = async (p: Promise<unknown>): Promise<string> => p.then(() => 'went through', why)
 
 function job(over: Partial<BrowserWho> = {}) {
-  const who: BrowserWho = { orgId: 'firm-a', userId: 'asha', jobId: randomUUID(), ...over }
+  const who: BrowserWho = { orgId: 'firm-a', userId: 'asha', jobId: randomUUID(), family: 'one-family', ...over }
   const say = async (what: string, args: Record<string, unknown> = {}): Promise<{ status: string; result: Shown & { why?: string } }> => (await kit.run(who, `site.${what}`, { job: who.jobId, ...args })) as never
   open.push(() => say('close'))
   const line = async (mode: 'watch' | 'drive') => ((await kit.web.view(who, mode)) as { line: string }).line

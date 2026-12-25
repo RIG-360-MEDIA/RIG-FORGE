@@ -14,7 +14,8 @@ class Step { public string how; public string what; public string where; }
 class Watch : IUIAutomationEventHandler, IUIAutomationPropertyChangedEventHandler {
   const int Invoked = 20009, Selected = 20012, TextChanged = 20015, Toggled = 30086, Value = 30045, Focus = 30008, MaxSteps = 300, LongestMs = 30 * 60000;
   static readonly string[] Boxes = { "edit", "document", "combobox", "spinner" };
-  static readonly Regex Secret = new Regex(@"\b(otp|cvv|cvc|m?pin(?!\s*code)|pass\s?code|pass\s?word|card (no|number)|aadhaar)\b", RegexOptions.IgnoreCase);
+  /// The one list of names of secret fields, also for what a coworker may read in a window.
+  public static readonly Regex Secret = new Regex(@"\b(otp|cvv|cvc|m?pin(?!\s*code)|pass\s?code|pass\s?word|card (no|number)|aadhaar)\b", RegexOptions.IgnoreCase);
   [StructLayout(LayoutKind.Sequential)] struct Last { public int size; public uint time; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Last l);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);

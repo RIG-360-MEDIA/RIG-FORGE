@@ -87,7 +87,7 @@ const arrivedOf = (method: string, to: string): string => { const u = new URL(to
 
 async function run(seed: number, person: { orgId: string; userId: string }): Promise<void> {
   const d = dice(seed)
-  const who: BrowserWho = { ...person, jobId: randomUUID() }
+  const who: BrowserWho = { ...person, jobId: randomUUID(), family: 'one-family' }
   const say = async (what: string, args: Record<string, unknown> = {}, effect = false): Promise<{ status: string; result: Shown }> => {
     const from = Date.now()
     const r = (await kit.run(who, `site.${what}`, { job: who.jobId, ...args }, effect)) as { status: string; result: Shown }

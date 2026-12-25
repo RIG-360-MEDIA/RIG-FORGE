@@ -53,6 +53,33 @@ const see = (over: object = {}): [string, unknown] => ['apps.see', { window: 7, 
 const ask = (picture: string): [string, unknown] => ['pictures.look', { file: picture, question: 'What is drawn here?' }]
 const bytesOf = async (jobId: string): Promise<number[]> => (await t.q<{ n: number }>(`SELECT octet_length("bytes")::int AS n FROM "CoworkerFile" WHERE "jobId" = $1 ORDER BY "no"`, jobId)).map((r) => r.n)
 
+test('reading a window: a sign-in is not read, a secret field shows no value, and no key file is opened or typed', { skip }, async () => {
+  let call = see()
+  let told = ''
+  const { w, pc, rows } = await world((h) => { if (h.turn === 1) return [call]; told = h.all; return 'Ready.' }, () => '')
+  const item = (role: string, name: string, value: string | null) => ({ key: '1', role, name, id: '', value, enabled: true, press: null, fileBox: false, content: false })
+  const items = [item('edit', 'Name of the client', 'Lake House'), item('edit', 'Enter OTP', '482913'), item('spinner', 'Card number', '4111 1111'), item('edit', 'PIN code', '560001'), item('document', 'Pin board', 'A long letter')]
+  const shows = (title: string) => pc.windows.set(8, { program: 'draw', title, seen: SEEN, jpg: JPG, drawn: false, near: () => null, look: { filled: { 'Name of the client': 'Lake House', 'Enter OTP': '482913', 'PIN code': '560001', 'Pin board': 'A long letter' }, items } })
+  const go = async (tool: string, args: unknown) => { call = [tool, args]; pc.heard.length = 0; const { jobId } = await w.job(); await w.drain(); return (await rows(jobId))[0]! }
+  shows('Order 12 - Pretend')
+  const a = await go('apps.look', { window: 8 })
+  assert.equal(a.status, 'done')
+  const r = a.result as { filled: Record<string, string>; items: Array<{ name: string; value?: string }> }
+  assert.deepEqual(r.items.map((i) => [i.name, i.value]), [['Name of the client', 'Lake House'], ['Enter OTP', '(hidden)'], ['Card number', '(hidden)'], ['PIN code', '560001'], ['Pin board', 'A long letter']])
+  assert.deepEqual(r.filled, { 'Name of the client': 'Lake House', 'Enter OTP': '(hidden)', 'PIN code': '560001', 'Pin board': 'A long letter' })
+  assert.doesNotMatch(told + JSON.stringify(a), /482913|4111/)
+  for (const title of ['Sign in to your account', 'Net banking', 'Enter the one-time password']) {
+    shows(title)
+    const no = await go('apps.look', { window: 8 })
+    assert.deepEqual([no.status, no.reason, no.result], ['failed', 'private-window', null], title)
+    assert.doesNotMatch(told, /482913|Lake House/)
+  }
+  for (const [tool, args] of [['apps.open', { program: 'draw', file: 'C:\\Work\\id_rsa' }], ['apps.type', { window: 8, key: '1', seen: SEEN, field: 'File name', text: '"C:\\Work\\.env"' }]] as const) {
+    const no = await go(tool, args)
+    assert.deepEqual([no.status, no.reason, pc.heard.length], ['failed', 'kept-closed', 0], tool)
+  }
+})
+
 test('a place in a drawing: seen with a yes, found by the model that sees, pressed only after a second yes, picture gone at the end', { skip }, async () => {
   let picture = ''
   let whileOpen: number[] = []

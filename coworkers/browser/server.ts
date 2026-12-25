@@ -19,6 +19,7 @@ import { signInShape, takeSignIn } from './sign-ins'
 const MAX_BODY = 40 * 1024 * 1024
 const command = z.strictObject({ id: z.string().min(1).max(200), what: z.string().max(60), args: z.unknown(), hasEffect: z.boolean() })
 
+const endAsk = z.strictObject({ what: z.enum(['person', 'family', 'job']).default('person') })
 const lookAsk = z.strictObject({ line: z.string().max(100), since: z.number().optional() })
 const handsAsk = z.strictObject({ line: z.string().max(100), do: z.enum(['take', 'give', 'input']), keep: z.boolean().optional(), keepSignIn: z.boolean().optional(), events: z.array(z.record(z.string(), z.unknown())).max(200).optional() })
 
@@ -63,8 +64,9 @@ export async function startBrowserProgram(s: BrowserSettings, deps: BrowserDeps 
       await b.signIn(got.data)
       return { ok: true }
     },
-    // The person removed a sign-in, or left: their browser goes, and with it everything it knew.
-    end: async (c) => { await (await browsers.find(c))?.close('ended-by-forge'); return { ok: true } },
+    // Said without more: the person removed a sign-in, so all their browsers go, and with them everything they knew.
+    end: async (c, body) => { const a = endAsk.safeParse(body); if (!a.success) throw new Answer(400, 'bad-content'); await browsers.end(c, a.data.what); return { ok: true } },
+    open: async () => browsers.list(),
     view: async (c) => live.begin(c, c.mode ?? 'watch'),
     live: async (c, body) => { const a = lookAsk.safeParse(body); if (!a.success) throw new Answer(400, 'bad-content'); return live.look(c, a.data.line, a.data.since) },
     hands: async (c, body) => {

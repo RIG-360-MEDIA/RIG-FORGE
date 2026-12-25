@@ -7,8 +7,10 @@ import { z } from 'zod'
 
 import { BrowserDoorError, type BrowserDoor } from './browser-door'
 import type { SiteSignIns } from './browser-signins'
-import type { LiveMode } from './browser-ticket'
+import type { BrowserWho, LiveMode } from './browser-ticket'
 import type { CoworkerDb } from './db'
+import { JOB_FAMILY } from './job-family'
+import { PERSON_OFF } from './off'
 import { appendRecord } from './record'
 
 export interface Viewer { orgId: string; userId: string }
@@ -51,10 +53,11 @@ export class BrowserView {
     return this.d.door
   }
 
-  /** Null when it is not this person's own job. */
-  private async mine(who: Viewer, job: string): Promise<{ orgId: string; userId: string; jobId: string } | null> {
-    const [r] = await this.d.db.tx((q) => q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, job))
-    return r ? { orgId: who.orgId, userId: who.userId, jobId: r.id } : null
+  /** Null when it is not this person's own job, or when they are switched off. */
+  private async mine(who: Viewer, job: string): Promise<BrowserWho | null> {
+    const [r] = await this.d.db.tx((q) => q<{ id: string }>(
+      `${JOB_FAMILY} SELECT "id" FROM root WHERE EXISTS (SELECT 1 FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3) AND NOT ${PERSON_OFF('$1', '$3')}`, who.orgId, job, who.userId))
+    return r ? { orgId: who.orgId, userId: who.userId, jobId: job, family: r.id } : null
   }
 
   async begin(who: Viewer, job: string, mode: LiveMode): Promise<z.infer<typeof lineShape> | null> {

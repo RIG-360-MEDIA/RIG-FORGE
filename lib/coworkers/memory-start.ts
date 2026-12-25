@@ -10,7 +10,7 @@ import { houseLines, houseText, HOUSE_TOPICS } from './memory-firm'
 import { tidy } from './memory-letters'
 import { CARD, FIRM_CHARS, ruleLine, sameFact } from './memory-near'
 import { rank, type Ranked } from './memory-pick'
-import { goesOut } from './memory-rules'
+import { goesOut, leadsOut } from './memory-rules'
 import { withTheirApps } from './memory-source'
 import { usedBy, type WhyUsed } from './memory-used'
 import { areaNow, memoryOn, MINE, TOO_WRONG, type NoteDb } from './notes'
@@ -82,16 +82,17 @@ export function firmFits(notes: readonly NoteDb[], job: About, given: readonly N
   return { chosen, near, why: new Map(ranked.map((r) => [r.note.id, r.phrase ? 'phrase' : 'words'])) }
 }
 
-function fit(notes: readonly NoteDb[], room: number, line = noteLine): NoteDb[] {
+function fit(notes: readonly NoteDb[], room: number, line = (n: NoteDb): string => noteLine(n, null)): NoteDb[] {
   let left = room
   return notes.filter((n) => { const size = tokensOf(line(n)); if (size > left) return false; left -= size; return true })
 }
 
 export const NOTED = 'a coworker noted this'
 const WHO = { person: 'the person said this', learned: 'the person said this', coworker: NOTED } as const
-export function noteLine(n: NoteDb): string {
+/** `reader`: whose job it is told to. */
+export function noteLine(n: NoteDb, reader: string | null): string {
   const text = tidy(n.text).replace(/\s+/g, ' ')
-  const by = n.fromOutside ? 'from text that came from outside' : WHO[n.writtenBy ?? 'person']
+  const by = n.fromOutside ? 'from text that came from outside' : reader !== null && n.userId !== reader ? 'a colleague wrote this for the project' : WHO[n.writtenBy ?? 'person']
   return `- ${n.scope === 'project' ? '(this project) ' : ''}${tidy(n.topic)}: ${text.length > NOTE_CHARS && !isCard(n) ? `${text.slice(0, NOTE_CHARS)}… (look it up to read all)` : text} [${by}, ${showDay(dayOf(n.saidAt ?? n.changedAt))}]`
 }
 
@@ -150,7 +151,7 @@ export async function liveNotes(q: Query, job: StartingJob, now: Date, allFirm =
   ))
 }
 
-async function given(q: Query, job: StartingJob, notes: readonly NoteDb[], why: ReadonlyMap<string, WhyUsed>, now: Date, line = noteLine): Promise<StartNotes> {
+async function given(q: Query, job: StartingJob, notes: readonly NoteDb[], why: ReadonlyMap<string, WhyUsed>, now: Date, line = (n: NoteDb): string => noteLine(n, job.userId)): Promise<StartNotes> {
   await usedBy(q, job.organizationId, job.id, notes.map((n) => ({ id: n.id, why: why.get(n.id) ?? 'words' })), 'start', now)
-  return { text: notes.map(line).join('\n'), outside: notes.some((n) => n.fromOutside) }
+  return { text: notes.map(line).join('\n'), outside: notes.some((n) => leadsOut(n, job.userId)) }
 }

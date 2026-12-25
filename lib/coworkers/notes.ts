@@ -17,7 +17,7 @@ import { sayNo, saidNoTo, takeBackNo } from './memory-no'
 import { appsGone, appsRead, withTheirApps } from './memory-source'
 import { rank, subjectOf } from './memory-pick'
 import { saidIn } from './memory-typed'
-import { areaOf, goesOut, isDelicate, isRule, type Area } from './memory-rules'
+import { areaOf, goesOut, isDelicate, isRule, leadsOut, type Area } from './memory-rules'
 import { soundOf } from './memory-sound'
 import { usedBy } from './memory-used'
 import { wipeJobs } from './memory-wipe'
@@ -29,14 +29,14 @@ import { mayWorkOn } from './start'
 
 export type Scope = 'me' | 'project' | 'firm'
 export type Gone = { ok: true } | { ok: false; why: 'not-allowed' | 'nothing-to-undo' | /** An admin keeps it on purpose. */ 'on-hold' }
-export interface NoteView { id: string; scope: Scope; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; by: string; changedAt: Date; before: string | null; canChange: boolean; canUndo: boolean; /** Given to every job. */ always: boolean; area: Area; writtenBy: WrittenBy; /** The person's own words behind it. */ quote: string | null; saidAt: Date; /** Days, as 2026-12-23. */ trueFrom: string | null; trueUntil: string | null; /** Jobs it was given to, and when last. */ used: number; usedAt: Date | null; wrong: number; /** What somebody would say when it matters: it then comes up by itself. */ phrases: string[]; /** The app it came from is not connected now, so it is not used. */ rests: boolean; /** Only this coworker is given it. */ onlyFor: string | null; /** How often the person said it, in different talks. */ said: number }
+export interface NoteView { id: string; scope: Scope; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed'; /** Waits for its own person to pass it on. Nobody else sees it. */ toShare: boolean; mine: boolean; fromOutside: boolean; source: string | null; by: string; changedAt: Date; before: string | null; canChange: boolean; canUndo: boolean; /** Given to every job. */ always: boolean; area: Area; writtenBy: WrittenBy; /** The person's own words behind it. */ quote: string | null; saidAt: Date; /** Days, as 2026-12-23. */ trueFrom: string | null; trueUntil: string | null; /** Jobs it was given to, and when last. */ used: number; usedAt: Date | null; wrong: number; /** What somebody would say when it matters: it then comes up by itself. */ phrases: string[]; /** The app it came from is not connected now, so it is not used. */ rests: boolean; /** Only this coworker is given it. */ onlyFor: string | null; /** How often the person said it, in different talks. */ said: number }
 export type WrittenBy = 'person' | 'coworker' | 'learned'
 export type NoteFailure = 'not-found' | 'not-allowed' | 'empty' | 'holds-a-secret' | 'too-many-notes' | 'memory-is-off' | 'too-personal' | /** A fault of a day, or a guess (HE2). */ 'not-worth-keeping' | /** The person had it forgotten (M4). */ 'was-forgotten' | /** What every job reads is full: `free` letters must go. */ 'no-room' | /** One like it is there under another name (OC26): `near`. */ 'one-like-it' | /** The person said no to the same thing before (PJ9). */ 'said-no' | /** What it would replace is not what the person saw. */ 'changed-since'
 export type NoteResult = { ok: true; id: string; status: 'kept' | 'proposed' } | { ok: false; why: NoteFailure; free?: number; near?: NearNote[] }
 export interface NoteFound { id: string; scope: Scope; topic: string; text: string; useWhen: string | null; source: string | null; /** When it was said. */ changedAt: Date; fromOutside: boolean; /** The day it stopped being true. */ until: string | null }
 export interface NoteVersion { id: string; text: string; quote: string | null; writtenBy: WrittenBy; from: string; /** The last day it was true. */ until: string | null; state: 'now' | 'ended' | 'corrected' }
 export interface NoteDb {
-  organizationId: string; id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; phrases: string[]; fromApps: string[]; onlyFor: string | null; saidIn: string[]; replacesId?: string | null; says?: string[] | null; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
+  organizationId: string; id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; passedOn: boolean; toShare?: boolean; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; phrases: string[]; fromApps: string[]; onlyFor: string | null; saidIn: string[]; replacesId?: string | null; says?: string[] | null; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
 
 /** Skills (F24) are kept by the same rules: who sees them, who accepts them, and what is never written down. */
 export type NoteKind = 'fact' | 'skill'
@@ -59,8 +59,15 @@ const isAdmin = async (q: Query, who: Person): Promise<boolean> => (await q(`SEL
 const leads = async (q: Query, who: Person, projectId: string): Promise<boolean> =>
   (await q(`SELECT 1 AS x FROM "Project" WHERE "id" = $1 AND "organizationId" = $2 AND "leadId" = $3`, projectId, who.orgId, who.userId)).length === 1 || isAdmin(q, who)
 
-/** Everything a person may read: their own, their projects', and the firm's. `$1` firm, `$2` person. */
-export const MINE = `n."organizationId" = $1 AND ((n."scope" = 'me' AND n."userId" = $2) OR n."scope" = 'firm' OR (n."scope" = 'project' AND EXISTS (
+/** Who may decide about a note `n` of a project or the firm: an admin, or who leads the project. `$1` firm, `$2` person. */
+const DECIDES = `EXISTS (SELECT 1 FROM "User" a WHERE a."id" = $2 AND a."organizationId" = $1 AND a."role"::text IN ('ADMIN','SUPER_ADMIN')) OR EXISTS (SELECT 1 FROM "Project" l WHERE l."organizationId" = $1 AND l."id" = n."projectId" AND l."leadId" = $2)`
+/** It waits, its person cannot decide alone, and they have not passed it on: nobody else knows of it. */
+export const TO_SHARE = `(n."status" = 'proposed' AND n."scope" <> 'me' AND n."userId" = $2 AND NOT n."passedOn" AND NOT (${DECIDES}))`
+/**
+ * Everything a person may read: their own, their projects', and the firm's. `$1` firm, `$2` person. One that only waits is
+ * seen by its person, and by who decides once its person passed it on: it may come out of a private talk or email.
+ */
+export const MINE = `n."organizationId" = $1 AND (n."status" <> 'proposed' OR n."userId" = $2 OR (n."passedOn" AND (${DECIDES}))) AND ((n."scope" = 'me' AND n."userId" = $2) OR n."scope" = 'firm' OR (n."scope" = 'project' AND EXISTS (
   SELECT 1 FROM "Project" p JOIN "User" u ON u."id" = $2 AND u."organizationId" = $1 WHERE p."id" = n."projectId" AND p."organizationId" = $1
     AND (u."role"::text IN ('ADMIN','SUPER_ADMIN') OR p."leadId" = $2 OR EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = p."id" AND m."userId" = $2)))))`
 
@@ -83,13 +90,13 @@ export class Notes {
   /** For the page. Another person's own memory is never here, not even for an admin. */
   async list(who: Person): Promise<NoteView[]> {
     const rows = await this.cfg.db.tx((q) => q<NoteDb>(
-      `SELECT n.*, (n."scope" = 'me' OR EXISTS (SELECT 1 FROM "User" a WHERE a."id" = $2 AND a."organizationId" = $1 AND a."role"::text IN ('ADMIN','SUPER_ADMIN')) OR EXISTS (SELECT 1 FROM "Project" l WHERE l."id" = n."projectId" AND l."leadId" = $2)) AS "canChange",
+      `SELECT n.*, (n."scope" = 'me' OR ${DECIDES}) AS "canChange", ${TO_SHARE} AS "toShare",
               EXISTS (SELECT 1 FROM "CoworkerNote" b WHERE b."id" = n."replacesId" AND b."status" = 'old') AS "canUndo",
               (SELECT "name" FROM "User" WHERE "id" = n."userId") AS "byName",
               (SELECT o."text" FROM "CoworkerNote" o WHERE o."organizationId" = $1 AND n."status" = 'proposed' AND o."status" = 'kept' AND o."kind" = n."kind" AND o."scope" = n."scope" AND (lower(o."topic") = lower(n."topic") OR o."id" = n."replacesId") AND o."projectId" IS NOT DISTINCT FROM n."projectId" AND (n."scope" <> 'me' OR o."userId" = n."userId") ORDER BY (lower(o."topic") = lower(n."topic")) DESC LIMIT 1) AS "before"
        FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND n."status" <> 'old' ORDER BY (n."status" = 'proposed') DESC, n."changedAt" DESC, n."id" LIMIT 1000`, who.orgId, who.userId))
     const gone = await this.cfg.db.tx((q) => appsGone(q, who, rows.flatMap((n) => n.fromApps)))
-    return rows.map((n) => ({ rests: n.fromApps.some((a) => gone.has(a)), id: n.id, scope: n.scope, projectId: n.projectId, topic: n.topic, text: n.text, useWhen: n.useWhen, status: n.status as NoteView['status'], fromOutside: n.fromOutside, source: n.source, by: n.byName ?? 'Someone who left', changedAt: n.changedAt, before: n.before ?? null, canChange: n.canChange ?? false, canUndo: (n.canUndo ?? false) && (n.canChange ?? false), ...more(n) }))
+    return rows.map((n) => ({ rests: n.fromApps.some((a) => gone.has(a)), id: n.id, scope: n.scope, projectId: n.projectId, topic: n.topic, text: n.text, useWhen: n.useWhen, status: n.status as NoteView['status'], toShare: n.toShare ?? false, mine: n.userId === who.userId, fromOutside: n.fromOutside, source: n.source, by: n.byName ?? 'Someone who left', changedAt: n.changedAt, before: n.before ?? null, canChange: n.canChange ?? false, canUndo: (n.canUndo ?? false) && (n.canChange ?? false), ...more(n), quote: n.userId === who.userId ? n.quote : null }))
   }
 
   /** What was true once and has ended, newest first. Each can be forgotten like any other note. */
@@ -115,13 +122,13 @@ export class Notes {
 
   /** A person suggests one; someone who may accept it decides. */
   suggest(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string }): Promise<NoteResult> {
-    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'proposed', fromOutside: false, source: null, jobId: null, writtenBy: 'person' }))
+    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'proposed', passedOn: true, fromOutside: false, source: null, jobId: null, writtenBy: 'person' }))
   }
 
-  /** The same note with other words in it, for a fact that changed. All else about it stays. Without `may` it waits beside the old one. */
+  /** The same note with other words in it, for a fact that changed. All else about it stays. Without `may` it waits beside the old one; the person's yes to the change passed it on. */
   reword(q: Query, who: Person, n: NoteDb, a: { text: string; useWhen: string | null; outside: boolean; jobId: string | null; may: boolean }): Promise<NoteResult> {
     return this.put(q, who, {
-      scope: n.scope, projectId: n.projectId, topic: n.topic, text: a.text, useWhen: a.useWhen, status: a.may ? 'kept' : 'proposed', fromOutside: n.fromOutside || a.outside, source: n.source, jobId: a.jobId,
+      scope: n.scope, projectId: n.projectId, topic: n.topic, text: a.text, useWhen: a.useWhen, status: a.may ? 'kept' : 'proposed', passedOn: true, fromOutside: n.fromOutside || a.outside, source: n.source, jobId: a.jobId,
       writtenBy: a.may ? n.writtenBy ?? 'person' : 'coworker', always: n.always, ends: this.kind === 'fact', phrases: n.phrases, replaces: n.id, fromApps: n.fromApps, onlyFor: n.onlyFor ?? undefined,
     })
   }
@@ -190,7 +197,7 @@ export class Notes {
     await q(`UPDATE "CoworkerNote" SET "saidIn" = "saidIn" || $3::text, "always" = "always" OR $4::boolean WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, n.id, who.jobId, pin)
   }
 
-  private async put(q: Query, who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; jobId: string | null; useWhen: string | null; writtenBy: WrittenBy; quote?: string | null; saidAt?: Date; always?: boolean; ends?: boolean; phrases?: readonly string[]; replaces?: string; fromApps?: readonly string[]; onlyFor?: string }): Promise<NoteResult> {
+  private async put(q: Query, who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; status: 'kept' | 'proposed'; /** Its person gave it to who decides. */ passedOn?: boolean; fromOutside: boolean; source: string | null; jobId: string | null; useWhen: string | null; writtenBy: WrittenBy; quote?: string | null; saidAt?: Date; always?: boolean; ends?: boolean; phrases?: readonly string[]; replaces?: string; fromApps?: readonly string[]; onlyFor?: string }): Promise<NoteResult> {
     const source = a.source ? tidy(a.source).slice(0, 500) : null
     const [topic, text] = [tidy(a.topic).replace(/\s+/g, ' '), tidy(a.text)]
     if (topic === '' || text === '' || topic.length > MAX_TOPIC || text.length > (this.kind === 'skill' ? MAX_SKILL : MAX_NOTE)) return { ok: false, why: 'empty' }
@@ -219,13 +226,12 @@ export class Notes {
     if (over > 0 && a.always) return { ok: false, why: 'no-room', free: over }
     const replaced = a.status === 'kept' ? await this.retire(q, who.orgId, a.scope, who.userId, projectId, topic, now, a.ends ? { by: id, on: span.from } : null, a.replaces) : null
     await q(
-      `INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","projectId","topic","text","status","fromOutside","source","jobId","replacesId","acceptedBy","createdAt","changedAt","kind","useWhen","writtenBy","quote","saidAt","area","always","sound","trueFrom","trueUntil","phrases","fromApps","onlyFor")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::boolean,$10,$11,$12,$13,$14::timestamptz,$14::timestamptz,$15,$16,$17,$18,$19::timestamptz,$20,$21::boolean,$22,$23::date,$24::date,$25::text[],$26::text[],$27)`,
+      `INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","projectId","topic","text","status","fromOutside","source","jobId","replacesId","acceptedBy","createdAt","changedAt","kind","useWhen","writtenBy","quote","saidAt","area","always","sound","trueFrom","trueUntil","phrases","fromApps","onlyFor","passedOn")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::boolean,$10,$11,$12,$13,$14::timestamptz,$14::timestamptz,$15,$16,$17,$18,$19::timestamptz,$20,$21::boolean,$22,$23::date,$24::date,$25::text[],$26::text[],$27,$28::boolean)`,
       id, who.orgId, a.scope, who.userId, projectId, topic, text, a.status, a.fromOutside, source, a.jobId, replaced ?? a.replaces ?? null, a.status === 'kept' ? who.userId : null, now.toISOString(), this.kind, useWhen,
-      a.writtenBy, a.quote ?? null, said.toISOString(), areaOf(`${topic} ${text}`), card || (always && over === 0), soundOf(`${topic} ${useWhen ?? ''} ${text}`), span.from, span.until, phrases, [...(a.fromApps ?? [])], a.onlyFor ?? null,
+      a.writtenBy, a.quote ?? null, said.toISOString(), areaOf(`${topic} ${text}`), card || (always && over === 0), soundOf(`${topic} ${useWhen ?? ''} ${text}`), span.from, span.until, phrases, [...(a.fromApps ?? [])], a.onlyFor ?? null, a.passedOn ?? false,
     )
-    // The words themselves stay out of the record for a person's own memory: admins can read the record.
-    await appendRecord(q, { orgId: who.orgId, event: `note-${a.status}`, jobId: a.jobId, actorId: who.userId, summary: a.scope === 'me' ? 'own memory' : `${a.scope}: ${topic}` }, now)
+    await appendRecord(q, { orgId: who.orgId, event: `note-${a.status}`, jobId: a.jobId, actorId: who.userId, summary: inRecord({ ...a, topic, passedOn: a.passedOn ?? false }) }, now)
     return { ok: true, id, status: a.status }
   }
 
@@ -253,16 +259,23 @@ export class Notes {
     return rows.find((r) => r.id === id)?.id ?? rows[0]?.id ?? null
   }
 
-  /** A person accepts what a coworker proposed, exactly as they saw it, or throws it away. `before`: the old text that stood beside it, null for none. */
+  /** A person accepts what a coworker proposed, exactly as they saw it, or throws it away. Where somebody else decides, their yes passes it on. `before`: the old text that stood beside it, null for none. */
   async answer(who: Person, id: string, yes: boolean, seen: string, before?: string | null): Promise<NoteResult> {
     return this.cfg.db.tx(async (q) => {
       const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND n."status" = 'proposed' AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
       if (!n || (yes && n.text !== seen)) return { ok: false, why: 'not-found' }
       const own = n.userId === who.userId
       const may = await mayAccept(q, who, n.scope, n.projectId)
-      if (!may && !(own && !yes)) return { ok: false, why: 'not-allowed' }
+      if (!may && !own) return { ok: false, why: 'not-allowed' }
       if (yes && before !== undefined && ((await this.live(q, { orgId: who.orgId, userId: n.userId }, n))?.text ?? (await this.kept(q, who.orgId, n.replacesId)) ?? null) !== before) return { ok: false, why: 'changed-since' }
       const now = new Date(this.now())
+      if (yes && !may) {
+        // It is not theirs to decide: their yes shows it to who does.
+        if (n.passedOn) return { ok: false, why: 'not-allowed' }
+        await q(`UPDATE "CoworkerNote" SET "passedOn" = true, "changedAt" = $2::timestamptz WHERE "id" = $1`, id, now.toISOString())
+        await appendRecord(q, { orgId: who.orgId, event: 'note-proposed', jobId: null, actorId: who.userId, summary: inRecord({ ...n, passedOn: true }) }, now)
+        return { ok: true, id, status: 'proposed' }
+      }
       if (!yes) {
         if (this.kind === 'fact') await sayNo(q, who, n, may, now)
         await q(`DELETE FROM "CoworkerNote" WHERE "id" = $1`, id)
@@ -286,7 +299,7 @@ export class Notes {
     const gone = await this.cfg.db.tx(async (q): Promise<Gone> => {
       const find = async (lock: string): Promise<NoteDb | null> => {
         const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND (n."status" <> 'old' OR n."endedBy" IS NOT NULL) AND ${MINE} ${lock}`, who.orgId, who.userId, id)
-        return n && (await mayAccept(q, who, n.scope, n.projectId)) ? n : null
+        return n && ((n.status === 'proposed' && n.userId === who.userId) || (await mayAccept(q, who, n.scope, n.projectId))) ? n : null
       }
       const seen = await find('')
       if (!seen) return { ok: false, why: 'not-allowed' }
@@ -299,7 +312,7 @@ export class Notes {
         `DELETE FROM "CoworkerNote" WHERE "id" = $2 OR ("organizationId" = $1 AND "kind" = '${this.kind}' AND "status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6))`,
         who.orgId, id, n.scope, n.topic, n.projectId, n.userId,
       )
-      await appendRecord(q, { orgId: who.orgId, event: 'note-deleted', jobId: null, actorId: who.userId, summary: n.scope === 'me' ? 'own memory' : `${n.scope}: ${n.topic}` }, new Date(this.now()))
+      await appendRecord(q, { orgId: who.orgId, event: 'note-deleted', jobId: null, actorId: who.userId, summary: inRecord(n) }, new Date(this.now()))
       return { ok: true }
     })
     // Now, so the person can see that it is gone. What is left over is done by the worker. So is a job that could not be
@@ -351,7 +364,7 @@ export class Notes {
       const byId = new Map(rows.map((n) => [n.id, n]))
       const found = (subjectOf(text).length === 0 ? rows : rank(text, rows.map((n) => (n.useWhen ? { ...n, text: `${n.useWhen} ${n.text}` } : n))).map((r) => byId.get(r.note.id)!)).slice(0, most)
       if (who.jobId && this.kind === 'fact') await usedBy(q, who.orgId, who.jobId, found.map((n) => ({ id: n.id, why: 'asked' as const })), 'search', new Date(this.now()))
-      return found.map((n) => ({ id: n.id, scope: n.scope, topic: tidy(n.topic), text: tidy(n.text), useWhen: n.useWhen, source: n.source && tidy(n.source), changedAt: n.saidAt ?? n.changedAt, fromOutside: n.fromOutside, until: n.status === 'old' && n.trueUntil ? isoDay(n.trueUntil) : null }))
+      return found.map((n) => ({ id: n.id, scope: n.scope, topic: tidy(n.topic), text: tidy(n.text), useWhen: n.useWhen, source: n.source && tidy(n.source), changedAt: n.saidAt ?? n.changedAt, fromOutside: leadsOut(n, who.userId), until: n.status === 'old' && n.trueUntil ? isoDay(n.trueUntil) : null }))
     })
   }
 
@@ -369,7 +382,7 @@ export class Notes {
       const rows = await q<NoteDb>(
         `SELECT n.* FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND n."scope" = $3 AND n."projectId" IS NOT DISTINCT FROM $4 AND lower(n."topic") = lower($5) AND n."status" <> 'proposed' ORDER BY (n."status" = 'kept') DESC, n."changedAt" DESC, n."id" LIMIT 100`,
         who.orgId, who.userId, n.scope, n.projectId, n.topic)
-      return rows.map((r) => ({ id: r.id, text: r.text, quote: r.quote, writtenBy: r.writtenBy ?? 'person', from: isoDay(r.trueFrom ?? r.createdAt), until: r.trueUntil ? isoDay(r.trueUntil) : null, state: r.status === 'kept' ? 'now' as const : r.endedBy ? 'ended' as const : 'corrected' as const }))
+      return rows.map((r) => ({ id: r.id, text: r.text, quote: r.userId === who.userId ? r.quote : null, writtenBy: r.writtenBy ?? 'person', from: isoDay(r.trueFrom ?? r.createdAt), until: r.trueUntil ? isoDay(r.trueUntil) : null, state: r.status === 'kept' ? 'now' as const : r.endedBy ? 'ended' as const : 'corrected' as const }))
     })
   }
 
@@ -412,6 +425,9 @@ export class Notes {
     })
   }
 }
+
+/** The words themselves stay out of the record while only their person knows them: admins can read the record. */
+export const inRecord = (n: Pick<NoteDb, 'scope' | 'topic' | 'status' | 'passedOn'>): string => (n.scope === 'me' || (n.status === 'proposed' && !n.passedOn) ? 'own memory' : `${n.scope}: ${n.topic}`)
 
 export async function mayAccept(q: Query, who: Person, scope: Scope, projectId: string | null): Promise<boolean> {
   if (scope === 'me') return true // MINE already allows only their own

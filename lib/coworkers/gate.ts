@@ -12,13 +12,13 @@ import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { asksFirst } from './asks-first'
 import { JOB_FAMILY, lockAbove } from './job-family'
-import { isClosed } from './rights'
+import { isClosed, switchedOff } from './rights'
 import { standsStill } from './browser-memory'
 import { helpedAlready } from './helped'
 import { goesToTheirs, ownFirst } from './own-first'
 import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
-import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
+import { guarded, proofLine, NOT_UNDONE, seniorOfUndo, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { ASKS, heldBack, isTrying, type JobMode } from './job-mode'
 import { decide, type PolicyDecision } from './policy'
@@ -365,7 +365,7 @@ export class Gate {
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
       sawOutsideText: job.sawOutsideText,
-      outsideFirm: def.outsideFirm?.(args) ?? false,
+      outsideFirm: (def.outsideFirm?.(args) ?? false) || noted?.outside === true,
       unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
       ownWords: await onlyOwnWords(q, job, def.outgoing?.(args) ?? []),
       unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
@@ -422,7 +422,8 @@ export class Gate {
       const late = action.expiresAt !== null && now >= action.expiresAt
       const left = action.approvedBy !== null && !(await this.cfg.stillHere(q, orgId, action.approvedBy))
       // A firm may have made a rule while the card was up: then the yes of the wrong person is no yes.
-      const senior = def ? (await matchRules(q, orgId, job.userId, action.tool, action.action, null, now)).senior : null
+      const undoes = action.undoes
+      const senior = !def ? null : undoes ? await seniorOfUndo(q, orgId, job.userId, { ...action, undoes }, now) : (await matchRules(q, orgId, job.userId, action.tool, action.action, null, now)).senior
       const newRule = senior !== null && senior !== action.approvedBy
       if (!def || def.risk !== action.risk || blocked || late || left || newRule) {
         const why = late ? 'expired' : blocked?.why ?? (left ? 'person-left' : newRule ? 'rule-changed' : 'tool-changed')
@@ -550,7 +551,7 @@ export class Gate {
     if (states && now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
     if (await isClosed(q, job, tool)) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
-    return (await this.switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
+    return (await switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
 
   private async refuseUnstored(c: TicketClaims, req: GateRequest, why: string, message: string): Promise<GateAnswer> {
@@ -683,7 +684,7 @@ export class Gate {
       await q(`UPDATE "CoworkerAction" SET "looks" = $3::int, "lookAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId, looks, next === undefined ? null : new Date(now.getTime() + next).toISOString())
       const [job] = await q<JobRow>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.jobId)
       const def = this.cfg.tools.find(a.tool, a.action)
-      if (!job || !def?.check || !(await this.cfg.stillHere(q, orgId, job.userId)) || (await this.switchedOff(q, job, a.tool))) return null
+      if (!job || !def?.check || !(await this.cfg.stillHere(q, orgId, job.userId)) || (await switchedOff(q, job, a.tool))) return null
       return { a, job, check: def.check, last: next === undefined }
     })
     if (!claim) return null
@@ -728,14 +729,6 @@ export class Gate {
       randomUUID(), job.organizationId, jobId, text, now.toISOString(), JSON.stringify({ step, state }))
     if (live || !root || root.id === job.id) await add(job.id, forCoworker, a.requestKey)
     if (root && root.id !== job.id) await add(root.id, forPerson, null)
-  }
-
-  private async switchedOff(q: Query, job: JobRow, tool: string): Promise<boolean> {
-    return (await q(
-      `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
-      job.organizationId, tool, job.coworkerId, job.userId,
-    )).length > 0
   }
 
   /** Asked by the runner before a job starts or goes on, so nothing is spent for someone who has left. */

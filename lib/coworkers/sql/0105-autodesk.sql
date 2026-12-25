@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS "CoworkerAutodeskSignIn" (
   "why"            text,
   "said"           text        CHECK (length("said") <= 300),
   "comments"       boolean     NOT NULL DEFAULT false,
+  -- The address of the Autodesk account, as Autodesk says it. Kept only while the person is connected.
+  "account"        text        CHECK (length("account") <= 200),
   "redirectUri"    text        NOT NULL,
   "stateHash"      text        UNIQUE,
   "verifier"       text        CHECK ("verifier" LIKE 'v1:%'),
@@ -31,7 +33,8 @@ CREATE TABLE IF NOT EXISTS "CoworkerAutodeskSignIn" (
   "busyUntil"      timestamptz,
   "createdAt"      timestamptz NOT NULL,
   "changedAt"      timestamptz NOT NULL,
-  CHECK ("status" IN ('in','ending') OR ("access" IS NULL AND "refresh" IS NULL))
+  CHECK ("status" IN ('in','ending') OR ("access" IS NULL AND "refresh" IS NULL)),
+  CHECK ("status" = 'in' OR "account" IS NULL)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "CoworkerAutodeskSignIn_one" ON "CoworkerAutodeskSignIn" ("organizationId","userId") WHERE "status" = 'in';
 CREATE INDEX IF NOT EXISTS "CoworkerAutodeskSignIn_todo" ON "CoworkerAutodeskSignIn" ("changedAt") WHERE "status" IN ('back','ending');

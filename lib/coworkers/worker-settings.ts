@@ -20,6 +20,8 @@ export interface WorkerSettings {
   browserUrl: string | null
   /** Locks the sign-ins people keep. Empty: none are kept. */
   signInSecret: string
+  /** Forge's number and secret at Microsoft. Empty: Microsoft is not set up. */
+  microsoft: { clientId: string; clientSecret: string }
   /** A folder outside the database for the list of what was deleted. */
   bookDir: string
   atOnce: number
@@ -80,7 +82,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', atOnce, modelPlaces, wholeMail, autodesk,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail, autodesk,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }

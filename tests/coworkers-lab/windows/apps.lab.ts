@@ -361,6 +361,7 @@ test('showing how in a program: what was pressed is noted, never the words typed
   assert.deepEqual(await tell({ do: 'watch', program: 'mail' }), { ok: true })
   await sleep(1500)
   await fill(j, w, 'To', 'client@example.com')
+  await l.poke('lock')
   // The mouse is the owner's: the test only says where it would have been pressed.
   for (const name of ['Archive', 'Password', 'To', 'Zoom']) assert.deepEqual(await tell({ do: 'point', window: String(w), name }), { ok: true }, name)
   await sleep(1500)

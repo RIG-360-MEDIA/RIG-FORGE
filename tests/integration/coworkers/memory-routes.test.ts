@@ -94,7 +94,7 @@ describe('the addresses of memory', { skip }, () => {
     const seen = async (who = 'asha') => (await ask<{ lessons: Lesson[] }>(who, 'notes/lessons', { do: 'list', jobId: data.id })).data.lessons.map((l) => l.topic).sort()
     assert.deepEqual(await seen(), [])
     await t.q(`UPDATE "CoworkerJob" SET "status" = 'done'`)
-    for (const [id, scope, topic] of [['l1', 'me', 'Letter ending'], ['l2', 'firm', 'Offer validity']]) await t.q(`INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","topic","text","status","fromOutside","writtenBy","jobId","createdAt","changedAt") VALUES ($1,'firm-a',$2,'asha',$3,'Always so','proposed',true,'coworker',$4,now(),now())`, id, scope, topic, data.id)
+    for (const [id, scope, topic, status] of [['l1', 'me', 'Letter ending', 'proposed'], ['l2', 'firm', 'Offer validity', 'kept']]) await t.q(`INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","topic","text","status","fromOutside","writtenBy","jobId","createdAt","changedAt") VALUES ($1,'firm-a',$2,'asha',$3,'Always so',$5,true,'coworker',$4,now(),now())`, id, scope, topic, data.id, status)
     assert.deepEqual([await seen(), await seen('zoya')], [['Letter ending', 'Offer validity'], []])
     assert.ok(!(await seen('ravi')).includes('Letter ending'), 'what is about one person is theirs')
     await hold('person', 'asha')

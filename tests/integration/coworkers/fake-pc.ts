@@ -31,7 +31,7 @@ export class FakePc {
   readonly parts = new Map<string, Buffer>()
   readonly bin: string[] = []
   /** Its open windows. `near` says which named button is at a place, if any. */
-  readonly windows = new Map<number, { program: string; title: string; seen: string; jpg: Buffer; drawn: boolean; near: (x: number, y: number) => string | null }>()
+  readonly windows = new Map<number, { program: string; title: string; seen: string; jpg: Buffer; drawn: boolean; near: (x: number, y: number) => string | null; look?: { filled: Record<string, string>; items: unknown[] } }>()
   /** What was really pressed at a place without a name. */
   readonly pressed: Array<{ window: number; x: number; y: number }> = []
   /** Every command it was given, in order. */
@@ -184,6 +184,8 @@ export class FakePc {
         this.keep(x.path!)
         this.files.set(x.path!, { ...c.file })
       })
+      // An older helper: it reads any window, whatever is in it.
+      case 'apps.look': { const w = this.windows.get(Number(a.window)); if (!w?.look) throw new No('no-such-window'); return { program: w.program, title: w.title, seen: w.seen, ...w.look } }
       case 'apps.picture': case 'apps.near': case 'apps.pressat': {
         const w = this.windows.get(Number(a.window))
         if (!w) throw new No('no-such-window')

@@ -3,7 +3,7 @@
  * and given back at the end. A key leaves this file only for the door (autodesk.ts), which sends it to Autodesk's one host.
  * What the service says: https://aps.autodesk.com/en/docs/oauth/v2/reference/http/gettoken-POST/ and …/revoke-POST/
  */
-import { AUTODESK, autodeskOn, endAutodeskRow, plainSaid, seal, unseal, type AutodeskApp, type AutodeskRow, type AutodeskWhy } from './autodesk-sign-in'
+import { AUTODESK, autodeskOn, endAutodeskRow, lockAutodesk, plainAccount, plainSaid, seal, unseal, type AutodeskApp, type AutodeskRow, type AutodeskWhy } from './autodesk-sign-in'
 import type { CoworkerDb, Query } from './db'
 import { errorShape, tokenShape, type Tokens } from './oauth'
 import type { OutboundResponse } from './outbound'
@@ -20,7 +20,7 @@ const LIMITS = { httpsOnly: true, maxRedirects: 0, timeoutMs: 15_000, maxBytes: 
 
 export interface AutodeskOwner { orgId: string; userId: string }
 /** One key as it is now. `turn` counts the renewals, so that two who both hold an old key do not both renew it. */
-export interface HeldKey { id: string; turn: number; key: string; comments: boolean }
+export interface HeldKey { id: string; turn: number; key: string; comments: boolean; /** The address of the Autodesk account it belongs to, when Autodesk said it. */ account: string | null }
 
 class KeyFault extends Error { constructor(readonly why: AutodeskWhy, readonly said: string | null = null) { super(why) } }
 const json = (res: OutboundResponse): unknown => { try { return JSON.parse(res.body.toString('utf8')) } catch { return null } }
@@ -51,7 +51,7 @@ export class AutodeskKeys {
 
   /** Sign-ins nobody came back from. */
   async clean(): Promise<void> {
-    await this.cfg.db.tx((q) => q(`DELETE FROM "CoworkerAutodeskSignIn" WHERE "status" = 'open' AND "changedAt" < $1::timestamptz`, this.at(-4 * OPEN_MS)))
+    await this.cfg.db.tx((q) => q(`DELETE FROM "CoworkerAutodeskSignIn" WHERE "id" IN (SELECT "id" FROM "CoworkerAutodeskSignIn" WHERE "status" = 'open' AND "changedAt" < $1::timestamptz ORDER BY "no" FOR UPDATE SKIP LOCKED)`, this.at(-4 * OPEN_MS)))
   }
 
   private async post(path: 'token' | 'revoke', fields: Record<string, string>): Promise<OutboundResponse> {
@@ -80,16 +80,29 @@ export class AutodeskKeys {
   }
   private endsAt(t: Tokens): string { return this.at((t.expires_in ?? 3599) * 1000) }
 
+  /**
+   * Whose account it is, so the person sees when it is not the one they meant. On Autodesk's one host, where this call is
+   * still answered: https://aps.autodesk.com/en/docs/profile/v2/tutorials/tutorial_01/task2 . Not knowing it ends no sign-in.
+   */
+  private async accountOf(key: string): Promise<string | null> {
+    try {
+      const res = await this.cfg.fetcher(`${AUTODESK}/userinfo`, { ...LIMITS, method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${key}` } })
+      return res.status === 200 ? plainAccount((json(res) as { email?: unknown } | null)?.email) : null
+    } catch { return null }
+  }
+
   private async fetchKey(s: AutodeskRow): Promise<void> {
     const [code, verifier] = [unseal(s, s.code), unseal(s, s.verifier)]
     if (!code || !verifier) throw new KeyFault('cut-off')
     const t = await this.tokens({ grant_type: 'authorization_code', code, redirect_uri: s.redirectUri, code_verifier: verifier })
     const [access, refresh] = [seal(s, t.access_token), t.refresh_token ? seal(s, t.refresh_token) : null]
+    const account = await this.accountOf(t.access_token)
     const kept = access !== null && await this.cfg.db.tx(async (q) => {
-      const [still] = await q(`SELECT 1 AS x FROM "CoworkerAutodeskSignIn" WHERE "id" = $1 AND "status" = 'back' FOR UPDATE`, s.id)
+      await lockAutodesk(q, s.organizationId, s.userId)
+      const [still] = await q(`SELECT 1 AS x FROM "CoworkerAutodeskSignIn" WHERE "id" = $1 AND "status" = 'back'`, s.id)
       if (!still || !(await autodeskOn(q, s.organizationId))) return false
-      await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'ending', "why" = 'begun-again', "tries" = 0, "busyUntil" = NULL, "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'in'`, s.organizationId, s.userId, this.at())
-      await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'in', "why" = NULL, "code" = NULL, "verifier" = NULL, "access" = $2, "refresh" = $3, "keyEndsAt" = $4::timestamptz, "tries" = 0, "busyUntil" = NULL, "changedAt" = $5::timestamptz WHERE "id" = $1`, s.id, access, refresh, this.endsAt(t), this.at())
+      await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'ending', "why" = 'begun-again', "account" = NULL, "tries" = 0, "busyUntil" = NULL, "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'in'`, s.organizationId, s.userId, this.at())
+      await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'in', "why" = NULL, "code" = NULL, "verifier" = NULL, "access" = $2, "refresh" = $3, "keyEndsAt" = $4::timestamptz, "tries" = 0, "busyUntil" = NULL, "changedAt" = $5::timestamptz, "account" = $6 WHERE "id" = $1`, s.id, access, refresh, this.endsAt(t), this.at(), account)
       await appendRecord(q, { orgId: s.organizationId, event: 'signed-in', actorId: s.userId, summary: s.comments ? 'Autodesk (reading, and comments on issues)' : 'Autodesk (reading)' }, new Date(this.now()))
       return true
     })
@@ -134,7 +147,7 @@ export class AutodeskKeys {
     const key = unseal(s, s.access)
     if (!key) throw new NotDoneError('autodesk-connect-again')
     const good = s.keyEndsAt !== null && s.keyEndsAt.getTime() - EARLY_MS > this.now() && !(old && old.id === s.id && old.turn === s.turn)
-    if (good) return { id: s.id, turn: s.turn, key, comments: s.comments }
+    if (good) return { id: s.id, turn: s.turn, key, comments: s.comments, account: s.account }
     if (s.busyUntil && s.busyUntil.getTime() > this.now()) return { wait: true }
     await q(`UPDATE "CoworkerAutodeskSignIn" SET "busyUntil" = $2::timestamptz WHERE "id" = $1`, s.id, this.at(BUSY_MS))
     return { renew: s }
@@ -156,7 +169,7 @@ export class AutodeskKeys {
     }
     const [access, next] = [seal(s, t.access_token), t.refresh_token ? seal(s, t.refresh_token) : null]
     const kept = await this.cfg.db.tx((q) => q(`UPDATE "CoworkerAutodeskSignIn" SET "access" = $2, "refresh" = $3, "keyEndsAt" = $4::timestamptz, "turn" = "turn" + 1, "busyUntil" = NULL WHERE "id" = $1 AND "status" = 'in' AND "turn" = $5 RETURNING "id"`, s.id, access, next, this.endsAt(t), s.turn))
-    if (kept.length === 1) return { id: s.id, turn: s.turn + 1, key: t.access_token, comments: s.comments }
+    if (kept.length === 1) return { id: s.id, turn: s.turn + 1, key: t.access_token, comments: s.comments, account: s.account }
     // Signed out in the meantime: the new pair is not kept, and Autodesk hears that too.
     await this.forget(t.refresh_token ?? null, t.access_token)
     throw new NotDoneError('autodesk-not-connected')

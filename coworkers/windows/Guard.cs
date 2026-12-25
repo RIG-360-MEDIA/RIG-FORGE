@@ -107,6 +107,31 @@ static class Win {
 }
 
 static class Folders {
+  // Files with keys and passwords stay closed, also in a ticked folder. The same four rules stand in lib/coworkers/key-files.ts:
+  // each name in a path, the ending of a file, its name, and where a browser keeps a profile. A test holds the two together.
+  static readonly Regex Every = new Regex(@"^(\..*|appdata|id_(rsa|dsa|ecdsa|ed25519)(_sk)?([^a-z0-9].*)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  static readonly Regex Ending = new Regex(@"\.(pem|key|pfx|p12|p8|pkcs12|kdbx?|ppk|jks|keystore|ovpn|psafe3|env)([._ -]?(bak|old|orig|save|copy|backup|txt|tmp|[0-9]+))*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  static readonly Regex Named = new Regex(@"^(login data( for account)?(-journal)?|logins\.json|key[34]\.db|(cookies|signons|formhistory)\.sqlite|client_secret.*\.json|service[_-]?account.*\.json|(.*[_-])?(credentials?|secrets?|accesskeys|rootkey)\.(json|ya?ml|xml|ini|txt|csv|toml|cfg|conf|properties|db)|(passwords?|.*[ _-]passwords|\u092A\u093E\u0938\u0935\u0930\u094D\u0921)\.(txt|csv|tsv|xlsx?|docx?|json|md|rtf|ods|odt))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  static readonly Regex Place = new Regex(@"\\(user data\\(default|guest profile|system profile|profile [0-9]+)|firefox\\profiles)(\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  /// For a folder add "\\x": its last name is no file name then.
+  public static bool Closed(string full) {
+    var names = full.Split('\\'); var last = names[names.Length - 1];
+    return names.Any(n => Every.IsMatch(n)) || Ending.IsMatch(last) || Named.IsMatch(last) || Place.IsMatch(full);
+  }
+  static string End(string d) { return d.TrimEnd('\\') + "\\"; }
+  static bool In(string d, string outer) { return End(d).StartsWith(End(outer), StringComparison.OrdinalIgnoreCase); }
+  /// Why this folder cannot be ticked, in words for the person. Null when it can. Asked again at every use.
+  public static string Why(string dir, string home) {
+    if (string.IsNullOrEmpty(dir)) return "Choose a folder on this PC.";
+    if (string.Equals(End(dir), End(Path.GetPathRoot(dir) ?? ""), StringComparison.OrdinalIgnoreCase)) return "A whole disk is too much. Choose a folder in it.";
+    var own = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    if (own != "" && In(own, dir)) return "Your whole home folder is too much. Choose a folder in it, such as Documents.";
+    var kept = new[] { Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), home };
+    if (kept.Any(k => !string.IsNullOrEmpty(k) && (In(dir, k) || In(k, dir)))) return "Programs keep their own files and passwords there. Choose another folder.";
+    try { Check(End(dir) + "x", new[] { dir }); return null; }
+    catch (Refused) { return "This folder is hidden, is a link to another place, or holds keys and passwords. Choose another one."; }
+  }
+
   /// The full path if it is a plain file inside an approved folder; otherwise a refusal.
   public static string Check(string raw, string[] allowed) {
     if (string.IsNullOrEmpty(raw) || raw.Length > 240 || raw.Any(c => char.IsControl(c) || "\"<>|?*".IndexOf(c) >= 0)) throw new Refused("bad-file-name");
@@ -115,8 +140,12 @@ static class Folders {
     var full = Path.GetFullPath(raw);
     if (!allowed.Any(a => full.StartsWith(Path.GetFullPath(a).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))) throw new Refused("folder-not-approved");
     if (Regex.IsMatch(full, @"\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|scr|pif|lnk|url|reg|dll|cpl|jar|py|docm|dotm|xlsm|xltm|xlam|pptm|ppam)$", RegexOptions.IgnoreCase)) throw new Refused("file-can-run");
+    if (Closed(full)) throw new Refused("kept-closed");
     for (var d = full; d != null; d = Path.GetDirectoryName(d)) {
-      if ((File.Exists(d) || Directory.Exists(d)) && (File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) throw new Refused("folder-not-approved"); // a link to somewhere else
+      if (!File.Exists(d) && !Directory.Exists(d)) continue;
+      var a = File.GetAttributes(d);
+      if ((a & FileAttributes.ReparsePoint) != 0) throw new Refused("folder-not-approved"); // a link to somewhere else
+      if (Path.GetDirectoryName(d) != null && (a & (FileAttributes.Hidden | FileAttributes.System)) != 0) throw new Refused("kept-closed"); // Windows marks every whole disk as hidden
     }
     return full;
   }
@@ -152,6 +181,8 @@ class Item {
     if (toggle) value = "ticked=" + Num(Fact.Toggled);
     else if (expand && !hasValue) value = "open=" + Num(Fact.Expanded);
   }
+  /// A password, or a field for a code, a PIN or a card number. A whole document is not one field, whatever its name.
+  public bool secret { get { return password || Guard.Holds.Contains(role) && role != "document" && Watch.Secret.IsMatch(name + " " + id); } }
   public bool canPress { get { return invoke || toggle || select || expand; } }
   object Get(int f) { return el.GetCachedPropertyValue(f); }
   string Str(int f) { return Get(f) as string ?? ""; }
@@ -285,12 +316,12 @@ class Guard {
     if (!i.content && (p.free ?? new string[0]).Contains(tested) && all.Count(o => !o.content && o.role + ":" + o.id + ":" + o.name == tested) == 1) return "free";
     return same > 1 ? "person" : "yes"; // two that look the same: the person who says yes could not tell which
   }
-  static readonly HashSet<string> Holds = new HashSet<string> { "edit", "document", "combobox", "spinner" };
+  public static readonly HashSet<string> Holds = new HashSet<string> { "edit", "document", "combobox", "spinner" };
   /// Everything filled in, by the name on the screen. A yes covers exactly this.
   static Dictionary<string, string> Filled(List<Item> items) {
     var f = new Dictionary<string, string>();
     foreach (var i in items) {
-      var text = i.password ? null : Holds.Contains(i.role) ? i.value : null;
+      var text = i.password ? null : !Holds.Contains(i.role) ? null : i.secret && !string.IsNullOrEmpty(i.value) ? "(hidden)" : i.value;
       if (string.IsNullOrEmpty(text)) continue;
       var name = i.name.Trim() == "" ? "(no name)" : i.name.Trim();
       var label = name;
@@ -422,12 +453,12 @@ class Guard {
 
   public object Look(int handle) {
     Program_ p;
-    var w = Open(handle, out p);
-    var items = Read(w);
+    IntPtr w;
+    var items = Shown(handle, out w, out p); // a sign-in is not read either
     Hands.Watch(items[0].process); Hands.Looked(items[0].process);
     return new {
       program = p.id, title = items[0].name, seen = Print(w, items), filled = Filled(items),
-      items = items.Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.password ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content }).ToArray()
+      items = items.Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.secret ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content }).ToArray()
     };
   }
 

@@ -131,11 +131,13 @@ export class Autodesk {
     }
     return { items: all, more }
   }
-  /** One project as it is now, or null. */
+  /** One project as it is now with the company it belongs to, or null. https://aps.autodesk.com/en/docs/data/v2/reference/http/hubs-hub_id-GET/ */
   async project(w: AutodeskOwner, p: { hub: string; id: string }, signal?: AbortSignal): Promise<AutodeskProject | null> {
     const r = await this.pages(w, { path: `/project/v1/hubs/${E(p.hub)}/projects`, query: { 'filter[id]': p.id }, signal }, projectShape)
     const found = r.items.find((x) => x.id === p.id)
-    return found ? projectOf(found, p.hub, '') : null
+    if (!found) return null
+    const hub = as(z.object({ data: hubShape }), await this.call(w, { path: `/project/v1/hubs/${E(p.hub)}`, signal })).data
+    return hub.id === p.hub ? projectOf(found, p.hub, hub.attributes.name ?? '') : null
   }
 
   async topFolders(w: AutodeskOwner, p: { hub: string; id: string }, signal?: AbortSignal): Promise<Cut<AutodeskEntry>> {
@@ -191,6 +193,8 @@ export class Autodesk {
   }
   /** Only when the person allowed it at the sign-in: else the key could not do it anyway. */
   async mayComment(w: AutodeskOwner): Promise<void> { if (!(await this.d.keys.keyFor(w)).comments) throw new NotDoneError('autodesk-comments-off') }
+  /** Whose account at Autodesk this person is connected with. */
+  async account(w: AutodeskOwner): Promise<string | null> { return (await this.d.keys.keyFor(w)).account }
   /** Sent once. What became of it when the answer got lost is looked up, never tried again. */
   async comment(w: AutodeskOwner, p: { hub: string; id: string }, issue: string, words: string, signal?: AbortSignal): Promise<{ id: string }> {
     await this.mayComment(w)

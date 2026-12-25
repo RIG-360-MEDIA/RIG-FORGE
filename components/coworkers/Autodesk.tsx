@@ -25,7 +25,9 @@ export default function Autodesk({ said }: { said?: string }) {
   }, [waits, load])
   useEffect(() => { if (v?.state === 'finishing') setAddress(null) }, [v?.state])
   // Where nobody can use it, it takes no room; an admin finds the switch under Tools.
-  if (!v || (!v.on && v.state === 'none')) return null
+  // When it is turned off every sign-in has ended; only the way back from Autodesk still gets its answer.
+  if (!v || (!v.on && (!said || said === 'yes'))) return null
+  if (!v.on) return <section aria-label="Autodesk"><h3 className="font-medium">Autodesk</h3><p role="status" className="mt-1 text-sm">{explain(said!)}</p></section>
   const begin = () => act(async () => setAddress((await api<{ address: string }>('autodesk', { what: 'begin', comments })).address))
   const connected = v.state === 'signed-in'
   return (
@@ -36,6 +38,7 @@ export default function Autodesk({ said }: { said?: string }) {
       {said && said !== 'yes' && (v.state === 'none' || said === 'autodesk-wrong-answer') && <p role="status" className="mt-3 text-sm text-[color:var(--bad)]">{explain(said)}</p>}
       <div className="mt-3 flex flex-col items-start gap-3 text-sm" aria-live="polite">
         <p className={cn(v.state === 'failed' && 'text-[color:var(--bad)]')}>{v.words}{connected && v.since ? ` Since ${when(v.since)}.` : ''}</p>
+        {connected && <p className="break-all">{v.account ? <>Autodesk account: <Plain text={v.account} /></> : 'Autodesk did not say which account this is. If you are not sure, disconnect and sign in again.'}</p>}
         {connected && <p className={SOFT}>{v.comments ? 'Coworkers can read. They can write a comment on an issue after your yes.' : 'Coworkers can only read.'} When it is not used for 15 days, Autodesk ends it.</p>}
         {v.said && <p className={SOFT}>Autodesk said: <Plain text={v.said} /></p>}
         {address ? (

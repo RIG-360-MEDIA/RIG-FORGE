@@ -284,7 +284,9 @@ test('on the page: a row changed meanwhile, a key that is taken, a senior’s ru
   assert.ok((await page.put(boss, id, { ...press, press: 'boss' })).ok, 'the senior may')
   const gone = await page.delete(asha, id)
   assert.equal(!gone.ok && gone.why, 'not-allowed')
-  assert.ok((await page.delete(ravi, id)).ok)
+  const lead = await page.delete(ravi, id)
+  assert.equal(!lead.ok && lead.why, 'needs-senior', 'he may delete it, but not alone')
+  assert.ok((await page.delete(boss, id)).ok)
   assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerRegisterRow"`)).length, 0)
 })
 

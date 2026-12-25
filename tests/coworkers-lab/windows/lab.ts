@@ -11,9 +11,16 @@ export interface Answer { ok: boolean; why?: string; kind?: string; result?: unk
 export interface Allowed { id: string; path: string; level: 'full' | 'person'; free?: string[]; never?: string[] }
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+/** Where the tests may write. Not under AppData: the guard keeps that closed, and the usual place for passing files lies there. */
+function place(): string {
+  const p = process.env.COWORKERS_LAB_TMP
+  if (!p || /[\\/]appdata([\\/]|$)/i.test(p)) throw new Error('say with COWORKERS_LAB_TMP where this may write, outside AppData')
+  return p
+}
+
 /** One guard on its own hidden desktop, with a pretend mail program next to it. */
 export class Lab {
-  readonly dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_TMP ?? process.env.TEMP ?? '.', 'win-'))
+  readonly dir = mkdtempSync(path.join(place(), 'win-'))
   readonly folder = path.join(this.dir, 'approved')
   readonly mail = path.join(this.dir, 'FakeMail.exe')
   private child: ChildProcess | null = null

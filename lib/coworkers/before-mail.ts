@@ -13,6 +13,7 @@ import { header, type MailPart } from './mail-text'
 import { secretsIn, whoNotes, type Known } from './mail-who'
 import { ownWords, type OwnWords } from './own-words'
 import { rows } from './tools-google-kit'
+import { accountNote } from './microsoft-steady'
 import { NotDoneError, type BeforeContext, type CardNote, type Noted } from './tools'
 
 /** So many strangers are looked up one by one. */
@@ -24,6 +25,11 @@ export async function holds(...checks: Array<() => Promise<unknown>>): Promise<s
     try { await c() } catch (e) { if (e instanceof NotDoneError && !/not-answering|busy/.test(e.message)) return e.message; throw e }
   }
   return null
+}
+
+/** The person may have several accounts, so the card says from which one it goes. */
+export async function whoseAccount(g: GoogleDoor, c: BeforeContext, part: 'mail' | 'calendar'): Promise<CardNote[]> {
+  return g.account ? [accountNote(await g.account(c, part))] : []
 }
 
 const peopleOf = (p: MailPart): Who[] => ['From', 'Reply-To', 'To', 'Cc'].flatMap((h) => addresses(header(p, h)))
@@ -59,7 +65,8 @@ export async function knownOf(g: GoogleDoor, db: CoworkerDb, c: BeforeContext, s
   const newest = strangers.length === 0 ? [] : await or('the emails you sent', async () => (await g.mail.sent(c)).messages, [])
   const before = new Set(newest.flatMap((m) => [...addresses(m.to), ...addresses(m.cc)]).map((w) => w.address))
   const wide = strangers.filter((a) => !before.has(a))
-  if (wide.length > 0 && g.mail.whole) await or('older sent emails', async () => { for (const a of wide) if ((await g.mail.search(c, `in:sent (to:${a} OR cc:${a})`)).messages.length > 0) before.add(a) }, undefined)
+  const whole = g.wholeMail ? await g.wholeMail(c).catch(() => false) : g.mail.whole
+  if (wide.length > 0 && whole) await or('older sent emails', async () => { for (const a of wide) if ((await g.mail.search(c, `in:sent (to:${a} OR cc:${a})`)).messages.length > 0) before.add(a) }, undefined)
   else if (wide.length > 0) unseen.push('older sent emails')
   const foundIn = new Map<string, string>()
   await or('where it came from', () => db.tx(async (q) => {
@@ -89,7 +96,7 @@ export async function beforeSending(g: GoogleDoor, db: CoworkerDb, c: BeforeCont
   const secret = secretsIn(`${a.subject}\n${a.text}`, said)
   if (secret.stop) return { stop: 'a-secret-in-the-text: there is a password, code or key in it that the person did not write themselves. Take it out', notes: [] }
   const earlier = await sentBefore(db, c, a.to)
-  return { notes: [...secret.notes.filter((n) => n.kind === 'warn'), ...earlier.filter((n) => n.kind === 'warn'), ...whoNotes(a.to, await knownOf(g, db, c, said, a.to, answers)), ...[...earlier, ...secret.notes].filter((n) => n.kind === 'info')] }
+  return { notes: [...secret.notes.filter((n) => n.kind === 'warn'), ...earlier.filter((n) => n.kind === 'warn'), ...whoNotes(a.to, await knownOf(g, db, c, said, a.to, answers)), ...await whoseAccount(g, c, 'mail'), ...[...earlier, ...secret.notes].filter((n) => n.kind === 'info')] }
 }
 
 const clean = (s: string): string => s.replace(/\s+/g, ' ').trim()

@@ -2,7 +2,7 @@
 // mouse, no real Windows bin. Everything it touches lies in one folder of its own, which is deleted at the end.
 //   COWORKERS_LAB_TMP=<an empty place> node --import tsx --test tests/coworkers-lab/windows/helper.lab.ts
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
@@ -63,6 +63,8 @@ async function tell(r: Record<string, string>): Promise<{ ok: boolean; why?: str
   await until('an answer', () => said.slice(n).some((x) => 'ok' in JSON.parse(x)))
   return Object.assign({}, ...said.slice(n).map((x) => JSON.parse(x) as Obj))
 }
+/** The web side refuses everything, as after "Remove". */
+let gone = false
 /** What the web side tells of the firm's own programs. */
 let offers: Obj[] | null = null
 function send(what: string, args: Obj = {}, o: { yes?: boolean; job?: string; by?: string; programs?: Obj[] } = {}): { id: string; first: Promise<Said>; end: Promise<Said> } {
@@ -100,6 +102,7 @@ before(async () => {
     if (where === 'hello') { hellos.push(b); out = { session: `s${hellos.length}` } }
     if (where === 'next') { state = b.state; for (let i = 0; i < 8 && queue.length === 0; i++) await sleep(25); out = { command: queue.shift() ?? null, now: Date.now(), ...(offers ? { programs: offers } : {}) } }
     if (where === 'result') { const id = String(b.commandId); results.set(id, [...(results.get(id) ?? []), { status: b.status as Said['status'], result: (b.result ?? {}) as Obj }]); out = { kept: true, ...(stopAll && b.status === 'going' ? { stop: true } : {}) } }
+    if (gone && where !== 'pair') out = null
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
   })())
   await new Promise<void>((r) => server.listen(0, 'localhost', r))
@@ -305,6 +308,18 @@ test('the strip says who works; Stop ends this job here for good, also after a r
   for (const n of ['one', 'three']) rmSync(P(n), { recursive: true })
 })
 
+test('files with keys, names with a dot in front and hidden files stay closed; ordinary ones open', { skip }, async () => {
+  mkdirSync(P('shut', '.git'), { recursive: true })
+  mkdirSync(P('shut', 'veiled'))
+  for (const n of ['.env', 'id_rsa', 'office.kdbx', 'hidden.txt', 'keynote.pptx', 'key plan.pdf', 'Environment report.docx', path.join('.git', 'config'), path.join('veiled', 'a.txt')]) writeFileSync(P('shut', n), 'words')
+  for (const n of ['hidden.txt', 'veiled']) execFileSync('attrib', ['+h', P('shut', n)])
+  const r = await ok<{ folders: string[]; files: Array<{ path: string }> }>('pc.list', { folder: P('shut') })
+  assert.deepEqual([r.folders, r.files.map((f) => path.basename(f.path)).sort()], [[], ['Environment report.docx', 'key plan.pdf', 'keynote.pptx']])
+  for (const n of ['.env', 'id_rsa', 'office.kdbx', 'hidden.txt', path.join('.git', 'config'), path.join('veiled', 'a.txt')]) assert.equal(await no('pc.read', { path: P('shut', n), part: 0, seen: '' }), 'kept-closed', n)
+  for (const n of ['keynote.pptx', 'key plan.pdf', 'Environment report.docx']) await ok('pc.read', { path: P('shut', n), part: 0, seen: '' })
+  assert.equal(await no('pc.copy', { files: [{ from: P('shut', '.env'), to: P('shut', 'b.txt'), seen: 'x' }] }, yes), 'kept-closed')
+})
+
 const dozen = async (from: string, to: string): Promise<{ files: Obj[] }> => {
   for (const d of [from, to]) mkdirSync(P(d), { recursive: true })
   const names = Array.from({ length: 12 }, (_, i) => `d${i}.txt`)
@@ -350,6 +365,39 @@ test('power lost in the middle: no file is lost or doubled, and Forge hears that
   assert.ok(a.length > 0 && b.length > 0, `${a.length} ${b.length}`)
   assert.equal(new Set([...a, ...b]).size, 12)
   assert.equal(a.length + b.length, 12)
+})
+
+/** What is left where it was after the work ended: it must be more than nothing, and stay the same. */
+const rest = async (from: string, to: string): Promise<void> => {
+  await sleep(500)
+  const n = readdirSync(P(from)).length
+  assert.ok(n > 0, 'the rest stays where it was')
+  await sleep(700)
+  assert.equal(readdirSync(P(from)).length, n, 'nothing moves any more')
+  assert.equal(readdirSync(P(from)).length + readdirSync(P(to)).length, 12)
+}
+
+test('disconnected here in the middle: the work ends after the file in hand, and the window says how far it was', { skip }, async () => {
+  const w = send('pc.move', await dozen('in4', 'out4'), yes)
+  await w.first
+  const { said: text } = (await tell({ do: 'forget' })) as { said?: string }
+  assert.match(text!, /^This PC is no longer connected\. The work on files .* So far: \d+ of 12\.$/)
+  await rest('in4', 'out4')
+  await restart()
+  assert.equal((await tell({ do: 'connect', address: at, code: 'AAAAA-AAAAA', name: 'Lab PC' })).ok, true)
+  await until('connected', () => last() === 'Connected')
+})
+
+test('removed in Forge in the middle: the refused question ends the work', { skip }, async () => {
+  const w = send('pc.move', await dozen('in5', 'out5'), yes)
+  await w.first
+  gone = true
+  await until('it noticed', () => last() === 'Removed in Forge')
+  await rest('in5', 'out5')
+  gone = false
+  await restart()
+  assert.equal((await tell({ do: 'connect', address: at, code: 'AAAAA-AAAAA', name: 'Lab PC' })).ok, true)
+  await until('connected', () => last() === 'Connected')
 })
 
 interface Look { window: number; seen: string; title: string; program: string; filled: Obj; items: Array<{ key: string; name: string; role: string; press: string | null }> }
@@ -431,12 +479,13 @@ test('a place in a picture: the nearest named button first; a press only with a 
   assert.equal(drawn().length, n + 2)
   // Private windows: by their title, and by a password field.
   for (const name of ['Accounts', 'Lock']) {
-    l = await look(w)
-    await ok('apps.click', { window: w, key: key(l, name), seen: l.seen, control: name })
+    const v = name === 'Accounts' ? w : await open(null, /^New/)
+    l = await look(v)
+    await ok('apps.click', { window: v, key: key(l, name), seen: l.seen, control: name })
     await sleep(300)
-    assert.equal(await no('apps.picture', { window: w }), 'private-window', name)
-    l = await look(w)
-    assert.equal(await no('apps.near', { window: w, seen: l.seen, x: 500, y: 500 }), 'private-window')
+    assert.equal(await no('apps.picture', { window: v }), 'private-window', name)
+    assert.equal(await no('apps.look', { window: v }), 'private-window', name)
+    assert.equal(await no('apps.near', { window: v, seen: l.seen, x: 500, y: 500 }), 'private-window')
   }
 })
 

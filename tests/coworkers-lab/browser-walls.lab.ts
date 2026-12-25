@@ -115,8 +115,23 @@ test('one browser for each firm and person: cookies of one are never seen by ano
   const said = await Promise.all(people.map((w) => kit.run(w, 'page.read', { address: `${at()}/who` })))
   assert.deepEqual(said.map((r) => /me=\d/.exec(JSON.stringify(r))?.[0]), ['me=0', 'me=1', 'me=2'])
   assert.equal(kit.program.browsers.size, 3)
-  // The same person in another job has the same browser.
-  assert.match(JSON.stringify(await kit.run({ ...asha, jobId: 'job-9' }, 'page.read', { address: `${at()}/who` })), /me=0/)
+  // A helper of the same job has the same browser. Another job of the same person has not: what a site was told there was for that job.
+  assert.match(JSON.stringify(await kit.run({ ...asha, jobId: 'job-9', family: asha.jobId }, 'page.read', { address: `${at()}/who` })), /me=0/)
+  assert.match(JSON.stringify(await kit.run({ ...asha, jobId: 'job-9' }, 'page.read', { address: `${at()}/who` })), /you are nobody/)
+  await kit.door.json({ ...asha, jobId: 'job-9' }, 'end', { what: 'family' })
+  assert.equal(kit.program.browsers.size, 3)
+})
+
+test('one person with many jobs leaves a place for the others', { timeout: 120_000 }, async () => {
+  const small = await startKit(names, { settings: { limits: { browsers: 2 } } })
+  try {
+    assert.equal((await small.run(asha, 'page.read', { address: `${at()}/plain` })).status, 'done')
+    await assert.rejects(small.run({ ...asha, jobId: 'job-9' }, 'page.read', { address: `${at()}/plain` }), /browsers-busy/)
+    assert.equal((await small.run(ravi, 'page.read', { address: `${at()}/plain` })).status, 'done')
+    ;(await small.program.browsers.find(asha))!.lastUsed = Date.now() - 61_000
+    assert.equal((await small.run({ ...asha, jobId: 'job-9' }, 'page.read', { address: `${at()}/plain` })).status, 'done', 'their own quiet one gives its place')
+    assert.equal((await small.program.browsers.find(asha)), null)
+  } finally { await small.close() }
 })
 
 test('the same command asked twice is done once', async () => {

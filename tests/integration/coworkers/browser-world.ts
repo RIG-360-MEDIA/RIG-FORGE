@@ -32,7 +32,7 @@ export async function worker(t: TestDb, kit: Kit, portal: Portal, o: { s?: Setup
   const job = await s.job({ coworkerId: 'w02', ...o.over })
   const recipes = new Recipes({ db: t.db })
   const toolsWith = (hands: BrowserHands) => [...siteTools({ hands, db: t.db, forgeHosts: [FORGE] }), ...recipeTools({ hands, db: t.db, recipes, forgeHosts: [FORGE] }), personTool()]
-  const gateWith = (door: BrowserDoor | null): Gate => new Gate({ db: t.db, keys, oddResult, stillHere: async (_q, _o, u) => !s.world.left.has(u), lookAfterMs: o.lookAfterMs ?? [10, 10], tools: new ToolRegistry(toolsWith(new BrowserHands(door, noChrome, signInsFor(t)))) })
+  const gateWith = (door: BrowserDoor | null): Gate => new Gate({ db: t.db, keys, oddResult, stillHere: async (_q, _o, u) => !s.world.left.has(u), lookAfterMs: o.lookAfterMs ?? [10, 10], tools: new ToolRegistry(toolsWith(new BrowserHands(door, noChrome, signInsFor(t), t.db))) })
   let gate = gateWith(o.door === undefined ? kit.door : o.door)
   // The whole browser: who was signed in or took over in one test must not colour the next.
   closers.push(() => kit.door.json(job, 'end', {}))

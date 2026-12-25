@@ -113,7 +113,7 @@ describe('a person leaves', { skip }, () => {
     assert.deepEqual([await state(asked.id), await state(undo.id), await state(forSenior.id), await state(own.id)], [['cancelled', 'job-stopped'], ['cancelled', 'person-left'], ['expired', 'senior-left'], ['waiting', 'x']])
     const jobs = await w.q<{ id: string; status: string }>(`SELECT "id","status" FROM "CoworkerJob" WHERE "id" = ANY($1::text[])`, [work, under, done])
     assert.deepEqual(Object.fromEntries(jobs.map((j) => [j.id, j.status])), { [work]: 'stopped', [under]: 'stopped', [done]: 'queued' }, 'the colleague\'s job goes on and asks again')
-    for (const [table, still] of [['CoworkerComputer', '"removedAt" IS NULL'], ['CoworkerPasskey', '"removedAt" IS NULL'], ['CoworkerStepUp', 'true'], ['CoworkerPasskeySetup', 'true'], ['CoworkerPairing', 'true'], ['CoworkerCommand', `"status" IN ('ready','sent')`], ['CoworkerSchedule', `"status" <> 'ended'`], ['CoworkerCaller', `"status" <> 'ended' OR "secret" <> 'v1:gone'`], ['CoworkerCall', `"state" IN ('waits','held')`]] as const) assert.equal(await w.count(table, 'firm-a', `"userId" = 'ravi' AND (${still})`), 0, table)
+    for (const [table, still] of [['CoworkerComputer', '"removedAt" IS NULL'], ['CoworkerPasskey', '"removedAt" IS NULL'], ['CoworkerStepUp', 'true'], ['CoworkerPasskeySetup', 'true'], ['CoworkerPairing', 'true'], ['CoworkerSiteSignIn', 'true'], ['CoworkerCommand', `"status" IN ('ready','sent')`], ['CoworkerSchedule', `"status" <> 'ended'`], ['CoworkerCaller', `"status" <> 'ended' OR "secret" <> 'v1:gone'`], ['CoworkerCall', `"state" IN ('waits','held')`]] as const) assert.equal(await w.count(table, 'firm-a', `"userId" = 'ravi' AND (${still})`), 0, table)
     assert.equal(await w.count('CoworkerRule', 'firm-a', `"kind" = 'allow' AND "revokedAt" IS NULL`), 0)
     assert.equal(await w.count('CoworkerRule', 'firm-a', `"kind" = 'senior' AND "seniorUserId" = 'meera' AND "revokedAt" IS NULL`), 1, 'the rule stands, with a new senior')
     assert.deepEqual(await w.q(`SELECT "secret","status" FROM "CoworkerPlugin"`), [{ secret: null, status: 'off' }])
@@ -277,6 +277,15 @@ describe('a person leaves', { skip }, () => {
       assert.ok(b.id)
     })
 
+    test('the offer names the model as it is today, also when none was chosen or it is gone', async () => {
+      const make = async (goal: string, modelId: string | null) => must(await new Schedules({ db: w.db, now: w.now }).create(ravi, { kind: 'job', goal, coworkerId: 'w03', modelId, projectId: null, rule: { every: 'day', time: '09:00' }, needsComputer: false }))
+      const [a, b] = [await make('Usual', null), await make('Gone', 'qwen')]
+      await leave({ handTo: { [a.id]: 'asha', [b.id]: 'asha' } })
+      await w.q(`UPDATE "CoworkerHandOver" SET "job" = jsonb_set("job", '{modelId}', '"left"') WHERE "job"->>'goal' = 'Gone'`)
+      const offers = await hands.forMe(asha)
+      assert.deepEqual(['Usual', 'Gone'].map((g) => offers.find((o) => o.goal === g)!.model), ['The usual one', 'One that is no longer here'])
+    })
+
     test('a watch of a web page can go on with a colleague, one of their own emails or folders ends, and no email starts a job any more', async () => {
       const watches = new Watches({ db: w.db, now: w.now })
       const base = { state: { seen: 'PRIVATEWORD' }, rule: { every: 'hours', hours: 2 } as const, coworkerId: 'w03', modelId: 'qwen', projectId: null }
@@ -290,7 +299,7 @@ describe('a person leaves', { skip }, () => {
       await leave({ handTo: { [page.id]: 'asha' } })
       assert.equal(await w.count('CoworkerSchedule', 'firm-a', `"status" <> 'ended'`), 0)
       const [o] = await hands.forMe(asha)
-      assert.deepEqual([o!.goal, o!.when], ['Write what is new', 'Every 2 hours'])
+      assert.deepEqual([o!.goal, o!.when, o!.watches, o!.model, o!.tools], ['Write what is new', 'Every 2 hours', 'https://tenders.example/', 'Qwen', []])
       const r = must(await hands.accept(asha, o!.id))
       const [s] = await w.q<{ userId: string; kind: string; status: string; state: unknown; goal: string }>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1`, r.scheduleId)
       assert.deepEqual([s!.userId, s!.kind, s!.status, s!.state, s!.goal], ['asha', 'page', 'on', null, 'Write what is new'], 'it begins anew: what the leaver’s watch had seen is not handed on')
@@ -349,13 +358,14 @@ describe('a person leaves', { skip }, () => {
     })
 
     test('with a coworker they had made: the colleague reads its instructions and gets a copy', async () => {
-      const m = await w.put('CoworkerMate', { id: 'own-1', organizationId: 'firm-a', userId: 'ravi', name: 'Tender helper', does: 'Finds tenders', instructions: 'Look at the list first', tools: ['web'], removedAt: null, firstTask: null })
+      const m = await w.put('CoworkerMate', { id: 'own-1', organizationId: 'firm-a', userId: 'ravi', name: 'Tender helper', does: 'Finds tenders', instructions: 'Look at the list first', tools: ['web', 'google'], removedAt: null, firstTask: null })
       const s = must(await new Schedules({ db: w.db, now: w.now }).create(ravi, { kind: 'job', goal: 'Find tenders', coworkerId: String(m.id), modelId: 'qwen', projectId: null, rule: { every: 'day', time: '09:00' }, needsComputer: false }))
       await w.put('CoworkerMate', { id: 'own-2', organizationId: 'firm-a', userId: 'asha', name: 'tender helper', does: 'x', instructions: 'x', tools: [], removedAt: null, firstTask: null })
       await leave({ handTo: { [s.id]: 'asha' } })
       await wipeAll()
       const [o] = await hands.forMe(asha)
       assert.deepEqual([o!.coworker, o!.ownCoworker], ['Tender helper', { does: 'Finds tenders', instructions: 'Look at the list first' }])
+      assert.deepEqual([o!.tools, o!.model, o!.watches], [['Search and read the web', 'Email, calendar and Drive'], 'Qwen', null], 'what it may use is read before the yes')
       const r = must(await hands.accept(asha, o!.id))
       const [c] = await w.q<{ name: string; userId: string }>(`SELECT m."name", m."userId" FROM "CoworkerMate" m JOIN "CoworkerSchedule" s ON s."coworkerId" = m."id" WHERE s."id" = $1`, r.scheduleId)
       assert.deepEqual(c, { name: 'Tender helper (2)', userId: 'asha' })

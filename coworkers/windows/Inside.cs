@@ -88,7 +88,7 @@ static class Inside {
       try { all = d.GetFileSystemInfos(); } catch (UnauthorizedAccessException) { continue; } catch (IOException) { continue; }
       foreach (var x in all.OrderByDescending(x => x.LastWriteTimeUtc).ThenBy(x => x.Name)) {
         if (found.Count >= MaxFound || read >= MaxRead || ++looked > MaxLooked || clock.ElapsedMilliseconds > MaxMs) { more = true; break; }
-        if (!PcFiles.Plain(x.Attributes)) continue;
+        if (!PcFiles.Shown(x)) continue;
         var f = x as FileInfo;
         if (f == null) { open.Enqueue(x.FullName); continue; }
         if (f.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) { pdf++; continue; }

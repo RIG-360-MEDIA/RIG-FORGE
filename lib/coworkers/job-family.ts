@@ -12,6 +12,11 @@ export const JOB_FAMILY = `WITH RECURSIVE up AS (
   ), family AS (
     SELECT "id" FROM root UNION SELECT c."id" FROM "CoworkerJob" c JOIN family f ON c."parentJobId" = f."id" WHERE c."organizationId" = $1)`
 
+/** The job the person started, for that job or any helper in it. Null: there is no such job. */
+export async function rootOf(q: Query, orgId: string, jobId: string): Promise<string | null> {
+  return (await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, orgId, jobId))[0]?.id ?? null
+}
+
 /** A job and all helpers under it. One may be on its way in while we wait, so it looks again until nobody new turns up. */
 export async function lockTree(q: Query, orgId: string, top: string): Promise<void> {
   for (let known = -1; ; ) {

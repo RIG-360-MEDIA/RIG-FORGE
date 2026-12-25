@@ -20,7 +20,7 @@ import { whyRepeat } from './repeatWords'
 interface JobsProps { choices: Choices; list: Loaded<{ schedules: Repeat[] }>; first?: string; /** A form already filled in, from a finished job. */ start?: Partial<Draft> | null; onJob: (id: string) => void }
 
 /** Where a missing sign-in or PC is put right. Forge itself keeps the Google sign-in. */
-const CONNECT = [['google', 'Connect Google', '/dashboard/profile'], ['computer', 'Add your PC', '/dashboard/coworkers?open=computers']] as const
+const CONNECT = [['google', 'Connect Google', '/dashboard/profile'], ['microsoft', 'Sign in to Microsoft', '/dashboard/coworkers?open=devices'], ['computer', 'Add your PC', '/dashboard/coworkers?open=computers']] as const
 
 /** Jobs that start by themselves: what, who, when; pause, change, run now, and what happened last time. */
 export default function RepeatJobs({ choices, list, first, start, onJob }: JobsProps) {
