@@ -124,6 +124,7 @@ export const SKILLS: Scene = {
     await note(s, 'k1', 'me', 'skill', 'Site notes', '1. Write down who was there.', 'kept')
     await note(s, 'k2', 'me', 'skill', 'Site notes', '1. Write down who was there.\n2. Add the weather.', 'proposed')
     await note(s, 'k3', 'me', 'skill', 'Not mine', '1. Do nothing.', 'proposed')
+    await note(s, 'k4', 'firm', 'skill', 'Door survey', '1. Measure every door twice.', 'kept')
     const steps = [{ how: 'open' as const, what: '', where: 'portal.example' }, { how: 'press' as const, what: 'Pay now', where: 'Fees' }, { how: 'fill' as const, what: 'Owner', where: 'Form 2' }]
     await keepShown(s.q, { orgId: s.firm, userId: s.me, computerId: s.id('pc') }, { place: 'portal.example', steps }, new Date())
     await keepShown(s.q, { orgId: s.firm, userId: s.me, computerId: s.id('pc') }, { place: 'other.example', steps }, new Date())
@@ -133,16 +134,22 @@ export const SKILLS: Scene = {
     { key: 'Holly Lane', answer: (a) => (/Site notes/.test(a.all) ? 'I follow your way of working.' : 'Done without a skill.') },
   ],
   lines: [
-    { n: 'H1', way: 'The list at the left, "Skills"', act: 'Open it and unfold one', must: 'Forge’s own, mine and the company’s, each with its steps', fresh: true, go: async (s) => {
+    { n: 'H1', way: 'The list at the left, "Skills"', act: 'Open it and press "How it works"', must: 'Forge’s own, mine and the company’s, each with its steps', fresh: true, go: async (s) => {
       await view(s, 'Skills')
-      const r = row(s.page, 'Late-task follow-up')
-      await r.locator('summary').click()
-      await r.getByText(/1\. /).first().waitFor()
+      for (const [name, step] of [['Late-task follow-up', /1\. /], ['Site notes', /1\. Write down who was there\./], ['Door survey', /1\. Measure every door twice\./]] as const) {
+        const r = row(s.page, name)
+        assert.equal(await r.getByText(step).count(), 0, `${name} is not open yet`)
+        await s.button(`How ${name} works`, r).click()
+        await r.getByText(step).first().waitFor()
+      }
     } },
-    { n: 'H2', way: 'Skills, one a coworker wrote down', act: 'Look at what it replaces, press "Keep it"', must: 'The new steps count from now on', go: async (s) => {
+    { n: 'H2', way: 'Skills, one a coworker wrote down', act: 'Look at the lines that change, press "Use it", then "Use it anyway"', must: 'The new steps count from now on', go: async (s) => {
       const r = s.page.locator('article').filter({ has: s.page.getByRole('heading', { name: 'Site notes' }) })
-      await r.locator('summary').filter({ hasText: 'What it replaces' }).click()
-      await s.button('Keep it', r).click()
+      await r.getByRole('list', { name: 'What changes' }).getByText('2. Add the weather.').waitFor()
+      await s.button('Use it', r).click()
+      await r.getByText('It was not tried yet.').waitFor()
+      assert.equal(await kept(s, 'Site notes'), '1. Write down who was there.', 'nothing counts before the second press')
+      await s.button('Use it anyway', r).click()
       await s.until('it is kept', async () => (await kept(s, 'Site notes'))?.includes('weather') === true)
     } },
     { n: 'H3', way: 'Skills, one a coworker wrote down', act: 'Press "Throw away"', must: 'It is gone', go: async (s) => { await s.button('Throw away', row(s.page, 'Not mine')).click(); await row(s.page, 'Not mine').waitFor({ state: 'detached' }); assert.equal(await kept(s, 'Not mine'), null) } },
