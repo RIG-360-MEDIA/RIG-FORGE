@@ -23,7 +23,9 @@ export const REPEAT: Scene = {
       await s.button('New repeating job').click()
       await s.page.getByLabel('What should get done?').fill('List what is late at Ivy Court')
       await set(s, 'Who', 'w06')
-      await set(s, 'AI model', 'second')
+      await s.button(/^AI model: /).click()
+      await s.page.getByRole('dialog', { name: 'Choose a model' }).getByRole('radio', { name: /^Second model/ }).click()
+      await s.button('AI model: Second model, in our office').waitFor()
       await field(s.page, 'Project').selectOption({ label: 'Lake House' })
       await set(s, 'How often', 'week')
       await s.button('Wed').click()
@@ -65,9 +67,10 @@ export const REPEAT: Scene = {
       const k = (await kept(s, 'Count the doors of Ivy Court'))!
       assert.deepEqual([k.rule.every, k.rule.date, k.rule.time, k.status], ['month', 5, '10:15', 'on'])
     } },
-    { n: 'I9', needs: LAST_DAY, way: 'A repeating job, "Change"', act: 'Write a last day, save', must: 'It says when it ends, and does not start after that', fresh: true, go: async (s) => {
+    { n: 'I9', needs: LAST_DAY, way: 'A repeating job, "Change"', act: 'Open "More choices", write a last day, save', must: 'It says when it ends, and does not start after that', fresh: true, go: async (s) => {
       await open(s)
       await s.button('Change', one(s, 'Count the doors of Ivy Court')).click()
+      await s.page.locator('summary').filter({ hasText: 'More choices' }).click()
       await field(s.page, 'Last day (may stay empty)').fill('2031-12-31')
       await s.button('Save').click()
       await s.button('Change', one(s, 'Count the doors of Ivy Court')).click()

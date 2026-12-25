@@ -82,15 +82,16 @@ export const CARDS: Scene = {
       await s.talk.getByText('Understood, I leave it.').waitFor()
       assert.equal((await said(s, 'Please bring the list.')).length, 0)
     } },
-    { n: 'C7', needs: 'WaitCard.tsx', way: 'A card with a text, "No, because…"', act: 'Press "Change the text myself", write it, press "Tell them", then "Send it"', must: 'Exactly the person’s own text is sent', fresh: true, go: async (s) => {
+    { n: 'C7', needs: 'WaitCard.tsx', way: 'A card with a text, "Edit"', act: 'Press "Edit", write the text, press "Save", then "Send it"', must: 'Exactly the person’s own text is sent', fresh: true, go: async (s) => {
       await s.begin('Tell Ravi when to come to Cedar Four', 'Projects')
-      await s.button('No, because…', card(s)).click()
-      await s.button('Change the text myself', card(s)).click()
-      const box = card(s).getByLabel(/Your text/)
+      await s.button('Edit', card(s)).click()
+      const box = card(s).getByRole('textbox', { name: 'Text', exact: true })
       assert.equal(await box.inputValue(), 'Hi, come at 9.')
       await box.fill('Please come at 10, by the gate.')
-      await s.button('Tell them', card(s)).click()
+      await s.button('Save', card(s)).click()
+      await card(s).getByText('You changed this.').waitFor()
       await card(s).getByText('Please come at 10, by the gate.').waitFor()
+      assert.equal((await said(s, 'Please come at 10, by the gate.')).length, 0, 'saving it is no yes')
       if (await s.button('Add this device', card(s)).count()) await s.button('Add this device', card(s)).click()
       await s.button('Send it', card(s)).click()
       await s.talk.getByText('It is done.').waitFor()
