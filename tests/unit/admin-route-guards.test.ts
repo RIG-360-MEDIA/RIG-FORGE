@@ -17,6 +17,7 @@ function routes(dir: string): string[] {
 
 test('knowledge admin routes: one requireAdmin per handler, first thing', () => {
   const dirs = ['registry', 'rules', 'feedback', 'folder-policies', 'privacy', 'audit'].map((d) => join('app', 'api', 'admin', d))
+  const dirs = ['registry', 'rules', 'feedback', 'folder-policies', 'privacy', 'shelf'].map((d) => join('app', 'api', 'admin', d))
   const files = dirs.flatMap(routes)
   assert.ok(files.length >= 11, `found only ${files.length} routes`)
   for (const f of files) {
