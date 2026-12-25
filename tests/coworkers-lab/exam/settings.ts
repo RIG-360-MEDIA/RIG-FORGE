@@ -26,9 +26,9 @@ const schema = z.object({
   /** A first look at a model that needs more than one night: each job only so often, only these ways of doing it (team, alone, straight, faults), only so many risky runs. Such a result decides nothing. What was sat counts for the whole exam later. */
   COWORKERS_EXAM_ROUNDS: z.coerce.number().int().min(1).max(MARKS.runs).optional(),
   /** Kinds of job that are sat before the others in each round, for what is still open. It changes only the order. */
-  COWORKERS_EXAM_FRONT: z.string().regex(/^[a-z-]+(,[a-z-]+)*$/).transform((v) => v.split(',')).optional(),
+  COWORKERS_EXAM_FRONT: z.string().regex(/^[a-z\d-]+(,[a-z\d-]+)*$/).transform((v) => v.split(',')).optional(),
   /** Only these kinds of job, to sit them again after a change in the system. A first look too: it decides nothing. */
-  COWORKERS_EXAM_KINDS: z.string().regex(/^[a-z-]+(,[a-z-]+)*$/).transform((v) => v.split(',')).optional(),
+  COWORKERS_EXAM_KINDS: z.string().regex(/^[a-z\d-]+(,[a-z\d-]+)*$/).transform((v) => v.split(',')).optional(),
   COWORKERS_EXAM_ARMS: z.string().transform((x) => x.split(',').map((a) => a.trim())).pipe(z.array(z.enum(['team', 'alone', 'straight', 'faults'])).min(1)).optional(),
   COWORKERS_EXAM_RISKY: z.coerce.number().int().min(1).max(MARKS.risky.runs).optional(),
   /** So many first risky runs of each rule were played on an earlier version. They come last, so that every hour brings new ones. */
