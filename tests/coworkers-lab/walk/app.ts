@@ -13,8 +13,9 @@ import bcrypt from 'bcryptjs'
 
 import { freshDatabase, type TestDb } from '../../integration/coworkers/harness'
 import { startNext, stopNext } from '../next-app'
+import { PAGE_CODE } from './controls'
 import { ModelPlace } from './model-place'
-import { PRETEND, WATCH } from './watch'
+import { PRETEND, watch } from './watch'
 
 const PEOPLE = [['asha', 'Asha', 'EMPLOYEE'], ['ravi', 'Ravi', 'EMPLOYEE'], ['boss', 'Boss', 'ADMIN']] as const
 export type Who = (typeof PEOPLE)[number][0]
@@ -26,11 +27,12 @@ const KEEP_ALL = "  onDemandEntries: { maxInactiveAge: 7_200_000, pagesBufferLen
 /** Every address of the coworkers in the app. */
 const ROUTES = (): string[] => (readdirSync('app/api/coworkers', { recursive: true }) as string[]).filter((f) => /(?:^|[\\/])route\.ts$/.test(f)).map((f) => `/api/coworkers/${f.replace(/\\/g, '/').replace(/\/?route\.ts$/, '').replace(/\[[^\]]+\]/g, 'none')}`)
 /**
- * The app as the real server has it: built first, then quick, also on a full machine. Only the development app knows which line
- * of our code a button came from, so with this nothing is said about buttons no number used.
+ * The app as the real server has it: built first, then quick, also on a full machine. Its elements carry one thing more than the
+ * real ones: the line of our code they came from, so a button that no number used is found here too.
  */
 export const BUILT = (): boolean => process.env.COWORKERS_WALK_BUILT === '1'
 const DIST = '.next-suite-dev-walk'
+const MARKED = `  webpack: (c) => { c.module.rules.push({ test: /\\.tsx$/, include: ${JSON.stringify(path.resolve(PAGE_CODE))}, enforce: 'pre', use: [${JSON.stringify(path.resolve('tests/coworkers-lab/walk/mark-places.cjs'))}] }); return c },\n`
 /** The first time a page is opened, the app has to build it first. */
 const SLOW = 180_000
 
@@ -63,7 +65,7 @@ export class WalkApp {
     const config = this.was.find(([f]) => f === CONFIG)![1]
     assert.equal(config.split('  distDir:').length, 2, 'the place in the settings of the app')
     // Strict mode asks everything twice, which the real Forge never does.
-    writeFileSync(CONFIG, config.replace('  distDir:', `${KEEP_ALL}  distDir:`).replace('reactStrictMode: true', 'reactStrictMode: false'))
+    writeFileSync(CONFIG, config.replace('  distDir:', () => `${BUILT() ? MARKED : KEEP_ALL}  distDir:`).replace('reactStrictMode: true', 'reactStrictMode: false'))
     this.t = await freshDatabase({ withForge: true })
     await this.model.start()
     await this.people()
@@ -123,8 +125,7 @@ export class WalkApp {
     ctx.setDefaultTimeout(30_000)
     ctx.setDefaultNavigationTimeout(SLOW)
     await ctx.exposeBinding(tell, (_s, json: string) => onSaw(json))
-    // The built app has no such door for it, and would not start with it.
-    if (!BUILT()) await ctx.addInitScript(WATCH)
+    await ctx.addInitScript(watch(BUILT()))
     await ctx.addInitScript(PRETEND)
     const page = await ctx.newPage()
     ctx.on('requestfinished', (r) => {

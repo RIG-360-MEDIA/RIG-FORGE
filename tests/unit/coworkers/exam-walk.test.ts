@@ -3,11 +3,12 @@
 import '../../coworkers-lab/plain-ok'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { LAST_DAY, controlsIn, nameOf, pageCode, usedBy, wordsIn } from '../../coworkers-lab/walk/controls'
+import { LAST_DAY, PAGE_CODE, controlsIn, nameOf, pageCode, usedBy, wordsIn } from '../../coworkers-lab/walk/controls'
 import { HERE, listText, marksOf, notAgreed, readAgreed, SCENES } from '../../coworkers-lab/walk/lines'
 import { walkText } from '../../coworkers-lab/walk/result'
 import { gaps } from '../../coworkers-lab/walk/walker'
@@ -53,6 +54,20 @@ test('a number given to two things is an error, and a mark changes with what is 
     put('scene-b.ts', `export const B = [{ n: 'A1', must: 'it closes' }]`)
     assert.throws(() => marksOf(root), /A1 is given twice/)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the built app says of each button the same place in the code as the list of all buttons', () => {
+  const mark = createRequire(import.meta.url)('../../coworkers-lab/walk/mark-places.cjs') as (this: { resourcePath: string }, code: string) => string
+  const { files, controls } = pageCode()
+  let seen = 0
+  for (const f of [...files].filter((x) => x.endsWith('.tsx'))) {
+    const code = readFileSync(path.join(PAGE_CODE, f), 'utf8')
+    const marked = mark.call({ resourcePath: path.resolve(PAGE_CODE, f) }, code)
+    assert.equal(marked.replace(/ data-walk-at="[^"]+"/g, ''), code, `${f}: nothing else changed`)
+    const said = new Set([...marked.matchAll(/<([a-z][\w-]*) data-walk-at="([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`))
+    for (const c of controls.filter((x) => x.file === f)) { assert.ok(said.has(`${c.tag} ${c.file}:${c.line}:${c.column}`), `${c.file}:${c.line} ${c.text}`); seen++ }
+  }
+  assert.ok(seen > 300 && seen === controls.length, String(seen))
 })
 
 test('every button, box, form and place to drop is found in the code of the page', () => {

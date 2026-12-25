@@ -1,10 +1,11 @@
-// Runs inside the page before anything else. It learns from React's own development build which line of our code each
-// element on the screen came from, and says what was pressed, filled or dropped. Plain text, because the browser gets it as it is.
+// Runs inside the page before anything else. It learns which line of our code each element on the screen came from, and says
+// what was pressed, filled or dropped. The development app tells it through React, the built one through what mark-places.cjs
+// wrote. Plain text, because the browser gets it as it is.
 /** Name of the function the page calls. */
 export const TELL = 'walkSaw'
 
-export const WATCH = `(() => {
-  const from = new WeakMap()
+/** A built app would not start with this in it. */
+const FROM_REACT = `
   const hook = (x) => {
     const d = x && Object.getOwnPropertyDescriptor(x, 'jsxDEV')
     if (!d || !d.writable || typeof x.jsxDEV !== 'function' || x.jsxDEV.walked) return
@@ -21,7 +22,10 @@ export const WATCH = `(() => {
   list.push([[Symbol('walk')], {}, (r) => {
     r.i.push((o) => { const real = o.factory; o.factory = function (m, e, q) { real.call(this, m, e, q); try { hook(m.exports) } catch { /* not a module that can be changed */ } } })
   }])
-  const placeOf = (n) => { const k = Object.keys(n).find((x) => x.startsWith('__reactProps$')); const at = k && from.get(n[k]); return at ? { at: String(at).replace(/^.*[\\\\/]/, ''), tag: n.tagName.toLowerCase() } : null }
+`
+export const watch = (built: boolean): string => `(() => {
+  const from = new WeakMap()
+${built ? '' : FROM_REACT}  const placeOf = (n) => { const k = Object.keys(n).find((x) => x.startsWith('__reactProps$')); const at = n.getAttribute('data-walk-at') || (k && from.get(n[k])); return at ? { at: String(at).replace(/^.*[\\\\/]/, ''), tag: n.tagName.toLowerCase() } : null }
   const nameOf = (n) => (n.getAttribute('aria-label') || n.innerText || n.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 90)
   const CONTROLS = 'button,a,input,select,textarea,summary'
   window.walkShown = () => [...document.querySelectorAll(CONTROLS)].flatMap((n) => { const p = placeOf(n); return p ? [{ ...p, name: nameOf(n) }] : [] })
