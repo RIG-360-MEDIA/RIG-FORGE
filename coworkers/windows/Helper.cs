@@ -223,7 +223,7 @@ class Link {
     var list = allowed ?? s.offered.ToArray();
     var firm = s.ticked.Where(x => list.Any(y => Firm.Same(x, y)) && Firm.Wrong(x) == null);
     p = p.Concat(firm.Select(x => new Program_ { id = x.id, path = x.path, level = "full", free = Catalog.None, never = Catalog.None, drawn = x.drawn })).ToArray();
-    return new Config { programs = p, folders = s.folders.ToArray(), home = home };
+    return new Config { programs = p, folders = s.folders.Where(x => Folders.Why(x, home) == null).ToArray(), home = home };
   }
 
   /// What Forge offers. Kept, so the window shows it also without a connection. A program that changed has to be ticked anew.
@@ -295,7 +295,7 @@ class Link {
     var pause = 1000;
     for (LinkInfo l; (l = s.link) != null;) {
       try {
-        var hi = Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = s.folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() });
+        var hi = Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = Rules().folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() });
         var session = (string)hi["session"];
         Offer(hi);
         onStatus("Connected");
@@ -419,9 +419,9 @@ class Screen_ : Form {
       }
     }
     Say("Folders they may look in and save to", true, 4).Margin = new Padding(0, 16, 0, 4);
-    foreach (var f in link.s.folders.ToArray()) { var dir = f; Say(dir, false, 2); Press_("Remove", () => { link.s.folders = link.s.folders.Where(x => x != dir).ToList(); link.Save(); Fill(); }); }
+    foreach (var f in link.s.folders.ToArray()) { var dir = f; var why = Folders.Why(dir, link.home); Say(why == null ? dir : dir + "\n" + why, false, 2); Press_("Remove", () => { link.s.folders = link.s.folders.Where(x => x != dir).ToList(); link.Save(); Fill(); }); }
     Press_("Add a folder", () => {
-      using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK && Path.GetPathRoot(d.SelectedPath) != d.SelectedPath) { link.s.folders = link.s.folders.Concat(new[] { d.SelectedPath }).Distinct().ToList(); link.Save(); Fill(); }
+      using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK) { var no = Folders.Why(d.SelectedPath, link.home); if (no != null) { MessageBox.Show(this, no, "Forge Helper"); return; } link.s.folders = link.s.folders.Concat(new[] { d.SelectedPath }).Distinct().ToList(); link.Save(); Fill(); }
     });
     Say("Old versions", true, 4).Margin = new Padding(0, 16, 0, 4);
     Say("Before a coworker writes over a file, the old one is kept here for 30 days. " + Copies.Sum(link.home));

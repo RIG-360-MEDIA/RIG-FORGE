@@ -39,9 +39,12 @@ test('looking: every control is sorted right, and passwords are never read', asy
   assert.deepEqual(kind, {
     send: 'yes', zoom: 'free', del: 'yes', macros: 'never', blank: 'person', twin1: 'person', twin2: 'person', off: 'yes', trick: 'person', save: 'yes', hang: 'yes', swap: 'yes',
   })
-  assert.ok(!JSON.stringify(k).includes('do-not-read-me'))
-  assert.equal(by(k, 'Password', 'edit').value, '(hidden)')
   assert.deepEqual(l.did(), [])
+  // With a password box in it the whole window is private.
+  await l.poke('lock')
+  const no = await l.ask({ do: 'look', window: w })
+  assert.deepEqual([no.ok, no.why], [false, 'private-window'])
+  assert.ok(!JSON.stringify(no).includes('do-not-read-me'))
 })
 
 test('pressing: free ones work, the rest need a yes, and some never happen even with one', async () => {
@@ -92,7 +95,6 @@ test('the window changes after the yes: nothing is pressed', async () => {
 
 test('no typing into passwords, buttons or odd characters', async () => {
   const k = await start()
-  assert.equal((await type(k, by(k, 'Password', 'edit'), 'x')).why, 'password-field')
   assert.equal((await type(k, by(k, 'Send'), 'x')).why, 'not-a-text-field')
   for (const bad of ['a\u0000b', 'a\u001bb', 'x'.repeat(20_001)]) assert.equal((await type(k, by(k, 'To', 'edit'), bad)).why, 'bad-text')
   assert.equal((await l.look(w)).seen, k.seen, 'nothing changed')

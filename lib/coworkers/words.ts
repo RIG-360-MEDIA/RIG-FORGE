@@ -154,6 +154,7 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^pc-is-locked/, 'Their PC is locked, and Forge does nothing on a locked PC. Do what needs no PC, and say what is left until they unlock it.'],
   [/^windows-asks-something/, 'Windows is asking the person for permission on their screen. Only they can answer that. Do the rest and tell them.'],
   [/^one-place-is-asked-of-one-picture/, 'Leave out `at`, or look at one picture alone.'],
+  [/^kept-closed/, 'Files that hold keys or passwords, files whose name begins with a dot, and hidden ones are kept closed: no coworker reads, lists, copies, moves or writes them. A yes does not open them either. Say so, and do not look for another way. The person can open them on the PC themselves.'],
   [/^program-not-allowed/, 'This program is not ticked in Forge Helper on that PC. Say so: the person ticks it there, and when it is not in the list an admin adds it first, under Settings, Programs.'],
   [/^not-allowed-in-this-program/, 'Places in the picture of this program may not be pressed. Say which button the person should press.'],
   [/^runs-as-administrator/, 'This program runs as administrator, and Forge Helper leaves those alone. Ask the person to start it in the normal way.'],

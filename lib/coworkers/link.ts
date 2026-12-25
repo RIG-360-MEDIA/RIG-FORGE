@@ -13,6 +13,7 @@ import { namesFor } from './mates'
 import { jobsToPick, type JobToPick } from './offered-page'
 import { programsOf, type FirmProgram } from './programs'
 import { appendRecord } from './record'
+import { mustBeOpen, onlyOpen } from './key-files'
 import { isClosed, switchedOff } from './rights'
 import { keepShown, type ShownIn } from './shown'
 import { NotDoneError, StillGoing, type ToolContext } from './tools'
@@ -269,6 +270,8 @@ export class CommandSender {
 
   async send(ctx: Pick<ToolContext, 'orgId' | 'userId' | 'jobId' | 'actionId' | 'signal'> & { coworkerId?: string; computerId?: string }, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
     const id = randomUUID()
+    // For every tool alike, whatever helper runs there.
+    if (kind === 'windows') mustBeOpen(args)
     await this.cfg.db.tx(async (q) => {
       const now = this.now()
       const c = await computerFor(q, ctx, kind, what, now)
@@ -288,7 +291,7 @@ export class CommandSender {
     for (;;) {
       const [row] = await this.cfg.db.tx((q) => q<{ status: string; result: unknown; expiresAt: Date }>(`SELECT "status","result","expiresAt" FROM "CoworkerCommand" WHERE "id" = $1`, id))
       const why = String((row?.result as { why?: unknown } | null)?.why ?? 'failed-on-computer').slice(0, 100)
-      if (row?.status === 'done') return row.result
+      if (row?.status === 'done') return kind === 'windows' ? onlyOpen(what, row.result) : row.result
       if (row?.status === 'going') throw new StillGoing()
       if (row?.status === 'failed' || row?.status === 'cancelled') throw new NotDoneError(why)
       if (!row || row.status === 'unsure') throw new Error(why)
