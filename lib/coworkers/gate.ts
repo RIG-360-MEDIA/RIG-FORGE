@@ -18,7 +18,7 @@ import { helpedAlready } from './helped'
 import { goesToTheirs, ownFirst } from './own-first'
 import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
-import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
+import { guarded, proofLine, NOT_UNDONE, seniorOfUndo, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { ASKS, heldBack, isTrying, type JobMode } from './job-mode'
 import { decide, type PolicyDecision } from './policy'
@@ -422,7 +422,8 @@ export class Gate {
       const late = action.expiresAt !== null && now >= action.expiresAt
       const left = action.approvedBy !== null && !(await this.cfg.stillHere(q, orgId, action.approvedBy))
       // A firm may have made a rule while the card was up: then the yes of the wrong person is no yes.
-      const senior = def ? (await matchRules(q, orgId, job.userId, action.tool, action.action, null, now)).senior : null
+      const undoes = action.undoes
+      const senior = !def ? null : undoes ? await seniorOfUndo(q, orgId, job.userId, { ...action, undoes }, now) : (await matchRules(q, orgId, job.userId, action.tool, action.action, null, now)).senior
       const newRule = senior !== null && senior !== action.approvedBy
       if (!def || def.risk !== action.risk || blocked || late || left || newRule) {
         const why = late ? 'expired' : blocked?.why ?? (left ? 'person-left' : newRule ? 'rule-changed' : 'tool-changed')

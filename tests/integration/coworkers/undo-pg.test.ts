@@ -279,6 +279,31 @@ test('a senior named for this kind of change decides about taking it back too', 
   } finally { await t.q(`DELETE FROM "CoworkerRule" WHERE "id" = 'r-undo'`) }
 })
 
+test('the senior of the step decides about taking it back, also when the way back is another action, before the senior of that one', { skip }, async () => {
+  start()
+  const w = await world((h) => (h.turn === 1 ? [['shelf.make', { name: 'note' }]] : 'Made.'))
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  const made = (await step(jobId, 'make')).id
+  const rule = (id: string, action: string, senior: string, person: string | null = null) => t.q(`INSERT INTO "CoworkerRule" ("id","organizationId","kind","tool","action","userId","seniorUserId","createdBy") VALUES ($1,'firm-a','senior','shelf',$2,$3,$4,'admin')`, id, action, person, senior)
+  const senior = async () => { const u = await askUndo(t.db, asha, made, new Date(w.s.clock.ms)); assert.ok(u.ok); const [a] = await t.q<{ seniorUserId: string | null }>(`SELECT "seniorUserId" FROM "CoworkerAction" WHERE "id" = $1`, u.id); await t.q(`UPDATE "CoworkerAction" SET "status" = 'expired' WHERE "id" = $1`, u.id); return a!.seniorUserId }
+  try {
+    await rule('u-other', 'make', 'boss', 'ravi')
+    assert.equal(await senior(), null, 'a rule for somebody else')
+    await rule('u-drop', 'drop', 'ravi')
+    assert.equal(await senior(), 'ravi')
+    await rule('u-make', 'make', 'boss')
+    assert.equal(await senior(), 'boss')
+    const asked = await askUndo(t.db, asha, made, new Date(w.s.clock.ms))
+    assert.ok(asked.ok)
+    for (const u of ['asha', 'ravi']) assert.equal((await w.s.yes('firm-a', u, [asked.id])).ok, false, u)
+    assert.equal(at.note, 'A')
+    assert.equal((await w.s.yes('firm-a', 'boss', [asked.id])).ok, true)
+    await w.gate.executeApproved('firm-a', asked.id)
+    assert.equal(at.note, undefined)
+  } finally { await t.q(`DELETE FROM "CoworkerRule" WHERE "id" LIKE 'u-%'`) }
+})
+
 test('an answer that got lost is looked up again, and the coworker hears of it once', { skip }, async () => {
   const { w, jobId, done, now } = await moved()
   const asked = await askUndo(t.db, asha, done.id, now())
