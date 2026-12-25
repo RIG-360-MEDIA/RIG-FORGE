@@ -1,0 +1,107 @@
+"""The sentences around the proven points: where they come from, what the reader must know about the pages, what is still open."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+
+from ..search.found import Draft, Hit
+from .check import Part, limits_left_out, misprinted
+from .measures import facts_of
+from .place import Place
+from .words import calculated, say
+
+WARNING = "; warning: "  # how the library marks a note on a paper (law/0018)
+OFFICE_STATES = {"older copy": "older_copy", "draft": "office_draft"}
+
+
+def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str = "") -> list[str]:
+    """What the reader must know about the pages used, whether the model said it or not."""
+    pages = [page for part in parts for page in (part.based_on or (part.source,))]  # under a sum stand the pages of its figures
+    by_piece, used = {hit.piece: hit for hit in hits}, {page.piece for page in pages}
+    lines = [say("unclear", language, page=part.source.page) for part in parts if part.unclear]
+    told = " ".join([asked, *(part.text for part in parts)])
+    alone = all(part.only_for for part in parts if part.source.origin == "law")
+    lines += [say("special" if alone else "special_too", language, page=part.source.page, words=part.only_for.rstrip(". ")) for part in parts if part.only_for]
+    lines += [say("limit", language, page=part.source.page, words=limit) for part in parts for limit in limits_left_out(part, told)]
+    lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
+    if parts and all(part.case_left for part in parts):
+        lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
+    later: dict[str, dict[str, set[int]]] = {"changed_by": {}, "changed_seen": {}}
+    for page in pages:
+        lines += [say("unseen_change", language, page=page.page)] if page.unseen_change else []
+        kind = "changed_seen" if any(part.change_seen and part.source is page for part in parts) else "changed_by"
+        for change in page.changes:
+            if change not in used and change in by_piece:
+                later[kind].setdefault(_name(by_piece[change]), set()).add(by_piece[change].page)
+        if "not sorted for sure" in page.words:  # the database holds another paper of this law and could not place it
+            lines.append(say("maybe_newer", language, paper=_name(page)))
+        if WARNING in page.words:  # what was written down about the paper itself, for example that a court has stopped a part of it
+            lines.append(say("warned", language, paper=_name(page), words=page.words.split(WARNING, 1)[1].strip()))
+        if page.only_in:
+            lines.append(say("only_in", language, page=page.page, name=page.only_in))
+        if page.state in OFFICE_STATES:
+            lines.append(say(OFFICE_STATES[page.state], language, paper=_name(page)))
+    later["changed_seen"] = {paper: numbers for paper, numbers in later["changed_seen"].items() if paper not in later["changed_by"]}
+    changes = [say(kind, language, papers=_papers(papers, language)) for kind, papers in later.items() if papers]
+    return list(dict.fromkeys([*changes, *lines]))
+
+
+def _papers(papers: Mapping[str, set[int]], language: str) -> str:
+    """All of them in one line, the newest last. The name that several changes of one law share is said once."""
+    told, law = [], None
+    for paper, numbers in sorted(papers.items()):
+        title, cut, change = paper.partition(": ")
+        told.append(say("page_of", language, paper=change if cut and title == law else paper, pages=", ".join(map(str, sorted(numbers)))))
+        law = title if cut else None
+    return "; ".join(told)
+
+
+def _short(short: str, below: str) -> str:
+    """The direct reply, unless the points below say it in the same words."""
+    said = " ".join(below.lower().split())
+    return "" if all(" ".join(sentence.lower().split()) in said for sentence in re.split(r"(?<=[^\d][.।])\s+", short.strip())) else short
+
+
+def _name(paper: Hit | Draft) -> str:
+    title = (paper.paper if isinstance(paper, Hit) else paper.title).replace(": change of None", ": a change, day not known")
+    return f"{title} ({paper.dated})" if paper.dated and str(paper.dated) not in title else title
+
+
+def _with_places(parts: Sequence[Part]) -> list[Part]:
+    """When rules of several places stand side by side, the code names the place of each, never the model alone."""
+    places = {part.source.of_place for part in parts if part.source.origin == "law" and part.source.of_place}
+    if len(places) < 2:
+        return list(parts)
+    return [replace(part, text=f"{part.source.of_place}: {part.text}")
+            if part.source.origin == "law" and part.source.of_place and part.source.of_place.lower() not in part.text.lower() else part for part in parts]
+
+
+def _carried(question: str, full: str) -> str:
+    """The measures of the talk before that are used again for this question, so that a wrong one is seen at once."""
+    new = {what: value for what, value in facts_of(full).items() if facts_of(question).get(what) != value}
+    return ", ".join(f"{value:g} {'sq m' if what == 'plot' else 'm'} ({what})" for what, value in new.items())
+
+
+def _grouped(parts: Sequence[Part], language: str) -> str:
+    """One text. As soon as something does not come from the official papers, every group says where it comes from."""
+    parts = [replace(part, text=calculated(part.text, language)) if part.source.origin == "sum" else part for part in _with_places(parts)]
+    groups = {origin: [part.text for part in parts if part.source.origin == origin] for origin in ("law", "project", "office", "sum")}
+    if not groups["project"] and not groups["office"]:
+        return "\n".join(dict.fromkeys(part.text for part in parts))
+    return "\n\n".join("\n".join([say(f"from_{origin}", language), *dict.fromkeys(texts)]) for origin, texts in groups.items() if texts)
+
+
+def _still_open(open_: Sequence[str], language: str) -> str:
+    return say("open", language, things="; ".join(open_)) if open_ else ""
+
+
+def _note(place: Place | None, files: Sequence[Hit], language: str) -> str:
+    return say("note", language) if place is not None or not files else say("note_office", language)
+
+
+def _not_found(place: Place | None, office: bool, language: str) -> str:
+    if place is None:
+        return say("not_found_office", language)
+    return say("not_found_both" if office else "not_found", language, place=place.name)

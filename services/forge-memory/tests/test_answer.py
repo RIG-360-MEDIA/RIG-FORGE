@@ -9,7 +9,9 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.engine import Answerer, Place, _papers, _short, _source_text
+from forge_memory.answer.engine import Answerer, Place
+from forge_memory.answer.sources import source_text as _source_text
+from forge_memory.answer.tell import _papers, _short
 from forge_memory.read.ask import NoAnswer
 from forge_memory.search.found import Draft, Found, Hit
 
@@ -216,7 +218,7 @@ def test_what_was_noted_about_a_paper_is_told_to_the_reader():
 
 
 def test_the_proof_is_copied_before_the_verdict_is_given():
-    from forge_memory.answer.engine import ANSWER_FORM
+    from forge_memory.answer.sources import ANSWER_FORM
 
     assert list(ANSWER_FORM["properties"]) == ["where", "parts", "detail", "verdict"] and ANSWER_FORM["required"][-1] == "verdict"
 
