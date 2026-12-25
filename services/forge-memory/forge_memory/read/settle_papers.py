@@ -41,6 +41,7 @@ DECIDING = ("role", "law", "day", "place")
 MAKES = re.compile(r"be\s+it\s+enacted|an\s+act\s+to\s+(?:provide|consolidate|make|regulate)|pleased\s+to\s+(?:make|frame|issue|notify|approve)\s+the|(?:निर्धारित|जारी|लागू)\s+(?:की|किये|किए|किया)\s+जाते?ी?ा?\s+है|may\s+be\s+(?:called|cited)|hereby\s+(?:makes?|frames?|approves?|publish|notif|issue|order|sanction|lay)|short\s+title|\ban\s+act\s+to\b|संक्षिप्त\s+नाम|बनाते?\s+है|एतद्\s?द्वारा|कहल", re.I)
 CHANGES = re.compile(r"\bamend|\bsubstitut|\binsert|\bmodif|\bomitted|\brevis|\brelax|\bcorrigendum|\bvariation|संशोधन|प्रतिस्थापित|अंतःस्थापित|शुद्धि", re.I)
 WORKED_IN = re.compile(r"as\s+(?:amended|modified|updated)|(?:amended|modified|corrected|updated)\s+(?:up\s?to|till|as\s+on)|incorporat|text\s+as\s+on|\b(?:inserted|substituted|omitted|added)\s+by\s+the|\bsubs\.\s+by|\bins\.\s+by|यथा\s?संशोधित", re.I)
+OF_A_CHANGE = re.compile(r"\bamendment\b|संशोधन", re.I)  # a change goes under the name of the law it alters, not under its own
 DRAFT = re.compile(r"\bdraft\b|objections?\s+(?:and|or|/)\s+suggestions?|प्रारूप|आपत्ति", re.I)
 
 SPLIT_DAY = re.compile(r"(?<=\d)\s+(?=(?:st|nd|rd|th)\b)", re.I)  # "the 23 rd August", "the 31 August of 2026"
@@ -151,6 +152,11 @@ def _same_law(one: str, other: str) -> bool:
     return bool(a) and a == b and set(YEAR.findall(one)) == set(YEAR.findall(other))
 
 
+def _only_shorter(name: str, card: str) -> bool:
+    short, full = _words_of(name) - EMPTY, _words_of(card) - EMPTY
+    return len(short) >= 2 and short < full and set(YEAR.findall(name)) == set(YEAR.findall(card))
+
+
 def _law_proven(law: str, words: str, texts: Mapping[int, str]) -> bool:
     """Its name stands in the quote, with its year if the name has one."""
     if not law or not _in_pages(words, texts):
@@ -184,7 +190,10 @@ def decide(row: Mapping[str, Any], asked: Mapping[str, Any], answers: Mapping[st
     first, missing = rounds[0], []
     if rounds[0]["role"] != rounds[1]["role"] or first["role"] not in ROLES or not any(_role_proven(one["role"], one["role_words"], shown, laws[0]) for one in rounds):
         missing.append("role")
-    if not _same_law(*laws) or not any(_law_proven(laws[0], one["law_words"], shown) for one in rounds):
+    named = laws[0]
+    if _only_shorter(named, row["law"]):  # "The Development Rules, 2011" of a town, whose card has the town in the name
+        laws = [row["law"] if _only_shorter(law, row["law"]) else law for law in laws]
+    if first["role"] == "change" and OF_A_CHANGE.search(laws[0]) or not _same_law(*laws) or not any(_law_proven(named, one["law_words"], shown) for one in rounds):
         missing.append("law")
     day, upto = _same_day(rounds, "day", shown, own=True), _same_day(rounds, "upto", shown, own=False)
     if not (day or first["role"] == "consolidated" and upto):

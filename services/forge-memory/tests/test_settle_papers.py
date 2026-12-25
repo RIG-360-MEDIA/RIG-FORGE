@@ -50,6 +50,18 @@ def test_the_same_law_in_capitals_is_the_law_we_know():
     assert settled(second={"law": "new: THE SAMPLE TOWN BUILDING RULES, 2011"})[0]["law"] == "Sample Town Building Rules, 2011"
 
 
+def test_a_change_needs_the_name_of_the_law_it_alters():
+    pages = {**PAGES, 1: PAGES[1] + " These rules may be called the Sample Town Amendment Rules, 2016."}
+    assert settled({"law": "new: Sample Town Amendment Rules, 2016", "law_words": "may be called the Sample Town Amendment Rules, 2016"}, pages=pages) == (None, ["law"])
+
+
+def test_a_name_that_only_leaves_out_the_town_does_not_replace_the_one_we_know():
+    pages = {**PAGES, 1: PAGES[1].replace("the Sample Town Building Rules, 2011", "the Building Permission Rules, 2011")}
+    card, _ = settled({"law": "new: Building Permission Rules, 2011", "law_words": "to amend the Building Permission Rules, 2011", "role_words": "rules to amend the Building Permission Rules, 2011"},
+                      row={**ROW, "law": "Sample Town Building Permission Rules, 2011"}, pages=pages)
+    assert card["law"] == "Sample Town Building Permission Rules, 2011"
+
+
 def test_two_rounds_that_differ_settle_nothing():
     assert settled(second={"role": "notice"}) == (None, ["role"])
 
