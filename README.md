@@ -33,6 +33,6 @@ Branch, pull request, green checks and a practice run of the whole app, `main`, 
 branch `live`, which the web host builds. Nothing red goes live, and one button goes back:
 [docs/runbooks/deploy-and-rollback.md](docs/runbooks/deploy-and-rollback.md).
 
-## Rights
+## License
 
-Proprietary. All rights reserved by RIG 360 Media.
+Internal use only. Copyright RIG 360 Media. Unauthorized access is prohibited.
