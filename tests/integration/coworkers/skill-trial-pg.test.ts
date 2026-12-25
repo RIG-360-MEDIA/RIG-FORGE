@@ -117,6 +117,19 @@ test('nobody tries or sees another person’s skill; a firm’s one only for an 
   assert.deepEqual([r.ok, !r.ok && r.why], [false, 'no-job-fits'])
 })
 
+test('trying out what a colleague wrote is reading somebody else’s words; one’s own is not', { skip }, async () => {
+  const w = await world()
+  await w.past('Make the snag list for the ground floor')
+  const id = await w.draft()
+  const marked = async (): Promise<boolean[]> => (await t.q<{ x: boolean }>(`SELECT "sawOutsideText" AS x FROM "CoworkerJob" WHERE "mode" = 'trial' ORDER BY "createdAt" DESC LIMIT 1`)).map((r) => r.x)
+  assert.ok((await w.trial(id)).ok)
+  assert.deepEqual(await marked(), [false])
+  await w.drain()
+  await t.q(`UPDATE "CoworkerNote" SET "scope" = 'firm', "userId" = 'ravi', "status" = 'proposed' WHERE "id" = $1`, id)
+  await t.q(`UPDATE "User" SET "role" = 'ADMIN' WHERE "id" = 'asha'`)
+  try { assert.ok((await w.trial(id)).ok); assert.deepEqual(await marked(), [true]) } finally { await t.q(`UPDATE "User" SET "role" = 'EMPLOYEE' WHERE "id" = 'asha'`) }
+})
+
 test('no earlier job fits: it says so and shows what choosing did; blanks cannot be tried', { skip }, async () => {
   const w = await world()
   const [weather] = await w.past('What is the weather tomorrow?')

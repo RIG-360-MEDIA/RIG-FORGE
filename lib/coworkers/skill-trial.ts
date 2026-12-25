@@ -23,14 +23,14 @@ const SHOW = 20
 
 export interface Chosen { /** Earlier requests it would have been offered for. */ fits: Array<{ jobId: string; goal: string; first: boolean }>; /** Those done well with another skill where it would now stand first. */ inTheWay: Array<{ jobId: string; goal: string; skill: string }>; lookedAt: number }
 interface Pair { was: string; now: string }
-interface Draft { id: string; name: string; useWhen: string; steps: string; says: string[]; fromOutside: boolean; status: 'kept' | 'proposed' }
+interface Draft { id: string; name: string; useWhen: string; steps: string; says: string[]; fromOutside: boolean; theirs: boolean; status: 'kept' | 'proposed' }
 interface Past { id: string; goal: string; coworkerId: string; modelId: string; projectId: string | null; answer: string | null }
 
 /** A skill this person may use, or one that waits for their own yes. */
 async function draftOf(q: Query, who: Person, noteId: string): Promise<Draft | null> {
-  const [n] = await q<{ id: string; topic: string; useWhen: string | null; text: string; says: string[] | null; fromOutside: boolean; status: Draft['status'] }>(
-    `SELECT "id","topic","useWhen","text","says","fromOutside","status" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $3 AND "kind" = 'skill' AND (("scope" = 'me' AND "userId" = $2 AND "status" IN ('kept','proposed')) OR ("scope" = 'firm' AND ("status" = 'kept' OR ("status" = 'proposed' AND ("userId" = $2 OR EXISTS (SELECT 1 FROM "User" u WHERE u."id" = $2 AND u."organizationId" = $1 AND u."isActive" AND u."role"::text IN ('ADMIN','SUPER_ADMIN'))))))) `, who.orgId, who.userId, noteId)
-  return n ? { id: n.id, name: n.topic, useWhen: n.useWhen ?? '', steps: n.text, says: n.says ?? [], fromOutside: n.fromOutside, status: n.status } : null
+  const [n] = await q<{ id: string; topic: string; useWhen: string | null; text: string; says: string[] | null; fromOutside: boolean; theirs: boolean; status: Draft['status'] }>(
+    `SELECT "id","topic","useWhen","text","says","fromOutside","userId" IS DISTINCT FROM $2 AS "theirs","status" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $3 AND "kind" = 'skill' AND (("scope" = 'me' AND "userId" = $2 AND "status" IN ('kept','proposed')) OR ("scope" = 'firm' AND ("status" = 'kept' OR ("status" = 'proposed' AND ("userId" = $2 OR EXISTS (SELECT 1 FROM "User" u WHERE u."id" = $2 AND u."organizationId" = $1 AND u."isActive" AND u."role"::text IN ('ADMIN','SUPER_ADMIN'))))))) `, who.orgId, who.userId, noteId)
+  return n ? { id: n.id, name: n.topic, useWhen: n.useWhen ?? '', steps: n.text, says: n.says ?? [], fromOutside: n.fromOutside, theirs: n.theirs, status: n.status } : null
 }
 
 const pastJobs = (q: Query, who: Person): Promise<Past[]> => q<Past>(
@@ -73,7 +73,8 @@ export async function startTrial(db: CoworkerDb, who: Person, noteId: string, jo
     const id = randomUUID()
     const pairs: Pair[] = []
     for (const p of picked.slice(0, MOST_JOBS)) {
-      const r = await startJob(q, who, { goal: p.goal, coworkerId: p.coworkerId, modelId: p.modelId, projectId: p.projectId, notTyped: { label: 0, fromOutside: d.fromOutside } }, now)
+      // Steps somebody else wrote count as outside words: a try-out holds back changes, but it does read.
+      const r = await startJob(q, who, { goal: p.goal, coworkerId: p.coworkerId, modelId: p.modelId, projectId: p.projectId, notTyped: { label: 0, fromOutside: d.fromOutside || d.theirs } }, now)
       if (!r.ok) throw new NotStarted(r.why)
       await q(`UPDATE "CoworkerJob" SET "mode" = 'trial', "method" = $3, "standing" = $4::jsonb, "offered" = '[]'::jsonb, "label" = GREATEST("label", (SELECT o."label" FROM "CoworkerJob" o WHERE o."organizationId" = $1 AND o."id" = $5)) WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, `${d.name}\n${way.text}`, JSON.stringify({ kind: 'trial', trialId: id, jobId: p.id }), p.id)
       await nameJob(q, who.orgId, r.id, `Try out: ${d.name}`)
