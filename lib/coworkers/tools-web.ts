@@ -5,8 +5,9 @@ import type { CoworkerDb } from './db'
 import type { KeptPages } from './kept'
 import { pageOpener, type Fetcher, type PdfReader } from './open-page'
 import { OutboundError } from './outbound'
-import { restOf, type Heading } from './page-outline'
+import { placesOf, restOf, type Heading } from './page-outline'
 import { pageText } from './page-text'
+import { ours } from './planted'
 import type { AskReader } from './reader'
 import { pageRefusal } from './refusals'
 import { all, list, maybe, N, T } from './gives'
@@ -26,6 +27,9 @@ export type SearchKind = 'web' | 'news' | 'images'
 export type SearchService = (words: string, kind: SearchKind, signal: AbortSignal) => Promise<Found[]>
 
 const PAGE_CHARS = 11_000
+const LONG_PAGE = ours('This page is long. Reading it part by part takes a round for each part: look for words in it with "find", or ask it your questions with web__ask.')
+const NOWHERE = ours('Reading on will not bring them. Try another word for it, or say that it is not there.')
+const AROUND = ours('To read more around a place, ask again with its "from" and without "find".')
 const MAX_RESULTS = 10
 /** Fewer than this, and the second page is asked for too. */
 const FEW = 8
@@ -113,17 +117,22 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
       }),
       read: defineAction({
         returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('page, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), rest: list({ title: T, from: N }).optional().describe('headings after this part'), notes: z.array(T) }),
-        risk: 'R', describe: 'Read a public web page as text. A long page comes in parts, with the headings of the rest: ask again with the "from" of the part you need. Links are numbered.',
-        args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0) }),
-        summary: (a) => `Read ${a.address}`,
+        risk: 'R', describe: 'Read a public web page as text. A long page comes in parts, with the headings of the rest: ask again with the "from" of the part you need, or with the words to "find" in it. Links are numbered.',
+        args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0), find: z.string().trim().min(2).max(100).optional().describe('Words to look for in the whole page, such as "Table I": shows every place where they stand') }),
+        summary: (a) => (a.find ? `Look for "${a.find}" in ${a.address}` : `Read ${a.address}`),
         refuse: (a) => pageRefusal(a.address, o.forgeHosts),
         outgoing: (a) => [{ kind: 'address', value: a.address }],
         run: async (a, ctx) => {
           // Reading on stays in the copy that was begun: the page may have changed since, and it need not be asked twice.
-          const begun = a.from > 0 && o.kept ? await o.kept.find(ctx, a.address) : null
+          const begun = (a.from > 0 || a.find) && o.kept ? await o.kept.find(ctx, a.address) : null
           const p = begun ?? await opener(a.address, ctx.signal)
           const kept = begun ? { page: begun.page, same: null } : (await o.kept?.keep(ctx, a.address, p)) ?? null
           const linksIn = (t: string) => p.links.filter((l) => t.includes(`[${l.n}]`))
+          if (a.find && wasSeen(p.kind)) {
+            const { text, found } = placesOf(p.text, a.find)
+            const notes = found === 0 ? [`These words stand nowhere in this page: all ${p.text.length} letters of it were looked through.`, NOWHERE] : [`These words stand in ${found} place${found === 1 ? '' : 's'}.`, AROUND]
+            return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links: [], next: null, notes }, label: 'public', outsideText: true, known: andShorter([p.address]) }
+          }
           // The links take room too. A part with its links is never longer than what the coworker is shown.
           let size = PAGE_CHARS
           // With the first part go the headings of what follows, so that the right part can be opened at once.
@@ -136,7 +145,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
           const next = end < p.text.length ? end : null
           const links = linksIn(text)
           const rest = restAt(end)
-          const notes = [...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
+          const notes = [...(p.text.length > 4 * PAGE_CHARS && next !== null ? [LONG_PAGE] : []), ...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
           return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, ...(rest.length > 0 ? { rest } : {}), notes }, label: 'public', outsideText: true, known: andShorter([p.address, ...links.map((l) => l.address)]), cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),

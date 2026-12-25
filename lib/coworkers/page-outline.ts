@@ -65,3 +65,25 @@ export function endOf(text: string, from: number): Heading | null {
   return last === '' ? null : { title: `The end: ${last}`, from: start }
 }
 export const restOf = (text: string, from: number): Heading[] => { const e = endOf(text, from); return [...headingsAfter(text, from), ...(e ? [e] : [])] }
+
+const [MOST_PLACES, BEFORE, AFTER, LONGEST_PLACE] = [12, 200, 500, 1500]
+/**
+ * Every place where words stand, with some text around each and where that begins. Case, line ends and the marks between
+ * words do not count: "Table I" is also "TABLE-I". A short last word must end there, else "Table I" would be "Table is".
+ */
+export function placesOf(text: string, words: string): { text: string; found: number } {
+  const parts = words.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+  if (parts.length === 0) return { text: '', found: 0 }
+  const wanted = new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[^\\p{L}\\p{N}]{1,4}')}${parts.at(-1)!.length < 4 ? '(?![\\p{L}\\p{N}])' : ''}`, 'giu')
+  const at = [...text.matchAll(wanted)].map((m) => m.index!)
+  const shown: Array<{ from: number; to: number }> = []
+  for (const i of at) {
+    const last = shown.at(-1)
+    const [from, to] = [Math.max(0, i - BEFORE), Math.min(text.length, i + AFTER)]
+    if (last && i < last.to && to - last.from > LONGEST_PLACE) continue
+    if (last && from <= last.to && to - last.from <= LONGEST_PLACE) last.to = to
+    else if (shown.length < MOST_PLACES) shown.push({ from, to })
+    else break
+  }
+  return { text: shown.map((s) => `[from ${s.from}]\n${text.slice(s.from, s.to).trim()}`).join('\n\n'), found: at.length }
+}

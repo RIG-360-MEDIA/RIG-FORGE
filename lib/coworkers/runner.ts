@@ -12,7 +12,7 @@ import { runEngine, type Brought, type EngineInput, type EngineResult, type Engi
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
 import { JOB_FAMILY, lockAbove, lockTree } from './job-family'
-import { withSources } from './kept'
+import { mender, withSources } from './kept'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { atStart, firmRulesIn, momentNote } from './memory-moment'
@@ -348,13 +348,15 @@ export class Runner {
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
         const at = new Date(this.now())
-        const { answer: own, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
+        const { answer: said, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
+        const mend = await mender(q, mine.organizationId, mine.id)
+        const own = mend(said)
         const sourced = mine.parentJobId ? own : await withSources(q, mine.organizationId, mine.id, own)
         const answer = mine.parentJobId ? sourced : await withOpenParts(q, mine, sourced, at)
         await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, at)
         if (r.state === 'done' && this.cfg.checks && !mine.parentJobId && !mine.checkId && mine.heldForCheck === null && (await mustBeRead(q, mine.organizationId, mine.id))) return holdForReader(q, mine.organizationId, mine.id, at)
         if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, at, answer, answer !== sourced)
-        if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
+        if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, mend(v)]))))
         await q(`UPDATE "CoworkerJob" SET "shownBy" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, r.state === 'done' && r.shownBy ? JSON.stringify(r.shownBy) : null)
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)
       }

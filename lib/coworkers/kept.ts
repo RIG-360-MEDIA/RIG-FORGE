@@ -137,6 +137,26 @@ export async function pageLines(q: Query, orgId: string, rootId: string, named: 
   return rows.filter((r) => named.includes(r.no)).map((r) => ({ page: `P${r.no}`, about: `${titleOf(r.title)}${whenRead(r)}:`, address: r.address }))
 }
 
+/** Letters and figures alone: the marks between them are what a model gets wrong when it copies a long address. */
+const bare = (a: string): string => a.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
+
+/** An address that differs from exactly one that was read only in dots, dashes or slashes is that one. Any other stays as it is. */
+export function mendAddresses(text: string, read: readonly string[]): string {
+  const right = new Set(read.map(addressHash))
+  const wrong = typedAddresses(text).filter((a) => !right.has(addressHash(a)))
+  return wrong.sort((a, b) => b.length - a.length).reduce((t, a) => {
+    const meant = [...new Map(read.filter((r) => bare(r) === bare(a) && new URL(r).host === new URL(a).host).map((r) => [addressHash(r), r])).values()]
+    return meant.length === 1 && bare(a).length >= 12 ? t.replaceAll(a, meant[0]!) : t
+  }, text)
+}
+/** The same, with the pages this job and its helpers read. */
+export async function mender(q: Query, orgId: string, jobId: string): Promise<(text: string) => string> {
+  const root = await rootJob(q, orgId, jobId)
+  const rows = await q<{ asked: string; address: string }>(`SELECT "asked","address" FROM "CoworkerKeptPage" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, root ?? jobId)
+  const read = [...new Set(rows.flatMap((r) => [r.address, r.asked]))]
+  return (text) => (read.length === 0 ? text : mendAddresses(text, read))
+}
+
 /**
  * The list of sources under an answer, written by the program from what was really read: the right address, the right
  * date, and an honest word when a page is gone or was never opened. Only for a job that read pages.

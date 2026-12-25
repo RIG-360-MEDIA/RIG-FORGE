@@ -401,7 +401,15 @@ export function isPromise(text: string): boolean {
     || /(?:करूँगा|करूंगा|करूँगी|करूंगी|करता हूँ|करता हूं|देखता हूँ|देखता हूं)[।.\s]*$/u.test(end) || /\b(?:karta|karti|dekhta|dekhti|karunga|karungi)\s+h(?:u|oo)n?[.\s]*$/i.test(end)
 }
 
+const OPENER = String.raw`(?:(?:ok(?:ay)?|all right|alright|confirmed|good|now|done)[\s,.!:]+)*(?:i(?:'|’)m\s+|i am\s+)?`
+const CLOSER = new RegExp(String.raw`^${OPENER}(?:bringing|closing|finishing|wrapping|concluding|ending|handing|submitting|delivering|returning|finali[sz]ing)\b[^.!?:\n\d]*\b(?:now|close|findings|results?|report|answer|job|task|work|part)\b[^.!?:\n\d]*[.!]?$`, 'i')
+/** "Bringing this part to a close now with the verified findings" tells nobody the findings. One such sentence and nothing else. */
+export const isClosing = (text: string): boolean => text.length <= 300 && CLOSER.test(text.trim())
+
 export const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/** One coworker gets the whole question while nothing else goes on beside it. Said once. */
+export const ONE_FOR_ALL = 'Not asked yet. You give the whole question to one coworker while nothing else goes on, so the person waits about twice as long. If a few pages answer it, do it yourself: open the tools for it with tools__open. Ask again if it is really long, if the person wants that coworker, or if it needs tools you cannot open. Parts that can go on at the same time you may ask for together, in one message.'
 
 /** What a coworker calls a file of its job. */
 export const shortName = (f: { no: number | null; id: string }): string => (f.no === null ? f.id : `f${f.no}`)

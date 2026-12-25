@@ -112,6 +112,14 @@ test('read: text, links, parts, moved pages, and a plain reason when it cannot',
   for (const [path, why] of [['/none', 'page-not-there'], ['/no', 'page-refused-us'], ['/file', 'not-a-text-page'], ['/big', 'page-too-large']] as const) await assert.rejects(run('read', { address: at + path }), new RegExp(why), path)
 })
 
+test('read: words are looked for in the whole page, and a long page says how to look', async () => {
+  const f = (await run('read', { address: `${at}/long`, find: 'end' })).result as { text: string; next: number | null; notes: string[] }
+  assert.ok(/^\[from \d+\]/.test(f.text) && f.text.includes('End [1]') && f.next === null && /in 1 place\./.test(f.notes[0]!), JSON.stringify(f).slice(0, 300))
+  const none = (await run('read', { address: `${at}/long`, find: 'Table I' })).result as { text: string; notes: string[] }
+  assert.ok(none.text === '' && /nowhere in this page: all \d+ letters/.test(none.notes[0]!))
+  assert.deepEqual(((await run('read', { address: `${at}/long` })).result as { notes: string[] }).notes, [], 'a page of a few parts is just read')
+})
+
 test('read: never inside our network, Forge itself, sign-in pages or files', async () => {
   const before = asked.length
   await assert.rejects(run('read', { address: `${at}/page` }, reg((a, r) => outboundFetch(a, r))), /inside-address/)

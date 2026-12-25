@@ -30,7 +30,7 @@ import { ProgressWatch, readsText, type Stuck } from './watch'
 import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
-import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOME, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
+import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOME, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isClosing, isPromise, isRecord, notYoursWords, ONE_FOR_ALL, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -626,15 +626,17 @@ class Run {
     const open = typeof said.notDone === 'string' ? said.notDone.trim().slice(0, 1000) : null
     const didNow = this.steps.filter((s) => s.state === 'done' && hasEffect(s)).length
     // "Same" means all of it, also what it said was not done. Unless something was done since: that may have been it.
-    const notDone = open ?? (this.staysSame(said.answer) && this.lacked.did === didNow ? this.lacked.words : '')
+    const notDone = open ?? ((this.staysSame(said.answer) || (this.answer !== '' && isClosing(typeof said.answer === 'string' && said.answer.trim() !== '' ? said.answer : text))) && this.lacked.did === didNow ? this.lacked.words : '')
     this.lacked = { words: notDone, did: didNow }
     const giveUp = said.state === 'stuck' && !this.onlyRefused(`${notDone}\n${typeof said.answer === 'string' ? said.answer : ''}\n${text}`) ? 'stuck' as const : said.state === 'not-mine' && this.input.from === 'coworker' ? 'not-mine' as const : null
     // Some write the answer beside the call, some in it, and beside one in the call stands at most a remark ("all right,
     // closing now"), unless it is far longer: then the call holds only a summary.
     const [given, beside] = [typeof said.answer === 'string' ? said.answer.trim() : '', [...this.pieces, text].join('').trim()]
     const word = /^["']?(?:same|new|above)["'.]*$/i.test(given)
-    const stays = this.staysSame(given)
-    const answer = (stays ? '' : word || beside.length > Math.max(400, given.length * 2) ? beside : given || beside) || this.answer || (giveUp ? notDone : '') || Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n')
+    // After the check some only say that they close now. The answer it wrote before that stands.
+    const closes = isClosing(given || beside) && (given === '' || beside === '' || isClosing(beside))
+    const stays = this.staysSame(given) || (closes && this.answer !== '' && !isPromise(this.answer))
+    const answer = (stays ? '' : word || isClosing(given) || beside.length > Math.max(400, given.length * 2) ? beside || given : given || beside) || this.answer || (giveUp ? notDone : '') || Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n')
     this.pieces = []
     const reply = (words: string): void => this.push({ m: { role: 'assistant', text, toolCalls: [{ ...call, id: `t${turn}c0` }], ...(thought ? { thought } : {}) } }, { m: { role: 'tool', callId: `t${turn}c0`, text: words } })
     if (answer === '') {
@@ -644,12 +646,14 @@ class Run {
       return null
     }
     // "I'll flag it before finishing" beside the call is no answer, and it would be all the person gets.
-    if (!giveUp && !stays && !this.toldAnswer && answer === beside && isPromise(beside)) {
+    if (!giveUp && !stays && !this.toldAnswer && ((answer === beside && isPromise(beside)) || isClosing(answer))) {
       this.toldAnswer = true
       reply('That says what you are about to do, and the person would read only that. Write the answer itself, whole, as ordinary text in the same message, and call this again.')
       return null
     }
-    return this.ending(turn, answer, { giveUp, notDone, values }, (words) => reply(words ?? 'Noted.'))
+    // Told once and still no answer: what it gave one by one is one.
+    const told = isClosing(answer) && Object.keys(values).length > 0 ? Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n') : answer
+    return this.ending(turn, told, { giveUp, notDone, values }, (words) => reply(words ?? 'Noted.'))
   }
 
   private values(given: unknown): Record<string, string> {
@@ -814,6 +818,7 @@ class Run {
       return null
     }
     this.free = calls.length
+    this.asksNow = calls.filter((c) => this.byName.get(c.name)?.gateName === 'team.ask').length
     this.shelf.nextMessage()
     const outs: StepOut[] = []
     // What it chose together with a question was chosen without knowing the answer.
@@ -953,7 +958,13 @@ class Run {
   }
 
   /** A step of the plan is not done because the coworker says so, and a question is of no use to somebody who does not know what was found. */
+  private asksNow = 0
+  private toldOne = false
   private tooEarly(tool: EngineTool, args: unknown): string | null {
+    if (tool.gateName === 'team.ask' && !this.toldOne && this.input.from !== 'coworker' && this.asksNow === 1 && this.helpers.size === 0 && isRecord(args) && args.why === 'much-reading' && this.input.tools.some((t) => t.gateName === 'web.search')) {
+      this.toldOne = true
+      return ONE_FOR_ALL
+    }
     if (tool.gateName === 'plan.tick' && isRecord(args) && args.state === 'done' && this.plan) {
       const no = Number(args.step) - 1
       const wrong = this.notShown(this.plan.steps[no] ?? { what: '' }, this.plan.steps.filter((s, i) => i !== no && (s.state === 'done' || this.ticked.has(i))))
