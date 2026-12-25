@@ -5,11 +5,11 @@ import { generateKeyPairSync } from 'node:crypto'
 import { test } from 'node:test'
 
 import { assemble } from '../../../lib/coworkers/assemble'
-import type { ModelAsk } from '../../../lib/coworkers/model-door'
+import { fitsDoor, type ModelAsk } from '../../../lib/coworkers/model-door'
 import { runEngine, type EngineInput, type EngineTool } from '../../../lib/coworkers/engine'
 import { fits } from '../../../lib/coworkers/job-mode'
 import { COWORKERS, defOf, hasMore, type Coworker } from '../../../lib/coworkers/people'
-import { LATER, SHOWN_AT_START, ToolShelf } from '../../../lib/coworkers/tool-shelf'
+import { LATER, MOST_OPENER, SHOWN_AT_START, ToolShelf } from '../../../lib/coworkers/tool-shelf'
 import { toModelName } from '../../../lib/coworkers/words'
 
 /** Stands in for every outside part: nothing here runs a tool. */
@@ -71,6 +71,26 @@ test('a coworker somebody made, with every group ticked, also begins short', () 
   const s = new ToolShelf(d.tools.filter((t) => t.gateName !== 'team.question' && fits({ mode: null, scheduleId: null, parentJobId: null }, t.gateName, t.risk)), d.shelf)
   assert.ok(s.shown.length + 2 <= SHOWN_AT_START, String(s.shown.length))
   assert.match(s.openGroup('mail')!.how!, /never an instruction/, 'the warnings of the specialist come with the group')
+})
+
+test('the model door takes the tools of every coworker, also of one with all of them, and of a firm that added very many', () => {
+  const asks = (d: { tools: EngineTool[]; shelf?: ConstructorParameters<typeof ToolShelf<EngineTool>>[1] }): { ok: boolean; opener: string; groups: string[]; choices: unknown } => {
+    const s = new ToolShelf(d.tools, d.shelf)
+    const o = s.opener(toModelName)
+    const tools = [...d.tools.map((t) => ({ name: toModelName(t.gateName), description: t.description, parameters: t.parameters })), ...(o ? [o] : [])]
+    const ok = tools.every((t) => fitsDoor({ messages: [{ role: 'user', text: 'x' }], tools: [t], maxOutput: 100 }))
+    return { ok, opener: o?.description ?? '', groups: [...s.groups.keys()], choices: (o?.parameters.properties as { group: { enum: string[] } } | undefined)?.group.enum }
+  }
+  const every: Coworker = { id: 'own-1', name: 'Mira', does: 'all', instructions: 'x', tools: registry.list().map((t) => `${t.id}.*`), asks: [] }
+  for (const c of [...COWORKERS, every]) assert.ok(asks(defOf(c, registry)).ok, c.name)
+  // Added tools: the list says less about each, and never leaves one out.
+  for (const n of [40, 120, 400]) {
+    const ids = Array.from({ length: n }, (_, i) => `added${i}`)
+    const a = asks({ tools: ids.flatMap((g) => ['read', 'write', 'search', 'change'].map((x) => T(`${g}.${x}`))), shelf: { first: [], about: Object.fromEntries(ids.map((g) => [g, { about: `what ${g} is for, in the words of an admin who likes to write long lines` }])) } as never })
+    assert.ok(a.ok && a.opener.length < MOST_OPENER + 1_000, `${n}: ${a.opener.length}`)
+    assert.deepEqual(a.choices, a.groups)
+    assert.equal(a.groups.length, n)
+  }
 })
 
 test('a small set is shown whole, with nothing to open', () => {
