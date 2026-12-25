@@ -168,6 +168,8 @@ def _pictures_of(data: bytes, pages: list[int]) -> Iterator[bytes]:
 
 
 class Taker:
+    over = (FIRST_READER,)  # the readings that newly read pages may take the place of
+
     def __init__(self, worker: psycopg.Connection, loader: psycopg.Connection, done: Path, texts: Path | None = None) -> None:
         self.worker, self.loader, self.done, self.texts = worker, loader, done, texts
         worker.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", RECIPE)
@@ -192,7 +194,7 @@ class Taker:
             con = self.worker
             con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, file_hash))
             old = con.execute("SELECT id, reader, pages_in_file FROM reading WHERE hash = %s AND live", (file_hash,)).fetchone()
-            if old is None or old[1] != FIRST_READER:
+            if old is None or old[1] not in self.over:
                 return "nothing new"
             entry = self._entry(file_hash)
             if entry is None:
@@ -309,13 +311,16 @@ class Taker:
         return new
 
 
-def apply(texts: Path, taker: Taker) -> Counter:
+def apply(texts: Path, taker: Taker, better: bool = False) -> Counter:
     """Words that were read before, into a database that does not have them yet."""
     counts = Counter()
+    if better:  # words of a better reader may take the place of ours; a page it saw nothing on keeps what was read
+        taker.over = (FIRST_READER, READER)
     for line in texts.read_text("utf8").splitlines():
         try:
             one = json.loads(line)
-            what = taker.save(one["hash"], {int(n): text for n, text in one["texts"].items()})
+            found = {int(n): text for n, text in one["texts"].items()}
+            what = taker.save(one["hash"], {n: text for n, text in found.items() if text or not better})
         except (ValueError, KeyError):
             continue
         counts["files", what] += 1
@@ -452,6 +457,7 @@ def main(words: list[str] | None = None) -> int:
     parser.add_argument("--pages", type=int, default=0, help="jobs: a sample of about so many pages")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--speech-model", help="take: the folder of the speech model, when sound comes")
+    parser.add_argument("--better", action="store_true", help="apply: the words come from a better reader and replace what we read")
     parser.add_argument("--no-hindi", action="store_true")
     parser.add_argument("--texts", type=Path, help="take: also keep the words here; apply: the words to put in")
     args = parser.parse_args(words)
@@ -471,7 +477,7 @@ def main(words: list[str] | None = None) -> int:
                     print(json.dumps(job))
                 return 0
             if args.step == "apply":
-                counts = apply(args.texts, Taker(worker, loader, args.done))
+                counts = apply(args.texts, Taker(worker, loader, args.done), args.better)
             else:
                 counts = take(sys.stdin.buffer, Taker(worker, loader, args.done, args.texts), args.workers, not args.no_hindi, lambda line: print(line, flush=True),
                               whisper(args.speech_model) if args.speech_model else None)
