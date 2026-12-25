@@ -96,15 +96,15 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--lane", choices=list(LANES), default="agent")
     parser.add_argument("--outsider", action="store_true", help="without the papers that are only for use in the house; the default is what the office itself may see")
-    parser.add_argument("--steps", action="store_true", help="keep the steps of every answer (practice only)")
+    parser.add_argument("--show-dropped", "--steps", dest="show", action="store_true", help="print what the checks throw out (practice only)")
     args = parser.parse_args()
-    if args.steps:
+    if args.show:
         logging.basicConfig(level=logging.WARNING)
         logging.getLogger("forge.answer.dropped").setLevel(logging.DEBUG)
     questions = [json.loads(line) for line in args.exam.read_text("utf-8").splitlines() if line.strip()]
     model = None if args.find_only else OwnModel.from_env()
     embedder: OneAtATime | None = None
-    local, lock = threading.local(), threading.Lock()
+    local, lock, writing = threading.local(), threading.Lock(), threading.Lock()
 
     def desk() -> Desk:
         nonlocal embedder
@@ -124,9 +124,9 @@ def main() -> int:
         start = time.monotonic()
         before = [Turn(turn["person"], "") for turn in question.get("talk", [])]
         reply = mine.answerer(here, **LANES[args.lane]).answer(mine.seal(not args.outsider), question["question"], here, before=before)
-        if args.steps:
-            with steps.open("a", encoding="utf-8") as out:
-                out.write(json.dumps({"id": question["id"], "looked": reply.looked, "open": reply.open, "seconds": reply.seconds}, ensure_ascii=False) + "\n")
+        row = json.dumps({"id": question["id"], "looked": reply.looked, "open": reply.open, "seconds": reply.seconds, "diary": reply.diary}, ensure_ascii=False, default=str)
+        with writing, steps.open("a", encoding="utf-8") as out:  # always kept: after the marking it shows why an answer was wrong (exam/causes.py)
+            out.write(row + "\n")
         return from_reply(reply, time.monotonic() - start)
 
     keep = Path(os.environ["FORGE_WORK_DIR"]) / "exams" / f"{args.exam.stem}--{args.name}.jsonl"

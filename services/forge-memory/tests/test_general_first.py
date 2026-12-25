@@ -35,3 +35,12 @@ def test_it_stays_where_it_is_when_the_question_is_about_it_or_nothing_else_is_t
 def test_high_buildings_are_known_by_their_height():
     pool = [hit(1, "Order on High-rise Buildings, 2020"), hit(2, RULES)]
     assert order(pool, "side setback for a building of 24 m") == [1, 2] and order(pool, "side setback for a 200 sq m plot") == [2, 1]
+
+
+def test_of_two_copies_the_one_with_its_columns_apart_stays():
+    from forge_memory.search.find import once
+
+    good = "| Plot area | Front | Rear |\n|---|---|---|\n| 100 to 200 | 2.5 | 1.5 |\n| 200 to 300 | 3.0 | 2.0 |"
+    squeezed = "| Plot area Front Rear |\n|---|\n| 100 to 200 2.5 1.5 |\n| 200 to 300 3.0 2.0 |"
+    one, two = (Hit(n, f"f{n}", 1, [], "Rules", date(2020, 1, 1), "", None, "table", body, None, "latest", "", None, False) for n, body in ((1, squeezed), (2, good)))
+    assert [hit.piece for hit in once([one, two])] == [2] and [hit.piece for hit in once([two, one])] == [2]

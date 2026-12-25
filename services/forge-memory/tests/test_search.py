@@ -337,3 +337,27 @@ def test_a_long_change_brings_its_best_passages_and_one_of_every_page():
     assert _best_changes((1, 2, 3), opened, {}, set()) == (1, 2, 3), "a short change stays whole"
     assert _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, set()) == (2, 4, 5, 7), "page 2 is never left out"
     assert 6 in _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, {6}), "what was found by itself stays"
+
+
+def test_the_first_pages_come_by_words_alone_when_the_meaning_takes_too_long(world, monkeypatch):
+    import time
+
+    ask = Ask("front setback metres", place=world.state, how_many=2)
+    both = world.finder.first(world.seal(), ask, wait=5)
+    slow = Finder(world.chat, world.store, WordEmbedder())
+    real, asked = slow.embedder.question, []
+
+    def question(text):
+        asked.append(text)
+        time.sleep(0.6)
+        return real(text)
+
+    monkeypatch.setattr(slow.embedder, "question", question)
+    begun = time.monotonic()
+    words = slow.first(world.seal(), ask, wait=0.05)
+    assert time.monotonic() - begun < 0.5 and words and both and words[0].piece in {hit.piece for hit in both}
+    time.sleep(0.8)
+    slow.find(world.seal(), ask)
+    assert asked.count("front setback metres") == 1, "the meaning of one question is worked out once"
+    with pytest.raises(ValueError):
+        world.finder.first(world.seal(), Ask("front setback", place=None))

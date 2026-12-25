@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
@@ -17,11 +19,13 @@ from ..index.words import sparse_question
 from ..read.leads import last_lines
 from ..read.numbers import UNCLEAR, numbers
 from .found import Ask, Draft, Found, Hit
+from .schemes import SCHEMES
 
 USABLE = ("latest", "change")
 POOL = 60  # entries each single search may bring
 OPEN_AT_MOST = 80
 LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|namely|the following)|निम्न\w*|इस प्रकार|नीचे)[\s\-–—|.:]*$", re.I)
+KEPT = 64  # questions whose meaning is remembered
 SAME_TEXT = 90  # out of 100
 MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
@@ -61,6 +65,20 @@ def _same_figures(one: str, two: str) -> bool:
     return clear_one <= all_two and clear_two <= all_one
 
 
+def _columns(body: str) -> tuple[int, int]:
+    """How many columns of a table have a title of their own, and how many figures stand alone in a cell."""
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in body.split("\n") if line.startswith("|") and not re.fullmatch(r"[|\s:-]+", line)]
+    if not rows:
+        return 0, 0
+    return len({cell.lower() for cell in rows[0] if re.search(r"[^\W\d_]", cell)}), sum(len(numbers(cell)) == 1 for row in rows[1:] for cell in row)
+
+
+def _read_better(new: Hit, old: Hit) -> bool:
+    """Fewer figures that are hard to read; for tables with as many of them, the copy whose columns were kept apart."""
+    unclear = new.body.count(UNCLEAR), old.body.count(UNCLEAR)
+    return unclear[0] < unclear[1] or unclear[0] == unclear[1] and new.kind == "table" and _columns(new.body) > _columns(old.body)
+
+
 def once(hits: Sequence[Hit]) -> list[Hit]:
     """The same text often lies in several files. One copy stays, at the place of the first one: the copy that was read best."""
     kept: list[Hit] = []
@@ -72,7 +90,7 @@ def once(hits: Sequence[Hit]) -> list[Hit]:
         if twin is None:
             kept.append(hit)
             plain.append(text)
-        elif hit.body.count(UNCLEAR) < kept[twin].body.count(UNCLEAR):
+        elif _read_better(hit, kept[twin]):
             kept[twin], plain[twin] = hit, text
     return kept
 
@@ -97,28 +115,16 @@ def _any(key: str, values: Sequence[object]) -> m.FieldCondition:
     return m.FieldCondition(key=key, match=m.MatchAny(any=list(values)))
 
 
-# A paper with one of these in its title is made for one kind of project. Each stands for the words by which a question asks for it.
-SCHEMES: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = tuple((re.compile(title, re.I), re.compile(asked, re.I)) for title, asked in (
-    (r"transit.oriented|\btod\b", r"transit|\btod\b|metro|station|corridor|influence zone"),
-    (r"affordable|slum|\bews\b|economically weaker|pradhan mantri|\bpmay\b", r"affordable|slum|\bews\b|\blig\b|weaker|low.income|pradhan mantri|\bpmay\b|awas"),
-    (r"township", r"township"),
-    (r"cinema|multiplex", r"cinema|multiplex|theat(?:re|er)|film"),
-    (r"farm.?house", r"farm"),
-    (r"touris[mt]|resort|home.?stay", r"touris[mt]|resort|hotel|home.?stay|camp"),
-    (r"information technology|\bi\.?t\.? (?:park|policy|sector)|electronics|data cent(?:re|er)", r"\bIT\b|information technology|software|electronics|data cent(?:re|er)"),
-    (r"compounding|regulari[sz]ation|unauthori[sz]ed|deviations?", r"compound|regulari[sz]|unauthori[sz]ed|illegal|deviat|without (?:permission|approval|sanction)|violat"),
-    (r"high.?rise|multi.?stor", r"high.?rise|multi.?stor|tower|apartment|\b(?:1[5-9]|[2-9]\d|\d{3}) ?m(?:et(?:er|re)s?)?\b|height"),
-    (r"land pooling|town planning scheme", r"pooling|scheme"),
-    (r"telecom|mobile tower|communication tower", r"telecom|mobile|tower|antenna"),
-    (r"advertis|hoarding|signage", r"advertis|hoarding|sign"),
-))
+# A paper with one of these in its title is made for one kind of project. High-rise papers stand here only: whether such a rule fits is worked out from the height.
+KINDS = (*SCHEMES, ("high-rise buildings", re.compile(r"high.?rise|multi.?stor", re.I),
+                    re.compile(r"high.?rise|multi.?stor|tower|apartment|\b(?:1[5-9]|[2-9]\d|\d{3}) ?m(?:et(?:er|re)s?)?\b|height", re.I)))
 LEFT_IN = 2  # so many of them stay among the first passages all the same: the title may say less than the paper holds
 
 
 def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
     """The rules for everybody stand before those of a scheme that the question does not speak of. Nothing is thrown away."""
     def of_a_scheme(hit: Hit) -> bool:
-        kinds = [words for title, words in SCHEMES if title.search(hit.paper)]
+        kinds = [words for _, title, words in KINDS if title.search(hit.paper)]
         return bool(kinds) and not any(words.search(asked) for words in kinds)
 
     schemes = [hit for hit in pool if of_a_scheme(hit)]
@@ -145,6 +151,35 @@ def filter_for(path: Sequence[int], place: int, day: date, today: date, *, stric
 class Finder:
     def __init__(self, con: psycopg.Connection, store: IndexStore, embedder: QuestionEmbedder, sorter: Sorter | None = None) -> None:
         self.con, self.store, self.embedder, self.sorter = con, store, embedder, sorter
+        self._meant: OrderedDict[str, list[float]] = OrderedDict()  # one question is searched at several levels: its meaning is worked out once
+
+    def _meaning(self, text: str) -> list[float]:
+        if text not in self._meant:
+            self._meant[text] = list(self.embedder.question(text))
+            while len(self._meant) > KEPT:
+                self._meant.popitem(last=False)
+        return self._meant[text]
+
+    def first(self, seal: str, ask: Ask, wait: float = 1.5) -> list[Hit]:
+        """The first pages for the eye, at once: by meaning and words, or by words alone when the meaning is not worked out in time. No answer is made from them."""
+        if ask.place is None:
+            raise ValueError("which place?")
+        today = date.today()
+        day = date.fromisoformat(ask.day) if ask.day else today
+        limits = filter_for(self.con.execute("SELECT place_path(%s)", (ask.place,)).fetchone()[0], ask.place, day, today, strict=ask.strict)
+        done = threading.Event()
+
+        def work_out() -> None:
+            try:
+                self._meaning(ask.question)
+            finally:
+                done.set()
+
+        threading.Thread(target=work_out, daemon=True).start()
+        done.wait(wait)
+        ids = self._search(ask.question, limits, by_meaning=ask.question in self._meant)[:ask.how_many * 3]
+        opened = self.open(seal, ids, ask, day)
+        return once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])[:ask.how_many]
 
     def find(self, seal: str, ask: Ask) -> Found:
         if ask.place is None:
@@ -194,12 +229,14 @@ class Finder:
             more = list({hit.piece: hit for hit in [*more, *(opened[i] for i in ids if i in opened)]}.values())
         return [hit for hit in once([*chosen, *more]) if hit.piece not in have][:open_seats]
 
-    def _search(self, text: str, limits: m.Filter) -> list[int]:
+    def _search(self, text: str, limits: m.Filter, *, by_meaning: bool = True) -> list[int]:
         """Meaning and exact words together, in one call to the engine. Returns piece ids, best first."""
         words = sparse_question(text)
-        parts = [m.Prefetch(query=list(self.embedder.question(text)), using=MEANING, filter=limits, limit=POOL)]
+        parts = [m.Prefetch(query=self._meaning(text), using=MEANING, filter=limits, limit=POOL)] if by_meaning else []
         if words:
             parts.append(m.Prefetch(query=m.SparseVector(indices=list(words), values=list(words.values())), using=WORDS, filter=limits, limit=POOL))
+        if not parts:
+            return []
         found = self.store.client.query_points(self.store.collection, prefetch=parts, query=m.RrfQuery(rrf=m.Rrf(k=20)), limit=POOL * 2,
                                                with_payload=["piece"]).points
         return list(dict.fromkeys(int(point.payload["piece"]) for point in found if point.payload))

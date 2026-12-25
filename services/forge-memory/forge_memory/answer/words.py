@@ -63,6 +63,42 @@ SAID = {
         "hi": "यह AI ने आपकी फ़ाइलों से पढ़ा है। किसी आँकड़े पर भरोसा करने से पहले पन्ना खोलकर देखें।",
         "hinglish": "Yeh AI ne aapki files se padha hai. Figure par bharosa karne se pehle page khol kar dekhein.",
     },
+    "beside": {
+        "en": "This belongs to the rule:",
+        "hi": "इस नियम के साथ यह भी है:",
+        "hinglish": "Is niyam ke saath yeh bhi hai:",
+    },
+    "page_short": {"en": "page {page}", "hi": "पन्ना {page}", "hinglish": "page {page}"},
+    "points_nowhere": {
+        "en": "The rule on page {page} points to {said}, which I could not find in our papers.",
+        "hi": "पन्ना {page} का नियम {said} की ओर इशारा करता है, जो हमारे काग़ज़ों में नहीं मिला।",
+        "hinglish": "Page {page} ka niyam {said} ka zikr karta hai, jo hamare papers me nahi mila.",
+    },
+    "points_to_several": {
+        "en": "The rule on page {page} points to {said}. That number stands more than once in the paper (pages {pages}): please look which one is meant.",
+        "hi": "पन्ना {page} का नियम {said} की ओर इशारा करता है। यह नंबर काग़ज़ में एक से ज़्यादा बार है (पन्ने {pages}): कृपया देखें कौन-सा मतलब है।",
+        "hinglish": "Page {page} ka niyam {said} ka zikr karta hai. Yeh number paper me ek se zyada baar hai (pages {pages}): please dekh lein kaunsa matlab hai.",
+    },
+    "only_if": {
+        "en": "Only if this is your case, {words}: ",
+        "hi": "केवल तभी, जब आपका मामला यह हो, {words}: ",
+        "hinglish": "Sirf tab, jab aapka case yeh ho, {words}: ",
+    },
+    "special_case": {
+        "en": "What I found counts only for {words}. Is that your case? I did not find the general rule.",
+        "hi": "जो मिला वह केवल इसके लिए है: {words}। क्या आपका मामला यही है? सामान्य नियम नहीं मिला।",
+        "hinglish": "Jo mila woh sirf iske liye hai: {words}. Kya aapka case yahi hai? General niyam nahi mila.",
+    },
+    "other_case": {
+        "en": "Careful: the rules I found are made for another case than yours. I did not find one for your case.",
+        "hi": "ध्यान दें: जो नियम मिले वे आपके मामले के नहीं, किसी और मामले के हैं। आपके मामले का नियम नहीं मिला।",
+        "hinglish": "Dhyan dein: jo niyam mile woh aapke case ke nahi, kisi aur case ke hain. Aapke case ka niyam nahi mila.",
+    },
+    "not_looked_twice": {
+        "en": "This answer was not double-checked, because the checking step did not work or took too long. Read the page before you use it.",
+        "hi": "इस जवाब की दूसरी जाँच नहीं हो पाई (जाँच रुक गई या बहुत देर लगी)। इस्तेमाल से पहले पन्ना ज़रूर पढ़ें।",
+        "hinglish": "Is jawab ki doosri jaanch nahi ho payi (jaanch ruk gayi ya bahut der lagi). Use karne se pehle page zaroor padhein.",
+    },
     "ask": {
         "en": "It depends on: {detail}. Which one is it?",
         "hi": "यह इस पर निर्भर है: {detail}। आपके मामले में क्या है?",
@@ -112,6 +148,63 @@ SAID = {
         "en": "To answer this I need one detail from you: the measures of your design (plot, open spaces, floors, height).",
         "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: आपके डिज़ाइन के माप (प्लॉट, खुली जगह, मंज़िलें, ऊँचाई)।",
         "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: aapke design ke measures (plot, open space, floors, height).",
+    },
+    "land_taken": {
+        "en": "I took {said} as {size} sq m, the usual size in {state}. If your deed says otherwise, tell me the plot in sq m.",
+        "hi": "मैंने {said} को {size} वर्ग मीटर माना है, जो {state} में आम नाप है। काग़ज़ में कुछ और लिखा हो तो प्लॉट वर्ग मीटर में बताएँ।",
+        "hinglish": "Maine {said} ko {size} sq m maana hai, jo {state} me aam naap hai. Registry me kuch aur likha ho to plot sq m me batayein.",
+    },
+    "land_unknown": {
+        "en": "{said} is not the same size everywhere, so I did not use it. Tell me the plot in sq m to get the rule for exactly this size.",
+        "hi": "{said} हर जगह एक जैसा नहीं होता, इसलिए मैंने इसे नहीं लिया। ठीक इसी आकार का नियम पाने के लिए प्लॉट वर्ग मीटर में बताएँ।",
+        "hinglish": "{said} har jagah ek jaisa nahi hota, isliye maine ise nahi liya. Theek isi size ka niyam paane ke liye plot sq m me batayein.",
+    },
+    "clash": {
+        "en": "Two papers do not agree here. {one}, page {first}: “{words}”. {two}, page {second}: “{others}”. Both count as far as we know{newer}. Ask the authority which one it uses.",
+        "hi": "यहाँ दो काग़ज़ एक जैसा नहीं कहते। {one}, पन्ना {first}: “{words}”। {two}, पन्ना {second}: “{others}”। जहाँ तक हमें पता है दोनों लागू हैं{newer}। प्राधिकरण से पूछें कि वह किसे मानता है।",
+        "hinglish": "Yahan do papers ek jaisa nahi kehte. {one}, page {first}: “{words}”. {two}, page {second}: “{others}”. Jahan tak hume pata hai dono lagu hain{newer}. Authority se poochein ki woh kaunsa maanti hai.",
+    },
+    "clash_newer": {"en": "; the newer one is {paper}", "hi": "; नया वाला {paper} है", "hinglish": "; naya wala {paper} hai"},
+    "as_of_day": {
+        "en": "These are the rules as they counted on {day}, not those of today. Whether an approval from then still holds, only the authority can say.",
+        "hi": "ये नियम {day} को लागू थे, आज के नहीं हैं। उस समय की मंज़ूरी अब भी मान्य है या नहीं, यह केवल प्राधिकरण बता सकता है।",
+        "hinglish": "Yeh niyam {day} ko lagu the, aaj ke nahi hain. Us samay ki manzoori ab bhi chalti hai ya nahi, yeh sirf authority bata sakti hai.",
+    },
+    "day_guessed": {
+        "en": "You gave no exact day, so I took {day}. If the rules changed around then, the answer can differ: tell me the day of the approval.",
+        "hi": "आपने पूरी तारीख़ नहीं बताई, इसलिए मैंने {day} ली है। अगर उसी समय नियम बदले हों तो जवाब अलग हो सकता है: मंज़ूरी की तारीख़ बताएँ।",
+        "hinglish": "Aapne poori tareekh nahi batayi, isliye maine {day} li hai. Agar usi samay niyam badle hon to jawab alag ho sakta hai: manzoori ki tareekh batayein.",
+    },
+    "day_unclear": {
+        "en": "I could not read the day you mean, so these are the rules of today. Write the day like 15 March 2018.",
+        "hi": "आपकी बताई तारीख़ समझ नहीं आई, इसलिए ये आज के नियम हैं। तारीख़ ऐसे लिखें: 15 मार्च 2018।",
+        "hinglish": "Aapki batayi tareekh samajh nahi aayi, isliye yeh aaj ke niyam hain. Tareekh aise likhein: 15 March 2018.",
+    },
+    "home_taken": {
+        "en": "You named no place, so I looked in {place}, where you work. For another place, name it.",
+        "hi": "आपने कोई जगह नहीं बताई, इसलिए मैंने {place} के नियम देखे, जहाँ आप काम करते हैं। दूसरी जगह हो तो उसका नाम लिखें।",
+        "hinglish": "Aapne koi jagah nahi batayi, isliye maine {place} ke niyam dekhe, jahan aap kaam karte hain. Doosri jagah ho to uska naam likhein.",
+    },
+    "held_papers": {
+        "en": "For {place} we hold {count} papers that count: {papers}. If the rule stands in another paper, we do not have it.",
+        "hi": "{place} के लिए हमारे पास {count} लागू काग़ज़ हैं: {papers}। अगर नियम किसी और काग़ज़ में है तो वह हमारे पास नहीं है।",
+        "hinglish": "{place} ke liye hamare paas {count} lagu papers hain: {papers}. Agar niyam kisi aur paper me hai to woh hamare paas nahi hai.",
+    },
+    "held_none": {
+        "en": "For {place} we hold no paper that counts.",
+        "hi": "{place} के लिए हमारे पास कोई लागू काग़ज़ नहीं है।",
+        "hinglish": "{place} ke liye hamare paas koi lagu paper nahi hai.",
+    },
+    "held_more": {"en": "and {count} more", "hi": "और {count} और", "hinglish": "aur {count} aur"},
+    "town_not_held": {
+        "en": "Of {name} itself we hold no paper.",
+        "hi": "ख़ुद {name} का कोई काग़ज़ हमारे पास नहीं है।",
+        "hinglish": "Khud {name} ka koi paper hamare paas nahi hai.",
+    },
+    "not_tested": {
+        "en": "Answers for {state} have not been tested yet. Read the page yourself before you rely on this.",
+        "hi": "{state} के जवाब अभी परखे नहीं गए हैं। इस पर भरोसा करने से पहले पन्ना ख़ुद पढ़ लें।",
+        "hinglish": "{state} ke jawab abhi test nahi hue hain. Is par bharosa karne se pehle page khud padh lein.",
     },
     "from_before": {
         "en": "I used from before: {things}. Tell me if this is another building.",
@@ -282,6 +375,21 @@ SAID = {
         "hinglish": "Page {page} ka niyam sirf {name} me lagu hai.",
     },
 }
+
+
+# What a rule asks for, in front of its own words: "road width Up to 18".
+CONDITION = {
+    "special": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "measure": {"en": "with", "hi": "जब", "hinglish": "jab"},
+    "plot": {"en": "plot size", "hi": "प्लॉट का आकार", "hinglish": "plot size"}, "road": {"en": "road width", "hi": "सड़क की चौड़ाई", "hinglish": "road ki chaudai"},
+    "height": {"en": "building height", "hi": "इमारत की ऊँचाई", "hinglish": "building ki height"}, "floors": {"en": "floors", "hi": "मंज़िलें", "hinglish": "manzil"},
+    "use": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "new_or_old": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "scheme": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"},
+}
+
+
+def condition(kind: str, words: str, language: str) -> str:
+    """A condition that the person did not speak of, in few words."""
+    names = CONDITION[kind]
+    return f"{names.get(language, names['en'])} “{words.removeprefix(kind).strip()}”"
 
 
 def say(what: str, language: str, **names: object) -> str:
