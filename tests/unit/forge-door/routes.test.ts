@@ -98,6 +98,22 @@ async function ask(content: string, organizationId = 'org-a'): Promise<{ raw: st
   return { raw, frames: raw.trim().split('\n').map((l) => JSON.parse(l) as Row) }
 }
 
+test('the new pages of the app: nobody without a session, no client account, no organisation without an entry', async () => {
+  const states = await import('../../../app/api/forge-door/states/route')
+  const words = await import('../../../app/api/forge-door/words/route')
+  const save = await import('../../../app/api/forge-door/save/route')
+  const area = await import('../../../app/api/forge-door/area-statement/route')
+  const req = (headers: Record<string, string>) => new NextRequest('https://app.example/api/forge-door/x', { method: 'POST', headers, body: JSON.stringify({ text: 'an answer' }) })
+  for (const route of [states.GET, words.GET, words.POST, save.POST, area.POST]) {
+    external = false
+    assert.equal((await route(req({}))).status, 401)
+    assert.equal((await route(req({ cookie: cookie('org-c') }))).status, 404)
+    external = true
+    assert.equal((await route(req({ cookie: cookie('org-a', { isExternal: true }) }))).status, 403)
+  }
+  assert.equal(door.seen.length, 0)
+})
+
 test('page: nobody without a session, nobody of an organisation without an entry, no client, and the door is not even asked', async () => {
   const good = 'origin=law&piece=41&page=12'
   assert.equal((await openPage(good)).status, 401)
