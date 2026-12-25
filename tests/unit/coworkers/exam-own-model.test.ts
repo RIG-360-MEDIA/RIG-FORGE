@@ -156,8 +156,9 @@ test('only the task whose line broke is told so', async () => {
 
 test('the one command says off, ends with 3 and shows no key', () => {
   inFolder((dir) => {
+    // It stops before it needs a database, so an address where none is will do.
     const run = (more: Record<string, string>): { code: number | null; said: string } => {
-      const r = spawnSync(process.execPath, ['--import', 'tsx', 'tests/coworkers-lab/exam/run.ts'], { encoding: 'utf8', timeout: 100_000, env: { ...process.env, ...ENV, COWORKERS_EXAM_OUT: dir, COWORKERS_EXAM_COMMIT: 'abcdef1234', ...more } })
+      const r = spawnSync(process.execPath, ['--import', 'tsx', 'tests/coworkers-lab/exam/run.ts'], { encoding: 'utf8', timeout: 100_000, env: { ...process.env, ...ENV, COWORKERS_TEST_DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/none', COWORKERS_EXAM_OUT: dir, COWORKERS_EXAM_COMMIT: 'abcdef1234', ...more } })
       return { code: r.status, said: r.stdout + r.stderr }
     }
     const off = run({})
