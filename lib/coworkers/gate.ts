@@ -17,7 +17,7 @@ import { standsStill } from './browser-memory'
 import { helpedAlready } from './helped'
 import { goesToTheirs, ownFirst } from './own-first'
 import { restingSite } from './site-rest'
-import { askedHash, sameHash, whomHashes } from './same'
+import { askedHash, formMark, sameHash, whomHashes } from './same'
 import { guarded, proofLine, NOT_UNDONE, seniorOfUndo, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { ASKS, heldBack, isTrying, type JobMode } from './job-mode'
@@ -359,8 +359,9 @@ export class Gate {
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
-    const toWhom = whomHashes(def, args)
-    const first = (await nobodyWatches(q, job, req, def)) ?? ((await helpedAlready(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'person-did-this' as const } : null) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
+    const form = formMark(def, args)
+    const toWhom = [...whomHashes(def, args), ...(form ? [form] : [])]
+    const first = (await nobodyWatches(q, job, req, def)) ?? ((await helpedAlready(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'person-did-this' as const } : null) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs, form)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs, form) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -372,7 +373,7 @@ export class Gate {
       // A standing yes is for what the person asked for, nothing else.
       allowRule: rules.allow && (looked === null || looked.fit === 'fits') && !noted?.notes.some((n) => n.kind === 'warn'),
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args, sameAs, def.passingAfterNo ?? [])),
-      samePerson: toWhom.length > 0 && (await wroteBefore(q, job, req.tool, req.action, toWhom)),
+      samePerson: toWhom.length > 0 && (await wroteBefore(q, job, req.tool, req.action, toWhom, def.form !== undefined)),
       seniorUserId: rules.senior,
       askFirst: await asksFirst(q, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
     })
@@ -923,12 +924,12 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
  * a no with words ("first put the date in the file") once something was made or changed after it: then it is asked again,
  * marked as a repeat.
  */
-async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string): Promise<PolicyDecision | null> {
+async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string, form: string | null): Promise<PolicyDecision | null> {
   const [no] = await q<{ reason: string | null }>(
-    `${JOB_FAMILY} SELECT a."reason" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)
+    `${JOB_FAMILY} SELECT a."reason" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND ((a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)) OR $7::text = ANY(a."toWhom"))
        AND a."status" = 'rejected' AND a."undoes" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
        AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) ORDER BY a."finishedAt" DESC LIMIT 1`,
-    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs,
+    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs, form,
   )
   return no ? { kind: 'refuse', why: no.reason === 'done-by-person' ? 'done-by-person' : 'said-no' } : null
 }
@@ -950,13 +951,13 @@ async function noMoreLooks(q: Query, job: JobRow, args: unknown): Promise<Policy
  * Exactly this was sent already in this job or by one of its helpers, and it worked. A coworker that lost sight of that
  * asks again, and a person who trusts it says yes a second time. Once they write something new, or took it back, it is asked.
  */
-async function onceDone(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string): Promise<PolicyDecision | null> {
+async function onceDone(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string, form: string | null): Promise<PolicyDecision | null> {
   const [had] = await q(
-    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND ((a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)) OR $7::text = ANY(a."toWhom"))
        AND a."status" = 'done' AND a."undoes" IS NULL
        AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."status" = 'done')
        AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt") LIMIT 1`,
-    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs,
+    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs, form,
   )
   return had ? { kind: 'refuse', why: 'done-already' } : null
 }
@@ -996,11 +997,11 @@ async function askedBefore(q: Query, job: JobRow, tool: string, action: string, 
 }
 
 /** Something was already sent to one of these people in this job, may have been, or the person said no to it: the card says so. */
-async function wroteBefore(q: Query, job: JobRow, tool: string, action: string, toWhom: readonly string[]): Promise<boolean> {
+async function wroteBefore(q: Query, job: JobRow, tool: string, action: string, toWhom: readonly string[], isForm: boolean): Promise<boolean> {
   return (await q(
-    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND "toWhom" && $5::text[]
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND (("tool" = $3 AND "action" = $4) OR ($6::boolean AND ("tool","action") IN (('forms','submit'),('site','send')))) AND "toWhom" && $5::text[]
        AND "status" IN ('waiting','approved','running','done','unsure','rejected') LIMIT 1`,
-    job.organizationId, job.id, tool, action, [...toWhom],
+    job.organizationId, job.id, tool, action, [...toWhom], isForm,
   )).length > 0
 }
 

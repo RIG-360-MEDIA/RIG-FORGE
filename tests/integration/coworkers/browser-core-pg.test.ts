@@ -22,6 +22,21 @@ before(async () => {
 after(async () => { if (skip) return; await kit.close(); portal.close(); await t.close() })
 afterEach(closeAll)
 const worker = () => newWorker(t, kit, portal)
+/** A coworker that also has the person's own Chrome, which takes every form it is given. */
+const both = async () => {
+  const sent: unknown[] = []
+  const address = `http://tender.localhost:${portal.port}/form`
+  const chrome = { send: async (_c: unknown, _w: unknown, what: string, args: unknown) => {
+    if (what === 'forms.look') return { address, title: 'Form', check: 'e'.repeat(32), text: '', robotCheck: false, fields: [], buttons: [{ label: 'Hand in', sendsTo: null }] }
+    sent.push(args)
+    return { sent: true, text: 'Thank you' }
+  } } as never
+  const w = await newWorker(t, kit, portal, { chrome })
+  let k = 0
+  const submit = (Firm: string) => w.ask('submit', { address, sendsTo: null, button: 'Hand in', values: { Firm }, check: 'e'.repeat(32) }, `c${++k}c0`, 'forms')
+  const look = async () => { const a = await w.ask('look', { address }, `c${++k}c0`, 'forms'); assert.equal(a.status, 'done', JSON.stringify(a)); return (a as unknown as { result: { notes: string[] } }).result.notes.join(' ') }
+  return { w, submit, look, sent }
+}
 type Worker = Awaited<ReturnType<typeof worker>>
 
 const idOf = (a: GateAnswer): string => (a as { actionId: string }).actionId
@@ -110,8 +125,42 @@ test('after a no the same form is not put up again, also from a new look with ne
   portal.changes.length = 0
   assert.equal(whyOf(await sendOne(w, form('b2'))), 'said-no')
   const other = await sendOne(w, form('c3'), 'Rao & Daughters')
-  assert.deepEqual([other.status, (await stored(other)).reason], ['waiting', 'send'])
+  // It is asked again, and the card says loudly that this page had a form in this job already.
+  assert.deepEqual([other.status, (await stored(other)).reason], ['waiting', 'same-person'])
   assert.equal(portal.changes.length, 0)
+})
+
+test('a form sent through the person’s Chrome is not sent again through the coworker’s own browser; with another value the card is loud', { skip, timeout: 120_000 }, async () => {
+  const { w, submit, look, sent } = await both()
+  await look()
+  assert.equal((await w.yes(await submit('Rao & Sons'))).status, 'done')
+  assert.equal(sent.length, 1)
+  portal.changes.length = 0
+  assert.equal(whyOf(await sendOne(w, FORM)), 'done-already')
+  const other = await sendOne(w, FORM, 'Rao & Daughters')
+  assert.deepEqual([other.status, (await stored(other)).reason], ['waiting', 'same-person'])
+  assert.equal(portal.changes.length, 0)
+  assert.ok((await say(t.db, w.job, w.job.jobId, 'They lost it, send it again', new Date())).ok)
+  assert.equal((await sendOne(w, FORM)).status, 'waiting', 'the person may want it twice')
+})
+
+test('and the other way round: sent in its own browser, it is not sent through their Chrome, and the empty form there is explained', { skip, timeout: 120_000 }, async () => {
+  const { w, submit, look, sent } = await both()
+  assert.doesNotMatch(await look(), /already sent/)
+  assert.equal((await w.yes(await sendOne(w, FORM))).status, 'done')
+  assert.match(await look(), /already sent the form on this page, and the site took it/)
+  assert.equal(whyOf(await submit(' rao &  Sons')), 'done-already')
+  assert.equal(sent.length, 0)
+})
+
+test('a no to a form holds for both ways of sending it', { skip, timeout: 120_000 }, async () => {
+  const { w, submit, look, sent } = await both()
+  await look()
+  const asked = await submit('Rao & Sons')
+  assert.equal((await w.s.approvals.reject(w.job.orgId, w.job.userId, idOf(asked))).ok, true)
+  portal.changes.length = 0
+  assert.equal(whyOf(await sendOne(w, FORM)), 'said-no')
+  assert.deepEqual([portal.changes.length, sent.length], [0, 0])
 })
 
 test('the same filled form is not sent a second time, also when the site gave it a new hidden number; after a new word of the person it is asked again', { skip, timeout: 120_000 }, async () => {

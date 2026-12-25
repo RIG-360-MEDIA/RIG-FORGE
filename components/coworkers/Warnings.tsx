@@ -31,7 +31,7 @@ export default function Warnings({ card }: { card: Waiting }) {
   const own = card.colleague === null
   const loud: ReactNode[] = []
   if (card.repeat) loud.push(<>This was already asked for, or may already have been done, in this job. Doing it again may do it twice.</>)
-  if (card.samePerson) loud.push(<>Something was already prepared for, or sent to, the same person in this job. Check that this is not the same message again.</>)
+  if (card.samePerson) loud.push(<>Something was already prepared for, or sent to, the same person or on the same page in this job. Check that this is not the same thing again.</>)
   const why = card.fitWhy && <> <Plain text={card.fitWhy} /></>
   if (card.fit === 'no') loud.push(<>{own ? 'You' : 'They'} did not ask for this.{f?.after && <> It came up after reading <Plain text={f.after} />.</>}{why}</>)
   if (card.fit === 'unclear') loud.push(<>It is not clear that {own ? 'you' : 'they'} asked for this.{why}</>)
