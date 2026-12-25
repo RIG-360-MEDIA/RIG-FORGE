@@ -27,6 +27,7 @@ on:
     - cron: '30 12 * * *'   # daily-log-drafts     — 6:00pm IST
     - cron: '30 3 * * *'    # standup-digest       — 9:00am IST
     - cron: '0 4 * * *'     # project-health       — 9:30am IST
+    - cron: '15 4 * * *'    # approvals-reminders  — 9:45am IST (permits and NOCs near the end of validity)
     - cron: '0 */4 * * *'   # disappearing-cleanup — every 4 hours
     - cron: '45 20 * * *'   # rag-retention        — 2:15am IST (RAG logs older than 1 year, gap A14)
   workflow_dispatch:         # manual "Run workflow" from the Actions tab
@@ -43,6 +44,7 @@ on:
           - daily-log-drafts
           - standup-digest
           - project-health
+          - approvals-reminders
           - disappearing-cleanup
           - rag-retention
 
@@ -67,6 +69,7 @@ jobs:
             '30 12 * * *')  echo "path=daily-log-drafts" >> "$GITHUB_OUTPUT" ;;
             '30 3 * * *')   echo "path=standup-digest" >> "$GITHUB_OUTPUT" ;;
             '0 4 * * *')    echo "path=project-health" >> "$GITHUB_OUTPUT" ;;
+            '15 4 * * *')   echo "path=approvals-reminders" >> "$GITHUB_OUTPUT" ;;
             '0 */4 * * *')  echo "path=disappearing-cleanup" >> "$GITHUB_OUTPUT" ;;
             '45 20 * * *')  echo "path=rag-retention" >> "$GITHUB_OUTPUT" ;;
             *) echo "No endpoint mapped for schedule '${{ github.event.schedule }}'" >&2; exit 1 ;;
