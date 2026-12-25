@@ -7,18 +7,24 @@ export type ProjectTabId = 'overview' | 'tasklist' | 'tasks' | 'updates' | 'paym
 function parseHash(hash: string): ProjectTabId {
   const h = hash.replace(/^#/, '').toLowerCase()
   if (h === 'tasklist' || h === 'tasks' || h === 'updates' || h === 'payments' || h === 'approvals') return h
+export type ProjectTabId = 'overview' | 'tasklist' | 'tasks' | 'updates' | 'payments' | 'drawings'
+
+function parseHash(hash: string): ProjectTabId {
+  const h = hash.replace(/^#/, '').toLowerCase()
+  if (h === 'tasklist' || h === 'tasks' || h === 'updates' || h === 'payments' || h === 'drawings') return h
   return 'overview'
 }
 
 /** showPayments: ADMIN / SUPER_ADMIN only (the page decides; the API checks again). Proposals live in Workspace. */
 export default function ProjectTabs({ showPayments = false, showTaskList = false, showApprovals = false }: { showPayments?: boolean; showTaskList?: boolean; showApprovals?: boolean }) {
+export default function ProjectTabs({ showPayments = false, showTaskList = false, showDrawings = false }: { showPayments?: boolean; showTaskList?: boolean; showDrawings?: boolean }) {
   const [active, setActive] = useState<ProjectTabId>('overview')
 
   const syncFromLocation = useCallback(() => {
     if (typeof window === 'undefined') return
     const h = window.location.hash
     const t = parseHash(h || '#overview')
-    setActive((t === 'tasklist' && !showTaskList) || (t === 'payments' && !showPayments) ? 'overview' : t)
+    setActive((t === 'tasklist' && !showTaskList) || (t === 'payments' && !showPayments) || (t === 'drawings' && !showDrawings) ? 'overview' : t)
   }, [showTaskList, showPayments])
 
   useEffect(() => {
@@ -37,6 +43,7 @@ export default function ProjectTabs({ showPayments = false, showTaskList = false
     { id: 'tasks', label: 'TASKS' },
     { id: 'updates', label: 'UPDATES' },
     ...(showApprovals ? [{ id: 'approvals' as const, label: 'APPROVALS' }] : []),
+    ...(showDrawings ? [{ id: 'drawings' as const, label: 'DRAWINGS' }] : []),
     ...(showPayments ? [{ id: 'payments' as const, label: 'PAYMENTS' }] : []),
   ]
 

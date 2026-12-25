@@ -13,6 +13,7 @@ import TasksTab from '@/components/projects/detail/TasksTab'
 import UpdatesTab from '@/components/projects/detail/UpdatesTab'
 import PaymentsTab from '@/components/projects/detail/PaymentsTab'
 import ApprovalsTab from '@/components/projects/detail/ApprovalsTab'
+import DrawingsTab from '@/components/projects/detail/DrawingsTab'
 import { isAdminRole, userHasFeature } from '@/lib/roles'
 import EditProjectModal from '@/components/projects/detail/EditProjectModal'
 import AddMemberModal from '@/components/projects/detail/AddMemberModal'
@@ -97,6 +98,12 @@ export default function ProjectDetailPage() {
 
   // A tab this company does not have (an old link to #tasklist or #payments) opens Overview.
   const tab = (hashTab === 'tasklist' && !canSeeTaskList) || (hashTab === 'payments' && !canSeePayments) || (hashTab === 'approvals' && !canSeeApprovals) ? 'overview' : hashTab
+  // Drawing register: the whole project team (the API checks membership), firm accounts only.
+  const canSeeDrawings = !!user && !user.isExternal && userHasFeature(user, 'drawings')
+  const canSeeTaskList = userHasFeature(user, 'taskPlanning')
+
+  // A tab this company does not have (an old link to #tasklist or #payments) opens Overview.
+  const tab = (hashTab === 'tasklist' && !canSeeTaskList) || (hashTab === 'payments' && !canSeePayments) || (hashTab === 'drawings' && !canSeeDrawings) ? 'overview' : hashTab
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -204,6 +211,7 @@ export default function ProjectDetailPage() {
         isAdmin={isAdmin}
         showPayments={canSeePayments}
         showApprovals={canSeeApprovals}
+        showDrawings={canSeeDrawings}
         showTaskList={canSeeTaskList}
         onEditClick={() => setEditOpen(true)}
         onAddMemberClick={() => setAddMemberOpen(true)}
@@ -240,6 +248,9 @@ export default function ProjectDetailPage() {
         {tab === 'approvals' && canSeeApprovals && (
           <div className="px-4 sm:px-6 lg:px-8 py-6">
             <ApprovalsTab projectId={project.id} />
+        {tab === 'drawings' && canSeeDrawings && (
+          <div className="px-4 sm:px-6 lg:px-8 py-6">
+            <DrawingsTab projectId={project.id} />
           </div>
         )}
         {tab === 'payments' && canSeePayments && (

@@ -26,3 +26,4 @@
 2026-12-17-task-checker.sql
 2026-12-09-admin-audit.sql
 2026-12-09-project-approvals.sql
+2026-12-09-drawing-register.sql
