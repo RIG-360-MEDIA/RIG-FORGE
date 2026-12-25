@@ -13,6 +13,7 @@ from forge_memory.answer import diary
 from forge_memory.answer.engine import Answerer
 from forge_memory.answer.side import side_by_side
 from forge_memory.exam.bench import crowd, summary
+from forge_memory.search.everyday import in_rule_words
 from test_answer import HERE, StandFinder, StandModel, hit, says
 
 RULE = "The front gap is 3 m."
@@ -70,3 +71,15 @@ def test_the_bench_lets_all_start_together_and_counts_failures():
     assert summary([{"pages": 1.0, "answer": 20.0, "status": "answered"}] * 20)["passed"]
     assert not summary([{"pages": 1.0, "answer": 31.0, "status": "answered"}] * 20)["passed"]
     assert not summary([{"pages": None, "answer": 5.0, "status": "answered"}] * 20)["passed"]
+
+
+def test_hindi_questions_get_no_page_before_they_are_understood():
+    for question in ("आगे कितनी जगह छोड़नी है?", "Aage kitni jagah chhodni hai?"):
+        shown = []
+        got = Answerer(StandFinder([hit(1, RULE)]), StandModel(says("3 m.", RULE)), {}.get).answer("seal", question, HERE, show=shown.append)
+        assert len(shown) == 1 and "pages" not in got.seconds
+
+
+def test_everyday_words_become_words_of_a_rule():
+    assert "rear" in in_rule_words("पीछे कितनी जगह छोड़नी है?") and "setback" in in_rule_words("peeche kitni jagah chhodni hai")
+    assert "parking" in in_rule_words("kitni gadi ki jagah chahiye") and in_rule_words("What is a lamp?") == ""

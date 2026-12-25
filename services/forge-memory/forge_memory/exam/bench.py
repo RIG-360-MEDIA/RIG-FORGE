@@ -117,7 +117,11 @@ def main() -> int:
     for people in args.people.split(","):
         if people not in results:
             each = max(1, -(-args.questions_each // int(people))) if args.questions_each else args.each
-            results[people] = summary(crowd(ask, questions, int(people), each, keep), pages_only=args.pages_only)
+            got = summary(crowd(ask, questions, int(people), each, keep), pages_only=args.pages_only)
+            if got.get("failed"):
+                print(people, "not kept, the model was away or something broke:", json.dumps(got), flush=True)
+                return 2
+            results[people] = got
             if args.out:
                 args.out.write_text(json.dumps(results, indent=1), encoding="utf-8")
         print(people, json.dumps(results[people]), flush=True)

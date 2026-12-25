@@ -34,7 +34,7 @@ from .reading import TONGUE, Reader
 from .reply import Reply, Turn
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .side import side_by_side
-from .understand import SEVERAL, understand
+from .understand import HINDI, HINGLISH, SEVERAL, understand
 from .where import Where
 from .words import say
 
@@ -155,7 +155,7 @@ class Answerer:
         """The pages that fit the bare question, shown while our model still reads it. Only a help for the eye: the answer is made from its own search. Returns when they were there."""
         said = self.where.said(question) if self.where.said else ()
         place = self.where.known(said[0]) if len(said) == 1 else here if not said else None
-        if show is None or place is None:
+        if show is None or place is None or HINDI.search(question) or HINGLISH.search(question):  # in these two the first pages were too often wrong: they wait until the question is understood
             return 0.0
         try:
             with self._finding:

@@ -8,7 +8,7 @@ from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
-from typing import Protocol
+from typing import Any, Protocol
 
 import psycopg
 from qdrant_client import models as m
@@ -18,6 +18,7 @@ from ..index.store import MEANING, WORDS, IndexStore
 from ..index.words import sparse_question
 from ..read.leads import last_lines
 from ..read.numbers import UNCLEAR, numbers
+from .everyday import in_rule_words
 from .found import Ask, Draft, Found, Hit
 from .schemes import SCHEMES
 
@@ -25,6 +26,7 @@ USABLE = ("latest", "change")
 POOL = 60  # entries each single search may bring
 OPEN_AT_MOST = 80
 LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|namely|the following)|निम्न\w*|इस प्रकार|नीचे)[\s\-–—|.:]*$", re.I)
+AGREE = 5  # among so many the two ways of searching must name the same page before it is shown early
 KEPT = 64  # questions whose meaning is remembered
 SAME_TEXT = 90  # out of 100
 MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
@@ -161,7 +163,9 @@ class Finder:
         return self._meant[text]
 
     def first(self, seal: str, ask: Ask, wait: float = 1.5) -> list[Hit]:
-        """The first pages for the eye, at once: by meaning and words, or by words alone when the meaning is not worked out in time. No answer is made from them."""
+        """The first pages for the eye, before anybody understood the question. A wrong page that is shown first does harm, so there are only pages when the search
+        by meaning and the search by words agree on one of them, each among its first five: in practice the right page was then there for 38 of 40 English questions.
+        Nothing when the meaning is not worked out in time. No answer is made from these pages."""
         if ask.place is None:
             raise ValueError("which place?")
         today = date.today()
@@ -169,17 +173,31 @@ class Finder:
         limits = filter_for(self.con.execute("SELECT place_path(%s)", (ask.place,)).fetchone()[0], ask.place, day, today, strict=ask.strict)
         done = threading.Event()
 
+        text = f"{ask.question} {in_rule_words(ask.question)}".strip()
+
         def work_out() -> None:
             try:
-                self._meaning(ask.question)
+                self._meaning(text)
             finally:
                 done.set()
 
         threading.Thread(target=work_out, daemon=True).start()
         done.wait(wait)
-        ids = self._search(ask.question, limits, by_meaning=ask.question in self._meant)[:ask.how_many * 3]
+        if text not in self._meant:
+            return []
+        ids = self._search(text, limits)[:ask.how_many * 3]
         opened = self.open(seal, ids, ask, day)
-        return once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])[:ask.how_many]
+        pages = once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])[:ask.how_many]
+        both = set(self._best(self._meaning(text), MEANING, limits)) & set(self._best(sparse_question(text), WORDS, limits))
+        return pages if both & {hit.piece for hit in pages} else []
+
+    def _best(self, query: Any, kind: str, limits: m.Filter) -> list[int]:
+        """The first five by one way of searching alone."""
+        if not query:
+            return []
+        vector = m.SparseVector(indices=list(query), values=list(query.values())) if kind == WORDS else query
+        found = self.store.client.query_points(self.store.collection, query=vector, using=kind, query_filter=limits, limit=AGREE, with_payload=["piece"]).points
+        return [int(point.payload["piece"]) for point in found if point.payload]
 
     def find(self, seal: str, ask: Ask) -> Found:
         if ask.place is None:

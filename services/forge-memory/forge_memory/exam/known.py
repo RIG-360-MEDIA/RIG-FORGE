@@ -67,10 +67,10 @@ def main() -> int:
     desk, lock = Desk(args.database, args.build, OwnModel.from_env()), threading.Lock()
     done = [json.loads(line) for line in args.out.read_text("utf-8").splitlines()] if args.out.exists() else []
     questions = {row["id"]: row for path in args.files for row in map(json.loads, filter(str.strip, path.read_text("utf-8").splitlines())) if row.get("proof_words") and row.get("papers") and row["kind"] != "ask_back"}
-    missing = 0
+    missing = left = 0
 
     def one(at: int, question: Mapping[str, Any]) -> None:
-        nonlocal missing
+        nonlocal missing, left
         diary.begin()
         words, asked = question["proof_words"], question["question"]
         with lock:  # one line to the library
@@ -86,6 +86,7 @@ def main() -> int:
             row = {"id": question["id"], "lang": question["lang"], **looked(desk.model, asked, page, words, question["answer"]),
                    **read_among(desk.model, asked, question["lang"], page, near, at % HANDED)}
         except NoAnswer as problem:
+            left += 1
             print(question["id"], "left for the next run:", problem, flush=True)
             return
         with lock, args.out.open("a", encoding="utf-8") as out:
@@ -95,10 +96,12 @@ def main() -> int:
     known = {row["id"] for row in done}
     with ThreadPoolExecutor(args.workers) as pool:
         list(pool.map(lambda pair: one(*pair), [(at, row) for at, row in enumerate(questions.values()) if row["id"] not in known]))
-    print(json.dumps({**numbers(done), "page_not_found": missing}), flush=True)
+    print(json.dumps({**numbers(done), "page_not_found": missing, "left": left}), flush=True)
     for language in sorted({row["lang"] for row in done}):
         print(language, json.dumps(numbers([row for row in done if row["lang"] == language])), flush=True)
     got = numbers(done)
+    if left:
+        return 2
     return 0 if got["points"] and max(got["thrown_out"], got["not_there_in_the_end"]) * 50 < got["points"] else 1
 
 
