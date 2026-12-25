@@ -33,6 +33,13 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   const withBrowser = readSettings({ ...good, COWORKERS_BROWSER_URL: 'https://browser.test:9000', FIELD_ENCRYPTION_KEY: 'x'.repeat(32) })
   assert.ok(withBrowser.ok)
   assert.deepEqual([withBrowser.settings.browserUrl, withBrowser.settings.signInSecret.length], ['https://browser.test:9000', 32])
+  const aps = { APS_CLIENT_ID: 'AbcDef0123456789AbcDef0123456789', APS_CLIENT_SECRET: 'Zy9876543210Zy98' }
+  const withAutodesk = readSettings({ ...good, ...aps })
+  assert.deepEqual([r.settings.autodesk, withAutodesk.ok && withAutodesk.settings.autodesk?.clientId], [null, aps.APS_CLIENT_ID])
+  for (const half of [{ APS_CLIENT_ID: aps.APS_CLIENT_ID }, { APS_CLIENT_SECRET: aps.APS_CLIENT_SECRET }]) {
+    const got = readSettings({ ...good, ...half })
+    assert.ok(!got.ok && got.problems.length === 1 && /^APS_CLIENT_ID/.test(got.problems[0]!) && !Object.values(aps).some((v) => got.problems[0]!.includes(v)), 'half a pair is said, without its value')
+  }
   const wrong: Array<[string, string]> = [
     ['DATABASE_URL', ''], ['COWORKERS_ORG_IDS', ' , '], ['COWORKERS_FORGE_HOSTS', ''], ['COWORKERS_TICKET_KEY', `k1:${Buffer.from('short-secret').toString('base64')}`], ['COWORKERS_TICKET_KEYS_OLD', 'bad'],
     ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_SEARCH_URL_2', 'file:///secret'], ['COWORKERS_SEARCH_URL_2', 'https://me:pass@search.example/'], ['COWORKERS_COPIES_URL', 'http://copies.example'], ['COWORKERS_COPIES_URL', 'https://copies.example/web/'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],

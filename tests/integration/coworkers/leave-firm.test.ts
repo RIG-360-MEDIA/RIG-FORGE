@@ -258,10 +258,15 @@ describe('a firm leaves', { skip }, () => {
   test('services are told first that their keys are over; one that never answers is not waited for longer than a day', async () => {
     await w.fill(asha, 'S')
     await w.q(`UPDATE "CoworkerSignIn" SET "status" = 'in', "pluginId" = (SELECT "id" FROM "CoworkerPlugin")`)
+    await w.q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'in', "access" = 'v1:a', "refresh" = 'v1:r', "why" = NULL`)
     must(await begin()); await pack(); must(await confirm({ withoutFiles: true }))
     assert.equal(await deleter.runOne(), false)
     assert.deepEqual(await w.q(`SELECT "status" FROM "CoworkerSignIn"`), [{ status: 'ending' }])
     assert.equal(await w.count('CoworkerJob', 'firm-a'), 1)
+    // Autodesk alone is waited for just as well.
+    await w.q(`DELETE FROM "CoworkerSignIn"`)
+    assert.deepEqual(await w.q(`SELECT "status" FROM "CoworkerAutodeskSignIn"`), [{ status: 'ending' }])
+    assert.equal(await deleter.runOne(), false)
     w.clock.ms += 25 * 3_600_000
     assert.equal(await deleter.runOne(), true)
     assert.equal(await w.count('CoworkerJob', 'firm-a'), 0)
