@@ -107,6 +107,10 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
     columns: { CoworkerSiteSignIn: ['locked'] },
   },
   {
+    why: 'a sign-in to Microsoft: the keys are locked, the account is the address of the person themselves, the rest are fixed words of the program. It goes when the person signs out',
+    columns: { CoworkerMicrosoft: ['account', 'parts', 'granted', 'refresh', 'access', 'why', 'ask', 'askParts', 'askState', 'askVerifier', 'askCode', 'askReturn'], CoworkerMicrosoftFirm: ['byUserId'] },
+  },
+  {
     why: 'a fixed sentence of the program about a model, with the name of the model in it',
     columns: { CoworkerJob: ['modelWhy', 'stands'], CoworkerModelChange: ['why'] },
   },
@@ -150,7 +154,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
   },
   {
     why: 'keys, and names of computers',
-    columns: { CoworkerComputer: ['kind', 'publicKey', 'session', 'state'], CoworkerPasskey: ['name', 'publicKey'], CoworkerPasskeySetup: ['kind', 'challenge'], CoworkerStepUp: ['challenge'], CoworkerCommand: ['signature', 'status'], CoworkerCaller: ['secret', 'status', 'acceptedBy'], CoworkerJobComputer: ['kind'] },
+    columns: { CoworkerComputer: ['kind', 'publicKey', 'session', 'state'], CoworkerPasskey: ['name', 'publicKey'], CoworkerPasskeySetup: ['kind', 'challenge'], CoworkerStepUp: ['challenge'], CoworkerCommand: ['signature', 'status'], CoworkerCaller: ['secret', 'status', 'acceptedBy', 'pausedBy'], CoworkerJobComputer: ['kind'] },
   },
   {
     why: 'one of a few fixed words, a place in a text, a number of a step, or the id of something',

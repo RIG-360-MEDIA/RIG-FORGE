@@ -12,11 +12,12 @@ import { fateOf } from './computers'
 import type { CoworkerDb } from './db'
 import { keep, MAX_FILE, openFile, shortName } from './files'
 import type { CommandSender } from './link'
+import { isClosed, KEPT_CLOSED } from './key-files'
 import { all, FILE, list, N, T, YES } from './gives'
 import { appeared, several } from './look-back'
 import { sinceLeft, undoOf } from './pc-back'
 import { NOT_OPENED, openedHere, overNotes } from './pc-over'
-import { defineAction, NotDoneError, type LookContext, type LookedBack, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
+import { defineAction, NotDoneError, type LookContext, type LookedBack, type Noted, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const PART = 512 * 1024
 export const path = z.string().min(4).max(240).describe('Full path, such as C:\\Work\\plan.pdf')
@@ -40,6 +41,8 @@ const saveArgs = z.strictObject({ ...ofJob, path: path.describe('Full path to sa
 const replaceArgs = z.strictObject({ ...ofJob, path: path.describe('Full path of the file that is written over'), seen })
 export const MANY_GIVES = all({ done: N, notDone: list({ number: N, why: T }) })
 const changed = { label: 'private' as const, outsideText: false }
+/** Said before the person sees a card: a yes could not open such a file either. */
+export const keptClosed = (paths: readonly string[]): Noted => (paths.some((p) => isClosed(p)) ? { stop: KEPT_CLOSED, notes: [] } : { notes: [] })
 
 /** For a watched folder: the same listing, asked by the program itself. The PC still answers only for folders the person ticked. */
 export const folderLook = (sender: CommandSender) => async (who: { orgId: string; userId: string }, folder: string, signal: AbortSignal, computer?: string): Promise<z.infer<typeof listed>> => {
@@ -165,7 +168,7 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: () =
       }),
       save: defineAction({
         returns: all({ saved: T, bytes: N }),
-        risk: 'C', describe: 'Save a file of this job into a folder on the PC, under a new name. It never replaces a file: that is pc.replace.', args: saveArgs, summary: (a) => `Save ${a.name} as ${a.path}`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
+        risk: 'C', describe: 'Save a file of this job into a folder on the PC, under a new name. It never replaces a file: that is pc.replace.', args: saveArgs, summary: (a) => `Save ${a.name} as ${a.path}`, before: async (a) => keptClosed([a.path]), place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
         run: async (a, ctx) => {
           const f = await bring(a, ctx)
           return withUndo('save', a, await ask(ctx, 'pc.save', { ...f, path: a.path }, true, z.object({ saved: z.string(), bytes: z.number(), seen: z.string().optional() })))
@@ -176,7 +179,7 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: () =
       replace: defineAction({
         returns: all({ replaced: T, bytes: N, seen: T, copy: T, keptUntil: T }), passingAfterNo: ['seen'],
         risk: 'C', describe: 'Write a file of this job over one on the PC. Bring that one in first with pc.get. The old one is kept there for 30 days, and undo.back puts it back.', args: replaceArgs, summary: (a) => `Write ${a.name} over ${a.path}. The old one is kept for 30 days`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
-        before: (a, c) => cfg.db.tx(async (q) => overNotes(q, c, a.path, (await openFile(q, c.orgId, c.jobId, a.file))?.id ?? null)),
+        before: async (a, c) => (isClosed(a.path) ? keptClosed([a.path]) : cfg.db.tx(async (q) => overNotes(q, c, a.path, (await openFile(q, c.orgId, c.jobId, a.file))?.id ?? null))),
         run: async (a, ctx) => {
           // Asked again here: a yes for all such changes shows no card, and then nothing was looked at before.
           if (!(await cfg.db.tx((q) => openedHere(q, ctx.orgId, ctx.jobId, a.path)))) throw new NotDoneError(NOT_OPENED)
@@ -190,10 +193,10 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: () =
           return appeared(now.files[0]?.sha256 === createHash('sha256').update(f.bytes).digest('hex'), ctx)
         },
       }),
-      copy: defineAction<z.infer<typeof copyArgs>>({ risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: copyArgs, summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), ...long('copy', async (a, ctx) => several(a.files.map((f) => f.to), (await at(ctx, a.files.map((f) => f.to))).map((x) => x !== null), ctx)) }),
-      move: defineAction<z.infer<typeof copyArgs>>({ risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: copyArgs, summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), ...long('move', async (a, ctx) => { const [to, from] = [await at(ctx, a.files.map((f) => f.to)), await at(ctx, a.files.map((f) => f.from))]; return several(a.files.map((f) => f.from), to.map((x, i) => x !== null && from[i] === null), ctx) }) }),
-      folder: defineAction({ returns: all({ made: T }), risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, run: async (a, ctx) => withUndo('folder', a, await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() }))), check: async (a, ctx) => appeared((await at(ctx, [a.path]))[0] !== null, ctx) }),
-      bin: defineAction<z.infer<typeof binArgs>>({ risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: binArgs, summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), ...long('bin', async (a, ctx) => several(a.files.map((f) => f.path), (await at(ctx, a.files.map((f) => f.path))).map((x) => x === null), ctx)) }),
+      copy: defineAction<z.infer<typeof copyArgs>>({ risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: copyArgs, summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), before: async (a) => keptClosed(a.files.flatMap((f) => [f.from, f.to])), ...long('copy', async (a, ctx) => several(a.files.map((f) => f.to), (await at(ctx, a.files.map((f) => f.to))).map((x) => x !== null), ctx)) }),
+      move: defineAction<z.infer<typeof copyArgs>>({ risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: copyArgs, summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), before: async (a) => keptClosed(a.files.flatMap((f) => [f.from, f.to])), ...long('move', async (a, ctx) => { const [to, from] = [await at(ctx, a.files.map((f) => f.to)), await at(ctx, a.files.map((f) => f.from))]; return several(a.files.map((f) => f.from), to.map((x, i) => x !== null && from[i] === null), ctx) }) }),
+      folder: defineAction({ returns: all({ made: T }), risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, before: async (a) => keptClosed([a.path]), run: async (a, ctx) => withUndo('folder', a, await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() }))), check: async (a, ctx) => appeared((await at(ctx, [a.path]))[0] !== null, ctx) }),
+      bin: defineAction<z.infer<typeof binArgs>>({ risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: binArgs, summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), before: async (a) => keptClosed(a.files.map((f) => f.path)), ...long('bin', async (a, ctx) => several(a.files.map((f) => f.path), (await at(ctx, a.files.map((f) => f.path))).map((x) => x === null), ctx)) }),
     },
   }]
 }

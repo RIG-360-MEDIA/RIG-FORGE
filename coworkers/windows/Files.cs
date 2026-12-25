@@ -20,6 +20,8 @@ static class PcFiles {
   static int N(Dictionary<string, object> a, string k) { object o; if (!a.TryGetValue(k, out o) || !(o is int) || (int)o < 0) throw new Refused("bad-request"); return (int)o; }
   static string Seen(FileInfo f) { return Copies.Seen(f); }
   public static bool Plain(FileAttributes a) { return (a & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) == 0; }
+  /// May it be shown in a list? Hidden ones, links and files with keys may not.
+  public static bool Shown(FileSystemInfo x) { return Plain(x.Attributes) && !Folders.Closed(x is DirectoryInfo ? x.FullName + @"\x" : x.FullName); }
   static object Entry(FileInfo f) { return new { path = f.FullName, bytes = f.Length, changed = f.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"), seen = Seen(f) }; }
 
   static FileInfo There(string raw, string[] folders) {
@@ -75,8 +77,8 @@ static class PcFiles {
     object o;
     if (!a.TryGetValue("folder", out o) || o == null) return new { folders = folders.Where(Directory.Exists).ToArray(), files = new object[0], more = false };
     var d = new DirectoryInfo(Folder((string)o, folders));
-    var subs = d.EnumerateDirectories().Where(x => Plain(x.Attributes)).Select(x => x.FullName).OrderBy(x => x).Take(MaxList + 1).ToArray();
-    var files = d.EnumerateFiles().Where(x => Plain(x.Attributes)).OrderBy(x => x.Name).Take(MaxList + 1).ToArray();
+    var subs = d.EnumerateDirectories().Where(x => Shown(x)).Select(x => x.FullName).OrderBy(x => x).Take(MaxList + 1).ToArray();
+    var files = d.EnumerateFiles().Where(x => Shown(x)).OrderBy(x => x.Name).Take(MaxList + 1).ToArray();
     return new { folders = subs.Take(MaxList).ToArray(), files = files.Take(MaxList).Select(Entry).ToArray(), more = subs.Length > MaxList || files.Length > MaxList };
   }
 
@@ -94,7 +96,7 @@ static class PcFiles {
       try { all = d.GetFileSystemInfos(); } catch (UnauthorizedAccessException) { continue; } catch (IOException) { continue; }
       foreach (var x in all.OrderBy(x => x.Name)) {
         looked++;
-        if (!Plain(x.Attributes)) continue;
+        if (!Shown(x)) continue;
         var f = x as FileInfo;
         if (f == null) open.Enqueue(x.FullName);
         else if (found.Count < MaxFound && want.All(w => f.Name.ToLowerInvariant().Contains(w))) found.Add(Entry(f));

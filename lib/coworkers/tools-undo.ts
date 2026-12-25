@@ -11,7 +11,7 @@ import { JOB_FAMILY } from './job-family'
 import type { CommandSender } from './link'
 import { several } from './look-back'
 import { backOf, fitting, type Back } from './pc-back'
-import { askPc, changedOnPc, longEnd, manyDone, MANY_GIVES, manyOutcome, path } from './tools-pc'
+import { askPc, changedOnPc, keptClosed, longEnd, manyDone, MANY_GIVES, manyOutcome, path } from './tools-pc'
 import { defineAction, type LookContext, type ToolContext, type ToolDef } from './tools'
 
 const MOST = 100
@@ -71,6 +71,7 @@ export function undoTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: ()
         returns: MANY_GIVES, changedSince: changedOnPc(cfg.sender), passingAfterNo: ['files[].seen'],
         risk: 'X', describe: 'Put things back, all in one call: the items of `back` from undo.list. For an old version: how "old-version" with its path, copy and seen, and to = null. The present version is kept too.', args: z.strictObject({ files: z.array(item).min(1).max(MOST) }),
         summary: (a) => (a.files.length === 1 ? WORDS[a.files[0]!.how](a.files[0]!) : `Put ${a.files.length} things back on your PC`),
+        before: async (a) => keptClosed(a.files.flatMap((f) => (f.to ? [f.path, f.to] : [f.path]))),
         run: async (a, ctx) => manyOutcome('', a, await askPc(cfg.sender, ctx, 'pc.back', a, true, manyDone)), late: (a, said) => manyOutcome('', a, manyDone.parse(said)),
         check: async (a, ctx) => longEnd(cfg.db, ctx, time(), check(a.files, ctx)),
       }),

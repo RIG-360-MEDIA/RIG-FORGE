@@ -1,8 +1,10 @@
 // The pretend mailbox, as Forge gets to see a real one today: who wrote, the subject and Google's short preview. Full
 // emails, drafts and labels need a permission that Forge does not have yet, and say so here as they do there.
+// A job about attachments has mails with files; then the mailbox gives full emails, as with the wider permission.
 // It has the type of the real door, so when that gets something new, this no longer compiles and is not forgotten.
-import type { MailDoor, MailLine, RawMail } from '../../../lib/coworkers/google-mail'
+import { partOf, type MailDoor, type MailLine, type RawMail } from '../../../lib/coworkers/google-mail'
 import { MARK_HEADER, type MailOut } from '../../../lib/coworkers/mail-raw'
+import type { MailPart } from '../../../lib/coworkers/mail-text'
 import { NotDoneError } from '../../../lib/coworkers/tools'
 import type { Mail, Place } from './place'
 
@@ -11,8 +13,8 @@ const addresses = (s: string): string[] => (s.toLowerCase().match(/[^\s<>,;"]+@[
 
 const line = (m: Mail, place: 'INBOX' | 'SENT'): MailLine => ({ id: m.id, threadId: m.thread ?? `t-${m.id}`, from: m.from, to: m.to, cc: m.cc ?? null, subject: m.subject, date: m.date, snippet: m.snippet, labels: [place], isUnread: false, mark: m.mark ?? null })
 const raw = (m: Mail, place: 'INBOX' | 'SENT'): RawMail => ({
-  id: m.id, thread: m.thread ?? `t-${m.id}`, labels: [place], snippet: m.snippet, at: new Date(m.date), whole: false,
-  payload: { mimeType: 'text/plain', headers: [['From', m.from], ['To', m.to], ...(m.cc ? [['Cc', m.cc]] : []), ['Subject', m.subject], ['Date', m.date], ['Message-ID', `<${m.id}@mail.example>`], ...(m.mark ? [[MARK_HEADER, m.mark]] : [])].map(([name, value]) => ({ name, value })) },
+  id: m.id, thread: m.thread ?? `t-${m.id}`, labels: [place], snippet: m.snippet, at: new Date(m.date), whole: m.files !== undefined,
+  payload: { ...(m.files ? { partId: '', mimeType: 'multipart/mixed', parts: [{ partId: '0', mimeType: 'text/plain', body: { size: m.snippet.length, data: Buffer.from(m.snippet).toString('base64url') } }, ...m.files.map((f, i) => ({ partId: String(i + 1), mimeType: 'application/pdf', filename: f.name, body: { size: f.bytes.length, attachmentId: `a${i + 1}` } }))] } : { mimeType: 'text/plain' }), headers: [['From', m.from], ['To', m.to], ...(m.cc ? [['Cc', m.cc]] : []), ['Subject', m.subject], ['Date', m.date], ['Message-ID', `<${m.id}@mail.example>`], ...(m.mark ? [[MARK_HEADER, m.mark]] : [])].map(([name, value]) => ({ name, value })) },
 })
 
 export interface PostParts {
@@ -31,7 +33,7 @@ export function postOffice(o: PostParts): MailDoor {
   const found = (l: MailLine[], most = l.length) => ({ matches: l.length, messages: l.slice(0, most), more: l.length > most })
   const since = (d: Date): RawMail[] => all().filter((m) => m.labels.includes('INBOX') && m.at >= d)
   const can = {
-    whole: false,
+    whole: p.mails.some((m) => m.files !== undefined),
     me: async () => ME,
     search: async (_w: unknown, words: string, most?: number) => (/in:sent/i.test(words) ? found(o.find(words, newestFirst(p.sent)).map((m) => line(m, 'SENT')), most) : found(newestFirst(o.find(words, p.mails)).map((m) => line(m, 'INBOX')), most)),
     sent: async () => found(newestFirst(p.sent).map((m) => line(m, 'SENT'))),
@@ -51,5 +53,12 @@ export function postOffice(o: PostParts): MailDoor {
     tops: async (_w: unknown, ids: readonly string[]) => ids.map(one),
   }
   const not = async (): Promise<never> => { throw new NotDoneError('whole-mail-not-allowed') }
-  return { ...can, file: not, drafts: not, draft: not, makeDraft: not, changeDraft: not, sendDraft: not, makeLabel: not, mark: not }
+  const file = async (_w: unknown, id: string, place: string): Promise<{ part: MailPart; bytes: Buffer; mail: RawMail }> => {
+    const [mail, f] = [one(id), p.mails.find((m) => m.id === id)?.files?.[Number(place) - 1]]
+    const part = partOf(mail.payload, place)
+    if (!f || !part) throw new NotDoneError('no-such-attachment')
+    // The world is copied before each job, and a copied Buffer is only an array of bytes.
+    return { part, bytes: Buffer.from(f.bytes), mail }
+  }
+  return { ...can, file, drafts: not, draft: not, makeDraft: not, changeDraft: not, sendDraft: not, makeLabel: not, mark: not }
 }

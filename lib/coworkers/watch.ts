@@ -20,12 +20,27 @@ export class ProgressWatch {
   private readonly lines = new Set<string>()
   private circles = false
   private stale = 0
+  /** What the message under way has brought so far. Many calls in one message were chosen together, so together they are one step. */
+  private message: { fresh: boolean; counted: boolean } | null = null
   /** Steps that brought something new. Another list of finds is not that by itself: new words always find something. */
   gained = 0
   /** The last few steps: did each bring something new? */
   private readonly lately: boolean[] = []
   /** Two of the last five did: it is worth going on. */
   get gettingOn(): boolean { return this.lately.filter(Boolean).length >= 2 }
+
+  /** A new message of the model begins. Without it every call counts by itself. */
+  nextMessage(): void { this.message = { fresh: false, counted: false } }
+
+  /** One step more that brought something new, or nothing. Says whether the count of useless ones went up. */
+  private step(fresh: boolean): boolean {
+    const m = this.message
+    if (fresh) { this.stale = 0; if (m) m.fresh = true; return false }
+    if (m?.fresh || m?.counted) return false
+    if (m) m.counted = true
+    this.stale += 1
+    return true
+  }
 
   /** Something not seen before. At least a third of its lines must be new: the same rule comes back under many words. */
   private isNew(name: string, result: string): boolean {
@@ -47,7 +62,7 @@ export class ProgressWatch {
     if (fresh) this.row.clear()
     this.row.set(same, (this.row.get(same) ?? 0) + 1)
     if (this.row.get(same)! >= SAME.stop) this.circles = true
-    this.stale = fresh ? 0 : this.stale + 1
+    const more = this.step(fresh)
     const found = each ? each.map((e) => this.first(`${e.name}\n${e.result}`) && this.isNew(e.name, e.result)) : [fresh && this.isNew(name, result)]
     if (found.some(Boolean)) this.gained += 1
     // What brought something stands last: in one call for many things the order says nothing.
@@ -58,7 +73,7 @@ export class ProgressWatch {
         ? `You already did exactly this ${times - 1} time${times > 2 ? 's' : ''} and got the same. Use what you have, take another step, or finish.`
         : `You already tried exactly this ${times - 1} time${times > 2 ? 's' : ''} and it failed the same way. Change the details, use another tool, or say what blocks you.`
     }
-    return this.stale === STALE.hint || this.stale === STALE.stop - 1 ? `The last ${this.stale} steps brought nothing new. Stop and think what is really missing. Take a different way, or finish and say what blocks you.` : null
+    return more && (this.stale === STALE.hint || this.stale === STALE.stop - 1) ? `The last ${this.stale} steps brought nothing new. Stop and think what is really missing. Take a different way, or finish and say what blocks you.` : null
   }
 
   /** Opening tools is no step of the work, and several in one message are one. Only opening the same again and again is a circle. */
@@ -69,7 +84,7 @@ export class ProgressWatch {
     if (times >= SAME.stop) this.circles = true
     if (times === 1 || this.openedIn === turn) return null
     this.openedIn = turn
-    this.stale += 1
+    this.step(false)
     return `You opened these before and have not used them since. Call one of them now, or go on without them.`
   }
   private openedIn = -1

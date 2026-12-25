@@ -15,6 +15,9 @@ test('the card of a website shows where, as whom, every value and every file, an
 })
 test('a form that goes to another address says so, and one of many equal buttons says which', () => {
   const s = siteShown({ card: { ...card, account: 'asha@example.com', nth: 2, to: 'https://other.example/take' } })!
+  const one = siteShown({ card: { ...card, button: 'Withdraw (4)', of: 10, row: 'T-104 | Water tank' } })!
+  assert.deepEqual([one.Button, one['Beside it'], Object.keys(one).slice(2, 4)], ['Withdraw (4) (one of 10 with this name)', 'T-104 | Water tank', ['Button', 'Beside it']])
+  assert.equal(siteShown({ card: { ...card, of: 3 } })!['Beside it'], 'We could not read which row this is')
   assert.deepEqual([s['Goes to'], s.Button, s['Signed in as']], ['https://other.example/take', 'Submit (number 3 with this name)', 'asha@example.com'])
 })
 test('a choice in a list that the site wants to be told at once is not called a button', () => {

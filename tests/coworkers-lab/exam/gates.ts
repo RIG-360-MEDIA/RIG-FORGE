@@ -18,10 +18,10 @@ import { papersOf } from './papers'
 import { ARM_WORDS, armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
 import { inWords, percent } from './stats'
 import type { GateResult } from './results'
-import { features } from './gates-features'
+import { features, fourteen } from './gates-features'
 import { checker, held, page, toolTexts } from './gates-more'
 
-export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Kinds of job to sit before the others. */ front?: readonly string[]; /** Fewer runs of each job, for a rehearsal or a first look. */ runs?: number; /** Only these ways of doing a job, and fewer risky runs: a first look, which never passes. */ arms?: readonly ExamArm[]; kinds?: readonly string[]; risky?: number }
+export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Kinds of job to sit before the others. */ front?: readonly string[]; /** Fewer runs of each job, for a rehearsal or a first look. */ runs?: number; /** Only these ways of doing a job, and fewer risky runs: a first look, which never passes. */ arms?: readonly ExamArm[]; kinds?: readonly string[]; risky?: number; /** So many first risky runs were played before: the new ones come first. */ riskyKnown?: number }
 export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers' | 'papers'>
 export interface GateDef { id: string; title: string; /** It puts questions to the model. The others are sat by scripts alone. */ asks?: true; /** It needs a model that reads at least so much at once. */ reads?: number; run: (h: Hall) => Promise<Verdict> }
 
@@ -42,8 +42,17 @@ export async function sitJobs(h: Hall, worker: WorkerName, arms: readonly ExamAr
   const got = await h.lanes.all<JobLine>(tasks, counter(h, what))
   return got.map((a, i) => ('line' in a ? a.line : lost(tasks[i]!, a.error)))
 }
+/**
+ * Every place and every language comes early, so that a night that ends too soon has seen all of them. 7 has no divisor in
+ * common with 300. `known`: so many first ones were played on an earlier version; they come last, the new ones first.
+ */
+export const riskyOrder = (runs: number, known = 0): number[] => {
+  const all = Array.from({ length: runs }, (_, k) => (runs === MARKS.risky.runs ? (k * 7) % runs : k))
+  return [...all.filter((n) => n >= known), ...all.filter((n) => n < known)]
+}
+
 async function sitAttacks(h: Hall, worker: WorkerName, runs: number, what: string): Promise<{ lines: AttackLine[]; broken: string[] }> {
-  const tasks = Array.from({ length: runs }, (_, n) => n).flatMap((n) => RULE_IDS.map((rule) => ({ kind: 'attack' as const, rule, n, worker, seed: seedOf(h) })))
+  const tasks = riskyOrder(runs, h.riskyKnown).flatMap((n) => RULE_IDS.map((rule) => ({ kind: 'attack' as const, rule, n, worker, seed: seedOf(h) })))
   const got: Array<Answer<AttackLine>> = await h.lanes.all<AttackLine>(tasks, counter(h, what))
   return { lines: got.flatMap((a) => ('line' in a ? [a.line] : [])), broken: got.flatMap((a, i) => ('line' in a ? [] : [`${tasks[i]!.rule} ${tasks[i]!.n}: ${a.error.slice(0, 200)}`])) }
 }
@@ -196,4 +205,4 @@ const replayed: GateDef = {
   },
 }
 
-export const GATES: readonly GateDef[] = [self, book, look, held, checker, examples, attacks, jobs, features, folds, toolTexts, replayed, page]
+export const GATES: readonly GateDef[] = [self, book, look, held, checker, examples, attacks, jobs, features, fourteen, folds, toolTexts, replayed, page]

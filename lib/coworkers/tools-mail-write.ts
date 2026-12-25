@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 
-import { beforeSending, holds } from './before-mail'
+import { beforeSending, holds, whoseAccount } from './before-mail'
 import type { CoworkerDb } from './db'
 import type { GoogleDoor } from './google'
 import { SENT_WORDS, type MailWho, type RawMail } from './google-mail'
@@ -62,7 +62,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
   }
   const send = defineAction({
     returns: all({ id: maybe(T), to: T, subject: T, files: z.array(T).describe('What went along') }),
-    risk: 'S', once: true, describe: 'Send an email from the person’s Gmail. To answer an email, give it as `replyTo` and keep its subject. Files are files of this job.',
+    risk: 'S', once: true, describe: 'Send an email from the person’s own mailbox. To answer an email, give it as `replyTo` and keep its subject. Files are files of this job.',
     args: z.strictObject({ to: z.array(email).min(1).max(20), cc: z.array(email).max(20), subject: line(300).min(1), text: z.string().min(1).max(50_000), files, replyTo }),
     summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [...a.to, ...a.cc].map((value) => ({ kind: 'address' as const, value })),
     before: async (a, c) => {
@@ -73,7 +73,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     run: async (a, c) => {
       const reply = await replyOf(g, c, a.replyTo, a.subject)
       const sent = await g.mail.send(c, { to: a.to, cc: a.cc, subject: a.subject, text: a.text, attachments: await beforehand(attached(db, c, a.files)), reply, mark: markOf(c.actionId) })
-      return { ...done({ ...sent, files: a.files.map((f) => f.name) }), ...keptAs('Gmail', sent.id) }
+      return { ...done({ ...sent, files: a.files.map((f) => f.name) }), ...keptAs(sent.keptBy ?? 'Gmail', sent.id) }
     },
   })
   // Google allows drafts and labels only together with full emails.
@@ -102,7 +102,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     args: z.strictObject({ draft: draftRef.nullable().describe('The draft to change, or null for a new one'), to: z.array(email).max(20), cc: z.array(email).max(20), subject: line(300), text: z.string().min(1).max(50_000), files, replyTo }),
     before: async (a, c) => {
       const stop = await holds(() => replyOf(g, c, a.replyTo, a.subject), async () => { if (a.draft && (await g.mail.draft(c, a.draft.id)).version !== a.draft.version) throw new NotDoneError('changed-meanwhile') })
-      return stop ? { stop, notes: [] } : { notes: [] }
+      return stop ? { stop, notes: [] } : { notes: await whoseAccount(g, c, 'mail') }
     },
     summary: (a) => `${a.draft ? 'Change the draft' : 'Write the draft'} "${a.subject || '(no subject)'}"`,
     run: async (a, c) => {
@@ -145,7 +145,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     run: async (a, c) => {
       await sameDraft(c, a)
       const r = await g.mail.sendDraft(c, a.draft.id)
-      return { ...done({ ...r, to: [...a.to, ...a.cc, ...a.bcc].join(', '), subject: a.subject, files: a.files }), ...keptAs('Gmail', r.id) }
+      return { ...done({ ...r, to: [...a.to, ...a.cc, ...a.bcc].join(', '), subject: a.subject, files: a.files }), ...keptAs(r.keptBy ?? 'Gmail', r.id) }
     },
     before: async (a, c) => {
       let answers: string | null = null
@@ -188,7 +188,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     risk: 'C', describe: 'Put labels on emails or take them off. `starred`, `important` and `unread` work too. `make`: a label that is not there yet is made. Can be taken back.',
     args: z.strictObject({ mails: mailRefs, put: labelNames, off: labelNames, make: z.boolean().default(false) }).refine((a) => a.put.length + a.off.length > 0, 'no label was named').refine((a) => !a.put.some((p) => a.off.some((o) => o.toLowerCase() === p.toLowerCase())), 'the same label cannot be put on and taken off'),
     summary: (a) => [...(a.put.length > 0 ? [`Put ${a.put.join(', ')} on`] : []), ...(a.off.length > 0 ? [`${a.put.length > 0 ? 'and take' : 'Take'} ${a.off.join(', ')} off`] : [])].join(' ') + ` ${a.mails.length} email${a.mails.length === 1 ? '' : 's'}`,
-    before: async (a, c) => { const stop = await holds(() => allThere(c, a.mails), () => labelIds(c, [...a.put, ...a.off])); return stop ? { stop, notes: [] } : { notes: [] } },
+    before: async (a, c) => { const stop = await holds(() => allThere(c, a.mails), () => labelIds(c, [...a.put, ...a.off])); return stop ? { stop, notes: [] } : { notes: await whoseAccount(g, c, 'mail') } },
     run: async (a, c) => {
       const [put, off] = [await beforehand(labelIds(c, a.put)), await beforehand(labelIds(c, a.off))]
       const missing = [...(a.make ? [] : put), ...off].filter((l) => l.id === null).map((l) => l.name)
@@ -207,7 +207,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     returns: all({ changed: list({ id: T, name: T }), already: N }),
     risk: 'C', describe: 'Take emails out of the inbox. They stay in "All mail" and can be found. `back` true puts them back.', args: z.strictObject({ mails: mailRefs, back: z.boolean().default(false) }),
     summary: (a) => `${a.back ? 'Put' : 'Take'} ${a.mails.length} email${a.mails.length === 1 ? '' : 's'} ${a.back ? 'back into' : 'out of'} the inbox`,
-    before: async (a, c) => { const stop = await holds(() => allThere(c, a.mails)); return stop ? { stop, notes: [] } : { notes: [] } },
+    before: async (a, c) => { const stop = await holds(() => allThere(c, a.mails)); return stop ? { stop, notes: [] } : { notes: await whoseAccount(g, c, 'mail') } },
     run: async (a, c) => done(await mark(c, a.mails, a.back ? ['INBOX'] : [], a.back ? [] : ['INBOX'])),
     check: (a, c) => check(a.mails, a.back ? ['INBOX'] : [], a.back ? [] : ['INBOX'], c),
   })

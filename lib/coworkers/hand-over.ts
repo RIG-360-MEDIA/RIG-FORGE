@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import { DAY_MS } from './keep'
-import { Mates, type MateFailure, type MateInput } from './mates'
+import { GROUPS, Mates, type MateFailure, type MateInput } from './mates'
 import type { Person } from './passkeys'
 import { rupees } from './money'
 import { nameOf } from './people'
@@ -37,7 +37,7 @@ export function limitsInWords(x: Extras | undefined): string[] {
     ...(x.mostRupees ? [`Each run costs at most ${rupees(x.mostRupees * 1_000_000)}.`] : []), ...(x.mostMinutes ? [`Each run works at most ${x.mostMinutes === 1 ? 'one minute' : `${x.mostMinutes} minutes`}.`] : []),
   ]
 }
-export interface OfferView { id: string; from: string; goal: string; when: string; limits: string[]; coworker: string; ownCoworker: { does: string; instructions: string } | null; project: string | null; needsComputer: boolean; until: Date }
+export interface OfferView { id: string; from: string; goal: string; when: string; limits: string[]; coworker: string; ownCoworker: { does: string; instructions: string } | null; /** What a coworker that is copied may use, in words. */ tools: string[]; model: string; /** The page it looks at. */ watches: string | null; project: string | null; needsComputer: boolean; until: Date }
 export interface OfferSent { id: string; from: string; to: string; status: 'offered' | 'accepted' | 'refused' | 'over'; at: Date }
 export type OfferFailure = 'not-found' | ScheduleFailure | WatchFailure | MateFailure
 
@@ -71,10 +71,10 @@ export class HandOvers {
   /** What colleagues who left would like this person to go on with. */
   forMe(who: Person): Promise<OfferView[]> {
     return this.cfg.db.tx(async (q) => {
-      const rows = await q<{ id: string; from: string | null; job: Offered; files: string[] | null; project: string | null; until: Date }>(
-        `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", (SELECT array_agg(f."name" ORDER BY lower(f."name")) FROM "CoworkerScheduleFile" f WHERE f."organizationId" = $1 AND f."scheduleId" = h."scheduleId") AS "files", h."expiresAt" AS "until"
+      const rows = await q<{ id: string; from: string | null; job: Offered; files: string[] | null; project: string | null; model: string | null; until: Date }>(
+        `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", (SELECT m."name" FROM "CoworkerModel" m WHERE m."organizationId" IN ($1, '*') AND m."id" = h."job"->>'modelId' ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AS "model", (SELECT array_agg(f."name" ORDER BY lower(f."name")) FROM "CoworkerScheduleFile" f WHERE f."organizationId" = $1 AND f."scheduleId" = h."scheduleId") AS "files", h."expiresAt" AS "until"
          FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."toUserId" = $2 AND h."status" = 'offered' AND h."expiresAt" > $3::timestamptz ORDER BY h."createdAt", h."id"`, who.orgId, who.userId, new Date(this.now()).toISOString())
-      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), limits: [...limitsInWords(r.job.extras), ...(r.files ? [`These files go with every run: ${r.files.join(', ')}.`] : [])], coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
+      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), limits: [...limitsInWords(r.job.extras), ...(r.files ? [`These files go with every run: ${r.files.join(', ')}.`] : [])], coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, tools: GROUPS.filter((g) => r.job.mate?.tools.includes(g.id)).map((g) => g.name), model: r.model ?? (r.job.modelId ? 'One that is no longer here' : 'The usual one'), watches: r.job.watch?.what === 'page' ? r.job.watch.address : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
     })
   }
 

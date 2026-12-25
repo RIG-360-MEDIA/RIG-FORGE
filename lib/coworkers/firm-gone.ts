@@ -10,6 +10,7 @@ import { endAutodesk } from './autodesk-sign-in'
 import { firmName } from './firm-leaves'
 import { DAY_MS } from './keep'
 import { AGAIN_BY } from './restore-again'
+import { endMicrosoft } from './microsoft-signin'
 import { endSignIns } from './sign-in'
 import { BITE, here, presentTables, quoted, TABLES } from './tables'
 import { hasBell } from './take-away'
@@ -51,6 +52,7 @@ export class FirmDeleter {
     return this.cfg.db.tx(async (q) => {
       if (!l.place.signedOut) {
         await endAutodesk(q, l.organizationId, null, 'signed-out', this.now())
+        await endMicrosoft(q, l.organizationId, null, this.now())
         for (const p of await q<{ id: string }>(`SELECT DISTINCT "pluginId" AS "id" FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "status" <> 'over'`, l.organizationId)) await endSignIns(q, l.organizationId, p.id, this.now())
         await q(`UPDATE "CoworkerLeaving" SET "place" = "place" || '{"signedOut":true}' WHERE "id" = $1`, l.id)
       }

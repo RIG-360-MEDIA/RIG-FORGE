@@ -65,7 +65,7 @@ export interface OutgoingValue {
 /** One line on the card, worked out by code before the person is asked. */
 export interface CardNote { kind: 'warn' | 'info'; text: string }
 /** `stop`: a certain mistake. Then no card is made, and the coworker hears why. */
-export interface Noted { stop?: string; notes: CardNote[] }
+export interface Noted { stop?: string; notes: CardNote[]; /** Found out just now: people outside can read it, so it counts as a send. */ outside?: boolean }
 export type BeforeContext = Omit<ToolContext, 'actionId' | 'idempotencyKey'> & { now: Date }
 
 export interface ActionDef<A = unknown> {

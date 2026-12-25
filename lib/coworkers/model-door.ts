@@ -34,7 +34,7 @@ const message = z.discriminatedUnion('role', [
   z.object({ role: z.literal('assistant'), text: z.string().max(2_000_000), toolCalls: z.array(toolCall).max(50).optional(), /** Its own earlier thinking, for models that want it back. */ thought: z.string().max(400_000).optional() }).strict(),
   z.object({ role: z.literal('tool'), callId: z.string().min(1).max(200), text: z.string().max(2_000_000) }).strict(),
 ])
-const tool = z.object({ name: z.string().regex(/^[\w-]{1,64}$/), description: z.string().max(4000), parameters: z.record(z.string(), z.unknown()) }).strict()
+const tool = z.object({ name: z.string().regex(/^[\w-]{1,64}$/), description: z.string().max(20_000), parameters: z.record(z.string(), z.unknown()) }).strict()
 const hasPicture = (m: z.infer<typeof message>): boolean => m.role === 'user' && m.image !== undefined
 const askSchema = z
   .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000), think: z.enum(THINK).default('normal'), /** The job is stuck: the stronger model may answer this one, if the person allowed one. */ strong: z.boolean().optional(), /** The talk is made shorter for a model that reads less: the one before may still do that, if it is allowed. */ before: z.boolean().optional(), /** Help at the side, by the model the admin chose for it (see side-models.ts). */ side: z.enum(['meaning', 'tricks']).optional() })
@@ -42,6 +42,8 @@ const askSchema = z
   .refine((a) => a.messages.filter(hasPicture).length <= 1, 'one picture at a time')
 
 export type ModelAsk = z.input<typeof askSchema>
+/** Would the door take this question at all? */
+export const fitsDoor = (ask: unknown): boolean => askSchema.safeParse(ask).success
 type Ask = z.output<typeof askSchema>
 export type ModelMessage = z.infer<typeof message>
 
@@ -110,6 +112,8 @@ export interface DoorConfig {
   sizes?: ModelSizes
   /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. `fresh` is false when this change of the job is already in the record. */
   onDrift?: (jobId: string, requestKey: string, fresh: boolean) => void
+  /** Told when a question of Forge's own making does not fit, and where. No model was asked. */
+  onUnfit?: (jobId: string, where: string) => void
   /** Which version of the coworkers program this is. Kept with each job it begins. */
   version?: string
 }
@@ -233,7 +237,11 @@ export class ModelDoor {
     const t = verifyTicket(ticket, 'model-door', this.cfg.keys, this.now())
     if (!t.ok) return no(`ticket-${t.reason}`)
     const parsed = askSchema.safeParse(input)
-    if (!parsed.success || !/^[\w.:-]{1,200}$/.test(String(requestKey))) return no('bad-request')
+    if (!parsed.success || !/^[\w.:-]{1,200}$/.test(String(requestKey))) {
+      // A fault of Forge itself, so it is said aloud: where it does not fit, never what stood there.
+      this.cfg.onUnfit?.(t.claims.jobId, parsed.success ? 'request key' : parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.code}`).join(', '))
+      return no('bad-request')
+    }
 
     if (more.changes) {
       let moved = await this.moved(t.claims, requestKey, parsed.data)

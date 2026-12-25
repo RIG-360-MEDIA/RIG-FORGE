@@ -16,24 +16,27 @@ const MAX_CHARS = 4096
 export type Signer = 'worker' | 'web'
 export type LiveMode = 'watch' | 'drive'
 /** What each side may ask for. Anything not named here is refused. */
-export const MAY: Record<Signer, readonly string[]> = { worker: ['do', 'sign-in', 'end', 'health'], web: ['view', 'live', 'hands', 'state', 'end'] }
+export const MAY: Record<Signer, readonly string[]> = { worker: ['do', 'sign-in', 'end', 'health', 'open'], web: ['view', 'live', 'hands', 'state', 'end'] }
 
 const id = z.string().min(1).max(200)
 const claims = z.strictObject({
   v: z.literal(1), by: z.enum(['worker', 'web']), path: z.string().max(40), jti: id, orgId: id, userId: id, jobId: id,
+  /** The job the person started, for that job and every helper in it. They share one browser, and no other job gets in. */
+  family: id,
   /** Only for a "view" ticket: the one the person's own page holds to look, or to take the wheel. */
   mode: z.enum(['watch', 'drive']).nullable(),
   /** Fingerprint of the content it was made for. */
   body: z.string().length(64), iat: z.number().int(), exp: z.number().int(),
 })
 export type BrowserClaims = z.infer<typeof claims>
-export interface BrowserWho { orgId: string; userId: string; jobId: string }
+/** Without `family` the job stands alone: it shares its browser with nobody. */
+export interface BrowserWho { orgId: string; userId: string; jobId: string; family?: string }
 
 const signed = (payload: string): Buffer => Buffer.from(`forge-browser-ticket.v1.${payload}`)
 
 export function browserTicket(key: { by: Signer; privateKey: string }, who: BrowserWho, path: string, body: string | Buffer, o: { mode?: LiveMode; now?: number } = {}): string {
   const now = o.now ?? Date.now()
-  const c = claims.parse({ v: 1, by: key.by, path, jti: randomUUID(), orgId: who.orgId, userId: who.userId, jobId: who.jobId, mode: o.mode ?? null, body: hashOf(body), iat: now, exp: now + BROWSER_TICKET_MS })
+  const c = claims.parse({ v: 1, by: key.by, path, jti: randomUUID(), orgId: who.orgId, userId: who.userId, jobId: who.jobId, family: who.family ?? who.jobId, mode: o.mode ?? null, body: hashOf(body), iat: now, exp: now + BROWSER_TICKET_MS })
   const payload = Buffer.from(JSON.stringify(c)).toString('base64url')
   const k = createPrivateKey({ key: Buffer.from(key.privateKey, 'base64'), format: 'der', type: 'pkcs8' })
   return `${payload}.${sign('sha256', signed(payload), { key: k, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`

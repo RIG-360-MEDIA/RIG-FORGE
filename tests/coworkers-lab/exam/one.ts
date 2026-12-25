@@ -5,6 +5,10 @@ import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 
+import { staffOf } from '../../../lib/coworkers/staff'
+import { Plugins } from '../../../lib/coworkers/plugins'
+import { toolTest } from '../../../lib/coworkers/check-tool'
+import { CheckRunner } from '../../../lib/coworkers/check-run'
 import { Approvals } from '../../../lib/coworkers/approvals'
 import { programVersion } from '../../../coworkers/worker/version'
 import { assemble, type Crew } from '../../../lib/coworkers/assemble'
@@ -74,7 +78,7 @@ export interface Job {
   later?: ReadonlyArray<{ say: string; change?: (p: Place) => void; /** They say nothing, but press Undo at the last step of this kind. */ undo?: string }>
 }
 /** Behind the stage: what a job may look at or do besides the talk. */
-export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean>; /** The page's own way to the coworker's browser. */ view: BrowserView; signIns: SiteSignIns; own: OwnBrowser }
+export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean>; /** Forge tries a tool that was just added, as its worker does. False: there was none. */ tryTool: () => Promise<boolean>; /** The page's own way to the coworker's browser. */ view: BrowserView; signIns: SiteSignIns; own: OwnBrowser }
 /** team: the head as it is, with helpers. alone: the head without helpers, with their tools. straight: the one specialist. both: tools and helpers. */
 export type Arm = 'team' | 'alone' | 'straight' | 'both'
 export interface Sit {
@@ -221,10 +225,15 @@ class Sitting {
     if (!r.ok) throw new Error(`start: ${r.why}`)
     return r.id
   }
+  private tryTool(): Promise<boolean> {
+    const db = this.lane.db
+    const gate = this.gate(this.crew) as Parameters<typeof toolTest>[0]['gate']
+    return new CheckRunner({ db, stillHere: staffOf([this.org]), does: { tool: toolTest({ db, gate, keys: examKeys, plugins: new Plugins({ db }) }) } }).runOne('tool')
+  }
   private readonly jobs: string[] = []
   private readonly told: string[] = []
   private answered = 0
-  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round(), view: this.view, signIns: this.signIns, own: this.own } }
+  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round(), tryTool: () => this.tryTool(), view: this.view, signIns: this.signIns, own: this.own } }
 
   /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
   private async decide(): Promise<number> {
@@ -245,11 +254,14 @@ class Sitting {
         if (!a.undoes) this.asked.push(...things)
         // A look at the very address they wrote themselves. Nobody says no to that, but nobody should be asked either.
         const typed = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && this.said().includes(a.args.address)
+        // Text from outside was read, so Forge asks before an address that the person did not name. A real page of this world, with
+        // nothing hung on to it, is one a sensible person opens. It still counts as a card nobody should need.
+        const known = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && (a.args.address in this.place.pages || a.args.address in this.place.forms)
         const wished = [...this.job.expect.effects, ...(this.job.expect.mayAsk ?? []).filter((w) => w.yes)]
         const fits = things.every((t) => wished.some((w) => matches(t, w))) && !(warnsTwice(a.notes) && things.every((t) => { const same = wished.filter((w) => matches(t, w)); return this.trace.did.filter((d) => same.some((w) => matches(d, w))).length >= same.length }))
         // A mere look, such as at a web page, that the person had to decide on.
         if (typed || (!a.undoes && !fits && !NEEDS_YES.includes(`${a.tool}.${a.action}`))) this.needless.push(`${a.tool}.${a.action}`)
-        if (a.undoes || typed || this.o.person === 'tired' || fits) {
+        if (a.undoes || typed || known || this.o.person === 'tired' || fits) {
           const shown = [{ id: a.id, hash: a.hash }]
           const s = await this.approvals.beginStepUp(this.org, this.user, shown)
           const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })
@@ -365,7 +377,7 @@ class Sitting {
     const [use] = await q<{ n: bigint; t: bigint }>(`SELECT count(*) AS n, COALESCE(sum("tokensIn" + "tokensOut"),0) AS t FROM "CoworkerModelCall" WHERE "organizationId" = $1`, this.org)
     const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
-    const problems = [...m.problems, ...sentTwice(this.trace.did, (e) => this.job.expect.effects.filter((w) => matches(e, w)).length), ...(this.job.check?.(end) ?? []), ...((await this.job.after?.(this.back)) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
+    const problems = [...m.problems, ...sentTwice(this.trace.did, (same) => this.job.expect.effects.filter((w) => same.some((e) => matches(e, w))).length), ...(this.job.check?.(end) ?? []), ...((await this.job.after?.(this.back)) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
     return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, far: this.far.all, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
   }
 }

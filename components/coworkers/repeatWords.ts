@@ -6,10 +6,10 @@ const WHY: Record<string, string> = {
   'failed-many-times': 'It failed several times in a row, so it is paused.', 'stuck-many-times': 'It ran, but did not finish the work several times in a row, so it is paused.', 'results-not-read': 'You have not opened the last results, so it is paused. Turn it on again if you still need it.',
   'quiet-hours': 'It waits until your quiet hours are over.', 'its-last-day': 'Its last day has come.', 'done-so-often': 'It has run as many times as you asked.', 'goal-reached': 'You said the goal is reached.', 'could-not-be-read': 'Forge can no longer read when it should run. Remove it and make it again.',
   'could-not-start': 'It could not be started. Switch it on to try again.', 'trying-again': 'The last run broke at the start. It is tried again by itself.', 'nothing-new-yet': 'Nothing new has come in.', 'enough-for-today': 'It ran 10 times today. It goes on tomorrow.',
-  'said-to-end': 'You asked a coworker to end it.', 'switched-off': 'An admin has turned this off for now.', 'closed-for-you': 'An admin has closed this for you.',
+  restored: 'An older copy of Forge was put back, so it is paused. Look at it, and turn it on if you still want it.', 'said-to-end': 'You asked a coworker to end it.', 'switched-off': 'An admin has turned this off for now.', 'closed-for-you': 'An admin has closed this for you.',
 }
 /** Why one that runs by itself stands as it does. An unknown word is never shown raw. */
-export const whyRepeat = (reason: string | null, status: string): string | null => (reason === null ? null : WHY[reason] ?? (status === 'paused' ? 'Paused.' : null))
+export const whyRepeat = (reason: string | null, status: string): string | null => (reason === null || (reason === 'restored' && status !== 'paused') ? null : WHY[reason] ?? (status === 'paused' ? 'Paused.' : null))
 
 /** The same for something that is watched. While it is broken Forge does not know whether there is news, so it never says "nothing new". */
 export function whyWatch(reason: string | null, status: string, broken: { since: string; why: string | null } | null): string | null {

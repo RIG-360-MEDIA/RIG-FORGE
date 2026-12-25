@@ -25,7 +25,7 @@ afterEach(async () => { for (const close of opened.splice(0)) await close().catc
 
 /** One job in its own person's browser. */
 function worker(user = 'asha') {
-  const who: BrowserWho = { orgId: 'firm-a', userId: user, jobId: randomUUID() }
+  const who: BrowserWho = { orgId: 'firm-a', userId: user, jobId: randomUUID(), family: 'one-family' }
   const raw = async (what: string, args: Record<string, unknown> = {}, effect = false) => kit.run(who, `site.${what}`, { job: who.jobId, ...args }, effect)
   opened.push(() => raw('close'))
   let now: Page | null = null
@@ -362,6 +362,48 @@ test('a drawn plan: a picture with the password covered, what stands at a place,
   assert.match(pressed.text, /plot 7 chosen/)
   assert.equal(portal.changes.length, 0, 'what the press wanted to send was stopped')
   assert.ok((pressed as unknown as { stopped?: object }).stopped)
+})
+
+test('one of many equal buttons: the card says which row, and a yes for one row is not a yes for another', { timeout: 90_000 }, async () => {
+  const w = worker()
+  const row = (id: string, work: string): string => `<tr><td>${id}</td><td>${work} <span style="display:none">not seen</span></td><td><form method=post action="/save?id=${id}"><button>Withdraw</button></form></td></tr>`
+  portal.setPage('/bids', `<table><tr><th>Number</th><th>Work</th><th></th></tr>${row('T-1', 'Road')}${row('T-2', 'Water tank')}${row('T-3', 'Roof')}</table>`)
+  portal.changes.length = 0
+  const p = await w.open('/bids')
+  const n = Number([...p.text.matchAll(/\[(\d+) button\] Withdraw/g)][1]![1])
+  const ready = async (): Promise<Card & { of: number; row?: string }> => { const r = await w.raw('ready', { page: w.now().page, n, name: 'Withdraw (2)' }); assert.equal(r.status, 'done', JSON.stringify(r)); return r.result as Card & { of: number; row?: string } }
+  const card = await ready()
+  assert.deepEqual([card.of, card.row], [3, 'T-2 | Water tank'])
+  // The page puts other words beside the same button, with the same address.
+  const tab = (await kit.program.browsers.find(w.who))!.ctx.pages().find((x) => x.url().endsWith('/bids'))!
+  await tab.evaluate(() => { document.querySelectorAll('td')[3]!.textContent = 'T-9' })
+  await assert.rejects(w.send(card), /changed/)
+  assert.equal(portal.changes.length, 0)
+  await w.open('/bids')
+  const again = await w.raw('ready', { page: w.now().page, n: Number([...w.now().text.matchAll(/\[(\d+) button\] Withdraw/g)][1]![1]), name: 'Withdraw (2)' })
+  await w.send(again.result as Card)
+  assert.deepEqual(portal.changes.map((c) => c.path), ['/save?id=T-2'])
+})
+
+test('a part of the page that comes under our press does not count as the person', { timeout: 90_000 }, async () => {
+  const w = worker()
+  // As soon as the button is brought into view, new frames keep coming to lie over it.
+  portal.setPage('/under', `<p>Works</p><div style="height:3000px"></div><button id=b style="width:200px;height:60px" onclick="document.title='open'">Open list</button><div style="height:900px"></div><script>
+    let on = false
+    addEventListener('scroll', () => {
+      if (on) return; on = true
+      const r = document.getElementById('b').getBoundingClientRect(), until = Date.now() + 1500
+      const put = () => { document.getElementById('over')?.remove(); if (Date.now() > until) return
+        const f = document.createElement('iframe'); f.id = 'over'; f.srcdoc = '<body>x'; f.style.cssText = 'position:fixed;border:0;left:' + r.left + 'px;top:' + r.top + 'px;width:200px;height:60px'; document.body.append(f); setTimeout(put, 25) }
+      setTimeout(put, 0)
+    }, true)</script>`)
+  for (let i = 0; i < 6; i++) {
+    await w.open('/under')
+    await w.press('Open list').catch((e: Error) => assert.doesNotMatch(e.message, /person-is-using-it/))
+    await wait(300)
+    const s = await w.raw('look', { page: w.now().page })
+    assert.doesNotMatch(JSON.stringify(s.result), /person-is-using-it/, `press ${i + 1}`)
+  }
 })
 
 test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {

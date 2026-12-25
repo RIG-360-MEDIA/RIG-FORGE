@@ -6,5 +6,7 @@ export const SECRET_WORDS = [
   '\\bcard\\s?(no|num|number|holder)\\b', '\\b(credit|debit)\\s?card\\b', '\\bcc\\s?(num|number|csc|exp)\\b',
   '\\bexpiry\\s?(month|year)\\b', 'पासवर्ड', 'ओटीपी', 'गुप्त\\s?कोड', 'कार्ड\\s?(नंबर|संख्या)', 'पिन(?!\\p{L})',
 ].join('|')
+/** Numbers of a person's identity: in single forms, and while the person shows how, these are the person's alone too. */
+export const ID_WORDS = '\\baadh?aar\\b|\\bpan\\s?(no|number)\\b'
 /** A postal code is the everyday innocent "PIN" in India. */
 export const POSTAL = '\\bpin\\s?-?\\s?code\\b|\\bpostal\\s?code\\b|\\bzip\\s?code\\b|पिन\\s?कोड'

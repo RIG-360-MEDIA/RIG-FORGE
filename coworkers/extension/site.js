@@ -11,7 +11,7 @@ import { fitting, takes } from './fits.js'
 import { pressKey } from './keys.js'
 import { leave, takeOffered } from './open-tab.js'
 import { seeOf, standsAt } from './picture.js'
-import { readSite, readTable, restOf } from './page-code.js'
+import { readSite, rowWords, readTable, restOf } from './page-code.js'
 
 const MAX_TEXT = 200_000
 const MAX_ITEMS = 1_500
@@ -252,7 +252,7 @@ const isList = (item) => item.kind === 'field'
 const nthOf = (s, item) => twins(s, item.name, isList(item)).findIndex((i) => i.n === item.n)
 const buttonAt = (s, name, nth, list = false) => twins(s, name, list)[nth]
 /** How many have this name on the site itself. The reading numbers them: "Save", "Save (2)". */
-const alike = (s, item) => { const plain = (x) => x.replace(/ \(\d+\)$/, ''); return [...s.items.values()].filter((i) => isList(i) === isList(item) && plain(i.name) === plain(item.name)).length }
+const alike = (s, item) => { const plain = (x) => x.replace(/ \(\d+\)$/, ''); return [...s.items.values()].filter((i) => isList(i) === isList(item) && plain(i.name) === plain(item.name)) }
 
 const sameSite = (a, b) => { const [x, y] = [hostOf(a).split(':')[0], hostOf(b).split(':')[0]]; return x !== '' && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`)) }
 const changes = (t) => !['GET', 'HEAD', 'OPTIONS'].includes(t.method)
@@ -269,6 +269,9 @@ function mainTry(tries, address) {
   const different = pick.filter((t, i) => pick.findIndex((o) => o.method === t.method && o.url === t.url && o.body === t.body) === i)
   return different.length === 1 ? { one: different[0] } : { one: null, many: different.length }
 }
+
+/** Stopped in a window the page opened for it: what is in it cannot be shown, so no yes can cover it. */
+const inNewWindow = (t) => t.type === 'Window'
 
 /** Same window, whatever the page would like: a new one would be outside the guard. */
 const SAME_WINDOW = `(() => { const e = globalThis.forge.items.get(N); const l = e?.closest?.('a[target],area[target]'); if (l) l.removeAttribute('target'); const f = e?.form ?? e?.closest?.('form'); if (f) f.removeAttribute('target'); e?.removeAttribute?.('formtarget') })()`
@@ -302,6 +305,7 @@ async function after(s, item, tries, most) {
   const all = [...tries, ...n.blocked].filter((t, i, l) => l.indexOf(t) === i)
   const out = { ...show(s, 0, most), ...box, files: [...kept, ...more.files], said: [...n.said, ...more.said], opened: next ? [next] : [], moved: s.address !== before.address || s.text !== before.text, ...faultOf(s) }
   const wanted = status.state === 'sealed' ? all : all.filter(changes)
+  if (wanted.some(inNewWindow)) return { ...out, stopped: { why: 'new-window' } }
   if (wanted.length === 0 || s.address !== before.address) return { ...out, quietly: wanted.length }
   const { one, many } = mainTry(wanted, s.address)
   if (!one) return many > 1 ? { ...out, stopped: { why: 'more-than-one', count: many } } : { ...out, quietly: wanted.length }
@@ -522,7 +526,10 @@ async function cardOf(s, item) {
     files.push(...(await guard.lookIn(s.tab, f.frame, `[...globalThis.forge.items.get(${f.n}).files].map((x) => ({ field: ${JSON.stringify(f.name)}, name: x.name, bytes: x.size, mark: String(x.lastModified) }))`)))
   }
   const r = s.stopped.request
-  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), of: alike(s, item), list: isList(item), method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
+  const twins = alike(s, item)
+  // Which of them: the person reads the words beside it, and the yes is for this row only.
+  const row = twins.length > 1 ? await guard.lookIn(s.tab, item.frame, `(${rowWords.toString()})(${item.n},${JSON.stringify(twins.filter((i) => i.frame.id === item.frame.id).map((i) => i.n))})`) : ''
+  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), of: twins.length, ...(row ? { row } : {}), list: isList(item), method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
 }
 
 async function printOf(text) {
@@ -551,6 +558,7 @@ export async function readyOn({ job, page, n, name }) {
     const all = [...tries, ...guard.takeNews(s.tab).blocked]
     await readAll(s)
     if (s.address !== at) { s.page = pageName(); throw stop('it-only-went-on') }
+    if (all.some(inNewWindow)) throw stop('new-window-only')
     const { one, many } = mainTry(guard.status(s.tab).state === 'sealed' ? all : all.filter(changes), s.address)
     if (!one) throw stop(many > 1 ? 'more-than-one-request' : 'nothing-would-be-sent')
     s.stopped = { name: item.name, nth, list, request: { method: one.method, url: one.url, body: one.body } }

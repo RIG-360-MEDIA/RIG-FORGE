@@ -434,6 +434,38 @@ test('an admin turns off or closes the tool, or the person: long work on the PC 
   assert.ok(pc.files.has(W('d5.txt')), 'the rest stays where it was')
 })
 
+test('files with keys and passwords stay closed, also when the helper on the PC is an older one', { skip }, async () => {
+  let call: [string, unknown] = ['pc.list', { folder: 'C:\\Work' }]
+  let told = ''
+  const { w, pc, rows } = await world((h) => { if (h.turn === 1) return [call]; told = h.all; return 'Ready.' })
+  pc.put(W('.env'), 'KEY=lake'); pc.put(W('id_rsa'), 'lake'); pc.put(W('office.kdbx'), 'lake'); pc.put(W('keynote.pptx'), 'lake'); pc.put(W('key plan.pdf'), 'lake')
+  pc.folders.add(W('.ssh')); pc.folders.add(W('Keys of the site'))
+  const was = pc.all()
+  const go = async (tool: string, args: unknown) => {
+    call = [tool, args]
+    pc.heard.length = 0
+    const { jobId } = await w.job()
+    await w.drain()
+    return { a: (await rows(jobId))[0]!, cards: (await w.waiting()).length, heard: pc.heard.map((h) => h.what) }
+  }
+  const names = (r: unknown) => (r as { files: Array<{ path: string }> }).files.map((f) => f.path.slice(8)).sort()
+  const list = await go('pc.list', { folder: 'C:\\Work' })
+  assert.deepEqual([names(list.a.result), (list.a.result as { folders: string[] }).folders], [['key plan.pdf', 'keynote.pptx'], [W('Keys of the site')]])
+  const inside = await go('pc.search', { words: 'lake', inside: { folder: null } })
+  assert.deepEqual(names(inside.a.result), ['key plan.pdf', 'keynote.pptx'], 'not one word out of them either')
+  const env = { from: W('.env'), to: W('notes.txt'), seen: pc.seen(W('.env')) }
+  const plain = { from: W('keynote.pptx'), to: W('talk.pptx'), seen: pc.seen(W('keynote.pptx')) }
+  for (const [tool, args] of [
+    ['pc.get', { path: W('.env') }], ['pc.get', { path: 'C:/Work/ID_RSA' }], ['pc.list', { folder: W('.ssh') }], ['pc.copy', { files: [plain, env] }], ['pc.move', { files: [env] }], ['pc.move', { files: [{ ...plain, to: W('.env.local') }] }],
+    ['pc.bin', { files: [{ path: W('office.kdbx'), seen: pc.seen(W('office.kdbx')) }] }], ['pc.folder', { path: W('.git') }], ['undo.back', { files: [{ how: 'move', path: W('.env'), to: W('b.txt'), copy: null, seen: env.seen }] }], ['undo.list', { path: W('server.pem') }],
+  ] as const) {
+    const r = await go(tool, args)
+    assert.deepEqual([r.a.status, r.a.reason, r.cards, r.heard], ['failed', 'kept-closed', 0, []], `${tool} ${JSON.stringify(args)}`)
+    assert.match(told, /Files that hold keys or passwords.*are kept closed/)
+  }
+  assert.deepEqual(pc.all(), was)
+})
+
 test('two computers: Forge does not guess. The person says which, and the job stays there', { skip }, async () => {
   const look: [string, unknown] = ['pc.list', { folder: 'C:\\Work' }]
   const { w, pcs, rows, through } = await world(steps(() => [look, ['computers.list', {}], ['computers.use', { name: 'site laptop' }], look, look]), [{ name: 'Office PC' }, { name: 'Site laptop' }, { name: 'Office PC', who: { orgId: 'firm-a', userId: 'ben' } }, { name: 'Office PC', who: { orgId: 'firm-b', userId: 'asha' } }])

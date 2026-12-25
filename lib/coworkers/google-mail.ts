@@ -141,7 +141,7 @@ export function mailDoor(within: Within, whole: boolean) {
       if (!data) throw new NotDoneError('no-such-attachment')
       return { part: p, bytes: Buffer.from(data, 'base64url'), mail }
     }),
-    send: (w: MailWho, m: MailOut) => within(w, async (g) => {
+    send: (w: MailWho, m: MailOut) => within(w, async (g): Promise<{ id: string | null; threadId: string | null; to: string; subject: string; /** When it is not Gmail. */ keptBy?: string }> => {
       const p = await packed(g, m)
       const r = (await g.users.messages.send({ ...user, requestBody: p.message, ...media(p.media) })).data
       return { id: r.id ?? null, threadId: r.threadId ?? null, to: m.to.join(', '), subject: m.subject }
@@ -155,7 +155,7 @@ export function mailDoor(within: Within, whole: boolean) {
     draft: (w: MailWho, id: string) => within(w, async (g) => { needsWhole(); const x = (await g.users.drafts.get({ ...user, id, format: 'full' })).data; return { ...draftOf(x), mail: rawOf(x.message, true) } }),
     makeDraft: (w: MailWho, m: MailOut) => within(w, async (g) => { needsWhole(); const p = await packed(g, m); return draftOf((await g.users.drafts.create({ ...user, requestBody: { message: p.message }, ...media(p.media) })).data) }),
     changeDraft: (w: MailWho, id: string, m: MailOut) => within(w, async (g) => { needsWhole(); const p = await packed(g, m); return draftOf((await g.users.drafts.update({ ...user, id, requestBody: { id, message: p.message }, ...media(p.media) })).data) }),
-    sendDraft: (w: MailWho, id: string) => within(w, async (g) => { needsWhole(); const r = (await g.users.drafts.send({ ...user, requestBody: { id } })).data; return { id: r.id ?? null, threadId: r.threadId ?? null } }),
+    sendDraft: (w: MailWho, id: string) => within(w, async (g): Promise<{ id: string | null; threadId: string | null; keptBy?: string }> => { needsWhole(); const r = (await g.users.drafts.send({ ...user, requestBody: { id } })).data; return { id: r.id ?? null, threadId: r.threadId ?? null } }),
     labels: (w: MailWho) => within(w, async (g): Promise<Label[]> => ((await g.users.labels.list(user)).data.labels ?? []).flatMap((l) => (l.id && l.name ? [{ id: l.id, name: l.name, own: l.type === 'user' }] : []))),
     makeLabel: (w: MailWho, name: string) => within(w, async (g): Promise<Label> => { needsWhole(); const l = (await g.users.labels.create({ ...user, requestBody: { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' } })).data; return { id: l.id ?? '', name: l.name ?? name, own: true } }),
     mark: (w: MailWho, ids: readonly string[], put: readonly string[], off: readonly string[]) => within(w, async (g) => { needsWhole(); await g.users.messages.batchModify({ ...user, requestBody: { ids: [...ids], addLabelIds: [...put], removeLabelIds: [...off] } }) }),

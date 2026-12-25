@@ -112,12 +112,14 @@ export default function Callers({ choices, first, onJob }: { choices: Choices; f
             <p className="break-words text-sm">{c.goal}</p>
             <p className={SOFT}>{[STATE[c.status], c.project, `${c.today} today`, c.held > 0 && `${c.held} waiting for you`, c.askMe && 'asks before each job', c.thing && `one at a time for ${c.thing}`].filter(Boolean).join(' · ')}</p>
             {c.fits.length > 0 && <p className={SOFT}>Only when {c.fits.map((f) => `${f.field} ${IS[f.is]} ${f.value}`).join(' and ')}</p>}
+            {c.pausedByAdmin && <p className="text-[13px] font-medium">An admin paused it. Only an admin can switch it on again.</p>}
+            {c.needsKey && <p className="text-[13px] font-medium">Its old key no longer works. {c.mine ? 'Make a new key' : 'Its person has to make a new key'} before it can be used.</p>}
             <p className="break-all text-[13px] text-[color:var(--faint)]">{c.path}</p>
             <span className="mt-1 flex flex-wrap gap-x-4 text-[13px]">
               {c.status === 'proposed' && data.isAdmin && <Small off={busy} onClick={() => press('accept', c.id)}>Allow it</Small>}
               {c.mine && <Small onClick={() => setOpen(open === c.id ? null : c.id)}>What came in</Small>}
-              {c.mine && c.status === 'on' && <Small off={busy} onClick={() => press('pause', c.id)}>Pause</Small>}
-              {c.mine && c.status === 'paused' && <Small off={busy} onClick={() => press('resume', c.id)}>Switch on again</Small>}
+              {(c.mine || data.isAdmin) && c.status === 'on' && <Small off={busy} onClick={() => press('pause', c.id)}>Pause</Small>}
+              {(c.mine || data.isAdmin) && c.status === 'paused' && !c.needsKey && (!c.pausedByAdmin || data.isAdmin) && <Small off={busy} onClick={() => press('resume', c.id)}>Switch on again</Small>}
               {c.mine && <Small off={busy} sure="Make a new key? The old one stops working at once." onClick={() => press('new-key', c.id)}>New key</Small>}
               <Small off={busy} sure="End this address for good?" onClick={() => press('end', c.id)}>End</Small>
             </span>

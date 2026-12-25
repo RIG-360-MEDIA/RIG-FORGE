@@ -98,6 +98,11 @@ test('the engine cannot choose a model, label, identity or price, nor use a gate
   }
   for (const bad of [null, {}, { messages: [], maxOutput: 1 }, { messages: msgs, maxOutput: 0 }, { messages: [{ role: 'root', text: 'x' }], maxOutput: 1 }]) assert.equal(why(await w.door.ask(w.ticket(j), 'a', bad)), 'bad-request')
   assert.equal(why(await w.door.ask(w.ticket(j), 'bad key!', { messages: msgs, maxOutput: 1 })), 'bad-request')
+  // A question that does not fit is a fault of Forge: the error log hears where, and nothing of what stood there.
+  const unfit: string[][] = []
+  const aloud = new ModelDoor({ db: t.db, keys, now: () => w.s.clock.ms, call: async () => { throw new Error('no model is asked') }, onUnfit: (...x) => unfit.push(x) })
+  assert.equal(why(await aloud.ask(w.ticket(j), 'a', { messages: msgs, maxOutput: 10, tools: [{ name: 'web__read', description: 'private words '.repeat(2_000), parameters: {} }] })), 'bad-request')
+  assert.deepEqual(unfit, [[j.jobId, 'tools.0.description: too_big']])
   const ok = { messages: msgs, maxOutput: 10 }
   assert.equal(why(await w.door.ask(w.s.ticket(j), 'a', ok)), 'ticket-wrong-audience')
   const forged = issueTicket(j, 'model-door', { current: { kid: 'k1', secret: randomBytes(32) } }, w.s.clock.ms)
