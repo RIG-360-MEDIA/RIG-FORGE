@@ -23,6 +23,8 @@ SECTION = re.compile(r"^\W*(?:[a-z]|\d{1,2}|[ivx]+)\W*[.)]", re.I)
 IN_FIGURES = 0.6  # share of the later cells below a wide heading that are values
 DEEP = "the headings may go on below"
 CUT = "the first line may be the rest of a cut row"
+NAMELESS = "the last column has values and no heading"
+LONG = 4  # columns; fewer numbers in a row may be values
 NOTE = re.compile(r"^\W*(?:notes?|n\.?b|foot ?notes?|explanation|टिप्पणी|नोट|स्पष्टीकरण)\b\W", re.I)
 
 
@@ -52,6 +54,10 @@ def _numbers_columns(cells: Sequence[str], numbers: Sequence[int]) -> bool:
     said = [cell for cell in own if cell]
     if len(said) < len(own) and (len(said) < 3 or not all(cell.startswith("(") for cell in said)):
         return False
+    if len(own) == len(numbers) >= LONG and all(cell.strip("()").isdigit() for cell in own):  # they go on from another part of the table
+        first = int(own[0].strip("()"))
+        if [int(cell.strip("()")) for cell in own] == list(range(first, first + len(own))):
+            return True
     return len(said) >= 2 and only_labels(said) and all(not cell.isalpha() for cell in said)
 
 
@@ -178,7 +184,11 @@ def shaped(table: Seen) -> tuple[Seen, tuple[int, ...]]:
             heads, doubt = 0, ""
         else:
             doubt = doubt or CUT
-    last = max((r for r in range(heads) if r not in gone), default=None)
+    named = [r for r in range(heads) if r not in gone]
+    if not doubt and any(cell.strip() for r in named for cell in table.rows[r]) and not any(table.rows[r][-1].strip() for r in named) and any(
+            line[-1].strip() for r, line in enumerate(table.rows) if r >= heads and r not in gone and len(set(table.groups[r])) > 1):
+        doubt = NAMELESS
+    last = max(named, default=None)
     if last is not None and (bare := _own_numbers(table, last)):
         table = replace(table, rows=(*table.rows[:last], bare, *table.rows[last + 1:]))
     kept = tuple(r for r in range(len(table.rows)) if r not in gone)

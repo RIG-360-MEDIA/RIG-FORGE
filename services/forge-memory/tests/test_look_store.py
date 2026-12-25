@@ -1,5 +1,7 @@
 """What is written down of a second look, and how pieces of one table find each other."""
 
+import pytest
+
 from forge_memory.read.lines import cells_of
 from forge_memory.read.look.chain import finished
 from forge_memory.read.look.decide import (
@@ -10,7 +12,17 @@ from forge_memory.read.look.decide import (
     Decision,
 )
 from forge_memory.read.look.seen import Seen
-from forge_memory.read.look.store import Look, body_of, chained, look_of
+from forge_memory.read.look.store import (
+    BROKE,
+    Look,
+    body_of,
+    chained,
+    in_groups,
+    look_of,
+    row_of,
+    safely,
+    tables_said,
+)
 
 HEADS = ("Plot size", "Front", "Rear")
 TOP = Seen("model", 4, (HEADS, ("Up to 100", "1.5", "1.0"), ("Above 100", "3.0", "1.5")), 1, "Table 5: Open space", "row houses", "metres", ("Note: corner plots differ.",))
@@ -109,3 +121,42 @@ def test_a_page_that_begins_with_the_rest_of_a_row_is_marked_alone_and_settled_w
     assert later.state == DIFFERS and "cut row" in later.why
     one, two = chained([(11, 4, 4, good(top)), (12, 5, 5, later)])
     assert one.decision.table.rows[1] == ("Homes", "less than 12 m", "1.0") and two.decision.state == "good" and two.decision.why == ""
+
+
+def test_an_answer_in_a_wrong_shape_counts_as_nothing_seen_and_stops_no_run():
+    assert tables_said("some words, no table marks", 3) == [] and tables_said("NO TABLE", 3) == []
+
+
+def test_a_paper_is_shared_out_in_groups_and_put_together_in_its_order():
+    jobs = in_groups([("a.pdf", list(range(23)), {1: "text"}, {1: "x"}), ("b.pdf", [1], {}, {})], 10)
+    assert [(job[0], len(job[1])) for job in jobs] == [("a.pdf", 10), ("a.pdf", 10), ("a.pdf", 3), ("b.pdf", 1)]
+
+
+def test_a_table_with_headings_only_can_be_written_down():
+    look = look_of(Look(11, Decision(DIFFERS, Seen("model", 4, (HEADS,), 1, "Table 7"), (), TWO, "only headings were read")))
+    assert "Front" in look["body"] and look["state"] == DIFFERS
+
+
+def test_a_table_the_program_breaks_on_is_shown_as_a_picture_and_said_aloud(capsys):
+    def breaks():
+        raise KeyError(4)
+
+    got = safely(breaks, 11)
+    assert got.state == PICTURE_ONLY and got.why == BROKE and got.table is None
+    assert "11" in capsys.readouterr().err
+
+
+def test_a_full_disk_still_stops_the_run():
+    def breaks():
+        raise OSError("no space left")
+
+    with pytest.raises(OSError):
+        safely(breaks, 11)
+
+
+def test_a_table_that_can_not_be_written_down_does_not_stop_the_paper(monkeypatch):
+    from forge_memory.read.look import store
+
+    monkeypatch.setattr(store, "body_of", lambda *_: [][0])
+    row = row_of(Look(11, good(TOP)))
+    assert row["state"] == PICTURE_ONLY and row["why"] == BROKE and row["body"] == ""

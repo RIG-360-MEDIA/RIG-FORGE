@@ -11,10 +11,14 @@ import argparse
 import hashlib
 import json
 import os
+import sys
+import traceback
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, replace
+from functools import partial
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +36,9 @@ from .written import tables_of
 READER = "picture model"
 FIRST = "first reader"
 LONGEST = 60_000
+GROUP = 8  # tables that one worker takes at a time
 TURN = "cells at the page turn are open"
+BROKE = "the program broke on this table"
 NO_HEADS = "it goes on from another page, and the headings of that page were not found"
 
 
@@ -130,12 +136,45 @@ def look_of(look: Look) -> dict[str, Any]:
                   "cells": {"heads": table.heads, "rows": [list(line) for line in table.rows], "group": [list(line) for line in table.groups], "open": [list(spot) for spot in got.open]}}
 
 
+def safely(work: Callable[[], Decision], piece: int) -> Decision:
+    """One table on which the program breaks must not stop the reading of thousands: it is shown as a picture, and the error is told. A full disk or memory still stops the run."""
+    try:
+        return work()
+    except (LookupError, ValueError, TypeError, ArithmeticError, AttributeError, AssertionError):
+        print(f"BROKE on piece {piece}\n{traceback.format_exc()}", file=sys.stderr, flush=True)
+        return Decision(PICTURE_ONLY, None, (), (), BROKE)
+
+
+def row_of(look: Look) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+
+    def write() -> Decision:
+        out.update(look_of(look))
+        return look.decision
+
+    got = safely(write, look.piece)
+    return out or look_of(replace(look, decision=got))
+
+
 Spots = list[tuple[int, tuple[float, float, float, float]]]
 _READER: Any = None
 
 
-def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], str]) -> list[Look]:
-    """All tables of one paper. how: page -> how its words were read; said: page -> answer of the picture reader."""
+def tables_said(answer: str, page: int) -> list[Seen]:
+    """An answer in a wrong shape is worth nothing: then the first reading stands alone, with its doubts."""
+    try:
+        return tables_of(answer, READER, page)
+    except ValueError:
+        return []
+
+
+def in_groups(papers: Sequence[tuple[Any, ...]], size: int) -> list[tuple[Any, ...]]:
+    """A long paper is shared out over the workers."""
+    return [(file, pieces[n:n + size], *more) for file, pieces, *more in papers for n in range(0, len(pieces), size)]
+
+
+def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], str]) -> list[tuple[int, int, int, Decision, tuple[str, ...]]]:
+    """Some tables of one paper, in their order: piece, first and last page, decision, faults of the first reading. how: page -> how its words were read; said: page -> answer of the picture reader."""
     import pypdfium2 as pdfium
 
     from ..numbers import PictureReader
@@ -144,26 +183,32 @@ def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], di
     _READER = _READER or PictureReader()
     file, pieces, how, said, keep = job
     doc = pdfium.PdfDocument(file)
-    pages, got, wrong = {}, [], {}
+    pages, got = {}, []
+
+    def look(piece: int, body: str, spots: Spots, wrong: list[str]) -> Decision:
+        above, heads, rows = cells_of(body)
+        stored = Seen(FIRST, spots[0][0], tuple(map(tuple, rows)), heads, above) if rows and len({len(row) for row in rows}) == 1 else None
+        decisions, verdict = [], None
+        for page, box in spots:
+            sheet = pages.setdefault(page, doc[page - 1])
+            width, height = sheet.get_size()
+            one = Page(PageWords(file, page, lambda sheet=sheet: sheet, Path(keep), _READER, typed=how.get(page) != "font_fixed", scanned=how.get(page) == "scan_read"), sheet,
+                       (box[0] / width, 1 - box[3] / height, box[2] / width, 1 - box[1] / height), body)
+            none = said[page].strip().upper().startswith("NO TABLE")
+            decisions.append(one.decide(tables_said(said[page], page), stored if len(spots) == 1 or none else None, none=none))
+            verdict = one.judge(stored) if stored and len(spots) == 1 and decisions[-1].state == PICTURE_ONLY else None
+        whole = finished(decisions)
+        wrong.extend(faults([stored] if stored else [], whole, verdict))
+        return whole
+
     try:
         for piece, body, spots in pieces:
-            above, heads, rows = cells_of(body)
-            stored = Seen(FIRST, spots[0][0], tuple(map(tuple, rows)), heads, above) if rows and len({len(row) for row in rows}) == 1 else None
-            decisions, verdict = [], None
-            for page, box in spots:
-                sheet = pages.setdefault(page, doc[page - 1])
-                width, height = sheet.get_size()
-                one = Page(PageWords(file, page, lambda sheet=sheet: sheet, Path(keep), _READER, typed=how.get(page) != "font_fixed", scanned=how.get(page) == "scan_read"), sheet,
-                           (box[0] / width, 1 - box[3] / height, box[2] / width, 1 - box[1] / height), body)
-                none = said[page].strip().upper().startswith("NO TABLE")
-                decisions.append(one.decide(tables_of(said[page], READER, page), stored if len(spots) == 1 or none else None, none=none))
-                verdict = one.judge(stored) if stored and len(spots) == 1 and decisions[-1].state == PICTURE_ONLY else None
-            whole = finished(decisions)
-            wrong[piece] = faults([stored] if stored else [], whole, verdict)
-            got.append((piece, spots[0][0], spots[-1][0], whole))
+            wrong: list[str] = []
+            decision = safely(partial(look, piece, body, spots, wrong), piece)
+            got.append((piece, spots[0][0], spots[-1][0], decision, tuple(wrong)))
     finally:
         doc.close()
-    return [replace(look, faults=wrong[look.piece]) for look in chained(got)]
+    return got
 
 
 def answers(path: Path) -> dict[str, dict[int, str]]:
@@ -185,7 +230,7 @@ def save_looks(con: Any, looks: Sequence[Look], rules: str) -> None:
     from psycopg.types.json import Jsonb
 
     with con.transaction(), con.cursor() as cur:
-        rows = [look_of(look) | {"way": rules} for look in looks]
+        rows = [row_of(look) | {"way": rules} for look in looks]
         cur.executemany(WRITE, [tuple(Jsonb(row[name]) if name == "cells" else row[name] for name in COLUMNS) for row in rows])
 
 
@@ -200,7 +245,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 4)))
     parser.add_argument("--dry", action="store_true", help="write nothing, only count")
     args = parser.parse_args(argv)
-    told, rules, total = answers(args.answers), way(), Counter()
+    told, rules, total, papers = answers(args.answers), way(), Counter(), 0
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
         jobs = []
         for file, said in told.items():
@@ -219,15 +264,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pieces.append((piece, body, sorted(first.items())))
             if pieces:
                 jobs.append((file, pieces, how, said, str(args.words)))
+        jobs = in_groups(jobs, GROUP)
         with ProcessPoolExecutor(args.workers) as pool:
-            for n, looks in enumerate(pool.map(_seen_again, jobs), 1):
+            seen = zip((job[0] for job in jobs), pool.map(_seen_again, jobs), strict=True)
+            for n, (_, parts) in enumerate(groupby(seen, key=lambda one: one[0]), 1):
+                got = [one for _, part in parts for one in part]
+                wrong = {piece: faulty for piece, _, _, _, faulty in got}
+                looks = [replace(look, faults=wrong[look.piece]) for look in chained([one[:4] for one in got])]
                 if not args.dry:
                     save_looks(con, looks, rules)
                 total.update(look.decision.state for look in looks)
+                total["the program broke"] += sum(look.decision.why == BROKE for look in looks)
                 total["later parts joined"] += sum(look.part_of is not None for look in looks)
-                if n % 25 == 0:
-                    print(f"{n} of {len(jobs)} papers {dict(total)}", flush=True)
-    print(f"LOOKED {len(jobs)} papers with {rules}: {dict(total)}", flush=True)
+                papers = n
+                print(f"paper {n}: {dict(total)}", flush=True)
+    print(f"LOOKED {papers} papers with {rules}: {dict(total)}", flush=True)
     return 0
 
 

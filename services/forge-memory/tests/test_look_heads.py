@@ -81,10 +81,26 @@ def test_a_first_line_that_is_mostly_empty_above_full_rows_may_be_the_rest_of_a_
     for heads in (0, 1):
         assert "cut row" in shaped(t([("", "less than", "", "", ""), *body], heads))[0].doubt
         assert not shaped(t([("", "less than", "", "", ""), *body], heads, goes_on=True))[0].doubt
-    assert not shaped(t([("No.", "Height", "Area", "Front", ""), *body], 1))[0].doubt
+    assert not shaped(t([("No.", "Height", "", "Front", "Rear"), *body], 1))[0].doubt
 
 
 def test_the_rest_of_a_cut_row_is_no_heading_on_a_page_that_goes_on():
     body = [("2.", "12 m to 18 m", "1000", "6", "3"), ("3.", "18 m to 24 m", "1500", "7.5", "4.5")]
     got, _ = shaped(t([("", "less than", "", "", ""), *body], 1, goes_on=True))
     assert got.heads == 0 and len(got.rows) == 3
+
+
+def test_a_last_column_with_values_and_no_heading_is_said():
+    got = shaped(t([("Extent", "Reserved", ""), ("(a)", "Small site", "none"), ("(b)", "Large site", "a tenth")]))[0]
+    assert "no heading" in got.doubt
+    assert not shaped(t([("Extent", "Reserved", ""), ("(a)", "Small site", ""), ("(b)", "Large site", "")]))[0].doubt
+    assert not shaped(t([("", "", ""), ("(a)", "Small site", "none")], goes_on=True))[0].doubt
+
+
+def test_column_numbers_that_go_on_from_the_part_before():
+    rows = [("Work", "Hours", "Rest", "Wage", "Remarks"), ("7", "8", "9", "10", "11"), ("Mason", "8", "1", "500", "")]
+    assert shaped(t(rows))[0].rows[1][0] == "Mason"
+    values = [("Work", "Hours", "Rest", "Wage"), ("7", "8", "9", "11"), ("6", "8", "1", "500")]
+    assert len(shaped(t(values))[0].rows) == 3
+    later = [("Load", "A", "B", "C"), ("5", "9", "12", "14"), ("7", "8", "9", "10")]
+    assert len(shaped(t(later))[0].rows) == 3

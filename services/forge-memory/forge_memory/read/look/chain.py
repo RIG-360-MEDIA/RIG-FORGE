@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..lines import Grid
+from .boxes import whole_boxes
 from .decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision, decide, places_of
 from .join import heads_in_one, together
 from .judge import Verdict
@@ -32,9 +33,11 @@ STRANGE = 0.3  # share of the words found
 ORDER = (NO_TABLE, GOOD, DIFFERS, PICTURE_ONLY)
 
 
-def settled(verdict: Verdict, grid: Grid | None, sources: Sequence[Sequence[Word]] = ()) -> Verdict:
+def settled(verdict: Verdict, grid: Grid | None, sources: Sequence[Sequence[Word]] = (), grey: Any = None, *, typed: bool = True) -> Verdict:
     """What the lines, the frame and the headings say about a judged table."""
-    verdict = framed(folded(with_blank_columns(uncrossed(reach(verdict, grid), grid), grid), grid))
+    verdict, two = whole_boxes(uncrossed(reach(verdict, grid, sources, grey), grid), grid, grey, typed=typed)
+    verdict = replace(verdict, beside=tuple(sorted({*verdict.beside, *two})))
+    verdict = framed(folded(with_blank_columns(verdict, grid), grid))
     table, kept = shaped(verdict.table)
     verdict = moved(verdict, table, {old: new for new, old in enumerate(kept)})
     return replace(verdict, blank=tuple(sorted(blanks(verdict, grid))), beside=tuple(sorted({*verdict.beside, *one_box(verdict, grid), *filled_blanks(verdict, grid, sources)})))
@@ -65,7 +68,7 @@ class Page:
         top = min((box[1] for box in places), default=self.box[1])
         if grid and grid.ys[0] < top:  # words in the middle of a high heading stand far below the upper line
             top = grid.ys[0]
-        return settled(replace(verdict, table=titled(verdict.table, self.words.typed_words(), top)), grid, self.words.so_far())
+        return settled(replace(verdict, table=titled(verdict.table, self.words.typed_words(), top)), grid, self.words.so_far(), self._grey, typed=not self.words.scanned)
 
     def find(self, tables: Sequence[Seen]) -> Seen | None:
         first = next(self.words.ways(), None)

@@ -131,3 +131,10 @@ def test_a_table_whose_headings_are_not_certain_is_not_good():
     v = verdict()
     got = decide(other(v, table=other(v.table, doubt="the headings may go on below")), None)
     assert got.state == DIFFERS and "headings" in got.why
+
+
+def test_headings_without_any_row_are_not_a_good_table():
+    from dataclasses import replace as other
+
+    v = verdict()
+    assert decide(other(v, table=other(v.table, rows=v.table.rows[:1], group=())), None).state != GOOD
