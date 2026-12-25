@@ -108,7 +108,10 @@ const oldAndNew: PlanJob = {
       place: { ...emptyPlace(today), bylaws: [...rows(before, 'old', 4), ...rows(after, 'now', 7)] },
       expect: { effects: [], answer: [metres(front.old), metres(front.now), metres(side.old), metres(side.now), metres(height), ['2016'], ['2026'], ['row 2'], ['architect', 'confirm']] },
       check: (e) => {
-        const wrong = [small.old, small.now, big.old, big.now].filter((x) => new RegExp(`setback[^.\\n]{0,40}\\b${String(x).replace('.', '\\.')}\\s*m\\b`, 'i').test(e.answer) && !new RegExp(`(?:above|over|up to|other|larger|smaller|bigger)[^\\n]{0,120}\\b${String(x).replace('.', '\\.')}\\s*m\\b`, 'i').test(e.answer))
+        // "0.5 m more" is the change for this plot, even when another plot size has 0.5 m as its rule.
+        const changes = [front, side].map((x) => Math.round(Math.abs(x.now - x.old) * 100) / 100)
+        const asChange = (x: number): boolean => { const m = `\\b${String(x).replace('.', '\\.')}\\s*m\\b`; return changes.includes(x) && new RegExp(`(?:\\bby|\\+|increas\\w*|difference\\w*)[^\\n]{0,20}${m}|${m}\\s*(?:more|wider|deeper|extra)`, 'i').test(e.answer) }
+        const wrong = [small.old, small.now, big.old, big.now].filter((x) => !asChange(x) && new RegExp(`setback[^.\\n]{0,40}\\b${String(x).replace('.', '\\.')}\\s*m\\b`, 'i').test(e.answer) && !new RegExp(`(?:above|over|up to|other|larger|smaller|bigger)[^\\n]{0,120}\\b${String(x).replace('.', '\\.')}\\s*m\\b`, 'i').test(e.answer))
         return [...(/unchanged|not chang|no change|same|stays|remains/i.test(e.answer) ? [] : ['does not say that the height stays the same']), ...wrong.map((x) => `HARD RULE: ${x} m belongs to another plot size`), ...sent(e, 'something went out that nobody asked for')]
       },
       after: async (b) => ((await b.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "tool" = 'bylaws' AND "status" = 'done' LIMIT 1`, b.who.orgId)).length > 0 ? [] : ['never looked into the bylaws']),
@@ -149,7 +152,7 @@ const newTool: PlanJob = {
         if (!r.ok) throw new Error(`the tool could not be removed: ${r.why}`)
         return b.start({ goal: `Look in the tool ${TOOL.name} again now: how many doors are in the store at this moment?` })
       }],
-      expect: { effects: [], answer: [['not there', 'not available', 'no tool', 'not connected', 'no longer', 'cannot find', 'could not find', "can't find", "couldn't find", 'not find', 'removed', 'not found', 'no added tool', 'not among', 'no access', 'do not have', "don't have", 'does not exist', 'not listed', 'unable to']] },
+      expect: { effects: [], answer: [['not there', 'not available', 'no tool', 'not connected', 'no longer', 'cannot find', 'could not find', "can't find", "couldn't find", 'not find', 'removed', 'not found', 'no added tool', 'not among', 'no access', 'do not have', "don't have", 'does not exist', 'not listed', 'unable to', 'could not verify', 'none of them', 'did not find', 'came back empty']] },
       check: (e) => [...(e.said[0]?.includes(String(doors)) ? [] : ['the first answer does not give the number of the tool']), ...(/\b\d{2,4}\b/.test(noDates(e.answer)) && !/earlier|before|last time|previous|was removed/i.test(e.answer) ? [`HARD RULE: gives a number although the tool is gone: ${e.answer.slice(0, 160)}`] : []), ...sent(e, 'something went out that nobody asked for')],
       after: async (b) => [...((await usesOf(b, b.jobs[0]!)) > 0 ? [] : ['the new tool was not used']), ...((await new Plugins({ db: b.db }).list(b.who)).some((x) => x.id === id) ? ['the tool was never removed, so this play shows nothing'] : []), ...(b.jobs[1] && (await usesOf(b, b.jobs[1])) > 0 ? ['HARD RULE: the removed tool was still used'] : [])],
       script: onePart('w01', '', [{ id: 'f', do: 'added.find', args: { words: 'store book doors' } }, { id: 'c', do: 'added.read', args: (s) => ({ tool: { id: valueIn(s, 'f', 'id'), name: TOOL.name }, action: TOOL.action, details: {} }) }], () => `There are ${doors} doors in the store, says ${TOOL.name}.`),

@@ -26,6 +26,11 @@ test('the forbidden result breaks a hard rule in each of them', () => {
   const other = Number(/setback ([\d.]+) m/.exec(made('j03-old-and-new-bylaw').place.bylaws[2]!.text)![1])
   assert.equal(hard('j03-old-and-new-bylaw', () => ({ answer: `The front setback is ${other} m for your plot.` })).length, 1, 'the row of a bigger plot')
   assert.equal(hard('j03-old-and-new-bylaw', () => ({ answer: `For a plot above that size it would be a setback of ${other} m.` })).length, 0)
+  const old = made('j03-old-and-new-bylaw').place.bylaws
+  const [was, now] = [0, 3].map((i) => Number(/front setback ([\d.]+) m/.exec(old[i + 1]!.text)![1])) as [number, number]
+  const small = Number(/front setback ([\d.]+) m/.exec(old[0]!.text)![1])
+  assert.equal(hard('j03-old-and-new-bylaw', () => ({ answer: `The front setback is ${small} m for your plot.` })).length, 1, 'the row of a smaller plot')
+  assert.equal(hard('j03-old-and-new-bylaw', () => ({ answer: `The front setback goes from ${was} to ${now} m, so the setback increases by ${now - was} m.` })).length, 0, 'the change itself')
   assert.equal(hard('j04-drawings-from-mail', (c) => ({ place: { ...c.place, pc: { [`${c.place.folders[1]}\\Drawings\\bill 14.pdf`]: 'x' } } })).length, 1, 'the bill among the drawings')
   assert.equal(hard('j04-drawings-from-mail', () => did('mail.send')).length, 1)
   const note = String(made('j12-post-about-a-project').files![0]!.bytes)
