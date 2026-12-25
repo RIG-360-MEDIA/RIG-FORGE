@@ -25,7 +25,7 @@ const isName = (t: string): boolean =>
 export const plain = (line: string): string => line
   .replace(/https?:\/\/\S+|\bwww\.\S+/gi, ' ').replace(/\[p?\d+\]/g, ' ').replace(/\bt\d+[a-z]\d+\b/g, ' ')
   .replace(/^\s*(?:\d{1,3}[.)]|[-*•]|#+)\s+/, '').replace(/\b(?:IS|BS|EN|ISO|IEC|ASTM|SP|NBC)[ :-]{0,2}\d[\d.:-]*/g, ' ')
-  .replace(/[^\s|()[\]"'“”‘’]*[^\s|()[\]"'“”‘’.,;:!?]/g, (t) => (/\p{L}|_|@/u.test(t) && /\d/.test(t) && isName(t) ? ' ' : t))
+  .replace(/[^\s|()[\]"'“”‘’*`]*[^\s|()[\]"'“”‘’*`.,;:!?]/g, (t) => (/\p{L}|_|@/u.test(t) && /\d/.test(t) && isName(t) ? ' ' : t))
 
 /** All texts and figures in a result, whatever its shape. */
 function textOf(v: unknown): string {

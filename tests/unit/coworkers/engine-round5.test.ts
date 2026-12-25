@@ -335,3 +335,10 @@ test('the last check names what a helper looked at, with its name, so a right an
   done(await w.end())
   assert.match(texts(w.asks.at(-1)!), /What you looked up or read:\n- Browser, for you: page\.read tender\.example\/notice: done/)
 })
+
+test('what our tools are called inside does not reach the person; a coworker that asked still reads it', async () => {
+  const says = 'I opened nothing: `files__read` was not needed.'
+  const tools = TOOLS.map((t) => (t.gateName.startsWith('files.') ? { ...t, title: 'Files' } : t))
+  assert.equal(done(await new World(() => says, undefined, { tools }).run()), 'I opened nothing: Files was not needed.')
+  assert.equal(done(await new World(() => says, undefined, { tools, from: 'coworker' }).run()), says)
+})
