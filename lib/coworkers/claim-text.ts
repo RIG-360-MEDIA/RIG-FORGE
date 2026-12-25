@@ -51,7 +51,8 @@ export function sentencesOf(answer: string): Sentence[] {
   let head: string | undefined
   /** Where the letter began, and whether the coworker had said something of its own before it. */
   let letter: { from: number; after: boolean } | null = null
-  const lines = answer.split('\n')
+  // A gap of 50,000 spaces took seconds: some rules below begin anew at every one of them.
+  const lines = answer.replace(/[^\S\n]{40,}/g, ' '.repeat(40)).split('\n')
   for (const [i, raw] of lines.entries()) {
     if (/^\s*(?:```|~~~)/.test(raw)) { code = !code; continue }
     // Code, quoted lines, tables and boxes nobody ticked say nothing about what the coworker did.

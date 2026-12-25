@@ -272,7 +272,7 @@ test('a figure that was named on a yes card as found nowhere goes too, and nothi
   assert.equal((await card()).length, 2, 'a coworker wrote both itself')
   const n = (await notesAt(w).list(asha)).find((x) => x.topic === 'Pavilion fee')!
   assert.equal(await notesAt(w).remove(asha, n.id), true)
-  assert.deepEqual(await standsIn(/73,?480/, ['CoworkerRecord']), [])
+  assert.deepEqual(await standsIn(/(?<![0-9a-f])73,?480(?![0-9a-f])/, ['CoworkerRecord']), [])
   const left = await card()
   assert.ok(left.includes('[forgotten]') && left.some((x) => x.includes('12,900')), left.join(' | '))
   for (const to of [`'{}'`, `ARRAY['[forgotten]','1 rupee']`]) await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "nowhere" = ${to}, "wipedAt" = now() WHERE "jobId" = $1 AND "tool" = 'mail'`, j.jobId), /cannot be changed/)
