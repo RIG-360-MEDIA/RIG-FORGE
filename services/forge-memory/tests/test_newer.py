@@ -77,3 +77,15 @@ def test_only_a_town_is_a_place(topic, place):
     rule = {**RULES["Kerala"]["current"][0], "topic": topic}
     rows, _ = newer.rows_from_rules({ids("a"): label("a")}, {"Kerala": {"current": [rule], "replaced": []}}, {})
     assert rows[ids("a")]["place"] == place
+
+
+def test_the_steps_after_the_cards_run_in_order_and_one_that_falls_over_is_told(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(newer, "_run", lambda *words: ran.append(words) or int("left_out" in words[0]))
+    assert newer._after_cards("forge_law_x", tmp_path) == ["left out"]
+    assert [words[0].rsplit(".", 1)[1] for words in ran] == ["links", "left_out", "events"] and "events.jsonl" not in " ".join(ran[2])
+    (tmp_path / "events.jsonl").write_text("")
+    (tmp_path / "open-points.jsonl").write_text("")
+    ran.clear()
+    newer._after_cards("forge_law_x", tmp_path)
+    assert len(ran) == 4 and str(tmp_path / "events.jsonl") in ran[2]
