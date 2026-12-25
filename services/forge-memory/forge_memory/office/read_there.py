@@ -38,6 +38,8 @@ LOCAL = ("127.0.0.1", "localhost", "::1")
 class NotFetched(RuntimeError):
     """The drive did not give the file; it is tried again in the next run."""
 
+MOST_FETCHED = 1 << 30
+
 
 class Drive:
     """The connector on this same computer. It must be this computer: the names of files are in the request."""
@@ -184,6 +186,8 @@ class Run:
         return self._read(job, reader)
 
     def _read(self, job: Job, reader: Reader) -> None:
+        if job.entry.size > max(self.limits.bytes, MOST_FETCHED):  # the connector keeps a file on its disk while it sends it
+            return self._count(job, "not fetched: far over the size limit")
         try:
             file_hash, data = self.drive.fetch(job.entry, self.limits.bytes)
         except NotFetched:
