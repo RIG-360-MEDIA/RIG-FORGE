@@ -76,3 +76,8 @@ def test_a_government_order_is_not_the_rule():
 
 def test_a_paragraph_of_a_clause_is_a_step():
     assert said(piece(1, "In Clause 2.14.2, after paragraph 5, the following paragraph shall be inserted,")) == [(1, "clause 2.14.2", "insert")]
+
+
+def test_the_old_words_are_kept_as_proof_and_the_new_ones_are_not():
+    text = "In rule 20, in sub-rule (1),\n(a) for the words \"not less than one metre\", the words \"not less than two metres\" shall be substituted;\n(b) after the words \"the owner of the plot\", the words \"or the lessee\" shall be inserted."
+    assert ties_of([piece(1, text)])[0].old == ("not less than one metre", "the owner of the plot")

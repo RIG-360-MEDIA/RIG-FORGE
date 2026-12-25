@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .anchors import Piece
 from .labels import Label, Mention, mentions, titles_in
@@ -38,6 +38,8 @@ ROW_NUMBER = re.compile(r"^\W*(\d{1,3}(?:\.\d{1,3}){0,5}(?:\s?\([0-9a-z]{1,4}\))
 OF_A_PART = re.compile(r"^\W*(?:\([^)]{1,6}\)\W*)*(?:of|in|under|to)\s+(?:the\s+)?(?:said\s+)?(?:\w+\s+schedule|(?:schedule|annexures?|appendix|form|table)\b)|^\W*(?:of|in)\s+(?:the\s+)?(?:G\.?\s?O|government order|circular|memo)", re.I)
 EARLY = 260  # an instruction names what it alters at its beginning
 NEXT = re.compile(r"^\W*(?:\w{1,4}\W+)?(?:in|for|after)\s+(?:the\s+)?(?:rule|regulation|section|bye-?\s?law|appendix|annexure|schedule|table)\b", re.I)  # an instruction of its own
+THINGS = r"(?:words?|figures?|expressions?|letters?|brackets?|symbols?|signs?|numbers?|entry|sentence)"
+QUOTES_OLD = re.compile(rf"\b(?:for|after|before|in place of|instead of)\s+(?:the\s+)?(?:existing\s+)?{THINGS}[^\"“”;.]{{0,50}}[\"“](?P<old>[^\"“”]{{8,220}})[\"”]", re.I)
 PARAGRAPH = re.compile(r"para", re.I)
 FAR = 330  # letters between the label and what is done with it
 
@@ -48,6 +50,8 @@ class Tie:
     label: Label
     action: str
     said: str
+    old: tuple[str, ...] = ()  # words of the rule that the instruction quotes: they must stand where it points
+    row: str = ""  # the whole row, when a table of old and new texts says it: its first number may be a mere serial number
 
 
 def _action(*texts: str) -> str:
@@ -63,6 +67,11 @@ def _without_quotes(text: str) -> str:
     """The new words themselves may name other rules. Letters keep their place."""
     text = OPEN_QUOTE.sub(lambda m: m[0][:14] + " " * (len(m[0]) - 14), QUOTED.sub(lambda m: " " * len(m[0]), text))
     return text
+
+
+def _old_words(unit: str) -> list[str]:
+    """ "for the words "A", the words "B" shall be substituted": A stands in the rule today, B does not."""
+    return [re.sub(r"\s+", " ", hit["old"]).strip() for hit in QUOTES_OLD.finditer(unit)]
 
 
 def _is_step(plain: str, one: Mention) -> bool:
@@ -130,6 +139,7 @@ def _sentences(piece: Piece, own_act: bool, out: dict[tuple[int, Label], Tie]) -
     made: list[Label] = []
     units = [unit for unit in (piece.heading.split(" > ")[-1], *UNIT.split(piece.body)) if len(unit) > 5]
     n = 0
+    old: dict[Label, list[str]] = {}
     while n < len(units):
         unit = units[n]
         while n + 1 < len(units) and len(unit) < 400 and re.search(r"[:,\-–—]\s*$|\b\d+\.$|\bno\.$", unit, re.I) and not DONE.search(unit) and not NEXT.match(units[n + 1]):  # "In rule 12, -" goes on in the next line
@@ -140,6 +150,11 @@ def _sentences(piece: Piece, own_act: bool, out: dict[tuple[int, Label], Tie]) -
             label = _full(unit, one)
             out.setdefault((piece.id, label), Tie(piece.id, label, _action(_without_quotes(unit)[one.end:], _without_quotes(unit)), re.sub(r"\s+", " ", unit).strip()[:160]))
             made.append(label)
+        if made and (words := _old_words(unit)):  # also those of the steps (a), (b) that follow
+            old.setdefault(made[-1], []).extend(words)
+    for label, words in old.items():
+        if (piece.id, label) in out:
+            out[piece.id, label] = replace(out[piece.id, label], old=tuple(words[:6]))
     return made
 
 
@@ -175,6 +190,6 @@ def _rows(piece: Piece, spot: int, out: dict[tuple[int, Label], Tie]) -> list[La
         cell = cell.split(" or ")[0] if "(unclear)" in cell else cell  # two readings of one number
         labels = [m.label for m in mentions(cell) if not _is_step(cell, m)][:3] or [Label("clause", m.label.number) for hit in [ROW_NUMBER.match(cell)] if hit for m in mentions(f"rule {hit[1]}", ("clause",))][:1]
         for label in labels:
-            out.setdefault((piece.id, label), Tie(piece.id, label, _action(cells[-1][:80]) if WORD["delete"].search(cells[-1][:80]) else "replace", re.sub(r"\s+", " ", row).strip()[:160]))
+            out.setdefault((piece.id, label), Tie(piece.id, label, _action(cells[-1][:80]) if WORD["delete"].search(cells[-1][:80]) else "replace", re.sub(r"\s+", " ", row).strip()[:160], row=row[:1500]))
             made.append(label)
     return made

@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from ..config import Settings
 from ..db import login
 from .anchors import Anchors, Piece, Place, anchors_of
-from .labels import Label
+from .labels import Label, tidy
 from .refers import Pointer, pointers, targets
 from .ties import Tie, ties_of
 
@@ -32,6 +32,8 @@ UNNAMED = {"the Act", "another law", "a national standard"}  # nothing says whic
 NAMED_LAW = re.compile(r"(?:\b(?:of|to|in) (?:the |‘the )?|\|\s*(?:The\s+)?)([A-Z][A-Za-z.]*(?:[\s,&()-]+(?:[A-Z][A-Za-z.]*|and|of|for|the|in|as)){1,14}?[\s-]+(?:Act|Code|Rules|Regulations?|Bye-?\s?[Ll]aws|Ordinance))\b")
 EMPTY = {"the", "and", "for", "said", "principal", "amendment", "act", "rules", "regulations", "regulation", "code", "ordinance", "section"}
 MOST_OF_CHANGE = 12
+SAME_THING = 0.35  # so many of the words of a row must stand in the rule
+SHORT_PROOF, LONG_PROOF = 12, 28  # letters of quoted old words: enough together with a number, enough alone
 FIRST = {True: 6, False: 3}  # pieces that come along: a long table whole, an annexure or a rule with its beginning
 
 
@@ -56,6 +58,15 @@ class Library:
     anchors: dict[str, Anchors]
     families: Mapping[str, str]  # a law as a paper names it -> its short name here
     altered: dict[Card, list[Tie]] = field(default_factory=dict)
+    plain: dict[str, dict[int, str]] = field(default_factory=dict)
+
+    def holding(self, paper: str, words: Sequence[str]) -> list[Piece]:
+        """The passages of a paper in which one of these words stands, spaces and signs aside."""
+        if paper not in self.plain:
+            self.plain[paper] = {p.id: _bare(p.body) for p in self.pieces.get(paper, ()) if p.kind != "page"}
+        wanted = [bare for one in words if len(bare := _bare(one)) >= SHORT_PROOF]
+        some = {i for i, body in self.plain[paper].items() if any(one in body for one in wanted)} if wanted else set()
+        return [p for p in self.pieces.get(paper, ()) if p.id in some]
 
     def ties(self, card: Card) -> list[Tie]:
         """What a changing paper alters, worked out once."""
@@ -121,6 +132,37 @@ def _pointer(piece: Piece, one: Pointer, paper: str, card: Card | None, lib: Lib
     return row
 
 
+def _bare(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text.lower())
+
+
+def _alike(row: str, text: str) -> bool:
+    """A row "45 | Penalty for ..." speaks of rule 45 only when its old text is about the same thing."""
+    words = {word for word in re.findall(r"[^\W\d_]{5,}", row.lower())}
+    return bool(words) and sum(word in text.lower() for word in words) >= SAME_THING * len(words)
+
+
+def _proven(tie: Tie, law: Card, lib: Library) -> list[int]:
+    """The rule by its number, checked by the old words the instruction quotes. The words win when they stand in one spot only and the number leads elsewhere."""
+    places = _of_main(tie, lib.there(law.hash))
+    if tie.row and tie.label.kind == "clause" and not re.match(r"\d+\.\d", tie.label.number):
+        places = [place for place in places if _alike(tie.row, " ".join(p.body for p in lib.pieces[law.hash] if p.id in place.pieces))]
+    by_number = [piece for place in places for piece in place.pieces]
+    holding = lib.holding(law.hash, tie.old) if tie.old else []
+    if not holding:
+        return by_number
+    right = [piece for place in places if {p.id for p in holding} & set(place.pieces) for piece in place.pieces]
+    if right:
+        return right
+    top = tie.label.number.split(".")[0]
+    long = lib.holding(law.hash, [one for one in tie.old if len(_bare(one)) >= LONG_PROOF])
+    near = [p for p in holding if tie.label.kind != "clause" or not p.key or tidy("clause", p.key).split(".")[0] == top]
+    for some, most in ((near, 3), (long, 2)):
+        if 0 < len(some) <= most:
+            return [p.id for p in some]
+    return by_number
+
+
 def _of_main(tie: Tie, there: Anchors) -> list[Place]:
     """Clause 2.15 that the main rule does not hold is not chapter 2; rule 2(15) is in rule 2."""
     label = tie.label
@@ -160,9 +202,15 @@ def _of_earlier_change(tie: Tie, card: Card, lib: Library) -> list[int]:
     return []
 
 
+def _stand_there(tie: Tie, to: Sequence[int], card: Card, lib: Library) -> bool:
+    """Do the quoted old words stand in the passages the instruction is tied to?"""
+    return any({p.id for p in lib.holding(law.hash, tie.old)} & set(to) for law in (*lib.mains(card)[:3], *lib.earlier(card)))
+
+
 def _tie(tie: Tie, card: Card, lib: Library) -> dict[str, Any]:
-    to = [piece for law in lib.mains(card)[:3] for place in _of_main(tie, lib.there(law.hash)) for piece in place.pieces] or _of_earlier_change(tie, card, lib)
-    return {"piece": tie.piece, "kind": tie.label.kind, "number": tie.label.number, "action": tie.action, "said": tie.said, "to": to}
+    to = [piece for law in lib.mains(card)[:3] for piece in _proven(tie, law, lib)] or _of_earlier_change(tie, card, lib)
+    return {"piece": tie.piece, "kind": tie.label.kind, "number": tie.label.number, "action": tie.action, "said": tie.said, "to": to,
+            "proof": _stand_there(tie, to, card, lib) if tie.old and to else None}
 
 
 def links_of(paper: str, lib: Library) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -215,6 +263,8 @@ def write(settings: Settings, database: str, only: Iterable[str] = ()) -> Counte
             real = [t for t in ties if t["action"] != "new_text"]
             count["instructions"] += len(real)
             count["instructions tied"] += sum(bool(t["to"]) for t in real)
+            count["tied with old words"] += sum(t["proof"] is not None for t in real)
+            count["old words found there"] += sum(t["proof"] is True for t in real)
     return count
 
 

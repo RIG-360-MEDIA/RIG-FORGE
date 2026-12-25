@@ -53,6 +53,15 @@ class Along:
     other_paper: bool
 
 
+@dataclass(frozen=True)
+class Open:
+    """Something nobody has settled about a rulebook. The sentence belongs under every answer from it."""
+    file: str | None  # None: it concerns the state as a whole
+    kind: str
+    weight: str  # high | middle | low
+    means: str
+
+
 class Shelf:
     def __init__(self, finder: Finder) -> None:
         self.finder, self.con = finder, finder.con
@@ -81,6 +90,11 @@ class Shelf:
             rows = self.con.execute("SELECT for_piece, piece_id, way, said, several, other_paper FROM comes_along(%s, %s, %s)", (seal, list(ids[start:start + MOST_AT_ONCE]), most))
             out += [Along(*row) for row in rows]
         return out
+
+    def open_points(self, seal: str, files: Sequence[str], place: int, most: int = 3) -> list[Open]:
+        """What is not settled about these papers, the weightiest first. Without papers: which rules of the state are known to be missing."""
+        rows = self.con.execute("SELECT hash, kind, weight, means FROM open_points_for(%s, %s, %s, %s)", (seal, list(files)[:60], place, most))
+        return [Open(*row) for row in rows]
 
     def extent(self, seal: str, place: int, files: Sequence[str], day: str | None = None) -> list[Hit]:
         """The passages of these papers that say where they count."""

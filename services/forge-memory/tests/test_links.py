@@ -8,6 +8,7 @@ import psycopg
 import pytest
 
 from forge_memory.db import admin
+from forge_memory.read import left_out
 from forge_memory.read.links import write
 from forge_memory.search.shelf import Shelf
 from test_paper_cards import Papers, part
@@ -149,3 +150,41 @@ def test_a_rule_that_an_earlier_change_put_in_is_found_there(lib, settings):
     assert (a[1], b[0]) in lib.changes(a[1])
     with lib.login("worker") as con:
         assert con.execute("SELECT count(*) FROM change_tie WHERE piece_id = %s", (b[1],)).fetchone()[0] <= 1
+
+
+def test_a_place_the_rulebook_leaves_out(lib, settings):
+    state = lib.place("Outer state")
+    with admin(settings, lib.database) as con:
+        inner = con.execute("SELECT add_place('Innertown', %s, 'made up for a test')", (state,)).fetchone()[0]
+    paper, _ = lib.written(("clause", "1", "", "1. These rules shall apply to all municipalities of the State except Innertown."),)
+    lib.sort(paper, part(state, "Outer Rules", "main", "2020-01-01", 1))
+    assert left_out.write(settings, lib.database) == 1 and left_out.write(settings, lib.database) == 0
+    with admin(settings, lib.database) as con:
+        assert con.execute("SELECT n.place_id FROM part_not_in n JOIN paper_part p ON p.id = n.part_id WHERE p.hash = %s", (paper,)).fetchall() == [(inner,)]
+
+
+def test_the_old_words_show_the_right_rule(lib, settings):
+    """The main text has "2." twice and lost the number of rule 9; the quoted words decide."""
+    place, family = lib.place("Proof city"), "Proof City Building Rules"
+    main, m = lib.written(("clause", "2", "2. Definitions", "2. Basement means a storey wholly under the ground level."), ("clause", "2", "Shops > 2. Shops", "2. Shops open at nine."),
+                          ("clause", None, "", "The width of a private garage door is at least three metres in all."))
+    change, c = lib.written(("clause", "1", "", "1. In rule 2, for the words \"a storey wholly under\", the words \"a storey partly under\" shall be substituted."),
+                            ("clause", "2", "", "2. In rule 9, for the words \"garage door is at least three metres\", the words \"garage door is at least four metres\" shall be substituted."))
+    lib.sort(main, part(place, family, "main", "2017-01-01", 3))
+    lib.sort(change, part(place, family, "change", "2020-01-01", 2))
+    write(settings, lib.database, [main, change])
+    with admin(settings, lib.database) as con:
+        rows = con.execute("SELECT t.piece_id, x.to_piece FROM change_tie t JOIN change_tie_to x ON x.tie_id = t.id WHERE t.piece_id = ANY (%s)", (c,)).fetchall()
+    assert (c[0], m[0]) in rows and [to for of, to in rows if of == c[1]] == [m[2]]
+
+
+def test_a_row_with_a_serial_number_is_not_the_rule_of_that_number(lib, settings):
+    place, family = lib.place("Row city"), "Row City Building Rules"
+    main, m = lib.written(("clause", "4", "4. Permit", "4. The permit is valid for three years after the approval."), ("clause", "5", "5. Fees", "5. Fees are paid in advance."))
+    change, c = lib.written(("table", None, "", "| Rule | Existing provision | Proposed provision |\n|---|---|---|\n| 4 | permit valid three years after approval | permit valid five years after approval |\n| 5 | Largetown Hilltown Rivertown | Other towns altogether |"),)
+    lib.sort(main, part(place, family, "main", "2017-01-01", 2))
+    lib.sort(change, part(place, family, "change", "2020-01-01", 1))
+    write(settings, lib.database, [main, change])
+    with admin(settings, lib.database) as con:
+        rows = con.execute("SELECT t.number, x.to_piece FROM change_tie t LEFT JOIN change_tie_to x ON x.tie_id = t.id WHERE t.piece_id = %s", (c[0],)).fetchall()
+    assert set(rows) == {("4", m[0]), ("5", None)}
