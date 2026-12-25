@@ -232,6 +232,7 @@ def main(words: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scans_there", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--connector", default="http://127.0.0.1:8787")
     parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--cores", type=int, default=3, help="all that run at once share these many processors")
     parser.add_argument("--read", action="store_true", help="read the pages here and send only their words; the page reader is in FORGE_TESSERACT")
     args = parser.parse_args(words)
     if urllib.parse.urlsplit(args.connector).hostname not in LOCAL:
@@ -239,8 +240,8 @@ def main(words: list[str] | None = None) -> int:
         return 2
     if hasattr(os, "nice"):
         os.nice(19)
-    if hasattr(os, "sched_setaffinity"):  # never more processors than workers, whatever runs under us
-        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-args.workers:])
+    if hasattr(os, "sched_setaffinity"):  # several of these may run for their separate lines; together they keep to the same few processors
+        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-args.cores:])
     jobs = [json.loads(line) for line in sys.stdin if line.strip()]
     start, files, sent, failed = time.monotonic(), 0, 0, 0
     if args.read:  # files one after another, their pages side by side
