@@ -100,7 +100,7 @@ def old_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[s
     """Old office papers that are known by their name only: [fingerprint, server, path, bytes, []]."""
     rows = worker.execute(
         "SELECT o.hash, o.bytes FROM reading r JOIN original o ON o.hash = r.hash WHERE r.live AND r.reader = %s AND o.media = ANY(%s) "
-        "ORDER BY md5(o.hash)", (FIRST_READER, list(OLD))).fetchall()
+        "AND NOT EXISTS (SELECT 1 FROM piece c WHERE c.reading_id = r.id AND c.kind <> 'name') ORDER BY md5(o.hash)", (FIRST_READER, list(OLD))).fetchall()
     where = places(loader, [row[0] for row in rows])
     return [[file_hash, server, "/" + path, size, []] for file_hash, size in rows if file_hash in where and file_hash not in done
             for server, _, path in (where[file_hash].partition("/"),)]
