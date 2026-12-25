@@ -122,7 +122,7 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): Too
         cancel: defineAction({ returns: all({ cancelled: YES }), risk: 'X', describe: 'Cancel an event. Its guests are told.', args: z.strictObject({ event: eventRef }), summary: (a) => `Cancel "${a.event.title}"`, before: (a, c) => told(c, a.event), changedSince: (still, a, c) => since(c, a.event.id, still), run: async (a, c) => { await event(c, a.event); return done(await g.calendar.cancel(c, a.event.id)) }, check: async (a, c) => appeared(await g.calendar.get(c, a.event.id).then((e) => e.cancelled, (e: unknown) => { if (e instanceof NotDoneError && e.message === 'not-found') return true; throw e }), c) }),
       },
     },
-    { id: 'contacts', name: 'Contacts', about: 'find a person’s address', actions: { search: defineAction({ returns: all({ contacts: list({ name: T, email: maybe(T), phone: maybe(T) }) }), risk: 'R', describe: 'Find a person’s email or phone in Google contacts.', args: z.strictObject({ words: z.string().min(1).max(100) }), summary: (a) => `Look up ${a.words}`, run: async (a, c) => done(await g.contacts.search(c, a.words)) }) } },
+    { id: 'contacts', name: 'Contacts', about: 'find a person’s address', actions: { search: defineAction({ returns: all({ contacts: list({ name: T, email: maybe(T), phone: maybe(T) }) }), risk: 'R', describe: 'Find a person’s email or phone in Google contacts.', args: z.strictObject({ words: z.string().min(1).max(100) }), summary: (a) => `Look up ${a.words}`, run: async (a, c) => outside(await g.contacts.search(c, a.words)) }) } },
     {
       id: 'drive', name: 'Google Drive', about: 'Google Drive files and folders',
       actions: {

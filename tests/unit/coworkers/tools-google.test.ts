@@ -67,6 +67,14 @@ test('calendar: the event on the card must still be the same one, and end after 
   assert.deepEqual(did, [])
 })
 
+test('names in the contacts can come from strangers, so they count as outside words', async () => {
+  const reg = new ToolRegistry(googleTools({ ...door, contacts: { search: async () => ({ contacts: [{ name: 'Rao', email: 'rao@x.test', phone: null }] }) } } as unknown as GoogleDoor, db))
+  const find = reg.find('contacts', 'search')!
+  const got = await find.run(find.args.parse({ words: 'Rao' }), ctx)
+  assert.equal(got.outsideText, true)
+  assert.match(JSON.stringify(got.result), /rao@x\.test/)
+})
+
 test('free times: Indian hours, gaps between meetings, and people who cannot be seen are named', async () => {
   const day = { from: '2027-01-15T00:00:00+05:30', to: '2027-01-16T00:00:00+05:30', minutes: 60, dayStart: 9.5, dayEnd: 18 }
   const busy = [{ start: '2027-01-15T05:30:00Z', end: '2027-01-15T06:30:00Z' }, { start: '2027-01-15T06:00:00Z', end: '2027-01-15T08:30:00Z' }, { start: '2027-01-15T09:00:00Z', end: '2027-01-15T12:00:00Z' }]
