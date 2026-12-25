@@ -1,12 +1,13 @@
-"""Command line: upgrade, keys, new-pass-key, door-key, backup, restore."""
+"""Command line: upgrade, keys, new-pass-key, door-key, backup, restore, seal, unseal."""
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
-from . import backup, keys, migrate, secrets_store
+from . import backup, keys, migrate, offsite, secrets_store
 from .config import Settings
 from .db import all_databases
 
@@ -30,7 +31,23 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("copy", type=Path)
     command.add_argument("target", type=Path)
     command.add_argument("port", type=int)
+    command = commands.add_parser("seal", help="write a base copy and its log into one locked file that may leave the machine")
+    command.add_argument("copy", type=Path)
+    command.add_argument("out", type=Path)
+    command.add_argument("recipient", help="the public line of an age key")
+    command = commands.add_parser("unseal", help="open a locked file into an empty folder; needs no database")
+    command.add_argument("sealed", type=Path)
+    command.add_argument("identity", help="the key file, or - to read the key from the input")
+    command.add_argument("target", type=Path)
     args = parser.parse_args(argv)
+    if args.command == "unseal":
+        offsite.unseal(args.sealed, args.identity, args.target, programs=Path(os.environ.get("FORGE_PG_BIN", "")))
+        print("opened; restore it with FORGE_BACKUP_DIR set to that folder")
+        return 0
+    if args.command == "seal":
+        done = offsite.seal(backup.Place.from_env(), args.copy, args.out, args.recipient)
+        print(f"{done.sha256}  {done.bytes}  {done.path}")
+        return 0
     settings = Settings.from_env()
     if args.command == "backup":
         place = backup.Place.from_env()

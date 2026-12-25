@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import backup
+from . import backup, offsite
 from .config import Settings
 from .db import all_databases, login
 from .index.compare import Report, compare
@@ -77,8 +77,21 @@ def steps(settings: Settings, place: backup.Place, databases: Iterable[str]) -> 
         backup.push_log(settings, place)
         return "the newest changes are in the log folder"
 
-    return [("backup", take), ("change log", log), *((f"search copy of {name}", lambda name=name: compare_live(settings, name)) for name in databases),
+    sealed = [("sealed copy", _sealer(place, folder, recipient))] if (folder := os.environ.get("FORGE_OFFSITE_DIR")) and (
+        recipient := os.environ.get("FORGE_OFFSITE_RECIPIENT")) else []
+    return [("backup", take), ("change log", log), *sealed, *((f"search copy of {name}", lambda name=name: compare_live(settings, name)) for name in databases),
             *((f"names in the papers of {name}", lambda name=name: refresh_names(settings, name)) for name in databases)]
+
+
+def _sealer(place: backup.Place, folder: str, recipient: str) -> Callable[[], str]:
+    """The newest whole copy, locked into one file that another machine can fetch."""
+    def seal() -> str:
+        newest = max(d for d in place.base.iterdir() if d.is_dir() and not d.name.endswith(".unfinished"))
+        done = offsite.seal(place, newest, Path(folder) / f"{newest.name}{offsite.ENDING}", recipient)
+        offsite.keep_newest(Path(folder), 2)
+        return f"{newest.name} is sealed, {done.bytes} bytes"
+
+    return seal
 
 
 def run(parts: Sequence[Step]) -> list[Line]:
