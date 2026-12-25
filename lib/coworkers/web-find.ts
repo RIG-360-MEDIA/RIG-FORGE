@@ -146,7 +146,8 @@ async function readAll(o: FindConfig, ctx: ToolContext, mine: ReadonlyArray<Ques
 async function copyOf(o: FindConfig, ctx: ToolContext, address: string, name: string | undefined): Promise<{ page: string; text: string; same: boolean; copyOf: string | null } | null> {
   const had = name ? await o.kept.find(ctx, name) : null
   if (had) return { page: had.page, text: had.text, same: false, copyOf: copyDay(had.title) }
-  const p = await o.opener(address, ctx.signal).catch((e: unknown) => { if (e instanceof NotDoneError) return null; throw e })
+  // One page that breaks, in whatever way, must not lose what the others say. It is named as not opened.
+  const p = await o.opener(address, ctx.signal).catch(() => null)
   if (!p || !wasSeen(p.kind) || p.text.trim() === '') return null
   const kept = await o.kept.keep(ctx, address, p)
   return kept && { page: kept.page, text: p.text, same: kept.same !== null, copyOf: copyDay(p.title) }

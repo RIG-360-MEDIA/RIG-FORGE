@@ -43,6 +43,13 @@ before(async () => {
   parts = http.createServer((q, r) => {
     partHits.push(q.url!)
     const m = /^\/(\w+)\.crt$/.exec(q.url!)
+    if (q.url === '/bundle') {
+      // As one big firm sends it: several certificates in one file, the wanted one not first.
+      ssl('crl2pkcs7', '-nocrl', '-certfile', 'other.crt', '-certfile', 'middle.crt', '-outform', 'DER', '-out', 'bundle.p7c')
+      r.end(readFileSync(path.join(dir, 'bundle.p7c')))
+      return
+    }
+    if (q.url === '/junk') { r.end('this is no certificate'); return }
     if (!m) { r.end('x'.repeat(200_000)); return }
     ssl('x509', '-in', `${m[1]}.crt`, '-outform', 'DER', '-out', `${m[1]}.der`)
     r.end(readFileSync(path.join(dir, `${m[1]}.der`)))
@@ -58,6 +65,8 @@ before(async () => {
   make('wrongpart', 'middle', { at: at('other.crt') })
   make('huge', 'middle', { at: at('huge') })
   make('nowhere', 'middle')
+  make('bundled', 'middle', { at: at('bundle') })
+  make('junk', 'middle', { at: at('junk') })
   make('wronghost', 'middle', { at: at('middle.crt'), host: 'else.example' })
 })
 after(() => { if (skip) return; for (const s of open) { s.closeAllConnections(); s.close() } parts.closeAllConnections(); parts.close(); rmSync(dir, { recursive: true, force: true }) })
@@ -91,4 +100,9 @@ test('the part is never fetched from inside our network', { skip }, async () => 
   const address = await site('inner')
   await assert.rejects(get(address, { allow: () => { const yes = first; first = false; return yes } }), OutboundError)
   assert.deepEqual(partHits, [])
+})
+
+test('a part that comes in a bundle is found in it; one that is no certificate is an ordinary "did not open"', { skip }, async () => {
+  assert.equal(await get(await site('bundled')), 'the page')
+  await assert.rejects(get(await site('junk')), (e: unknown) => e instanceof OutboundError)
 })

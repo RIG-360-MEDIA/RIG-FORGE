@@ -19,6 +19,9 @@ const log = (what: string, more: Record<string, unknown> = {}): void => { proces
 
 const ownVersion = async (): Promise<string> => String((JSON.parse(await readFile(path.resolve('package.json'), 'utf8')) as { version?: unknown }).version ?? 'unknown')
 
+/** Where in our own program it broke. Never what the error says: private words may stand in it. */
+const placeOf = (e: unknown): string | undefined => /\((?:.*[\\/])?((?:lib|coworkers)[\\/][\w\\/.-]+:\d+)/.exec(e instanceof Error ? e.stack ?? '' : '')?.[1]
+
 async function main(): Promise<void> {
   const read = readSettings(process.env)
   if (!read.ok) {
@@ -60,7 +63,7 @@ async function main(): Promise<void> {
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }), microsoft: s.microsoft, autodesk: s.autodesk,
     office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
     book, afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
-    onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
+    onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code, at: placeOf(e) }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })
   log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null, searchToo: s.searchUrl2 !== null, copies: s.copiesUrl !== null, autodesk: s.autodesk !== null, ownBrowser: s.browserUrl !== null })

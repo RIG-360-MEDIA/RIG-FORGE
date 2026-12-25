@@ -13,6 +13,8 @@ export const partMissing = (e: unknown): boolean => MISSING.has(String((e as { c
 const MOST_PARTS = 3
 const KEEP_MS = 24 * 60 * 60_000
 const MOST_KEPT = 500
+const MOST_IN_BUNDLE = 10
+const LEAST_BYTES = 200
 /** Fetches a small file from a checked public address. */
 export type SmallFile = (address: string) => Promise<Buffer>
 /** By address. Null: it is a root. */
@@ -61,11 +63,28 @@ async function partAbove(below: X509Certificate, get: SmallFile, now: number): P
   if (!at) return null
   const have = kept.get(at)
   if (have && now - have.at < KEEP_MS && (have.pem === null || fits(below, new X509Certificate(have.pem)))) return have.pem === null ? null : new X509Certificate(have.pem)
-  const part = await get(at).then((b) => new X509Certificate(b), () => null)
-  if (!part || !fits(below, part)) return null
+  const part = await get(at).then((b) => certsIn(b).find((x) => fits(below, x)) ?? null).catch(() => null)
+  if (!part) return null
   kept.delete(at)
   kept.set(at, { at: now, pem: isRoot(part) ? null : part.toString() })
   while (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value!)
   return isRoot(part) ? null : part
+}
+
+/** One certificate, or a bundle of them (.p7c), which some send. In a bundle each one stands whole, with its length before it. */
+export function certsIn(b: Buffer): X509Certificate[] {
+  const one = asCert(b)
+  if (one) return [one]
+  const found: X509Certificate[] = []
+  for (let i = 0; i + 4 < b.length && found.length < MOST_IN_BUNDLE; i++) {
+    if (b[i] !== 0x30 || b[i + 1] !== 0x82) continue
+    const end = i + 4 + b.readUInt16BE(i + 2)
+    const c = end <= b.length && end - i > LEAST_BYTES ? asCert(b.subarray(i, end)) : null
+    if (c) { found.push(c); i = end - 1 }
+  }
+  return found
+}
+function asCert(b: Buffer): X509Certificate | null {
+  try { return new X509Certificate(b) } catch { return null }
 }
 const fits = (below: X509Certificate, part: X509Certificate): boolean => part.ca && below.checkIssued(part) && below.verify(part.publicKey)

@@ -32,6 +32,7 @@ import { appendRecord, cutText } from './record'
 import { houseWords, lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
+import { nothingPrivate } from './search-private'
 import { asTypedWords } from './typed-words'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
 import { NotDoneError, StillGoing, ToolSaid, type ActionDef, type CardNote, type LookedBack, type Noted, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry, type OutgoingValue } from './tools'
@@ -40,6 +41,8 @@ import { noteWouldHave } from './would-have'
 export interface GateConfig {
   /** Told when a tool gave something else than it says it gives. The work goes on. */
   oddResult?: (tool: string, trouble: string) => void
+  /** Told when a tool broke in a way nobody foresaw. The coworker only hears that it did not work. */
+  brokeOff?: (tool: string, error: unknown) => void
   db: CoworkerDb
   tools: ToolRegistry
   keys: TicketKeys
@@ -373,6 +376,8 @@ export class Gate {
       await appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: job.id, actorId: c.coworkerId, summary: `${stopped.why}: ${req.tool}.${req.action}` }, now)
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
+    const wouldAsk = unknownOutgoing > 0 && job.sawOutsideText && LABELS[job.label] === 'private' && def.risk === 'R' && out.every((o) => o.kind === 'search-words')
+    const harmless = wouldAsk && (await nothingPrivate(q, job, out.map((o) => o.value), knownHash))
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
     const first = (await nobodyWatches(q, job, req, def)) ?? ((await helpedAlready(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'person-did-this' as const } : null) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? held ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs, form) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
       risk: def.risk,
@@ -380,7 +385,7 @@ export class Gate {
       label: LABELS[job.label] ?? 'private',
       sawOutsideText: job.sawOutsideText,
       outsideFirm: (def.outsideFirm?.(args) ?? false) || noted?.outside === true,
-      unknownOutgoing, ownWords, unknownPlaces,
+      unknownOutgoing, ownWords, unknownPlaces, nothingPrivate: harmless,
       // A standing yes is for what the person asked for, nothing else.
       allowRule: rules.allow && (looked === null || looked.fit === 'fits') && !noted?.notes.some((n) => n.kind === 'warn'),
       repeat, samePerson,
@@ -477,6 +482,7 @@ export class Gate {
       const said = err instanceof ToolSaid ? err : null
       const notDone = err instanceof NotDoneError || said?.happened === 'no' || !begun || !hasEffect(def.risk)
       const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : said ? (said.keep ? 'tool-asks' : 'tool-said') : 'tool-error'
+      if (why === 'tool-error') this.cfg.brokeOff?.(`${action.tool}.${action.action}`, err)
       const ended = await this.finish(action, job, notDone ? 'failed' : 'unsure', why, said ? { result: { said: said.said.slice(0, MAX_SAID), keep: said.keep }, label: 'private', outsideText: true } : since !== null ? { result: { said: `Nothing was taken back, because it was changed since: ${since}`.slice(0, MAX_SAID) }, label: 'private', outsideText: true } : null)
       if (ended.status !== 'unsure' || !def.check) return ended
       // The first look is soon enough to wait for: then most coworkers never hear "not sure" at all.
