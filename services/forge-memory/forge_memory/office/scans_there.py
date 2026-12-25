@@ -191,6 +191,10 @@ def prepare(job: list, connector: str, read: ThreadPoolExecutor | None = None) -
             from forge_memory.office.speech import take_sound  # beside the drive the package stands next to this file
 
             return {**head, "pages": [], "how": "sound"}, [take_sound(data)]
+        if pages == "draw":
+            from forge_memory.office.drawings import look
+
+            return {**head, "pages": [], "how": "draw"}, [json.dumps(look(path.rsplit(".", 1)[-1].lower(), data)).encode()]
         if not pages:  # an old office paper: small, so it travels whole and is opened over there
             return {**head, "how": "file"}, [data]
         if read:

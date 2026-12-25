@@ -30,6 +30,7 @@ from ..db import login
 from ..read.save import language
 from . import identity
 from .child import Reader
+from .drawings import said
 from .limits import Limits
 from .listing import SPARE, Entry
 from .pieces import Piece, heading_of, pieces_of
@@ -232,11 +233,19 @@ class Taker:
 
     def heard(self, file_hash: str, read: Read) -> str:
         """What was said, beside what was known of the film before."""
+        return self._added(file_hash, read, HEARD, "video", "heard")
+
+    def drawn(self, file_hash: str, lines: list[str]) -> str:
+        """Blocks, sheets and layers, beside the words that were found in the drawing before."""
+        read = Read("ok", (Page(1, "typed", "\n".join(lines)[:200_000]),)) if lines else Read("name_only")
+        return self._added(file_hash, read, DRAWN, "drawing", "counted")
+
+    def _added(self, file_hash: str, read: Read, reader: str, media: str, said: str) -> str:
         read = without_identity(read)
         if read is None:
             return "identity paper"
         if not read.pages:
-            return "no speech heard"
+            return f"nothing {said}"
         with self.worker.transaction():
             con = self.worker
             con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, file_hash))
@@ -244,7 +253,7 @@ class Taker:
             entry = self._entry(file_hash)
             if old is None or old[1] != FIRST_READER or entry is None:
                 return "nothing new"
-            reading = self._reading(file_hash, HEARD, len(read.pages))
+            reading = self._reading(file_hash, reader, len(read.pages))
             for n in range(1, len(read.pages) + 1):
                 con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, %s)", (reading, n, "text"))
             before = con.execute("SELECT c.kind, c.heading, c.body, p.page, p.sheet, p.cell_range FROM piece c JOIN piece_place p ON p.piece_id = c.id "
@@ -253,8 +262,8 @@ class Taker:
             pieces += [(piece, heading_of(entry)) for piece in pieces_of(entry, read)]
             self._pieces(reading, pieces)
             con.execute("SELECT use_reading(%s)", (reading,))
-            con.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, "video", "ok", None))
-        return "heard"
+            con.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, media, "ok", None))
+        return said
 
     def _entry(self, file_hash: str) -> Entry | None:
         place = places(self.loader, [file_hash]).get(file_hash)
@@ -314,15 +323,24 @@ def apply(texts: Path, taker: Taker) -> Counter:
 
 
 SOUNDS = ("mp4", "mov", "avi", "mkv", "wmv", "m4v", "3gp", "mts", "mp3", "wav", "m4a", "aac", "ogg", "opus", "amr")
-HEARD = "office-speech"
+HEARD, DRAWN = "office-speech", "office-draw"
 
 
 def sound_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:
     """Films and recordings not yet listened to: [fingerprint, server, path, bytes, "sound"]."""
+    return _whole_jobs(worker, loader, done, SOUNDS, "sound")
+
+
+def draw_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:
+    """Drawings whose blocks and sheets were not counted yet: [fingerprint, server, path, bytes, "draw"]."""
+    return _whole_jobs(worker, loader, done, ("dwg", "dxf"), "draw")
+
+
+def _whole_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str], media: tuple[str, ...], what: str) -> list[list]:
     rows = worker.execute("SELECT o.hash, o.bytes FROM reading r JOIN original o ON o.hash = r.hash WHERE r.live AND r.reader = %s AND o.media = ANY(%s) "
-                          "ORDER BY md5(o.hash)", (FIRST_READER, list(SOUNDS))).fetchall()
+                          "ORDER BY md5(o.hash)", (FIRST_READER, list(media))).fetchall()
     where = places(loader, [row[0] for row in rows])
-    return [[file_hash, server, "/" + path, size, "sound"] for file_hash, size in rows if file_hash in where and file_hash not in done
+    return [[file_hash, server, "/" + path, size, what] for file_hash, size in rows if file_hash in where and file_hash not in done
             for server, _, path in (where[file_hash].partition("/"),)]
 
 
@@ -373,6 +391,19 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
                 if not what.startswith("failed"):
                     taker.note(head["hash"], what)
                 continue
+            if head["how"] == "draw":
+                try:
+                    what = taker.drawn(head["hash"], said(json.loads(blobs[0])))
+                except psycopg.OperationalError:
+                    raise
+                except (psycopg.Error, ValueError, KeyError, TypeError) as problem:
+                    what = f"failed: {type(problem).__name__}"
+                counts["files", what] += 1
+                if not what.startswith("failed"):
+                    taker.note(head["hash"], what)
+                    if taker.texts is not None:
+                        _append(taker.texts, {"hash": head["hash"], "drawing": json.loads(blobs[0])})
+                continue
             if head["how"] == "file":
                 try:
                     what = taker.open(head["hash"], blobs[0], opener)
@@ -415,7 +446,7 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
 
 def main(words: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scans", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("jobs", "old", "sound", "take", "apply"))
+    parser.add_argument("step", choices=("jobs", "old", "sound", "draw", "take", "apply"))
     parser.add_argument("database")
     parser.add_argument("--done", type=Path, required=True)
     parser.add_argument("--pages", type=int, default=0, help="jobs: a sample of about so many pages")
@@ -430,8 +461,8 @@ def main(words: list[str] | None = None) -> int:
     settings = Settings.from_env()
     with login(settings, args.database, "loader", autocommit=True) as loader:
         with login(settings, args.database, "worker", autocommit=True) as worker:
-            if args.step == "sound":
-                for job in sound_jobs(worker, loader, done_before(args.done)):
+            if args.step in ("sound", "draw"):
+                for job in (sound_jobs if args.step == "sound" else draw_jobs)(worker, loader, done_before(args.done)):
                     print(json.dumps(job))
                 return 0
             if args.step in ("jobs", "old"):

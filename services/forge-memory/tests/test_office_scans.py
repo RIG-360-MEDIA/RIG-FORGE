@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
@@ -180,3 +181,20 @@ def test_heard_words_are_found_with_their_moment_and_the_rights_of_the_film(one:
     assert counts["files", "heard"] == 1 and "[0:02:05] Check the lift pit depth." in words(one, "walk.pdf")
     assert one.who("walk.pdf") == ["group:partners"]
     assert one.ask("SELECT p.sheet FROM piece c JOIN piece_place p ON p.piece_id = c.id WHERE c.body LIKE %s", "%lift pit%") == [("0:02:00",)]
+
+
+def test_counts_of_a_drawing_stand_beside_its_words(one: Loader, tmp_path) -> None:
+    one.put("/work/plan.pdf", b"stands in for a drawing")
+    one.files()
+    assert one.read("--kinds", "pdf") in (0, 1) and one.load() == 0
+    one.ask("UPDATE original SET media = 'dwg' WHERE place LIKE %s RETURNING hash", "%plan.pdf")
+    found = {"blocks": {"DOOR_900": 4}, "unnamed": 0, "complete": True, "linked": [], "layers": ["A-WALL"], "units": "millimetres", "sheets": []}
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        jobs = scans.draw_jobs(worker, loader, set())
+        assert len(jobs) == 1 and jobs[0][4] == "draw"
+        stream = io.BytesIO()
+        scans_there.write_frame(stream, {"hash": jobs[0][0], "pages": [], "how": "draw"}, [json.dumps(found).encode()])
+        stream.seek(0)
+        counts = scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 1, tell=lambda _: None)
+    assert counts["files", "counted"] == 1 and "Doors placed as blocks: 4" in words(one, "plan.pdf")
