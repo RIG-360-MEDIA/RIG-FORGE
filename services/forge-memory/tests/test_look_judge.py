@@ -3,6 +3,7 @@
 from test_look_proof import ROWS, page, seen
 
 from forge_memory.read.look.judge import judge
+from forge_memory.read.look.seen import Seen
 from forge_memory.read.look.words import Word
 
 
@@ -89,3 +90,10 @@ def test_pieces_from_two_lines_are_not_read_as_one_figure():
     split = [Word("1", (0.4, 0.232, 0.41, 0.24)), Word("5", (0.42, 0.232, 0.43, 0.24)), Word("1", (0.4, 0.246, 0.41, 0.254)), Word("5", (0.42, 0.246, 0.43, 0.254))]
     cut = [w for w in page(*rows) if w.text != "1.5"] + split
     assert not judge(seen(rows), [cut, page(*rows)], typed=True).beside
+
+
+def test_what_stands_beyond_all_rows_is_counted_apart():
+    rows = (("Plot", "Front"), ("Small", "1.5"), ("Middle", "2.5"))
+    below = judge(Seen("a", 1, rows, 1, box=(0.05, 0.15, 0.8, 0.4)), [page(*rows, ("Huge", "6.0"))])
+    assert below.outside and "6.0" in below.heard
+    assert not judge(Seen("a", 1, rows, 1), [page(*rows)]).outside

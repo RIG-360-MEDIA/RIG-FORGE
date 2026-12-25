@@ -20,6 +20,7 @@ SERIAL = re.compile(r"^\W*(?:s(?:e?r|l)?|serial|क्र(?:म(?:ांक)?)?|
 SUM = re.compile(r"^(\W*\w{1,2}\W*?)\s*=\s*[\d\w()+*/x×÷ -]+$")  # "(5) = (2)+(3)"
 OWN_NUMBER = re.compile(r"^(.*\S)\s*\((\d{1,2})\)$", re.S)
 SECTION = re.compile(r"^\W*(?:[a-z]|\d{1,2}|[ivx]+)\W*[.)]", re.I)
+LISTED = re.compile(r"^\W*(\d{1,2})\s*([.)])\s*[^\W\d]")
 IN_FIGURES = 0.6  # share of the later cells below a wide heading that are values
 DEEP = "the headings may go on below"
 CUT = "the first line may be the rest of a cut row"
@@ -131,10 +132,19 @@ def _line_over_all(table: Seen, heads: int, gone: set[int]) -> tuple[Seen, bool]
     return replace(table, only_for="; ".join(filter(None, (table.only_for, line)))), True
 
 
+def _counts_on(table: Seen, r: int) -> bool:
+    """ "1) Food" with "2) Cloth" further down in the same column: the first of several sections and no heading of the column."""
+    for c, cell in enumerate(table.rows[r]):
+        found = LISTED.match(cell)
+        if found and any((later := LISTED.match(line[c])) and later[2] == found[2] and int(later[1]) == int(found[1]) + 1 for line in table.rows[r + 1:]):
+            return True
+    return False
+
+
 def _right_heads(table: Seen) -> tuple[int, set[int]]:
     """How many rows are headings, and which of them are none. A first row with values is no heading. Blank headings over one line that goes
     across the whole table give way to that line."""
-    heads = table.heads
+    heads = next((r for r in range(table.heads) if _counts_on(table, r)), table.heads)
     if heads == 1 and any(_bare(cell) for cell in table.rows[0][1:]):
         return 0, {0} if table.width > 2 and _numbers_columns(table.rows[0], table.groups[0]) else set()
     if heads and len(table.rows) > heads + 1 and not any(cell.strip() for line in table.rows[:heads] for cell in line):

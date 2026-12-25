@@ -6,10 +6,10 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from .near import cells_at
+from .near import cells_at, outside
 from .proof import AROUND, WORDS_FOUND, Proof, alike, lay
 from .seen import Seen
-from .words import Box, Word, within
+from .words import Box, Word, parts, within
 
 SAME_PLACE = 0.012  # share of the page
 HEADING = 6  # words
@@ -31,7 +31,9 @@ class Verdict:
     places: tuple[tuple[int, Box], ...] = ()  # number of the cell -> where it stands on the page
     squeezed: tuple[tuple[int, int], ...] = ()  # those of the doubts whose words are all there, but in several lines or columns
     blank: tuple[tuple[int, int], ...] = ()  # empty cells that may belong to a cell above or below
+    outside: int = 0  # figures and words left out that stand beyond all rows or all columns: there may be a whole row that the reader overlooked
     beside: tuple[tuple[int, int], ...] = ()  # cells that lie where the page has a figure or a line of words the table left out
+    heard: frozenset[str] = frozenset()  # all words and figures that any source has on this part of the page
 
     @property
     def sure(self) -> bool:
@@ -112,13 +114,14 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]], *, typed: bool = False
     else:
         near = sources
     table = alike(table, [words for words in near if words])
+    heard = frozenset(text for words in near for text in parts(" ".join(word.text for word in words)))
     proofs = [lay(table, words) for words in near if words] or [lay(table, [])]
     of_file = proofs[0] if typed and near and near[0] and proofs[0].words_found >= WORDS_FOUND and not proofs[0].good else None
     in_file = _missing_in_file(table, of_file) if of_file else set()
     good = next((one for one in proofs if one.good), None)
     if good:
         table = _headed(table, dict(good.places), _in_all([one.lost_text_at for one in proofs]), next((words for words in near if words), []))
-        return Verdict(table, (), (), (), good.spread, good.words_found, places=good.places, beside=tuple(sorted(in_file)))
+        return Verdict(table, (), (), (), good.spread, good.words_found, places=good.places, beside=tuple(sorted(in_file)), heard=heard)
     if len(proofs) > 1:  # a source that has hardly any figure of the table in its place says nothing about it: a bad text layer behind a scan
         most = min(len(one.doubts) for one in proofs)
         proofs = [one for one in proofs if len(one.doubts) <= max(2 * most, 3)] or proofs
@@ -131,7 +134,7 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]], *, typed: bool = False
     table = _headed(table, dict(proofs[0].places), words, next((words for words in near if words), []))
     beside = _beside(table, dict(proofs[0].places), lost, words)
     return Verdict(table, tuple(sorted(doubts)), tuple(text for text, _ in lost), tuple(sorted(crossed)), proofs[0].spread, max(one.words_found for one in proofs),
-                   all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside | in_file)), squeezed=tuple(sorted(squeezed)))
+                   all(one.text_lost for one in proofs), proofs[0].places, outside=outside(table, dict(proofs[0].places), [box for _, box in (*lost, *words)]), beside=tuple(sorted(beside | in_file)), squeezed=tuple(sorted(squeezed)), heard=heard)
 
 
 def without_doubts(verdict: Verdict, mark: str = "[?]") -> Seen:

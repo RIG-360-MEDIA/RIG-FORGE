@@ -3,9 +3,12 @@ picture only and goes on the list of doubtful tables, with the cells and the rea
 
 from __future__ import annotations
 
+import re
 from collections import Counter
-from collections.abc import Sequence, Sized
+from collections.abc import Collection, Sequence, Sized
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
+from unicodedata import name, normalize
 
 from .contents import LISTED, NONE, contents
 from .judge import Verdict
@@ -16,6 +19,10 @@ from .words import parts
 GOOD, DIFFERS, PICTURE_ONLY = "good", "differs", "picture only"
 NO_TABLE = "no table"  # running text that the first reader took for a table; its words are read as text
 FEW = 0.2  # share of the cells with figures that may be open in a table that is still used
+NEARLY = 0.85  # how much of a cell without another figure must be the same
+GARBLED = 0.3  # share of the words found; below it the words of the page are of no use, as with old fonts
+FOOTNOTE = re.compile(r"[\d\u00b2\u00b3\u00b9\u2070-\u2079]+(?=\s?\[)")
+GLUED = re.compile(r"(?<=\d)(?=(?:m|mt|mtr|ft|cm|mm|km)[23]\b)", re.I)
 PAGE = "words of the page"
 
 
@@ -82,14 +89,90 @@ def against(table: Seen, other: Seen) -> set[tuple[int, int]]:
             if (own := _figures(table.rows[at[0]][at[1]])) and (said := _figures(other.rows[there[0]][there[1]])) and own != said}
 
 
+def _spelt(cell: str) -> str:
+    """One spelling for what readers write in two ways: a fraction ("\u00bd" and "1/2"), a measure ("40m2" and "40 m\u00b2"), the number of a footnote before its bracket ("1[" and "\u00b9[")."""
+    cell = GLUED.sub(" ", FOOTNOTE.sub("", cell))
+    return "".join(f" {normalize('NFKC', letter).replace(chr(0x2044), '/')}" if name(letter, "").startswith("VULGAR FRACTION") else letter for letter in cell)
+
+
+def _squeezed(cell: str) -> str:
+    return "".join(parts(_spelt(cell)))
+
+
 def _agreed(table: Seen, other: Seen) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
     """Cells that a second pair of eyes reads letter by letter the same in the same place, and cells with other figures there. An empty cell is never proved like this:
     two readers overlook the same merged cell too often."""
     if table.width != other.width or len(table.rows) != len(other.rows):
         return set(), set()
-    cells = [(at, table.rows[at[0]][at[1]], other.rows[there[0]][there[1]]) for at, there in _laid(table, other)]
+    cells = [(at, _spelt(table.rows[at[0]][at[1]]), _spelt(other.rows[there[0]][there[1]])) for at, there in _laid(table, other)]
     return ({at for at, own, said in cells if parts(own) and parts(own) == parts(said)},
-            {at for at, own, said in cells if at[0] >= table.heads and _figures(own) != _figures(said)})
+            {at for at, own, said in cells if at[0] >= table.heads and _figures(own) != _figures(said) and _squeezed(own) != _squeezed(said)})
+
+
+def unheard(table: Seen, eyes: Seen, stored: Seen | None, heard: Collection[str]) -> set[tuple[int, int]]:
+    """Cells with a word that the second pair of eyes spells in another way or does not have, and that neither the page nor the first reading knows;
+    and cells without a word that the eyes and the page both have. Figures have their own proof."""
+    def said(some: Seen) -> list[str]:
+        return [_squeezed(cell) for line in some.rows for cell in line]
+    seen = {text for line in eyes.rows for cell in line for text in parts(_spelt(cell))}
+    known = {*seen, *heard, *(text for line in (stored.rows if stored else ()) for cell in line for text in parts(cell))}
+    whole, there = said(eyes), {at: spot for at, spot in _laid(table, eyes)}
+    out = set()
+    for r, line in enumerate(table.rows):
+        for c, cell in enumerate(line):
+            own, flat = parts(_spelt(cell)), _squeezed(cell)
+            if not own or flat in whole:
+                continue
+            other = _spelt(eyes.rows[there[r, c][0]][there[r, c][1]]) if (r, c) in there else ""
+            beside = _squeezed(other)
+            strange = [text for text in own if not text[0].isdigit() and text not in known and text not in beside]
+            missing = [text for text in Counter(parts(other)) - Counter(own) if not text[0].isdigit() and len(text) > 1 and text in heard and text not in flat] if _near_same(flat, beside) else []
+            if strange or missing:
+                out.add(_first(table, (r, c)))
+    return out
+
+
+def _near_same(a: str, b: str) -> bool:
+    return bool(a and b) and SequenceMatcher(None, a, b, autojunk=False).ratio() >= NEARLY
+
+
+def _one_cell(line: Sequence[int]) -> bool:
+    return len(set(line)) == 1
+
+
+def twins(table: Seen, other: Seen) -> set[tuple[int, int]]:
+    """Two readers with eyes, who never saw each other's work, drew the same table: as many rows and columns below the headings, the same figures and the same blanks
+    in every place, and words that differ in a letter at most. A title, a line of column numbers or a note that only one of them put into the table does not count.
+    The cells on which they agree: all of the body and what is equal in the headings, or none."""
+    body, columns = table.rows[table.heads:], range(table.width)
+    if table.width < 2 or table.width != other.width or not body:
+        return set()
+    last, numbers = len(other.rows), other.groups
+    while last > len(body) and _one_cell(numbers[last - 1]) and not _alike_line(body[-1], other.rows[last - 1]):
+        last -= 1
+    first = last - len(body)
+    more = sum(_one_cell(line) or _counted(cells) for line, cells in zip(numbers[:max(0, first)], other.rows, strict=False))
+    if first < 0 or first - more > table.heads or not all(_alike_line(own, said) for own, said in zip(body, other.rows[first:last], strict=True)):
+        return set()
+    above = {(r, c) for r in range(table.heads) for c in columns if any(_same_cell(_spelt(table.rows[r][c]), _spelt(line[c])) for line in other.rows[:first])}
+    return above | {(r, c) for r in range(table.heads, len(table.rows)) for c in columns}
+
+
+def _counted(line: Sequence[str]) -> bool:
+    return [_squeezed(cell) for cell in line] == [str(n + 1) for n in range(len(line))]
+
+
+def _same_cell(a: str, b: str) -> bool:
+    if parts(a) == parts(b):
+        return True
+    if _figures(a) != _figures(b) or bool(parts(a)) != bool(parts(b)):
+        return False
+    one, two = _squeezed(a), _squeezed(b)
+    return one == two or _near_same(one, two)
+
+
+def _alike_line(own: Sequence[str], said: Sequence[str]) -> bool:
+    return all(_same_cell(_spelt(a), _spelt(b)) for a, b in zip(own, said, strict=True))
 
 
 def _words(verdict: Verdict, cells: Sized, crossed: Sequence[tuple[int, int]]) -> str:
@@ -116,15 +199,27 @@ def _one(verdict: Verdict, stored: Verdict | None, eyes: Seen | None = None) -> 
     misread = {spot for spot in verdict.beside if spot in alike and spot in verdict.doubts}  # the page words have another figure in this very cell: they are the ones that err
     explained = bool(misread) and misread == set(verdict.beside) and len(verdict.lost) <= 2 * len(misread)
     lost, beside = ((), set()) if explained else (verdict.lost, set(verdict.beside))
+    if verdict.sure:  # the page's own words and lines have each figure in its place: two against one
+        unlike = set()
+    unlike -= same - set(verdict.doubts)
     still = {spot for spot in still if not all(place in alike for place in places_of(table, spot))} | {_first(table, spot) for spot in unlike}
     rows_same = len({r for r, _ in same}) >= 0.9 * max(1, sum(any(_figures(cell) for cell in line) for line in table.rows))
     crossed = () if rows_same else verdict.crossed
+    blank, text_lost = set(verdict.blank), verdict.text_lost
+    both = twins(table, eyes) if eyes else set()
+    if both:  # what the scan reader made of the page is outvoted; but a row that both overlooked would stand outside
+        still, beside, blank = still - both, beside - both, blank - both
+        crossed = ()
+        if not verdict.outside or verdict.words_found < GARBLED:
+            lost, text_lost = (), False
     figures = {table.groups[r][c] for r, line in enumerate(table.rows) for c, cell in enumerate(line) if _figures(cell)}
     many = len(still) > FEW * len(figures) and len(still) > 1
-    readers = tuple(dict.fromkeys((table.reader, *((stored.table.reader,) if stored and same and not other else ()), *((eyes.reader,) if eyes and alike and not unlike else ()), *((PAGE,) if verdict.proved else ()))))
-    why = _words(replace(verdict, lost=lost), still, crossed)
-    open_cells = tuple(sorted({*still, *beside, *verdict.blank}))
-    if lost or crossed or verdict.text_lost or not figures and not verdict.proved or many:
+    readers = tuple(dict.fromkeys((table.reader, *((stored.table.reader,) if stored and same and not other else ()), *((eyes.reader,) if eyes and (alike or both) and not unlike else ()), *((PAGE,) if verdict.proved else ()))))
+    why = _words(replace(verdict, lost=lost, text_lost=text_lost), still, crossed)
+    strange = unheard(table, eyes, stored.table if stored else None, verdict.heard) if eyes else set()
+    open_cells = tuple(sorted({*still, *beside, *blank, *strange}))
+    why = "; ".join(filter(None, (why, f"{len(strange)} cells have a word that the readers spell differently" if strange else "")))
+    if lost or crossed or text_lost or not figures and not verdict.proved and not both or many:
         return Decision(PICTURE_ONLY, table, open_cells, (), why or "read by one reader only, and its words are not on the page")
     if table.width == 1:
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "only one column with words was read"))))
