@@ -17,10 +17,24 @@ export function withoutTail(address: string): string {
 
 /**
  * Every address, and the same without all that follows the "?" or "#". A coworker tidies an address before it opens it, and
- * a shorter address can carry nothing out that was not in the longer one.
+ * a shorter address can carry nothing out that was not in the longer one. A search engine often gives "http://" where the
+ * page is opened with "https://", and the same place with or without "www.": those are the same page too. Never the other
+ * way, from "https://" to "http://". The addresses as they were given come first: only so many are remembered.
  */
 export function andShorter(addresses: readonly string[]): string[] {
-  return [...new Set(addresses.flatMap((a) => (/^https?:/i.test(a) && URL.canParse(a) ? [a, a.split(/[?#]/)[0]!] : [a])))]
+  const pages = addresses.filter((a) => /^https?:/i.test(a) && URL.canParse(a))
+  const both = [...pages, ...pages.map((a) => a.split(/[?#]/)[0]!)]
+  return [...new Set([...addresses, ...both, ...both.flatMap(twins)])]
+}
+
+/** The same page, written another way: safe line, and with or without "www.". Everything after the name of the site stays. */
+function twins(address: string): string[] {
+  const m = /^(https?):\/\/(www\.)?([^/?#:@]+)(?=[/?#]|$)/i.exec(address)
+  if (!m) return []
+  const tail = address.slice(m[0].length)
+  const ways = [`https://${m[3]}${tail}`, `https://www.${m[3]}${tail}`]
+  // An address of numbers has no "www.".
+  return /^[\d.]+$/.test(m[3]!) ? ways.slice(0, 1) : ways
 }
 
 function cut(s: string, at: string): [string, string | null] {

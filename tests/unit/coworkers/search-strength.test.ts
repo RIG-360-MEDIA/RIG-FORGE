@@ -19,7 +19,10 @@ test('the tail that follows people is cut off an address; what the page needs st
 })
 
 test('an address that was given is known without its tail too, and nothing else is', () => {
-  assert.deepEqual(andShorter(['https://a.example/x?pos=1&k=2#c', 'https://b.example/y', 'word']), ['https://a.example/x?pos=1&k=2#c', 'https://a.example/x', 'https://b.example/y', 'word'])
+  assert.deepEqual(andShorter(['https://a.example/x?pos=1&k=2#c', 'https://b.example/y', 'word']), [
+    'https://a.example/x?pos=1&k=2#c', 'https://b.example/y', 'word', 'https://a.example/x',
+    'https://www.a.example/x?pos=1&k=2#c', 'https://www.b.example/y', 'https://www.a.example/x',
+  ])
 })
 
 test('few results get a second page; enough results, news with enough, and a second page that fails do no harm', async () => {
