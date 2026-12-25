@@ -13,7 +13,7 @@ const google = (on = true): Google => ({
   mailOn: async () => on,
   messages: async (userId, query) => { asked.push(`${userId} ${query}`); return [{ from: 'A <a@made.up>', subject: null, date: null }] },
 })
-const viewer = (alone: boolean): Viewer => ({ asker: { id: 'u-1', name: 'Test' }, projects: {}, tasks: {}, tickets: {}, payments: false, alone })
+const viewer = (alone: boolean): Viewer => ({ asker: { id: 'u-1', name: 'Test' }, projects: {}, tasks: {}, tickets: {}, people: {}, payments: false, alone })
 const NOW = new Date('2026-06-10T06:00:00Z')
 
 test('a group or an unconnected account is given nothing and Google is not asked', async () => {

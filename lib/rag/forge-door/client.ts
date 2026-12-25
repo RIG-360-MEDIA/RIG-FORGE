@@ -7,7 +7,7 @@ import { accessHeaders } from '@/lib/nas/client'
 
 import type { DoorAccess } from './config'
 import type { DoorReader } from './readers'
-import { parseChanges, parseReply, parseState, parseStates, parseTicket, type Change, type DoorPlace, type DoorReply, type PageOrigin, type StateRow } from './reply'
+import { type DoorSource, parseChanges, parseReply, parseState, parseStates, parseTicket, type Change, type DoorPlace, type DoorReply, type PageOrigin, type StateRow } from './reply'
 import { signedHeaders } from './sign'
 
 export type DoorFetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -41,7 +41,7 @@ export interface MarkGiven { reader: DoorReader; answer: number; good: boolean; 
 
 export type StartResult = { kind: 'started'; ticket: string } | DoorTrouble
 /** lost: the door does not know this ticket (any more), for example after a restart. */
-export type LookResult = { kind: 'waiting'; steps: string[] } | { kind: 'done'; reply: DoorReply } | { kind: 'lost' } | Broken | DoorTrouble
+export type LookResult = { kind: 'waiting'; steps: string[]; pages?: DoorSource[] } | { kind: 'done'; reply: DoorReply } | { kind: 'lost' } | Broken | DoorTrouble
 /** file: the original stays on the office drive; the app opens it there, with its own rules for folders. */
 export type PageResult = { kind: 'page'; picture: ReadableStream<Uint8Array> } | { kind: 'file'; server: string; path: string; page: number | null } | { kind: 'missing' } | DoorTrouble
 export type MarkResult = { kind: 'kept' } | DoorTrouble
@@ -115,7 +115,7 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
       const state = parseState(await bodyOf(res))
       if (!state) return FAILED
       if (state.state === 'failed') return state.code === 'broken' ? { kind: 'broken' } : typeof state.code === 'number' ? troubleOf(state.code) : FAILED
-      if (state.state !== 'done') return { kind: 'waiting', steps: state.steps }
+      if (state.state !== 'done') return { kind: 'waiting', steps: state.steps, ...(state.pages.length ? { pages: state.pages } : {}) }
       const reply = parseReply(state.reply)
       return reply ? { kind: 'done', reply } : FAILED
     },

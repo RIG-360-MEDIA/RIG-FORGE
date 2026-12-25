@@ -13,14 +13,14 @@ export interface PeopleFilter { working?: boolean }
 export async function people(viewer: Viewer, asked: Asked & PeopleFilter): Promise<Facts> {
   const scope = await scopeOf(viewer, asked, 'people')
   if (isFacts(scope)) return scope
-  const where: Prisma.UserWhereInput = {
-    isActive: true,
+  const filter: Prisma.UserWhereInput = {
     isOnboarding: false,
     OR: [{ customRoleId: null }, { customRole: { isExternal: false } }],
     ...(asked.working !== undefined && { currentStatus: asked.working ? 'WORKING' : 'NOT_WORKING' }),
     ...(scope.project && { projects: { some: { projectId: scope.project.id } } }),
     ...(scope.person && { id: scope.person.id }),
   }
+  const where: Prisma.UserWhereInput = { AND: [viewer.people, filter] }
   const [total, found] = await Promise.all([
     prisma.user.count({ where }),
     prisma.user.findMany({ where, orderBy: { name: 'asc' }, take: MOST_ROWS, select: { name: true, currentStatus: true, customRole: { select: { name: true } } } }),

@@ -37,7 +37,7 @@ const PICTURE = z.object({
 
 /** What the app itself said, asked by the engine with the person's rights. Links are pages of this app only. */
 const FACTS = z.object({
-  from: z.enum(['projects', 'tasks', 'tickets', 'people', 'payments']),
+  from: z.enum(['projects', 'tasks', 'tickets', 'people', 'payments', 'calendar', 'mail']),
   title: z.string().min(1),
   total: z.number().int().nonnegative(),
   rows: z.array(z.object({ text: z.string(), link: z.string().regex(/^\/dashboard(\/[A-Za-z0-9_-]+)*$/) })).default([]),
@@ -99,7 +99,7 @@ export function parseReply(raw: unknown): DoorReply | null {
 
 const TICKET = z.object({ ticket: z.string().min(20).max(64) })
 const STATE = z.discriminatedUnion('state', [
-  z.object({ state: z.enum(['waiting', 'working']), steps: z.array(z.string()).default([]) }),
+  z.object({ state: z.enum(['waiting', 'working']), steps: z.array(z.string()).default([]), pages: z.array(SOURCE).default([]).catch([]) }),
   z.object({ state: z.literal('done'), reply: z.unknown() }),
   /** code: a number as on the web, or "broken" when a part of the engine was down. */
   z.object({ state: z.literal('failed'), code: z.union([z.number().int(), z.string()]).default(500) }),

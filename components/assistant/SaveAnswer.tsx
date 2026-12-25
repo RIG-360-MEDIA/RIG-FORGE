@@ -1,11 +1,13 @@
 'use client'
 
 import { useState } from 'react'
+import useDoorOn from './useDoorOn'
 
 /** Save an answer of the new system as a PDF, or as a checklist to tick, to keep or to send on. */
 export default function SaveAnswer({ content }: { content: string }) {
   const [note, setNote] = useState('')
-  if (!content.includes('/api/forge-door/') && !content.includes('From Forge ')) return null
+  const on = useDoorOn()
+  if (!on || !content.includes('/api/forge-door/') && !content.includes('From Forge ')) return null
 
   async function save(as: 'answer' | 'checklist') {
     setNote('Making the file…')

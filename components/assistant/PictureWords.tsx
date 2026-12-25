@@ -1,17 +1,15 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import useDoorOn from './useDoorOn'
 
 /** "Ask with a photo or plan": the words on it are read at the office and put into the question box, to be seen and edited first. */
 export default function PictureWords({ onWords }: { onWords: (text: string) => void }) {
-  const [on, setOn] = useState(false)
+  const on = useDoorOn()
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const input = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    fetch('/api/forge-door/words', { credentials: 'include' }).then((res) => setOn(res.ok)).catch(() => setOn(false))
-  }, [])
   if (!on) return null
 
   async function read(file: File) {

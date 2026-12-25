@@ -14,6 +14,8 @@ const OLD_FETCH = globalThis.fetch
 const NO_PLACE = 'What is the minimum setback for a 200 sq m residential plot?'
 
 let messages: Row[] = []
+let notices: Row[] = []
+let vote: { rating: string; reasons: string[] } | null = null
 let external = false
 let door: FakeDoor = fakeDoor()
 let sent: Array<{ to: string; message: string }> = []
@@ -22,6 +24,7 @@ let strangers: string[] = []
 /** A database of nothing but what these routes read and write. */
 const tables: Record<string, Record<string, (a: any) => unknown>> = { // eslint-disable-line @typescript-eslint/no-explicit-any
   user: {
+    findMany: () => [{ id: 'admin-1' }],
     findUnique: ({ where }) => ({ id: where.id, name: 'Test Person', role: 'EMPLOYEE', isActive: true }),
     findFirst: () => ({ id: 'u-1', name: 'Test Person', role: 'EMPLOYEE', organizationId: 'org-a', customRole: external ? { isExternal: true } : null }),
   },
@@ -36,7 +39,12 @@ const tables: Record<string, Record<string, (a: any) => unknown>> = { // eslint-
     count: () => messages.length,
     findMany: ({ take }) => messages.slice(0, take),
   },
-  ragQueryLog: { create: () => ({}) },
+  ragQueryLog: { create: () => ({}), findFirst: () => ({ id: 'q-1', route: 'chat_docs', question: 'what is the set back' }) },
+  ragFeedback: {
+    findUnique: () => vote,
+    upsert: ({ create }: any) => { vote = { rating: create.rating, reasons: create.reasons }; return { id: 'f-1', ...vote } }, // eslint-disable-line @typescript-eslint/no-explicit-any
+  },
+  notification: { createMany: ({ data }) => { notices.push(...data); return { count: data.length } } },
 }
 const prisma = new Proxy({}, {
   get: (_t, table: string) => new Proxy({}, {
@@ -75,7 +83,7 @@ before(async () => {
 })
 beforeEach(() => {
   Object.assign(process.env, ENV)
-  messages = []; sent = []; strangers = []; external = false; door = fakeDoor()
+  messages = []; notices = []; vote = null; sent = []; strangers = []; external = false; door = fakeDoor()
 })
 after(() => {
   globalThis.fetch = OLD_FETCH
@@ -112,6 +120,34 @@ test('the new pages of the app: nobody without a session, no client account, no 
     assert.equal((await route(req({ cookie: cookie('org-a', { isExternal: true }) }))).status, 403)
   }
   assert.equal(door.seen.length, 0)
+})
+
+test('a wrong figure tells the admins once per new vote, and nobody while the switch is off', async () => {
+  const route = await import('../../../app/api/assistant/feedback/route')
+  const down = async (): Promise<number> => (await route.POST(new NextRequest('https://app.example/api/assistant/feedback', {
+    method: 'POST', headers: { cookie: cookie('org-a'), 'content-type': 'application/json' }, body: JSON.stringify({ queryLogId: '11111111-2222-4333-8444-555555555555', rating: 'down', reasons: ['wrong_figure'] }),
+  }))).status
+  process.env.FORGE_DOOR = 'off'
+  assert.equal(await down(), 200)
+  assert.equal(notices.length, 0)
+  process.env.FORGE_DOOR = 'on'
+  vote = null
+  assert.equal(await down(), 200)
+  assert.equal(await down(), 200)
+  assert.equal(notices.length, 1)
+})
+
+test('with the switch off the new system shows itself nowhere', async () => {
+  const on = await import('../../../app/api/forge-door/on/route')
+  const said = async (): Promise<unknown> => ((await (await on.GET(new NextRequest('https://app.example/api/forge-door/on', { headers: { cookie: cookie('org-a') } }))).json()) as { data: unknown }).data
+  assert.deepEqual(await said(), { on: true })
+  process.env.FORGE_DOOR = 'off'
+  assert.deepEqual(await said(), { on: false })
+  const cron = await import('../../../app/api/cron/forge-rules-changed/route')
+  process.env.CRON_SECRET = 'made-up-cron-secret'
+  const ran = await cron.POST(new NextRequest('https://app.example/api/cron/forge-rules-changed', { method: 'POST', headers: { 'x-cron-secret': 'made-up-cron-secret' } }))
+  assert.match(await ran.text(), /off/)
+  assert.equal(notices.length + door.seen.length, 0)
 })
 
 test('page: nobody without a session, nobody of an organisation without an entry, no client, and the door is not even asked', async () => {

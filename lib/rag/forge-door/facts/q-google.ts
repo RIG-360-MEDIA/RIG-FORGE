@@ -1,7 +1,7 @@
 /**
  * Calendar and mail, read live at Google as the one person who asks, with the
- * sign-in the app already holds. Nothing is copied, nothing is changed, and in a
- * group nothing is read at all.
+ * sign-in the app already holds. Nothing is changed, in a team chat nothing is
+ * read at all, and the lines are shown but not kept in the chat history.
  */
 import { isUserGcalConnected, listEvents } from '@/lib/assistant/tools/gcal'
 import { isUserGmailEnabled, searchMessages } from '@/lib/assistant/tools/gmail'

@@ -44,6 +44,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
   const [input, setInput] = useState('')
   /** What is being looked at now; sent only while the new chat engine answers (FORGE_DOOR). */
   const [step, setStep] = useState('')
+  const [early, setEarly] = useState<{ name: string; link: string }[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll to bottom when messages change
@@ -60,6 +61,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
     appendUser(content)
     setSending(true)
     setStep('')
+    setEarly([])
     setError(null)
 
     // Create the assistant message up front so we can stream into it
@@ -117,6 +119,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
             } else if (frame.type === 'progress' && Array.isArray(frame.steps)) {
               const last: unknown = frame.steps[frame.steps.length - 1]
               setStep(typeof last === 'string' ? last : '')
+              if (Array.isArray(frame.pages)) setEarly(frame.pages as { name: string; link: string }[])
             } else if (frame.type === 'done') {
               finalMeta = frame
             } else if (frame.type === 'error' && typeof frame.error === 'string') {
@@ -228,6 +231,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
             )}
 
             {isSending && <TypingIndicator step={step} />}
+            {isSending && early.length > 0 && <EarlyPages pages={early} />}
 
             {error && (
               <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg p-3">
@@ -299,6 +303,20 @@ function ExampleChip({ text }: { text: string }) {
     >
       “{text}”
     </button>
+  )
+}
+
+/** Shown only while the answer is being made; they are not the answer. */
+function EarlyPages({ pages }: { pages: { name: string; link: string }[] }) {
+  return (
+    <div className="pl-2 text-xs text-[#646464]">
+      <p>Pages that may fit. The answer is still being made.</p>
+      <ul className="mt-1 space-y-1">
+        {pages.map((p) => (
+          <li key={p.link}><a href={p.link} target="_blank" rel="noreferrer" className="underline break-words">{p.name}</a></li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

@@ -12,6 +12,8 @@ export interface FormatOptions {
   style?: 'markdown' | 'plain'
   /** Address of this app, for whole links in plain text. Without it plain text has no links. */
   site?: string
+  /** For the stored history: the person's own mail and calendar lines are left out. */
+  keep?: boolean
 }
 
 const SOURCES = '\n\n**Sources**\n'
@@ -96,13 +98,16 @@ function filesOf(reply: DoorReply, plain: boolean, site: string): string {
 
 const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })
 
-function factsOf(all: readonly DoorFacts[], plain: boolean, site: string): string {
+const NOT_KEPT = '(your own items are not kept in the chat history)'
+
+function factsOf(all: readonly DoorFacts[], plain: boolean, site: string, keep: boolean): string {
   if (all.length === 0) return ''
   const blocks = all.map((one) => {
-    const rows = one.rows.map((row) => plain
+    const own = keep && (one.from === 'mail' || one.from === 'calendar')
+    const rows = own ? [NOT_KEPT] : one.rows.map((row) => plain
       ? `- ${oneLine(row.text)}${site ? `\n${site}${row.link}` : ''}`
       : `- [${literal(oneLine(row.text))}](${row.link})`)
-    const more = one.total > one.rows.length && one.rows.length > 0 ? `and ${one.total - one.rows.length} more` : ''
+    const more = !own && one.total > one.rows.length && one.rows.length > 0 ? `and ${one.total - one.rows.length} more` : ''
     const at = new Date(one.at)
     const from = `From Forge ${one.from}${Number.isNaN(at.getTime()) ? '' : `, ${WHEN.format(at)}`}.`
     return [plain ? oneLine(one.title) : literal(oneLine(one.title)), rows.join('\n'), more, from].filter(Boolean).join(plain ? '\n' : '\n\n')
@@ -115,7 +120,7 @@ export function formatReply(reply: DoorReply, options: FormatOptions = {}): stri
   const text = (t: string): string => plain ? t : withBreaks(literal(t))
   const site = (options.site ?? '').replace(/\/+$/, '')
   const proofs = proofsOf(reply)
-  const blocks = [text(reply.text), factsOf(reply.facts, plain, site), picturesOf(reply, plain, site), filesOf(reply, plain, site), reply.warnings.map((w) => `- ${text(oneLine(w))}`).join('\n'), text(reply.note)]
+  const blocks = [text(reply.text), factsOf(reply.facts, plain, site, options.keep === true), picturesOf(reply, plain, site), filesOf(reply, plain, site), reply.warnings.map((w) => `- ${text(oneLine(w))}`).join('\n'), text(reply.note)]
   return blocks.filter((b) => b.trim()).join('\n\n') + (plain ? plainSources(proofs, site) : markdownSources(proofs))
 }
 

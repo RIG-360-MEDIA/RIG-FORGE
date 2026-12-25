@@ -2,6 +2,7 @@
  * One question from ticket to answer. A hard question takes 1 to 4 minutes,
  * longer than a web line stays open, so the app comes back for it.
  */
+import type { DoorSource } from './reply'
 import type { Broken, Door, DoorQuestion, DoorTrouble } from './client'
 import type { DoorReply } from './reply'
 
@@ -13,7 +14,7 @@ const BREAKS = 4
 
 export interface WaitOptions {
   /** Hears after every look what the door is doing now. */
-  onSteps?: (steps: string[]) => void
+  onSteps?: (steps: string[], pages?: DoorSource[]) => void
   now?: () => number
   sleep?: (ms: number) => Promise<void>
 }
@@ -47,7 +48,7 @@ async function once(door: Door, question: DoorQuestion, until: number, how: Wait
     const got = await door.look(question.readers[0]!.user, started.ticket)
     if (got.kind === 'waiting') {
       breaks = 0
-      how.onSteps?.(got.steps)
+      how.onSteps?.(got.steps, got.pages)
     } else if (got.kind !== 'unreachable' || ++breaks > BREAKS) {
       return got
     }

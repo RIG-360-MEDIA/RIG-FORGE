@@ -38,7 +38,8 @@ after(async () => {
 
 interface Got { status: number; data: { total: number; title: string; rows: Array<{ text: string; link: string }>; at: string; projects?: Array<Record<string, string> & { users: string[] }> } | null; raw: string }
 
-const grantFor = (readers: string[], org = ORG, firm = 'firm_one'): string => makeGrant(grantSecret(ENV)!, { firm, org, readers }, NOW.getTime())
+const slip = (readers: string[], org = ORG, firm = 'firm_one') => ({ firm, org, readers, asks: [1, 2, 3, 4, 5, 6], private: readers.length === 1 })
+const grantFor = (readers: string[], org = ORG, firm = 'firm_one'): string => makeGrant(grantSecret(ENV)!, slip(readers, org, firm), NOW.getTime())
 
 async function send(body: unknown, firm: keyof typeof KEYS = 'firm_one', key: string = KEYS[firm], headers?: Record<string, string>, using: Deps = deps): Promise<Got> {
   const raw = JSON.stringify(body)
@@ -104,9 +105,9 @@ test('a wrong signature, a copied request, a made-up grant and the switch', { sk
   const headers = signedHeaders(KEYS.firm_one, 'firm_one', FACTS_PATH, JSON.stringify(body))
   assert.equal((await send(body, 'firm_one', KEYS.firm_one, headers)).status, 200)
   assert.equal((await send(body, 'firm_one', KEYS.firm_one, headers)).status, 401)
-  const forged = makeGrant('a-key-the-engine-made-up-itself', { firm: 'firm_one', org: ORG, readers: ['ft-admin'] }, NOW.getTime())
+  const forged = makeGrant('a-key-the-engine-made-up-itself', slip(['ft-admin']), NOW.getTime())
   assert.equal((await send({ ...body, grant: forged })).status, 403)
-  const old = makeGrant(grantSecret(ENV)!, { firm: 'firm_one', org: ORG, readers: ['ft-admin'] }, NOW.getTime() - 11 * 60_000)
+  const old = makeGrant(grantSecret(ENV)!, slip(['ft-admin']), NOW.getTime() - 11 * 60_000)
   assert.equal((await send({ ...body, grant: old })).status, 403)
   assert.equal((await send({ ...body, grant: undefined })).status, 403)
   assert.equal((await send(body, 'firm_one', KEYS.firm_one, undefined, { ...deps, env: { ...ENV, FORGE_DOOR: 'off' } })).status, 404)
@@ -137,4 +138,36 @@ test('a planted order in a title is only text', { skip: !local && 'no local DATA
   assert.ok(got.data!.rows.some((r) => r.text.startsWith(title)))
   assert.doesNotMatch(got.raw, /₹/)
   await db!.task.delete({ where: { id: 'ft-planted' } })
+})
+
+test('only the questions written into the slip are answered', { skip: !local && 'no local DATABASE_URL' }, async () => {
+  const grant = makeGrant(grantSecret(ENV)!, { ...slip(['ft-admin']), asks: [1] }, NOW.getTime())
+  assert.equal((await send({ ask: 1, grant, args: { text: 'projects' } })).status, 200)
+  for (const ask of [3, 6, 8, 9]) assert.equal((await send({ ask, grant, args: { text: 'x' } })).status, 403)
+})
+
+test('a team chat is never private, even with one member', { skip: !local && 'no local DATABASE_URL' }, async () => {
+  const grant = makeGrant(grantSecret(ENV)!, { ...slip(['ft-admin']), private: false }, NOW.getTime())
+  const got = await send({ ask: 6, grant, args: { text: 'payments' } })
+  assert.equal(got.data!.total, 0)
+  assert.doesNotMatch(got.raw, /₹/)
+})
+
+test('tickets, tasks and people follow the rules of the app\'s own pages', { skip: !local && 'no local DATABASE_URL' }, async () => {
+  await db!.user.create({ data: { id: 'ft-qa', organizationId: ORG, name: 'Hidden Tester', email: 'qa.tester@rigforge.qa', passwordHash: 'x', role: 'EMPLOYEE' } })
+  await db!.task.create({ data: { id: 'ft-own', organizationId: ORG, title: 'Assigned outside my projects', projectId: 'ft-rc', assigneeId: 'ft-meena', status: 'TODO', priority: 'LOW' } })
+  try {
+    const everyone = await ask({ q: 'people', as: 'admin', ask: 5, args: {} })
+    assert.equal(everyone.data!.total, 4)
+    assert.doesNotMatch(everyone.raw, /Hidden Tester/)
+    // Meena is no member of River Clinic: not its tasks, also not the one assigned to them.
+    const tasks = await ask({ q: 'my tasks', as: 'meena', ask: 3, args: { mine: true } })
+    assert.doesNotMatch(tasks.raw, /Assigned outside/)
+    // A member of the project of a ticket, who neither raised nor helps, does not see it.
+    const tickets = await ask({ q: 'tickets', as: 'meena', ask: 4, args: {} })
+    assert.equal(tickets.data!.total, counted({ as: 'meena', ask: 4, args: {} }))
+  } finally {
+    await db!.task.delete({ where: { id: 'ft-own' } })
+    await db!.user.delete({ where: { id: 'ft-qa' } })
+  }
 })

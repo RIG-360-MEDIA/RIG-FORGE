@@ -25,7 +25,7 @@ const listed = (all: readonly Named[]): string => all.slice(0, 6).map((n) => n.n
 export async function scopeOf(viewer: Viewer, asked: Asked, from: string): Promise<Scope | Facts> {
   const [projects, people] = await Promise.all([
     prisma.project.findMany({ where: viewer.projects, select: { id: true, name: true } }),
-    prisma.user.findMany({ where: { isActive: true, isOnboarding: false }, select: { id: true, name: true, customRole: { select: { isExternal: true } } } }),
+    prisma.user.findMany({ where: { AND: [viewer.people, { isOnboarding: false }] }, select: { id: true, name: true, customRole: { select: { isExternal: true } } } }),
   ])
   const project = findNamed(asked.text, projects)
   if (project.several.length > 0) return nothing(from, `Several projects fit: ${listed(project.several)}. Which one do you mean?`)

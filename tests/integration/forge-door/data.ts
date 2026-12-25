@@ -90,6 +90,8 @@ export function counted(e: Expect): number {
   const me = PEOPLE.find((p) => p.id === `ft-${e.as}`)!
   const admin = me.role === 'ADMIN'
   const open = (id: string): boolean => admin || PROJECTS.find((p) => p.id === id)!.members.includes(me.id)
+  // An employee sees themself and teammates, as the people page does.
+  const sees = (id: string): boolean => admin || id === me.id || PROJECTS.some((p) => !p.org && p.members.includes(id) && p.members.includes(me.id))
   const named = e.project ? PROJECTS.find((p) => p.name === e.project && !p.org)!.id : null
   const who = e.person ? PEOPLE.find((p) => p.name.startsWith(e.person!))!.id : e.args.mine ? me.id : null
   const mine = PROJECTS.filter((p) => !p.org && open(p.id))
@@ -97,10 +99,11 @@ export function counted(e: Expect): number {
 
   if (e.ask === 6) return !admin ? 0 : FEES.filter((f) => !named || f.project === named).length
   if (hidden) return 0 // a name these readers can not see is a name that does not exist
+  if (e.person && !sees(who!)) return 0
   if (e.ask === 1) return mine.filter((p) => (!who || p.members.includes(who)) && (!e.args.status || p.status === e.args.status) && (!e.args.priority || p.priority === e.args.priority)).length
   if (e.ask === 2) return named ? 1 : 0
   if (e.ask === 3) {
-    return TASKS.filter((t) => !t.org && (admin || t.assignee === me.id || t.checker === me.id || open(t.project))
+    return TASKS.filter((t) => !t.org && (admin || open(t.project))
       && (!named || t.project === named) && (!who || t.assignee === who || t.checker === who)
       && (!e.args.status || (e.args.status === 'OPEN' ? t.status !== 'DONE' : t.status === e.args.status))
       && (!e.args.priority || t.priority === e.args.priority)
@@ -109,11 +112,11 @@ export function counted(e: Expect): number {
       && (!e.args.done || (t.status === 'DONE' && inPeriod(t.done, e.args.done)))).length
   }
   if (e.ask === 4) {
-    return TICKETS.filter((t) => !t.org && (admin || t.by === me.id || t.helper === me.id || open(t.project))
+    return TICKETS.filter((t) => !t.org && (admin || t.by === me.id || t.helper === me.id)
       && (!named || t.project === named) && (!who || t.by === who || t.helper === who)
       && (!e.args.status || (e.args.status === 'PENDING' ? t.status === 'OPEN' || t.status === 'ACCEPTED' : t.status === e.args.status))).length
   }
-  return PEOPLE.filter((p) => !p.org && !p.external
+  return PEOPLE.filter((p) => !p.org && !p.external && sees(p.id)
     && (e.args.working === undefined || Boolean(p.working) === e.args.working)
     && (!named || PROJECTS.find((x) => x.id === named)!.members.includes(p.id))
     && (!who || !e.person || p.id === who)).length

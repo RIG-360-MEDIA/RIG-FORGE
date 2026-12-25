@@ -17,6 +17,10 @@ const GRANT = z.object({
   org: z.string().min(1),
   /** Everyone who will see the answer; the first one asks. */
   readers: z.array(z.string().min(1)).min(1).max(30),
+  /** The fixed questions this message may be answered with. */
+  asks: z.array(z.number().int()).max(12),
+  /** A chat of one person only; a team chat never is, even with one member. */
+  private: z.boolean(),
   until: z.number().int(),
   /** Makes each question's slip its own, so each has its own count of uses. */
   once: z.string().min(1),

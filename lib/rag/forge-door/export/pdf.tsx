@@ -5,11 +5,14 @@ import { Document, Font, Link, Page, StyleSheet, Text, View, renderToBuffer } fr
 
 export interface Line { text: string; links: string[]; kind: 'heading' | 'point' | 'plain' }
 
-const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g
+const LINK = /\[([^\]\[]{0,300})\]\(([^)\s]{1,2000})\)/g
+const MOST_LINES = 300
+const LONGEST_LINE = 2000
 
 /** The chat's own markdown, line by line; links are kept, whole addresses when the site is known. */
 export function linesOf(content: string, site: string): Line[] {
-  return content.split('\n').flatMap((raw) => {
+  return content.split('\n').filter((raw) => raw.trim()).slice(0, MOST_LINES).flatMap((given) => {
+    const raw = given.slice(0, LONGEST_LINE)
     const links: string[] = []
     const shown = raw.replace(LINK, (_, label: string, href: string) => {
       if (href.startsWith('/') && !href.startsWith('//')) links.push(`${site}${href}`)

@@ -4,11 +4,13 @@
  * trouble, or its library does not hold the state yet. An honest "not found"
  * for a state it holds is an answer, and so is "a part of me is not working".
  */
+import type { DoorSource } from './reply'
 import type { QueryOutcome } from '@/lib/rag/query-log'
 import type { RagSource } from '@/lib/rag/answer'
 
 import type { Door } from './client'
 import type { DoorAccess } from './config'
+import { allowedAsks } from './facts/asks'
 import { grantSecret, makeGrant } from './facts/grant'
 import { formatReply, type FormatOptions } from './format'
 import { readerFor } from './readers'
@@ -26,11 +28,13 @@ export interface ChatQuestion {
   conversationId: string
   question: string
   format?: FormatOptions
-  onSteps?: (steps: string[]) => void
+  onSteps?: (steps: string[], pages?: DoorSource[]) => void
 }
 
 export interface DoorAnswer {
   text: string
+  /** Set: this is stored instead of `text`, which holds the person's own mail or calendar. */
+  kept?: string
   outcome: QueryOutcome
   source: RagSource
   provider: 'door'
@@ -50,6 +54,10 @@ export interface ChatDeps {
   report?: (report: WrongReport) => Promise<boolean>
 }
 
+const OWN = ['mail', 'calendar']
+const FROM_OWN = /\bFrom Forge (?:mail|calendar)\b/
+const FROM_APP = /\bFrom Forge [a-z]+\b/
+export const NOT_PASSED_ON = 'That came from your own calendar or mail, so I pass nothing on to anybody. Please check it in Google itself.'
 const LONGEST_QUESTION = 4000 // the door refuses more
 /** Never worded like "not found": nobody knows yet whether it is in the papers. */
 export const NOT_WORKING = 'Something is not working right now, so I could not look this up. Please try again in a few minutes.'
@@ -82,18 +90,25 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
   try {
     const earlier = (await deps.recent(q.conversationId)).slice(1)
     if (deps.report && isWrongReport(q.question)) {
-      const last = earlier.find((turn) => turn.role === 'ASSISTANT')
+      const at = earlier.findIndex((turn) => turn.role === 'ASSISTANT')
+      const last = earlier[at]
       // Only about an answer of this engine; the present search has its own buttons.
       if (last && (doorTurnFrom(last.toolCalls) || last.content.includes('/api/forge-door/'))) {
-        const told = await deps.report({ organizationId: q.organizationId, userId: q.user.id, about: `${q.question} | about the answer: ${last.content}` })
-        if (told) return { text: REPORTED, outcome: 'answered', source: 'bylaws', provider: 'door', model: 'forge-door', latencyMs: now() - started, toolCalls: [] }
+        const said = (text: string): DoorAnswer => ({ text, outcome: 'answered', source: 'bylaws', provider: 'door', model: 'forge-door', latencyMs: now() - started, toolCalls: [] })
+        // Somebody's own mail or calendar is passed on to nobody; a list of the app only as the question asked.
+        if (FROM_OWN.test(last.content)) return said(NOT_PASSED_ON)
+        const about = FROM_APP.test(last.content) ? `the question was: ${earlier[at + 1]?.content ?? ''}` : `about the answer: ${last.content}`
+        if (await deps.report({ organizationId: q.organizationId, userId: q.user.id, about: `${q.question} | ${about}` })) return said(REPORTED)
       }
     }
     const plan = planFor(q.question, earlier)
     if (!plan) return null
     const readers = [q.user, ...(q.alsoSeenBy ?? [])]
     const secret = grantSecret()
-    const grant = secret ? makeGrant(secret, { firm: access.firm, org: q.organizationId, readers: readers.map((r) => r.id) }, now()) : null
+    const grant = secret ? makeGrant(secret, {
+      firm: access.firm, org: q.organizationId, readers: readers.map((r) => r.id),
+      asks: allowedAsks(q.question, q.alsoSeenBy === undefined), private: q.alsoSeenBy === undefined,
+    }, now()) : null
     const got = await askAndWait(
       deps.open(access),
       {
@@ -118,6 +133,7 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
     return {
       ...always,
       text: formatReply(reply, q.format),
+      ...(reply.facts.some((f) => OWN.includes(f.from)) ? { kept: formatReply(reply, { ...q.format, keep: true }) } : {}),
       outcome: OUTCOME[reply.status],
       model: onlyOfficialPapers(reply) ? 'forge-door' : 'nas-forge-door',
       toolCalls: [callOf(plan, reply)],

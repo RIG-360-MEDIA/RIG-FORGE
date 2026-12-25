@@ -26,12 +26,12 @@ test('facts: not there while off; nobody without the signature; nothing without 
 
 test('a grant that was changed, or signed with the engine\'s key, is worth nothing', () => {
   const secret = grantSecret(env)!
-  const grant = makeGrant(secret, { firm: 'firm_one', org: 'org-a', readers: ['u-1'] })
+  const grant = makeGrant(secret, { firm: 'firm_one', org: 'org-a', readers: ['u-1'], asks: [1], private: true })
   assert.equal(readGrant(secret, grant)!.readers[0], 'u-1')
   const [body, sign] = grant.split('.')
   const changed = Buffer.from(Buffer.from(body!, 'base64url').toString().replace('u-1', 'u-2')).toString('base64url')
   assert.equal(readGrant(secret, `${changed}.${sign}`), null)
   assert.equal(readGrant(secret, `${grant}.x`), null)
-  assert.equal(readGrant(secret, makeGrant('key-of-firm-one-for-tests', { firm: 'firm_one', org: 'org-a', readers: ['u-1'] })), null)
+  assert.equal(readGrant(secret, makeGrant('key-of-firm-one-for-tests', { firm: 'firm_one', org: 'org-a', readers: ['u-1'], asks: [1], private: true })), null)
   assert.equal(grantSecret({}), null)
 })
