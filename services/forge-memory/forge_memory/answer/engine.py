@@ -30,9 +30,9 @@ from .measures import plot_from_sides
 from .place import Place
 from .quick_sum import quick_sums
 from .regions import land_said
-from .reading import CLOSE, TONGUE, Reader, speak_of_it
+from .reading import CLOSE, TONGUE, Reader, not_sure_tables, speak_of_it
 from .reply import Reply, Turn
-from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
+from .tell import MAYBE_SHOWN, _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .side import side_by_side
 from .understand import SEVERAL, understand
 from .where import Where
@@ -65,6 +65,16 @@ def _broken(reply: Reply, language: str) -> Reply:
     return replace(reply, status="no_model", text=say("broken", language))
 
 
+def _with_maybe_changes(reply: Reply) -> Reply:
+    """The pages of papers that may change a rule shown here go along, so that the person can open them. Under "not found" they are named too."""
+    shown = [page for part in reply.parts for page in (part.based_on or (part.source,))] or reply.closest
+    maybe = [(page, one) for page in shown for one in page.maybe_changed_by[:MAYBE_SHOWN]]
+    there = {(hit.origin, hit.piece) for hit in reply.closest}
+    more = {one.piece: one for _, one in maybe if (one.origin, one.piece) not in there}
+    lines = [] if reply.parts else [say("maybe_changed", reply.language, page=page.page, paper=_name(one), at=one.page) for page, one in maybe]
+    return replace(reply, closest=[*reply.closest, *more.values()], warnings=list(dict.fromkeys([*reply.warnings, *lines])))
+
+
 class Answerer:
     """office: searches the firm's own files for the person who asks. Without it only the rules are searched.
     agent: the second gear, for questions of several steps. Every question starts without it."""
@@ -93,6 +103,7 @@ class Answerer:
         and left out: on fresh questions the right one was among them only 7 of 10 times."""
         pages = diary.begin()
         reply = self._which_town(self._answer(seal, question, here, day, before, tell, show), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
+        reply = _with_maybe_changes(reply)
         return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings, *self._open_points(seal, reply)])
 
     def _open_points(self, seal: str, reply: Reply) -> list[str]:
@@ -211,8 +222,10 @@ class Answerer:
         if not parts and asked.village and place:
             return Reply("not_found", language, say("village", language, name=place.not_held, place=place.name), note=_note(place, files, language), seconds=seconds, place=place), used
         if not parts:
-            return Reply("not_found", language, self._nothing(asked, self.office is not None and not away), warnings=warnings + drafts,
-                         note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
+            maybe = not_sure_tables(full, asked.also, found.hits)
+            return Reply("not_found", language, self._nothing(asked, self.office is not None and not away),
+                         warnings=[say("table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe] + warnings + drafts,
+                         note=_note(place, files, language), closest=[*maybe, *(hit for hit in [*found.hits[:3], *files[:3]] if hit not in maybe)], seconds=seconds, place=place), used
         stop, pointers, sums = None, [], []
         if not once:
             found_parts, worked = parts, "sum" in asked.needs and not self._undecided(asked, parts)

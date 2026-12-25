@@ -17,6 +17,8 @@ from .uses import for_uses, uses_in
 from .words import calculated, condition, say
 
 WARNING = "; warning: "  # how the library marks a note on a paper (law/0018)
+MAYBE_SHOWN = 2  # papers that are named as "may change this rule"
+TABLES = 2  # tables that are named as not checked
 TITLES = 5  # papers that are named when nothing was found
 OFFICE_STATES = {"older copy": "older_copy", "draft": "office_draft"}
 
@@ -26,6 +28,8 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     pages = [page for part in parts for page in (part.based_on or (part.source,))]  # under a sum stand the pages of its figures
     by_piece, used = {hit.piece: hit for hit in hits}, {page.piece for page in pages}
     lines = [say("unclear", language, page=part.source.page) for part in parts if part.unclear]
+    unchecked = {(_name(page), page.page): page for page in pages if page.kind == "table" and page.origin == "law" and not page.look}
+    lines += [say("table_unchecked", language, paper=paper, page=number) for paper, number in list(unchecked)[:TABLES]]
     told = " ".join([asked, *(part.text for part in parts)])
     alone = all(part.only_for for part in parts if part.source.origin == "law")
     lines += [say("special" if alone else "special_too", language, page=part.source.page, words=part.only_for.rstrip(". ")) for part in parts if part.only_for]
@@ -40,6 +44,7 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     later: dict[str, dict[str, set[int]]] = {"changed_by": {}, "changed_seen": {}}
     for page in pages:
         lines += [say("unseen_change", language, page=page.page)] if page.unseen_change else []
+        lines += [say("maybe_changed", language, page=page.page, paper=_name(one), at=one.page) for one in page.maybe_changed_by[:MAYBE_SHOWN]]
         kind = "changed_seen" if any(part.change_seen and part.source is page for part in parts) else "changed_by"
         for change in page.changes:
             if change not in used and change in by_piece:
@@ -100,7 +105,8 @@ def _short(short: str, below: str) -> str:
 
 def _name(paper: Hit | Draft) -> str:
     title = (paper.paper if isinstance(paper, Hit) else paper.title).replace(": change of None", ": a change, day not known")
-    return f"{title} ({paper.dated})" if paper.dated and str(paper.dated) not in title else title
+    day = str(paper.dated or getattr(paper, "year", "") or "")  # a paper that prints only a year is shown with the year
+    return f"{title} ({day})" if day and day not in title else title
 
 
 def _with_places(parts: Sequence[Part]) -> list[Part]:

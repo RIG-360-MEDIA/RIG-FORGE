@@ -22,6 +22,7 @@ from .measures import meant, table_top, weight
 from .place import Place
 from .plan import DETAILS, FINAL, FINAL_FORM, FOLLOWS, FOLLOWS_FORM, OFFICE_TOOL, PLAN  # noqa: F401
 from .proof import proven
+from .reading import TONGUE
 from .steps import _clean, _head, _Run
 from .task import CanLook, Limits, Looked, Task, Work
 
@@ -67,17 +68,17 @@ class Agent:
             return Work(trail=run.trail, model_away=away)
         wanted = f"What was asked, line by line:\n{run.list_words()}\n" if run.list else ""
         asked = f"====\n{self._sources(run)}\n====\n{wanted}Language of the answer: {task.tongue}\nQuestion: {task.question}"
-        case = case_of(task.said, f"{task.question} {task.english}")
+        case, language = case_of(task.said, f"{task.question} {task.english}"), next((key for key, tongue in TONGUE.items() if tongue == task.tongue), "en")
         try:
             raw = self.model.ask(FINAL, asked, FINAL_FORM, longest=2500)
-            parts, wrong = check(raw["parts"], hits, task.said, case)
+            parts, wrong = check(raw["parts"], hits, task.said, case, language)
             note("written", question=task.question, handed=[{"piece": hit.piece, "paper": hit.file, "page": hit.page} for hit in hits], sources=self._sources(run), raw=raw, wrong=wrong)
             lacks = run.left_out(parts)
             if wrong or lacks:  # one repair, with the reasons; what was right stays
                 why = ("\n\nThese parts were refused:\n" + "\n".join(wrong[:5]) if wrong else "")
                 why += "\n\nYour answer left these out, write it again with all of them:\n" + "\n".join(f"{_clean(thing)} [{n}]" for thing, n, _ in lacks) if lacks else ""
                 again = self.model.ask(FINAL, asked + why, FINAL_FORM, longest=2500)
-                better, still = check(again["parts"], hits, task.said, case)
+                better, still = check(again["parts"], hits, task.said, case, language)
                 if len(run.left_out(better)) <= len(lacks) and (len(better) > len(parts) or (len(better) == len(parts) and len(still) < len(wrong))):
                     raw, parts = again, better
         except NoAnswer:

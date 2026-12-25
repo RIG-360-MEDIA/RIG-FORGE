@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 from ..read.ask import Model, NoAnswer
+from ..search.looked import DOUBTFUL
 from . import cuts
 from .diary import note
 from .check import Part, _figures, _row, around
@@ -106,13 +107,13 @@ def _dropped(model: Model, pages: Sequence[Part], looks: Sequence[dict[str, Any]
 
 def proven(model: Model, parts: Sequence[Part], question: str, case: Case | None = None) -> list[Part]:
     """The points that hold. When our model is away or answers with too few looks, everything that passed the code stays, and says of itself that nobody looked twice."""
-    pages = [part for part in parts if part.source.kind != "sum"]
+    pages = [part for part in parts if part.source.kind != "sum" and part.source.look not in DOUBTFUL]  # code wrote the point about a table that is not sure
     if not pages:
         return list(parts)
     try:
         got = model.ask(LOOK, _asked(pages, question), SHORT_LOOK if cuts.on("short_notes") else FORM, longest=1200)
     except NoAnswer:
-        return [replace(part, unlooked=part.source.kind != "sum") for part in parts]
+        return [replace(part, unlooked=part in pages) for part in parts]
     looks, missing, undecided = got["looks"], got.get("missing", "").strip(), got.get("undecided", "").strip()
     dropped = _dropped(model, pages, looks, question)
     seen, case = {id(part): look for part, look in zip(pages, looks, strict=False)}, case or case_of(question)

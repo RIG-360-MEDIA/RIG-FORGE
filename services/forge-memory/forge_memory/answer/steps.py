@@ -56,7 +56,7 @@ def _head(number: int, hit: Hit, found_for: Sequence[str] = ()) -> str:
     if hit.origin != "law":
         about = [f"[{number}] OFFICE FILE: {hit.paper}", f"page {hit.page}", *([f"project {hit.project}"] if hit.project else []), *([hit.state] if hit.state else [])]
         return _clean(", ".join(about))
-    about = [f"[{number}] {hit.paper}", *([f"rule of {hit.of_place}"] if hit.of_place else []), f"page {hit.page}", *([f"dated {hit.dated}"] if hit.dated else [])]
+    about = [f"[{number}] {hit.paper}", *([f"rule of {hit.of_place}"] if hit.of_place else []), f"page {hit.page}", *([f"dated {hit.dated or hit.year}"] if hit.dated or hit.year else [])]
     about += ["THIS PAPER CHANGES AN OLDER RULE"] if hit.code == "change" else []
     about += [f"counts only in {hit.only_in}"] if hit.only_in else []
     about += [f"does not count in {hit.not_in}"] if hit.not_in else []

@@ -54,11 +54,11 @@ def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURC
     body = shorten(hit.body, room, facts, about)
     if hit.origin != "law":
         about = [f"[{n}] OFFICE FILE: {hit.paper}", *([f"project {hit.project}"] if hit.project else []), f"page {hit.page}",
-                 *([f"dated {hit.dated}"] if hit.dated else []), *([hit.state] if hit.state not in ("", "not checked") else [])]
+                 *([f"dated {hit.dated or hit.year}"] if hit.dated or hit.year else []), *([hit.state] if hit.state not in ("", "not checked") else [])]
         return ", ".join(about) + f"\n{hit.above}\n{body}".replace("====", "= = = =")
     top = [f"[{n}] {hit.paper}", *([f"rule of {hit.of_place}"] if hit.of_place else []), f"page {hit.page}"]
-    if hit.dated:
-        top.append(f"dated {hit.dated}")
+    if hit.dated or hit.year:
+        top.append(f"dated {hit.dated or hit.year}")
     if hit.code == "change":
         top.append("THIS PAPER CHANGES AN OLDER RULE")
     if hit.only_in:

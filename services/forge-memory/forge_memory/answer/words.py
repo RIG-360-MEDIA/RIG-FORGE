@@ -265,8 +265,13 @@ SAID = {
     },
     "struck": {
         "en": "{named}, where the older text gave this, was taken out by a later paper ({day}). The old figure no longer counts, and I found no new one in its place.",
-        "hi": "पुराने पाठ में यह {what} में था, जिसे बाद के काग़ज़ ({day}) ने हटा दिया है। पुराना आँकड़ा अब लागू नहीं है, और उसकी जगह नया मुझे नहीं मिला।",
-        "hinglish": "Purane text me yeh {what} me tha, jise baad ke paper ({day}) ne hata diya hai. Purana figure ab lagu nahi hai, aur uski jagah naya mujhe nahi mila.",
+        "hi": "पुराने पाठ में यह {named} में था, जिसे बाद के काग़ज़ ({day}) ने हटा दिया है। पुराना आँकड़ा अब लागू नहीं है, और उसकी जगह नया मुझे नहीं मिला।",
+        "hinglish": "Purane text me yeh {named} me tha, jise baad ke paper ({day}) ne hata diya hai. Purana figure ab lagu nahi hai, aur uski jagah naya mujhe nahi mila.",
+    },
+    "maybe_changed": {
+        "en": "The rule on page {page} was also changed by {paper} (see its page {at}), the place is not certain. Read that page before you use this.",
+        "hi": "पन्ना {page} के नियम को {paper} (उसका पन्ना {at} देखें) ने भी बदला है, पर ठीक किस जगह, यह पक्का नहीं है। इस्तेमाल से पहले वह पन्ना पढ़ लें।",
+        "hinglish": "Page {page} ke niyam ko {paper} (uska page {at} dekhein) ne bhi badla hai, par theek kis jagah, yeh pakka nahi hai. Istemal se pehle woh page padh lein.",
     },
     "unseen_change": {
         "en": "Careful: a later paper changes the rule on page {page}, and I can not show it here (it may be for office use only, or not count in this place). This may be the old rule. Check it before you use it.",
@@ -288,6 +293,21 @@ SAID = {
         "en": "Known about {paper}: {words}",
         "hi": "{paper} के बारे में ध्यान रखें: {words}",
         "hinglish": "{paper} ke baare me dhyan rakhein: {words}",
+    },
+    "table_not_sure": {
+        "en": "This stands in the table on page {page} of {paper}. The table could not be read for certain, so no figure is given from it: please read it on the page itself.",
+        "hi": "यह {paper} के पन्ना {page} की तालिका में है। तालिका पक्के तौर पर पढ़ी नहीं जा सकी, इसलिए उससे कोई आँकड़ा नहीं दिया गया: कृपया पन्ने पर ख़ुद देखें।",
+        "hinglish": "Yeh {paper} ke page {page} ki table mein hai. Table pakke taur par padhi nahi ja saki, isliye us se koi figure nahi diya gaya: kripya page par khud dekhein.",
+    },
+    "table_maybe": {
+        "en": "It may stand in the table on page {page} of {paper}. That table could not be read for certain: please look at the page itself.",
+        "hi": "यह {paper} के पन्ना {page} की तालिका में हो सकता है। वह तालिका पक्के तौर पर पढ़ी नहीं जा सकी: कृपया पन्ना ख़ुद देखें।",
+        "hinglish": "Yeh {paper} ke page {page} ki table mein ho sakta hai. Woh table pakke taur par padhi nahi ja saki: kripya page khud dekhein.",
+    },
+    "table_unchecked": {
+        "en": "The figures of the table on page {page} of {paper} have not been checked against the page yet. Compare them with the page shown.",
+        "hi": "{paper} के पन्ना {page} की तालिका के आँकड़े अभी पन्ने से मिलाए नहीं गए हैं। दिखाए गए पन्ने से मिला लें।",
+        "hinglish": "{paper} ke page {page} ki table ke figures abhi page se milaye nahi gaye hain. Dikhaye gaye page se mila lein.",
     },
     "unclear": {
         "en": "A figure on page {page} is hard to read in the scan. Check it on the page picture.",
