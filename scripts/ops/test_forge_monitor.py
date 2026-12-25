@@ -186,9 +186,10 @@ class EarlyWarning(unittest.TestCase):
         self.assertEqual((len(again), len(worse)), (0, 1))
 
     def test_a_page_of_another_machine(self):
-        page = {"at": iso(0.1), "disks": {"root": {"usedPct": 90, "freeGb": 500}}, "services": {"postgres": False}, "files": {"library_backup": 50}}
+        page = {"at": iso(0.1), "disks": {"root": {"usedPct": 90, "freeGb": 500}}, "services": {"postgres": False},
+                "results": {"library_backup": {"at": iso(50), "ok": True}, "library_restore_drill": {"at": iso(5), "ok": True}}}
         got = {r.key: r.ok for r in m.check_page("t7", page, AT)}
-        self.assertEqual(got, {"t7_report": True, "disk_t7_root": True, "t7_services": False, "t7_library_backup": False})
+        self.assertEqual(got, {"t7_report": True, "disk_t7_root": True, "t7_services": False, "t7_library_backup": False, "t7_library_restore_drill": True})
         self.assertFalse(m.check_page("t7", None, AT)[0].ok)
         self.assertTrue(m.check_page("laptop", {"at": iso(30), "disks": {}}, AT)[0].ok)
 

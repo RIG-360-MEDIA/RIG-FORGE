@@ -33,8 +33,35 @@ It replaces the old one everywhere. It is **not** used by the live app: the swit
 |---|---|
 | Change the passwords of all staff who had an account before July 2026 | old scripts in this public repository held logins; the files are gone, the history is not |
 | Render: build the branch `live` instead of `main` | then only green versions reach people |
-| Who gets the alarms, and by which way | alarms are written down now, but reach nobody |
+| `CRON_SECRET` on the alarm machine (`~/forge-ops/monitor.env`) | without it the alarms cannot look inside the live app |
+| Which of the five waiting features he wants (pull request 109) | each adds tables to the live database |
+| Space on the laptop and on drive C of t8 | both nearly full; the alarms say so every day |
 | Own model for office text | outside service `openai` still reads office text for answers; `OFFICE_TEXT_PROVIDERS=local` ends that, with weaker answers until the big own model runs |
+
+## Work in the open
+
+Fewer than five pull requests stay open. A replaced one is closed with a word where its content went.
+
+| Pull request | What | Waits for |
+|---|---|---|
+| 106 | web search for the coworkers | its own session |
+| 107, 108, and this page | safety, safe releases, one truth and the job list | merging |
+| 109 | five finished features on one branch | the owner's choice |
+| 110 | the new library, connected behind the switch that is off | the exam |
+
+Kept for later, from closed pull requests: staff pick a reason when an answer is wrong (44).
+
+## Backups and alarms
+
+| What | How often | Last proof |
+|---|---|---|
+| Live database, kept on t8 | nightly | put back every Sunday, 65 tables |
+| Old library and office index, kept on t3 and t8 | nightly | monthly test on t8, first run 25 Dec 2026 |
+| New library, kept on t7, sealed copy on t8 | nightly, copy weekly | monthly test on t7, first run 25 Dec 2026 |
+| Chat pictures and files | **no backup** | - |
+
+Alarms look at all machines every 15 minutes and go to Telegram: disks (with a warning days before one is full),
+services, backups, restore tests.
 
 ## Known dates
 
