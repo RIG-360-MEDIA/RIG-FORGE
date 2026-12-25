@@ -20,9 +20,9 @@ DIGITS = str.maketrans({**{chr(start + n): str(n) for start in (0x966, 0x9E6, 0x
 ROMAN = re.compile(r"^(?:X{0,3})(?:IX|IV|V?I{0,3})$")
 # After the word: "No.", dashes, quotes. The number: 7, 9-A, 12.3-8, III, IIIA, A, A-1, BRS-VI. A letter must be a capital one, or "a" the article is a number.
 BEFORE_NUMBER = r"\s*(?i:no\.?|nos\.?|number|संख्या|क्रमांक|क्र\.?|सं\.?)?[\s.:–—\-'\"“”‘’(\[]*"
-PLAIN = r"\d{1,3}(?:\s?\.\s?\d{1,3})*(?:\s?[-–/]\s?\d{1,3}(?![\d.]))?(?:\s?[-–]?\s?[A-Z](?![A-Za-z]))?"
+PLAIN = r"\d{1,3}(?:\s?\.\s?\d{1,3})*(?:\s?[-–/]\s?\d{1,3}(?!\d|\.\d))?(?:\s?[-–]?\s?[A-Z](?![A-Za-z]))?"
 TAIL = r"\s?[-–]\s?(?:[IVX]{1,5}|\d{1,2}|[A-Z])(?![A-Za-z])"
-LETTERS = rf"(?:(?:[IVX]{{1,6}}(?:[A-Z]|\d{{1,2}}|{TAIL})?|[A-Z](?:[A-Z]?\d{{1,2}}|{TAIL})?|[A-Z]{{2,3}}{TAIL})(?![A-Za-z])|॥|।{{1,3}})"
+LETTERS = rf"(?:(?:[IVX]{{1,6}}(?:[A-Z]|\d{{1,2}}|{TAIL})?|[A-Z](?:[A-Z]?\d{{1,2}}|{TAIL})?|[A-Z]{{2,3}}{TAIL})(?![A-Za-z])|[क-ह](?![ऀ-ॿ])|॥|।{{1,3}})"
 SUB = r"(?:\s?\(\s?[0-9A-Za-z]{1,5}\s?\)){0,4}"
 MORE = r"(?:\s*(?:,|&|/|\band\b|\bor\b|\bto\b|तथा|एवं|और|से)\s*(?:{n}))*"
 ONE = {
@@ -31,6 +31,10 @@ ONE = {
 }
 UNCLEAR = re.compile(r"\s?\(unclear\)")  # the reader's own mark behind a figure
 SPLIT = re.compile(r"\s*(?:,|&|(?<=\d)/(?=\s?[A-Z])|(?<=[A-Z])/(?=\s?[A-Z])|\band\b|\bor\b|\bto\b|तथा|एवं|और|से)\s*")
+
+ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth")
+HINDI_ORDINALS = ("प्रथम", "द्वितीय", "तृतीय", "चतुर्थ", "पंचम", "षष्ठम", "सप्तम", "अष्टम", "नवम", "दशम")
+NTH = re.compile(rf"\b(?P<nth>{'|'.join(ORDINALS)})\s+(?P<word>schedule)\b|(?<![ऀ-ॿ])(?P<nth2>{'|'.join(HINDI_ORDINALS)})\s+(?P<word2>अनुसूची)", re.I)
 
 
 @dataclass(frozen=True)
@@ -76,10 +80,15 @@ def tidy(kind: str, number: str) -> str:
 def mentions(text: str, kinds: tuple[str, ...] = tuple(NAMES)) -> Iterator[Mention]:
     """Every label in a text, with lists taken apart: "Tables 5, 6 and 7" are three."""
     text = UNCLEAR.sub(lambda mark: " " * len(mark[0]), text)
+    for hit in NTH.finditer(text) if "schedule" in kinds and STARTS["schedule"].search(text) else ():
+        number = ORDINALS.index(hit["nth"].lower()) + 1 if hit["nth"] else HINDI_ORDINALS.index(hit["nth2"]) + 1
+        yield Mention(Label("schedule", str(number)), hit["word"] or hit["word2"], hit.start(), hit.end(), re.sub(r"\s+", " ", hit[0]).lower())
     for kind in kinds:
         for hit in ONE[kind].finditer(text) if STARTS[kind].search(text) else ():
             if kind != "clause" and hit["word"].isupper() is False and not hit["gap"] and hit["numbers"][:1].isalpha():
                 continue  # "formA" inside a word
+            if kind == "clause" and SENTENCE_ENDS.search(hit["gap"]):
+                continue  # "of the principal regulations.- 1) In clause (a)"
             spot = hit.start("numbers")
             for bit in SPLIT.split(hit["numbers"]):
                 at = text.find(bit, spot)
@@ -89,9 +98,11 @@ def mentions(text: str, kinds: tuple[str, ...] = tuple(NAMES)) -> Iterator[Menti
                     yield Mention(Label(kind, number), hit["word"], hit.start(), spot, re.sub(r"\s+", " ", f"{hit['word']} {bit}").strip().lower()[:80])
 
 
+SENTENCE_ENDS = re.compile(r"[.:]\s*[-–—]|\n\s*\n")
 LINE = re.compile(r"[^\n]+")
 STARTS = {kind: re.compile(rf"(?:{words})", re.I) for kind, words in NAMES.items()}
 BEFORE_TITLE = re.compile(r"^[\s|*#\"'“‘(\[\\\-–•★]*(?:\d{1,3}(?:\.\d{1,2})*[\s.)]*[\s|*#\"'“‘(\[]+)?")  # "12.1.1 Table C", and a footnote sign: "186 [TABLE-IX-A"
+GLUED = re.compile(r"^((?i:form|schedule|annexure|appendix|table))(?=(?:[IVX]+|[A-RT-Z]|\d{1,2})(?![A-Za-z]))")  # "FORMI", "ScheduleIV"
 RUNS_ON = re.compile(r"^\s*(?:shall|gives?|shows?|is\b|are\b|of\b|hereto|under|will|may|and\b|or\b|for the following|के अनुसार|में)", re.I)
 
 
@@ -99,10 +110,11 @@ def titles_in(text: str, kinds: tuple[str, ...]) -> list[tuple[Label, int]]:
     """Labels that stand as a title: first in their line, and the line does not go on as a sentence."""
     out = []
     for line in LINE.finditer(text):
-        words = BEFORE_TITLE.sub("", line[0], count=1)
+        words = GLUED.sub(r"\1 ", BEFORE_TITLE.sub("", line[0], count=1))
         if not words or len(words) > 400 and "|" not in words:
             continue
-        kind = next((kind for kind in kinds if STARTS[kind].match(words)), None)
+        words = re.sub(r"^the\s+(?=\w+\s+schedule\b)", "", words, flags=re.I)
+        kind = next((kind for kind in kinds if STARTS[kind].match(words)), "schedule" if "schedule" in kinds and NTH.match(words) else None)
         first = next((m for m in mentions(words[:140], (kind,)) if m.start == 0), None) if kind else None
         if first and not RUNS_ON.match(words[first.end:]):
             out.append((first.label, line.start()))

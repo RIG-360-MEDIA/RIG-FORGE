@@ -74,3 +74,17 @@ def test_a_title_or_a_plain_number_is_no_pointer():
 
 def test_hindi_pointers():
     assert {str(p.label) for p in pointers(piece(1, "नियम-12 के अनुसार तथा परिशिष्ट-3 में दी गई तालिका 5 देखें"))} == {"clause 12", "appendix 3", "table 5"}
+
+
+def test_the_list_of_contents_gives_a_lost_number_back():
+    rows = "\n".join(f"| {n}. {title} {n + 11} |" for n, title in enumerate(("Short title", "Definitions", "Fees to be paid", "Setbacks", "Lifts and stairs", "High rise buildings", "Water supply"), 1))
+    pieces = [Piece(1, 1, "table", None, "", rows, 1), Piece(2, 2, "clause", "5", "5. Lifts and stairs", "5. Lifts and stairs.- One lift.", 2),
+              Piece(3, 3, "clause", "5", "5. Lifts and stairs", "High Rise Buildings.\u2014 (1) Areas set apart. High rise buildings need care.", 3), Piece(4, 4, "clause", "5", "", "The water supply is good.", 3)]
+    there = anchors_of(pieces)
+    assert [p.pieces for p in there.find(Label("clause", "6"))] == [(3,)] and there.find(Label("clause", "7")) == []
+
+
+def test_a_lost_number_between_two_known_ones():
+    pieces = [Piece(1, 1, "clause", "38", "", "38. Terminals.", 1), Piece(2, 2, "clause", "38", "", "High rise. Areas set apart.", 1), Piece(3, 3, "clause", "40", "", "40. Parks.", 2), Piece(4, 4, "clause", "60", "", "60. End.", 2)]
+    there = anchors_of(pieces)
+    assert [p.pieces for p in there.find(Label("clause", "39"))] == [(2,)] and there.find(Label("clause", "50")) == []

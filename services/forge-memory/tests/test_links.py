@@ -124,3 +124,16 @@ def test_a_paper_that_may_not_be_seen_brings_nothing(lib, town):
     finally:
         with admin(lib.settings, lib.database) as con:
             con.execute("UPDATE item SET deleted_at = NULL WHERE id = (SELECT item_id FROM item_version WHERE hash = %s)", (town["papers"][1],))
+
+
+def test_a_rule_that_an_earlier_change_put_in_is_found_there(lib, settings):
+    place, family = lib.place("Insert city"), "Insert City Building Rules"
+    main, m = lib.written(("clause", "12", "", "12. Setback."), ("clause", "13", "", "13. Height."))
+    one, a = lib.written(("clause", None, "", "After rule 12, the following shall be inserted, namely:-"), ("clause", None, "", "12A. Lifts.- One lift."))
+    two, b = lib.written(("clause", None, "", "In rule 12A, \"two lifts\" shall be substituted."), ("clause", None, "", "In section 3A of the Sample Stamp Duty Act, the word \"x\" shall be omitted."))
+    for paper, role, day, pages in ((main, "main", "2017-01-01", 2), (one, "change", "2020-01-01", 2), (two, "change", "2023-01-01", 2)):
+        lib.sort(paper, part(place, family, role, day, pages))
+    write(settings, lib.database, [main, one, two])
+    assert (a[1], b[0]) in lib.changes(a[1])
+    with lib.login("worker") as con:
+        assert con.execute("SELECT count(*) FROM change_tie WHERE piece_id = %s", (b[1],)).fetchone()[0] <= 1

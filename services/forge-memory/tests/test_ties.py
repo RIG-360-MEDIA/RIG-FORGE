@@ -47,3 +47,28 @@ def test_a_section_counts_only_when_an_act_is_changed():
 
 def test_a_heading_can_hold_the_instruction():
     assert said(piece(1, "The words \"and\" shall go.", heading="Schedule > 12. Amendment of Rule 47:"))[0][1] == "clause 47"
+
+
+@pytest.mark.parametrize("text", [
+    "The fee as per Annexure II shall be added to the amount.", "Whereas the officer under rule 14 may be replaced by the State.", "APPENDIX-F", "Refer Appendix-16.",
+    "| More than 5 and up to 10 | 0.6 |", "The certificate given in Form 3 is to be inserted in the file.", "In exercise of the powers of rule 5 the Government hereby amends the plan."])
+def test_a_sentence_that_only_names_a_rule_alters_nothing(text):
+    assert said(piece(1, text)) == []
+
+
+def test_a_step_is_not_a_rule_of_its_own():
+    got = said(piece(1, "In rule 20, -\n(a) in sub-rule (1), in clause (2), for the words \"less than\", the words \"more than\" shall be substituted;"))
+    assert got == [(1, "clause 20", "replace")]
+
+
+def test_a_new_annexure_belongs_to_the_annexure_it_replaces():
+    got = said(piece(1, "Rule 9 shall be omitted. Appendix B shall be substituted by the following."), piece(2, "Name of owner", heading="APPENDIX B"), piece(3, "Other", heading="APPENDIX C"))
+    assert (2, "appendix B", "new_text") in got and (3, "appendix C", "new_text") not in got
+
+
+def test_a_clause_of_a_schedule_alters_the_schedule():
+    assert said(piece(1, "Clause 2 of the Fourth Schedule of the Principal Rules is substituted, namely:")) == [(1, "schedule 4", "replace")]
+
+
+def test_a_government_order_is_not_the_rule():
+    assert said(piece(1, "In para 6 of G.O.Ms.No.7, dated 01-04-2010, the following shall be added:")) == []

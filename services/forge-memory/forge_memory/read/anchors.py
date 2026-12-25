@@ -5,15 +5,19 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+from .contents import numbers_of, rows_of, titles_found
 from .labels import SISTERS, Label, mentions, tidy, titles_in
 
 TITLED = ("table", "schedule", "annexure", "appendix", "form")
 PAPERS = TITLED[1:]  # a part of the paper with its own pages, not one table
 LIST_OF = 5  # so many titles in one passage: a list of contents, not the thing itself
+MOST_LOST, MOST_BETWEEN = 3, 12  # so many numbers may be lost in a row, within so many pieces
 MOST_PARTS, MOST_OF_PART = 6, 40  # pieces of one long table, and of an annexure or a rule
 NUMBERED = re.compile(r"(?:^|\n)[\s|*\[\"“]*(?:(?:rule|regulation|section|clause|bye-?\s?law|नियम|धारा)\s*[-–:]?\s*)?(\d{1,3}(?:\.\d{1,3}){0,3}\s?-?[A-Z]?)\s?[.):–—-]+\s*(?=[\"“'(]?[A-Zऀ-ॿ(])", re.I)
+
+OF_A_CHANGE = re.compile(r"^[\s\W]*(?:\d{1,3}\W+)?(?:amendment|insertion|substitution|omission|deletion|addition)s?\s+(?:of|in|to)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,7 @@ class Place:
     pieces: tuple[int, ...]  # ids, first one first
     seq: int
     page: int
+    inside: bool = False  # a number inside an annexure or in the text of a change, while the paper has rules of its own
 
 
 @dataclass
@@ -51,7 +56,14 @@ class Anchors:
             places = [p for p in self.at.get(one, ()) if not set(p.pieces[:1]) & set(away_from)]
             if places:
                 return places
+        if label.kind in ("table", "form") and label.number[-1:].isdigit():  # "Table 6" where the paper has 6-A and 6-B
+            parts = [p for one, some in self.at.items() if one.kind == label.kind and re.fullmatch(re.escape(label.number) + "[A-H]", one.number) for p in some]
+            return sorted((p for p in parts if not set(p.pieces[:1]) & set(away_from)), key=lambda p: p.seq)
         return []
+
+    def only_itself(self, label: Label, piece: int) -> bool:
+        """ "see rule 12(3)" inside rule 12, "Table 5" above Table 5: nothing else to bring."""
+        return any(piece in place.pieces for place in self.find(label))
 
 
 def _runs(some: Sequence[Piece], order: Mapping[int, int], gap: int = 2) -> list[list[Piece]]:
@@ -133,10 +145,59 @@ def _clauses(real: Sequence[Piece], order: Mapping[int, int], strong: dict[Label
         if piece.key and piece.kind == "clause":
             number = tidy("clause", piece.key)
             if re.match(r"\d", number):
-                in_part = any(titles_in(step, PAPERS) for step in piece.heading.split(" > "))
+                in_part = any(titles_in(step, PAPERS) for step in piece.heading.split(" > ")) or OF_A_CHANGE.match(piece.heading.split(" > ")[-1] or piece.body[:80])
                 (inside if in_part else body)[Label("clause", number)].append(piece)
-        if piece.kind == "clause" and not piece.key:
+        own = re.match(r"\d+", tidy("clause", piece.key)) if piece.key else None
+        if piece.kind == "clause":
             for hit in list(NUMBERED.finditer(piece.body))[:40]:
+                if piece.key and not (own and int(own[0]) < int(re.match(r"\d+", hit[1])[0]) <= int(own[0]) + 15):
+                    continue  # numbers of a list inside a rule; the rules that follow in the same passage go up
                 weak[Label("clause", tidy("clause", hit[1]))].append(Place((piece.id,), piece.seq, piece.page))
+    lists = {p.id for p in real[:len(real) // 4 + 3] if rows_of(p.body)}
+    titles = numbers_of(p.body for p in real if p.id in lists)
+    for piece in real if titles else ():
+        for number in titles_found(piece.body, titles) if piece.id not in lists and piece.kind == "clause" else ():
+            label = Label("clause", tidy("clause", number))
+            if label not in body:
+                weak[label].insert(0, Place((piece.id,), piece.seq, piece.page))
+                inside.pop(label, None)
+    first = {int(label.number): min(p.seq for p in some) for label, some in body.items() if label.number.isdigit()}
+    _doubt_out_of_turn(weak, first)
+    for label, place in _between(body, real, order):
+        if label not in inside:
+            weak.setdefault(label, []).append(place)
     for label, some in {**inside, **body}.items():
-        strong[label] += [Place(tuple(p.id for p in run[:MOST_OF_PART]), run[0].seq, run[0].page) for run in _runs(some, order, 4)]
+        strong[label] += [Place(tuple(p.id for p in run[:MOST_OF_PART]), run[0].seq, run[0].page, label not in body and bool(body)) for run in _runs(some, order, 4)]
+    _doubt_out_of_turn(strong, first)
+
+
+def _doubt_out_of_turn(weak: dict[Label, list[Place]], known: Mapping[int, int]) -> None:
+    """ "6." behind rule 140 is a line of a form, not rule 6."""
+    if len(known) < 5:
+        return
+    for label, places in weak.items():
+        if label.kind == "clause" and (hit := re.match(r"\d+", label.number)):
+            n = int(hit[0])
+            for spot, place in enumerate(places):
+                wrong = sum((number < n) != (seq < place.seq) for number, seq in known.items() if number != n)
+                if wrong > 0.3 * len(known):
+                    places[spot] = replace(place, inside=True)
+            places.sort(key=lambda place: place.inside)
+
+
+def _between(body: Mapping[Label, Sequence[Piece]], real: Sequence[Piece], order: Mapping[int, int]) -> list[tuple[Label, Place]]:
+    """Rule 38 and rule 40 are known and 39 is not: its text stands between them, the reader only lost the number."""
+    rows: dict[str, dict[int, Piece]] = defaultdict(dict)
+    for label, some in body.items():
+        before, _, last = label.number.rpartition(".")
+        if last.isdigit():
+            rows[before][int(last)] = min(some, key=lambda p: p.seq)
+    out = []
+    for before, there in rows.items():
+        numbers = sorted(there)
+        for a, b in zip(numbers, numbers[1:], strict=False):
+            first, end = order[there[a].id], order[there[b].id]
+            if 1 < b - a <= MOST_LOST + 1 and 0 < end - first <= MOST_BETWEEN:
+                span = real[first + 1:end] or real[first:end]
+                out += [(Label("clause", f"{before}.{n}" if before else str(n)), Place(tuple(p.id for p in span), span[0].seq, span[0].page)) for n in range(a + 1, b)]
+    return out

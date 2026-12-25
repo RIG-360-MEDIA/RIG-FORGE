@@ -12,6 +12,7 @@ from .labels import KIND_OF, Label, mentions, titles_in
 LAW = r"(?:Act|Rules?|Regulations?|Code|Bye-?\s?laws?|Ordinance|Policy|Adhiniyam|Sanhita|Notification|Order|Master Plan|Standards?|NBC|ECBC|ECSBC|अधिनियम|नियमावली|संहिता)"
 OWN = re.compile(r"^[\s,)\]]*(?:of|to|in|under|with|के|की|का)?\s*(?:the\s+)?(?:these|this|present|above|इस|इन)\b", re.I)
 SAID = re.compile(r"^[\s,)\]]*(?:(?:of|to|in|under)\s+)?(?:the\s+)?(?:said|principal|main|parent|original|existing|मूल|उक्त)\b[^.;\n]{0,40}?" + LAW, re.I)
+THAT_ACT = re.compile(r"^[\s,)\]]*(?:of|to|in|under)\s+(?:that|the\s+(?:said|aforesaid))\s+(?:Act|Adhiniyam|Code|Sanhita|Ordinance)\b", re.I)  # inside an Act: the one it has just quoted
 OTHER = re.compile(r"^[\s,)\]]*(?:(?:of|to|in|under|from)\s+)(?:the\s+)?(?P<law>(?-i:[A-Z\d])[^.;:\n]{0,110}?\b" + LAW + r"\b(?:[\s,]*(?:19|20)\d\d)?)", re.I)
 OTHER_HINDI = re.compile(r"^[^।;:\n]{0,60}(?:अधिनियम|संहिता)")
 STANDARD = re.compile(r"^[^.;\n]{0,60}\b(?:NBC|NFPA|IBC|National Building Code|IS[\s:-]*\d{3,5}|ECBC|SP[\s:-]*7|G\.?O\.?\s?Ms)\b", re.I)
@@ -27,6 +28,8 @@ CELL = re.compile(r"(?:^|\|)[\s'\"(\[]*$")  # a cell of its own in a list of ann
 SECTION = re.compile(r"^(?:sections?|धारा)$", re.I)
 RULES = re.compile(r"^(?:rules?|नियम)$", re.I)
 
+NEAR = 12  # pieces
+
 
 @dataclass(frozen=True)
 class Pointer:
@@ -40,6 +43,8 @@ def _other(text: str, mention, own_act: bool, change: bool) -> str:
     after = re.sub(r"^\s*(?:\(\s*\w{1,4}\s*\)\s*)+", "", after)
     if OWN.match(after):
         return ""
+    if own_act and THAT_ACT.match(after):
+        return "another law"
     if SAID.match(after):
         return "the main rule" if change else "" if not re.match(r"[^.;\n]{0,60}\b(?:Act|अधिनियम)\b", after) or own_act else "the Act"
     if other := OTHER.match(after):
@@ -77,5 +82,6 @@ def pointers(piece: Piece, *, own_act: bool = False, change: bool = False) -> li
 
 
 def targets(piece: Piece, label: Label, there: Anchors) -> list[Place]:
-    """Every place of the label, the nearest first. A passage never points at itself."""
-    return sorted(there.find(label, (piece.id,)), key=lambda place: abs(place.seq - piece.seq))
+    """Every place of the label, the nearest first. A passage never points at itself. "Rule 12" is not line 12 of a far-off form."""
+    places = [place for place in there.find(label, (piece.id,)) if not place.inside or abs(place.seq - piece.seq) <= NEAR]
+    return sorted(places, key=lambda place: (place.inside, abs(place.seq - piece.seq)))
