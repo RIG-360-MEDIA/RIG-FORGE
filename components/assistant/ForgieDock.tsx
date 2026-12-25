@@ -1,5 +1,7 @@
 'use client'
 
+import { usePathname } from 'next/navigation'
+
 import { useAuthStore } from '@/store/authStore'
 import ForgieChat from './ForgieChat'
 
@@ -10,11 +12,13 @@ import ForgieChat from './ForgieChat'
  * overlay (ChatPanel) takes over.
  *
  * Gated on the same condition as the topbar's Ask Forgie button so the pane
- * only appears for approved, signed-in users.
+ * only appears for approved, signed-in users. Hidden on the Coworkers page, which
+ * is its own chat: two chats side by side would be confusing.
  */
 export default function ForgieDock() {
   const { user } = useAuthStore()
-  if (!user || user.mustChangePassword) return null
+  const pathname = usePathname()
+  if (!user || user.mustChangePassword || pathname?.startsWith('/dashboard/coworkers')) return null
 
   return (
     <aside

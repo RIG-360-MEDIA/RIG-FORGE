@@ -44,6 +44,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Types
+        # More files than node's own limit of 4 GB has room for; the runner has 16.
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: pnpm exec tsc --noEmit -p .
 
       - name: Unit tests
