@@ -5,7 +5,10 @@ import { authenticateActive } from '@/lib/authz'
 import { isMissingTableError } from '@/lib/admin/require-admin'
 import { prisma } from '@/lib/db'
 import { validateFeedback } from '@/lib/feedback/feedback'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { tellAdmins } from '@/lib/rag/forge-door/wrong'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
+import { getOrgId } from '@/lib/tenant-context'
 
 // POST /api/assistant/feedback  { queryLogId, rating: up|down, reasons?: [...], comment? }
 // Thumbs up/down on a document answer (gap G4), for the assistant and the
@@ -27,11 +30,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // The caller's own question, in this company (auto-scoped).
     const log = await prisma.ragQueryLog.findFirst({
       where: { id: v.value.queryLogId, userId: caller.userId },
-      select: { id: true, route: true },
+      select: { id: true, route: true, question: true },
     })
     if (!log) return errorResponse('That answer was not found', 404)
     const route = log.route === 'bylaws_tab' ? 'bylaws_tab' : 'chat_docs'
     const data = { rating: v.value.rating, reasons: v.value.reasons, comment: v.value.comment }
+    // Only behind the switch, and only for a new vote: saying it again tells nobody twice.
+    const tell = !!doorFor(getOrgId()) && v.value.rating === 'down' && v.value.reasons.includes('wrong_figure')
+    const had = tell
+      ? await prisma.ragFeedback.findUnique({ where: { userId_queryLogId: { userId: caller.userId, queryLogId: log.id } }, select: { rating: true, reasons: true } })
+      : null
     const saved = await prisma.ragFeedback.upsert({
       where: { userId_queryLogId: { userId: caller.userId, queryLogId: log.id } },
       create: { userId: caller.userId, queryLogId: log.id, route, ...data },
@@ -39,6 +47,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       update: { ...data, reviewStatus: 'open', reviewedAt: null, reviewedBy: null },
       select: { id: true, rating: true, reasons: true },
     })
+    // A wrong figure is told to a person at once, not only kept for the weekly review.
+    if (tell && !(had?.rating === 'down' && had.reasons.includes('wrong_figure'))) {
+      await tellAdmins({ organizationId: getOrgId(), userId: caller.userId, about: `${log.question} ${v.value.comment ?? ''}` })
+        .catch((error) => console.error('[POST /api/assistant/feedback] the admins were not told:', error instanceof Error ? error.name : 'unknown error'))
+    }
     return successResponse(saved)
   } catch (error) {
     if (isMissingTableError(error)) return errorResponse('Feedback is not set up yet', 503)

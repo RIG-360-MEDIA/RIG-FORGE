@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import logging
 import os
@@ -29,12 +30,17 @@ from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from ..search.office import Person
 from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
+from .appfacts import AppFacts
+from .facts import ask_back, facts_for, picked_for, reply_with, understood
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
-from .waiting import Tell, Told, TooMany, Waiting
+from .states import changes_of, rules_used, states_of
+from .words import words_of
+from .waiting import Show, Tell, Told, TooMany, Waiting
 
 log = logging.getLogger("forge.door")
 BIGGEST = 64 * 1024
+BIGGEST_PICTURE = 12 * 1024 * 1024  # 8 MB of picture, written out as text
 DOOR_KEY = "door.key"
 NAME = r"^[A-Za-z0-9_-]{1,64}$"
 
@@ -71,6 +77,8 @@ class Question(Strict):
     project: str | None = Field(default=None, max_length=80)
     before: list[Spoken] = Field(default=[], max_length=10)
     day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    grant: str = Field(default="", max_length=4000)  # the app's slip for app facts; handed back as it is
+    app_only: bool = False  # answer only if app facts do
 
 
 class Pickup(Strict):
@@ -88,6 +96,19 @@ class PageAsk(Strict):
 class PictureAsk(Strict):
     readers: list[Reader] = Field(min_length=1, max_length=30)
     picture: int
+
+
+class Changed(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    pieces: list[int] = Field(min_length=1, max_length=200)
+
+
+class Look(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+
+
+class Attached(Strict):
+    picture: str = Field(min_length=1, max_length=BIGGEST_PICTURE)
 
 
 class Mark(Strict):
@@ -126,6 +147,7 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
     place = reply.place
     return {"answer": number, "status": reply.status, "language": reply.language, "text": reply.text, "missing": reply.missing, "warnings": reply.warnings,
             "note": reply.note, "place": place and {"number": place.id, "name": place.name, "not_held": place.not_held},
+            "places": [{"number": one.id, "name": one.name, "not_held": one.not_held} for one in getattr(reply, "places", ())],  # all that a comparison answers for
             "parts": [{"text": part.text, "words": part.shown or part.words, "unclear": part.unclear, "source": _source(part.source),
                        "based_on": [_source(page) for page in part.based_on]} for part in reply.parts],
             "open": reply.open, "looked": reply.looked, "closest": [_source(hit) for hit in reply.closest], "seconds": reply.seconds}
@@ -133,7 +155,8 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
 
 class Door:
     def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = (), waiting: Waiting | None = None,
-                 eyes: Eyes | None = None) -> None:
+                 eyes: Eyes | None = None, app: AppFacts | None = None, states_file: Path | None = None) -> None:
+        self.app, self.states_file = app, states_file
         self.waiting = waiting or Waiting(desks)
         self.settings, self.plan, self.model = settings, plan, model
         self.originals = [folder.resolve() for folder in originals]
@@ -147,12 +170,12 @@ class Door:
 
     def start(self, firm: str, asked: Question) -> str:
         """The question goes into the line, the ticket goes back at once."""
-        return self.waiting.start(firm, asked.readers[0].user, lambda tell: self._told(firm, asked, tell))
+        return self.waiting.start(firm, asked.readers[0].user, lambda tell, show: self._told(firm, asked, tell, show))
 
-    def _told(self, firm: str, asked: Question, tell: Tell) -> dict[str, Any]:
+    def _told(self, firm: str, asked: Question, tell: Tell, show: Show) -> dict[str, Any]:
         """The same answers to the same troubles as on the straight way in, for somebody who comes back later."""
         try:
-            return self._answer(firm, asked, tell)
+            return self._answer(firm, asked, tell, show)
         except Busy:
             raise Told(429, "busy, try again in a moment") from None
         except HTTPException as problem:
@@ -165,8 +188,16 @@ class Door:
         self.waiting.count(firm, asked.readers[0].user)
         return self._answer(firm, asked)
 
-    def _answer(self, firm: str, asked: Question, tell: Tell | None = None) -> dict[str, Any]:
+    def _answer(self, firm: str, asked: Question, tell: Tell | None = None, show: Show | None = None) -> dict[str, Any]:
         room = self.plan.firms[firm]
+        picked = picked_for(self.app, self.model, asked.question, asked.grant)
+        if picked.unsure and not picked.papers:
+            return ask_back(picked)
+        facts, failed = facts_for(self.app, firm, picked, asked.grant)
+        if (facts or failed) and not picked.papers or failed and asked.app_only:
+            return reply_with(facts, failed, understood(picked))
+        if asked.app_only:  # the chat of the app goes on with it as always
+            return {**reply_with([], False), "status": "no_model"}
         with self.law.desk() as law, self.firms[firm].desk() as own:
             readers = [own.person(reader.names()) for reader in asked.readers]
             project = own.project(readers, asked.project) if asked.project else None
@@ -181,14 +212,29 @@ class Door:
                 reply = Reply("pictures" if pictures or files else "not_found", language, _said(bool(kinds), bool(pictures or files), language), place=here, closest=files,
                               note=say("files_note" if kinds else "pictures_note", language) if pictures or files else "")
                 number = own.save(asked.readers[0].names(), asked.question, reply, "pictures")
-                return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here)}
+                return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here), "facts": facts, "library": self._library(law)}
             answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
-            reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell,
+            early = _early(answerer.answer, show)
+            reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell, **early,
                                     before=[Turn(turn.question, turn.answer) for turn in asked.before])
             if pictures and reply.status == "not_found":
                 reply = replace(reply, text=say("pictures_too", reply.language), note=say("pictures_note", reply.language))
             return {**_reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name)), "pictures": [_shown(one) for one in pictures or []],
-                    "held": law.places.holds(reply.place or here)}
+                    "held": law.places.holds(reply.place or here), "facts": facts, "library": self._library(law),
+                    "rules": rules_used(law, law.seal(room.in_house), [hit for part in reply.parts for hit in (part.source, *part.based_on)])}
+
+    def states(self, firm: str) -> dict[str, Any]:
+        with self.law.desk() as law:
+            return {"library": self._library(law), "states": states_of(law.places, self.states_file)}
+
+    def changed(self, firm: str, asked: Changed) -> dict[str, Any]:
+        room = self.plan.firms[firm]
+        with self.law.desk() as law:
+            return {"changes": changes_of(law, law.seal(room.in_house), asked.pieces)}
+
+    def _library(self, law: Desk) -> dict[str, Any]:
+        """Which library answered and how much is in it: the app takes no answer from a wrong or an empty one."""
+        return {"name": self.plan.law, "states": len(law.places.held())}
 
     @staticmethod
     def _pictures(own: FirmDesk, readers: Sequence[Person], question: str, kinds: Sequence[str] = (), files: Sequence[Hit] = ()) -> list[Picture] | None:
@@ -270,15 +316,28 @@ class Door:
 DRAWING = threading.Lock()
 
 
+def _early(answer: Callable[..., Any], show: Show | None) -> dict[str, Any]:
+    """Early pages, when the one who answers can give them: only pages of the library, never of the office."""
+    if show is None or "show" not in inspect.signature(answer).parameters:
+        return {}
+    return {"show": lambda hits: show([_source(hit) for hit in hits if hit.origin == "law"])}
+
+
 def create_app(door: Door) -> FastAPI:
     app = FastAPI(title="Forge door", docs_url=None, redoc_url=None, openapi_url=None)
 
-    async def _let_in(request: Request, shape: type[Body]) -> tuple[str, Body]:
-        body = b""
+    async def _let_in(request: Request, shape: type[Body], most: int = BIGGEST) -> tuple[str, Body]:
+        said = request.headers.get("content-length", "")
+        if said.isdigit() and int(said) > most:
+            raise HTTPException(413, "too long")
+        if most > BIGGEST and not request.headers.get("x-forge-firm"):
+            raise HTTPException(401, "not let in")  # a big body is not even read without a signature to check it with
+        held = bytearray()
         async for chunk in request.stream():
-            body += chunk
-            if len(body) > BIGGEST:
+            held += chunk
+            if len(held) > most:
                 raise HTTPException(413, "too long")
+        body = bytes(held)
         try:
             firm = door.gate.check(request.headers, request.url.path, body)
         except Refused:
@@ -341,6 +400,24 @@ def create_app(door: Door) -> FastAPI:
         firm, asked = await _let_in(request, PictureAsk)
         return Response(await _work(door.picture, firm, asked), media_type="image/jpeg", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
+    @app.post("/v1/words")
+    async def words(request: Request) -> dict[str, Any]:
+        _, asked = await _let_in(request, Attached, BIGGEST_PICTURE)
+        text = await _work(words_of, asked.picture)
+        if text is None:
+            raise HTTPException(422, "not a picture that can be read")
+        return {"text": text}
+
+    @app.post("/v1/states")
+    async def states(request: Request) -> dict[str, Any]:
+        firm, _ = await _let_in(request, Look)
+        return await _work(door.states, firm)
+
+    @app.post("/v1/changed")
+    async def changed(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, Changed)
+        return await _work(door.changed, firm, asked)
+
     @app.post("/v1/mark")
     async def mark(request: Request) -> dict[str, bool]:
         firm, given = await _let_in(request, Mark)
@@ -356,7 +433,11 @@ def from_env() -> FastAPI:
     settings, plan = Settings.from_env(), Plan.read(Path(os.environ["FORGE_DOOR_FILE"]))
     folders = [Path(p) for p in os.environ.get("FORGE_ORIGINALS", "").split(":") if p]
     embedder = OneAtATime(OwnEmbedder(os.environ.get("FORGE_SEARCH_MODEL", "e5-large")))
-    return create_app(Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes()))
+    door = Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes(),
+                states_file=Path(os.environ["FORGE_STATES_FILE"]) if os.environ.get("FORGE_STATES_FILE") else None)
+    if site := os.environ.get("FORGE_APP_URL"):  # without it the door has no app facts
+        door.app = AppFacts(site, door._key)
+    return create_app(door)
 
 
 def _eyes() -> Eyes | None:

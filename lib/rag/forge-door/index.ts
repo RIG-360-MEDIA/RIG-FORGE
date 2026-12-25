@@ -2,6 +2,7 @@
  * The new chat engine for the app: the only file the chats import. Off unless
  * FORGE_DOOR is "on" and the organisation has an entry (./config).
  */
+import { progress } from './early'
 import { prisma } from '@/lib/db'
 import { RAG_TOOL } from '@/lib/rag/answer'
 import { logRagQuery } from '@/lib/rag/query-log'
@@ -11,13 +12,13 @@ import { askDoor, type ChatQuestion, type DoorAnswer } from './chat'
 import { openDoor } from './client'
 import { doorFor } from './config'
 import type { StoredTurn } from './talk'
+import { tellAdmins } from './wrong'
 import { askDoorInTeam, type TeamMember, type TeamMessage } from './team'
 
 export { holdsOfficeText } from './team'
 
 const RECENT = 9 // the question itself and four turns before it
 /** A silent line may be cut on the way: say something at least this often. */
-const ALIVE_MS = 15_000
 
 async function recent(conversationId: string): Promise<StoredTurn[]> {
   return prisma.assistantMessage.findMany({
@@ -30,27 +31,15 @@ async function recent(conversationId: string): Promise<StoredTurn[]> {
 
 /** Null: answer it as always. */
 export function askForgeDoor(q: ChatQuestion): Promise<DoorAnswer | null> {
-  return askDoor(q, { access: doorFor, open: openDoor, recent })
+  return askDoor(q, { access: doorFor, open: openDoor, recent, report: tellAdmins })
 }
 
 type Write = (frame: Record<string, unknown>) => void
 
-/** Tells the steps when they change, and otherwise often enough to keep the line open. */
-function progress(write: Write): (steps: string[]) => void {
-  let last = ''
-  let at = 0
-  return (steps) => {
-    const now = steps.join('\n')
-    if (now === last && Date.now() - at < ALIVE_MS) return
-    last = now
-    at = Date.now()
-    // The person closed the chat: the answer is still fetched and kept for the next visit.
-    try { write({ type: 'progress', steps }) } catch { /* nobody listens any more */ }
-  }
-}
-
 export interface WebAnswer {
   text: string
+  /** Set: stored instead of `text`. */
+  kept?: string
   /** The last frame of the stream. */
   done: Record<string, unknown>
   /** What is stored with the message. */
@@ -65,9 +54,11 @@ export async function answerThroughDoor(q: { userId: string; conversationId: str
   const { text, provider, model, latencyMs, source } = got
   const logId = logRagQuery({ organizationId, userId: q.userId, route: 'chat_docs', source, question: q.question, outcome: got.outcome, provider, model, latencyMs })
   // As with the present search: an answer can be rated, a question back or "try again" cannot.
-  const queryLogId = got.outcome === 'answered' || got.outcome === 'not_found' ? { queryLogId: logId } : {}
+  // Nothing about somebody's own mail or calendar can be rated: nothing of it goes to anybody else.
+  const queryLogId = !got.kept && (got.outcome === 'answered' || got.outcome === 'not_found') ? { queryLogId: logId } : {}
   return {
     text,
+    ...(got.kept ? { kept: got.kept } : {}),
     done: { type: 'done', provider, model, fallback: false, latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[source]], ...queryLogId },
     saved: { provider, model, latencyMs, toolCalls: got.toolCalls.map((c) => ({ ...c, result: { ...c.result, ...queryLogId } })) },
   }
@@ -92,6 +83,6 @@ const messagesOf = (conversationId: string): Promise<TeamMessage[]> => prisma.ch
 export function askForgeDoorInTeam(conversationId: string, userId: string): Promise<DoorAnswer | null> {
   return askDoorInTeam(
     { organizationId: getOrgId(), conversationId, userId, site: process.env.NEXT_PUBLIC_APP_URL },
-    { access: doorFor, open: openDoor, members: membersOf, messages: messagesOf },
+    { access: doorFor, open: openDoor, members: membersOf, messages: messagesOf, report: tellAdmins },
   )
 }

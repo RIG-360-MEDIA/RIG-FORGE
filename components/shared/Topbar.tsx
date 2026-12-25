@@ -17,6 +17,7 @@ import NotificationBell from '@/components/notifications/NotificationBell'
 import NotificationDropdown from '@/components/notifications/NotificationDropdown'
 import AskForgieButton from '@/components/assistant/AskForgieButton'
 import ChatPanel from '@/components/assistant/ChatPanel'
+import useDoorOn from '@/components/assistant/useDoorOn'
 import ThemeToggle from '@/components/shared/ThemeToggle'
 import { useBranding } from '@/lib/use-branding'
 
@@ -50,6 +51,12 @@ const EMPLOYEE_NAV = [
   { href: '/dashboard/issues', label: 'ISSUES' },
   { href: '/dashboard/profile', label: 'MY PROFILE' },
 ] as const
+
+// Only with the new system switched on.
+const DOOR_NAV = [
+  { href: '/dashboard/knowledge/states', label: 'RULES BY STATE' },
+  { href: '/dashboard/knowledge/area-statement', label: 'AREA' },
+]
 
 const STATUS_OPTIONS = [
   { value: 'ACTIVE', label: 'ACTIVE' },
@@ -88,9 +95,10 @@ export default function Topbar() {
   }
   const capNav = baseNav.filter((i) => !NAV_CAP[i.href] || userCan(user, NAV_CAP[i.href]))
   // External/client users are locked to their projects — show only Projects + Profile.
+  const doorOn = useDoorOn()
   const navItems = user?.isExternal
     ? capNav.filter((i) => i.href === '/dashboard/projects' || i.href === '/dashboard/profile')
-    : capNav
+    : [...capNav, ...(doorOn ? DOOR_NAV : [])]
 
   const [statusOpen, setStatusOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { P5_REASONS } from '@/lib/ui/p5/feedback-reasons'
 import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import useDoorOn from './useDoorOn'
 
 // Mirrors lib/feedback/feedback.ts (kept client-side to avoid server imports).
 const REASONS: Array<{ key: string; label: string }> = [
@@ -23,6 +24,7 @@ type Phase = 'idle' | 'choosing' | 'saving' | 'saved' | 'error'
  * query log row; voting again replaces the vote.
  */
 export default function FeedbackBar({ queryLogId, compact = false }: { queryLogId: string; compact?: boolean }) {
+  const doorOn = useDoorOn()
   const [phase, setPhase] = useState<Phase>('idle')
   const [rating, setRating] = useState<'up' | 'down' | null>(null)
   const [reasons, setReasons] = useState<string[]>([])
@@ -80,6 +82,11 @@ export default function FeedbackBar({ queryLogId, compact = false }: { queryLogI
             >
               <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
+            {doorOn && (
+              <button type="button" className="ml-1 font-mono text-[10px] underline text-text-muted hover:text-text-primary disabled:opacity-40" disabled={phase === 'saving'} onClick={() => void send('down', ['wrong_figure'])}>
+                This figure is wrong
+              </button>
+            )}
           </>
         )}
       </div>
