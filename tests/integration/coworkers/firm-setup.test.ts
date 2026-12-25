@@ -12,8 +12,8 @@ describe('setup guide', { skip }, () => {
   let w: AdminWorld
   before(async () => {
     w = await adminWorld()
-    await w.t.prisma.$executeRawUnsafe(`CREATE TABLE "GoogleIntegration" ("userId" text PRIMARY KEY, "organizationId" text)`)
-    await w.t.prisma.$executeRawUnsafe(`CREATE TABLE "ProposalSettings" ("organizationId" text PRIMARY KEY, "data" jsonb NOT NULL)`)
+    await w.t.q(`CREATE TABLE "GoogleIntegration" ("userId" text PRIMARY KEY, "organizationId" text)`)
+    await w.t.q(`CREATE TABLE "ProposalSettings" ("organizationId" text PRIMARY KEY, "data" jsonb NOT NULL)`)
   })
   after(async () => { await w?.close() })
   beforeEach(async () => {

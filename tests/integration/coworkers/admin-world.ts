@@ -46,13 +46,12 @@ export interface AdminWorld {
 
 /** Forge as small as these parts need it. */
 async function small(t: TestDb): Promise<void> {
-  for (const s of FORGE) await t.prisma.$executeRawUnsafe(s)
+  for (const s of FORGE) await t.q(s)
   for (const [id, org, role] of PEOPLE) await t.q(`INSERT INTO "User" ("id","organizationId","name","role","isActive") VALUES ($1,$2,$3,$4,true)`, id, org, id[0]!.toUpperCase() + id.slice(1), role)
   await t.q(`INSERT INTO "Organization" ("id","name") VALUES ('firm-a','Asha & Sons'), ('firm-b','Zoya Builders')`)
   // Forge asks for these when it looks who still works here.
-  for (const c of ['"customRoleId" text', '"isOnboarding" boolean NOT NULL DEFAULT false', '"mustChangePassword" boolean NOT NULL DEFAULT false']) await t.prisma.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN ${c}`)
-  await t.prisma.$executeRawUnsafe(`CREATE TABLE "CustomRole" ("id" text PRIMARY KEY, "name" text, "isExternal" boolean)`)
-  await t.prisma.$executeRawUnsafe(`ALTER TABLE "Project" ADD COLUMN "isActive" boolean NOT NULL DEFAULT true`)
+  await t.q(`CREATE TABLE "CustomRole" ("id" text PRIMARY KEY, "name" text, "isExternal" boolean)`)
+  await t.q(`ALTER TABLE "Project" ADD COLUMN "isActive" boolean NOT NULL DEFAULT true`)
 }
 
 /** `forge`: with all of Forge's own tables, for the browser test. It puts its people in itself. */
