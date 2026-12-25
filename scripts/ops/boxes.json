@@ -1,6 +1,7 @@
 {
   "about": "Disks and services the alarms watch. warn / page in GB still free: warn comes days before trouble, page means act today. Read by box_page.py (t7, laptop) and forge_monitor.py (t8).",
-  "t3": { "disks": { "wsl_root": { "warn": 45, "page": 25 }, "windows_c": { "warn": 100, "page": 50 } } },
+  "t3": {
+    "mustBackUp": ["bylaws_hybrid_v1_20261215_cand", "nas_documents_e5"], "disks": { "wsl_root": { "warn": 45, "page": 25 }, "windows_c": { "warn": 100, "page": 50 } } },
   "t8": { "disks": { "root": { "path": "/", "warn": 100, "page": 40 }, "windows_c": { "path": "/mnt/c", "warn": 25, "page": 8 } },
     "copies": { "new_library_copy": { "path": "~/forge-backups/new-library", "maxAgeHours": 216 } } },
   "t7": {
