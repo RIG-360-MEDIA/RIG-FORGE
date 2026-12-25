@@ -50,7 +50,8 @@ const press = (a: Asked, name: string): Reply => ({ use: [['site.press', { page:
 const inTurn = (turns: Array<(a: Asked) => Reply>) => (a: Asked): Reply => (a.who === 'browser' ? turns[a.turn]?.(a) ?? 'All done.' : 'Fine.')
 
 const FORM = '<p>Signed in as: Asha Rao</p><form method=post action="/save?via=form"><label>Firm <input name=firm></label><button>Hand in</button></form>'
-const inside = async (): Promise<Page> => (await kit.program.browsers.find({ orgId: 'firm-a', userId: 'asha', jobId: 'any' }))!.ctx.pages().filter((p) => p.url().startsWith('http')).at(-1)!
+/** The browser of the newest job: each job has its own. */
+const inside = async (): Promise<Page> => (await kit.program.browsers.find({ orgId: 'firm-a', userId: 'asha', jobId: kit.program.browsers.list().filter((b) => b.userId === 'asha').at(-1)!.family }))!.ctx.pages().filter((p) => p.url().startsWith('http')).at(-1)!
 /** The person presses on the picture where a part of the website stands. */
 async function pressIn(page: Page, selector: string): Promise<void> {
   const there = (await (await inside()).locator(selector).first().boundingBox())!

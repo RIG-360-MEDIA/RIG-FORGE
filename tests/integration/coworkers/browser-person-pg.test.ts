@@ -236,7 +236,13 @@ test('ready steps stop where the page has changed, and never let anything out', 
   await w.good('save', { name: 'Newest notice' }, 'recipe')
   const id = (await recipes.list(who))[0]!.id
   await recipes.decide(who, id, true)
-  const run = async () => (await worker({ s, over: who })).good('run', { recipe: id }, 'recipe')
+  // Each run is a job of its own, and its browser ends with it, as the worker does it (browser-ends.ts).
+  const run = async () => {
+    const one = await worker({ s, over: who })
+    const r = await one.good('run', { recipe: id }, 'recipe')
+    await kit.door.json(one.job, 'end', { what: 'family' })
+    return r
+  }
   assert.deepEqual((await run()).steps, { done: 3, of: 3 })
   portal.changes.length = 0
   start('<button onclick="location.href=\'/list\'">All notices</button>')
