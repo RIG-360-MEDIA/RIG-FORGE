@@ -188,10 +188,19 @@ def check_page(box: str, report: dict | None, at: datetime) -> list[Result]:
     down = [k for k, v in services.items() if not v]
     if services:
         out.append(Result(f"{box}_services", not down, f"{box} services down: {', '.join(down)}" if down else f"{box} services up"))
-    for name, f in (what.get("files") or {}).items():
-        age = (report.get("files") or {}).get(name)
-        ok = age is not None and age <= f["maxAgeHours"]
-        out.append(Result(f"{box}_{name}", ok, f"{box} {name.replace('_', ' ')}: " + ("none found" if age is None else f"newest is {age:.0f} h old")))
+    for name, r in (what.get("results") or {}).items():
+        out.append(check_job(f"{box}_{name}", (report.get("results") or {}).get(name), r["maxAgeHours"], at, f"{box} {name.replace('_', ' ')}"))
+    return out
+
+
+def check_copies(at: datetime) -> list[Result]:
+    """Copies of other machines that t8 keeps: is the newest one young enough?"""
+    out = []
+    for name, c in (((read_json(BOXES) or {}).get("t8") or {}).get("copies") or {}).items():
+        times = [f.stat().st_mtime for f in Path(c["path"]).expanduser().glob("*.age")]
+        age = (at.timestamp() - max(times)) / 3600 if times else None
+        words = "none on t8" if age is None else f"newest on t8 is {age / 24:.1f} days old"
+        out.append(Result(f"copy_{name}", age is not None and age <= c["maxAgeHours"], f"{name.replace('_', ' ')}: {words}", "warn"))
     return out
 
 
@@ -426,7 +435,7 @@ def open_issue(text: str, env: dict[str, str]) -> bool:
 def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
     box = read_json(FROM_T3 / "box.json")
     results = [check_heartbeat(box, at), *check_disks(box), *check_services(box), check_t7(), check_local_drift(),
-               *check_page("t7", fetch_page(T7_PAGE), at), *check_page("laptop", read_json(OPS / "from-laptop" / "box.json"), at)]
+               *check_page("t7", fetch_page(T7_PAGE), at), *check_page("laptop", read_json(OPS / "from-laptop" / "box.json"), at), *check_copies(at)]
     results.append(check_job("backup", read_json(FROM_T3 / "status.json"), DAILY_H, at, "t3 Qdrant backup", "lastSuccess"))
     results.append(check_job("offbox", read_json(FROM_T3 / "offbox-status.json"), DAILY_H, at, "off-box copy to t8"))
     results.append(check_job("pg_backup", read_json(OPS / "pg-status.json"), DAILY_H, at, "database dump", "lastSuccess"))

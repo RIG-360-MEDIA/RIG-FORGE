@@ -33,11 +33,16 @@ WhatsApp ─► bridge ──────┘    │
 | Chat media | Cloudflare R2 | none |
 | Office files | the office drive | the office's own |
 | Original bylaw papers | the vault on t7 | second copy on t3 |
-| New library (papers read, rules, ties, tables) | Postgres `forge_law` on t7 | nightly backup |
+| New library (papers read, rules, ties, tables) | Postgres `forge_law` on t7 | nightly backup on t7, a sealed copy a week on t8 |
 | New search index | Qdrant on t7 | can be built again from Postgres |
 | Old bylaw library | Qdrant on t3 | snapshot, second machine |
 
 Only Postgres holds the truth of the new library. The search index is made from it and is never mended by hand.
+
+## What runs by itself
+
+Every job on every machine stands in [../infra/jobs.yaml](../infra/jobs.yaml). `python scripts/ops/jobs_check.py`
+compares the list with the machines. Alarms: `scripts/ops/forge_monitor.py` on t8, limits in `scripts/ops/boxes.json`.
 
 ## Two rules of the design
 

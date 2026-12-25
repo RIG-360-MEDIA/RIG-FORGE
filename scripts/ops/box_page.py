@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a machine without its own way to t8 says about itself: free disk, services, age of its backup.
+"""What a machine without its own way to t8 says about itself: free disk, services, last backup.
 
   box_page.py t7 --serve 100.72.225.89:55490    one small page on the private network, read by forge_monitor.py on t8
   box_page.py laptop --print                    the same as one line of JSON (the laptop sends it to t8 by ssh)
@@ -43,13 +43,17 @@ def unit_active(name: str) -> bool:
         return False
 
 
-def newest_age_hours(path: str, now: datetime) -> float | None:
-    """Age of the newest entry in a folder; None when there is none."""
+def result_of(what: dict) -> dict:
+    """What a job wrote about its last run: when, and whether it was fine. With `parts`, only those parts count."""
     try:
-        times = [p.stat().st_mtime for p in Path(path).iterdir()]
-    except OSError:
-        return None
-    return round((now.timestamp() - max(times)) / 3600, 1) if times else None
+        said = json.loads(Path(what["path"]).expanduser().read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return {"at": None, "ok": False, "error": "no result file"}
+    if "parts" not in what:
+        return {"at": said.get(what["at"]), "ok": said.get("ok") is True, "error": said.get("error")}
+    parts = {p.get("part"): p for p in said.get("parts", [])}
+    bad = [name for name in what["parts"] if not (parts.get(name) or {}).get("ok")]
+    return {"at": said.get(what["at"]), "ok": not bad, "error": f"not fine: {', '.join(bad)}" if bad else None}
 
 
 def report(box: str, what: dict) -> dict:
@@ -61,7 +65,7 @@ def report(box: str, what: dict) -> dict:
         "at": now.isoformat(timespec="seconds"),
         "disks": {name: disk(d["path"]) for name, d in what["disks"].items()},
         "services": services,
-        "files": {name: newest_age_hours(f["path"], now) for name, f in what.get("files", {}).items()},
+        "results": {name: result_of(r) for name, r in what.get("results", {}).items()},
     }
 
 
