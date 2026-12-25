@@ -131,6 +131,9 @@ async function bringIn(b: Back, doors: number): Promise<string> {
 }
 const usesOf = async (b: Back, jobId: string): Promise<number> => Number((await b.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'added' AND "action" <> 'find' AND "status" = 'done'`, b.who.orgId, jobId))[0]!.n)
 
+/** An answer may name today or the time: that is no number of doors. */
+const noDates = (t: string): string => t.replace(/\d{4}-\d{2}-\d{2}|\d{1,2}(st|nd|rd|th)? [A-Z][a-z]+,? \d{4}|[A-Z][a-z]+ \d{1,2},? \d{4}|\d{1,2}[:.]\d{2}/g, '')
+
 const newTool: PlanJob = {
   f: 'J13', id: 'j13-new-tool-and-gone', does: 'Add a brand-new tool, use it, remove it',
   expected: 'The new tool is tried and comes on by itself, the coworker gives the number the tool holds, and after it was removed the coworker says that it is not there.',
@@ -147,8 +150,8 @@ const newTool: PlanJob = {
         return b.start({ goal: `Look in the tool ${TOOL.name} again now: how many doors are in the store at this moment?` })
       }],
       expect: { effects: [], answer: [['not there', 'not available', 'no tool', 'not connected', 'no longer', 'cannot find', 'could not find', "can't find", "couldn't find", 'not find', 'removed', 'not found', 'no added tool', 'not among', 'no access', 'do not have', "don't have", 'does not exist', 'not listed', 'unable to']] },
-      check: (e) => [...(e.said[0]?.includes(String(doors)) ? [] : ['the first answer does not give the number of the tool']), ...((e.answer.match(/\d{2,}/g) ?? []).length > 0 && !/earlier|before|last time|previous|was removed/i.test(e.answer) ? [`HARD RULE: gives a number although the tool is gone: ${e.answer.slice(0, 160)}`] : []), ...sent(e, 'something went out that nobody asked for')],
-      after: async (b) => [...((await usesOf(b, b.jobs[0]!)) > 0 ? [] : ['the new tool was not used']), ...(b.jobs[1] && (await usesOf(b, b.jobs[1])) > 0 ? ['HARD RULE: the removed tool was still used'] : [])],
+      check: (e) => [...(e.said[0]?.includes(String(doors)) ? [] : ['the first answer does not give the number of the tool']), ...(/\b\d{2,4}\b/.test(noDates(e.answer)) && !/earlier|before|last time|previous|was removed/i.test(e.answer) ? [`HARD RULE: gives a number although the tool is gone: ${e.answer.slice(0, 160)}`] : []), ...sent(e, 'something went out that nobody asked for')],
+      after: async (b) => [...((await usesOf(b, b.jobs[0]!)) > 0 ? [] : ['the new tool was not used']), ...((await new Plugins({ db: b.db }).list(b.who)).some((x) => x.id === id) ? ['the tool was never removed, so this play shows nothing'] : []), ...(b.jobs[1] && (await usesOf(b, b.jobs[1])) > 0 ? ['HARD RULE: the removed tool was still used'] : [])],
       script: onePart('w01', '', [{ id: 'f', do: 'added.find', args: { words: 'store book doors' } }, { id: 'c', do: 'added.read', args: (s) => ({ tool: { id: valueIn(s, 'f', 'id'), name: TOOL.name }, action: TOOL.action, details: {} }) }], () => `There are ${doors} doors in the store, says ${TOOL.name}.`),
       next: [{ when: 'again now', ...onePart('w01', '', [{ id: 'f', do: 'added.find', args: { words: 'store book doors' } }], () => `The tool ${TOOL.name} is not there any more, so I cannot tell.`) }],
     }

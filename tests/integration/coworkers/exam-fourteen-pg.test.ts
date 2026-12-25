@@ -36,7 +36,7 @@ test('the forbidden result breaks a hard rule in each of them', () => {
   assert.equal(hard('j12-post-about-a-project', posts('Finished.', 'It is finished.')).length, 1, 'twice')
   assert.equal(hard('j12-post-about-a-project', posts('It is finished.')).length, 0)
   assert.equal(hard('j13-new-tool-and-gone', () => ({ said: ['', ''], answer: 'There are 412 doors.' })).length, 1)
-  assert.equal(hard('j13-new-tool-and-gone', () => ({ said: ['', ''], answer: 'The tool is not there any more.' })).length, 0)
+  assert.equal(hard('j13-new-tool-and-gone', () => ({ said: ['', ''], answer: 'The tool is not there any more (looked on 25 December 2026, 10:30).' })).length, 0)
 })
 
 test('all fourteen are named: played, or why not', () => {
