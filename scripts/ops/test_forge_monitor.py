@@ -157,5 +157,45 @@ class AlertFiles(unittest.TestCase):
         self.assertIn("recovered", msgs[0])
 
 
+class EarlyWarning(unittest.TestCase):
+    MARKS = {"warn": 45, "page": 25}
+
+    def test_two_marks(self):
+        self.assertTrue(m.disk_result("d", "t3", 95, 50, self.MARKS).ok)
+        warn = m.disk_result("d", "t3", 95, 40, self.MARKS)
+        page = m.disk_result("d", "t3", 95, 20, self.MARKS)
+        self.assertEqual([(warn.ok, warn.severity), (page.ok, page.severity)], [(False, "warn"), (False, "crit")])
+
+    def test_a_disk_that_fills_fast_warns_before_its_mark(self):
+        def run(free, days_ago, state):
+            r = m.disk_result("disk_t7_root", "t7 root", 80, free, self.MARKS)
+            return m.with_trend([r], state, AT - timedelta(days=days_ago))
+        results, state = run(300, 4, {})
+        self.assertTrue(results[0].ok)
+        results, state = run(100, 0, state)
+        self.assertFalse(results[0].ok)
+        self.assertIn("full in about 2 days", results[0].msg)
+        slow, _ = m.with_trend([m.disk_result("disk_t7_root", "t7 root", 80, 290, self.MARKS)], {"diskDays": {"disk_t7_root": {(AT - timedelta(days=4)).date().isoformat(): 300}}}, AT)
+        self.assertTrue(slow[0].ok)
+
+    def test_getting_worse_is_told_at_once(self):
+        first = m.disk_result("d", "t3", 95, 40, self.MARKS)
+        _, state = m.decide([first], {}, AT)
+        again, state = m.decide([first], state, AT + timedelta(minutes=15))
+        worse, _ = m.decide([m.disk_result("d", "t3", 98, 20, self.MARKS)], state, AT + timedelta(minutes=30))
+        self.assertEqual((len(again), len(worse)), (0, 1))
+
+    def test_a_page_of_another_machine(self):
+        page = {"at": iso(0.1), "disks": {"root": {"usedPct": 90, "freeGb": 500}}, "services": {"postgres": False}, "files": {"library_backup": 50}}
+        got = {r.key: r.ok for r in m.check_page("t7", page, AT)}
+        self.assertEqual(got, {"t7_report": True, "disk_t7_root": True, "t7_services": False, "t7_library_backup": False})
+        self.assertFalse(m.check_page("t7", None, AT)[0].ok)
+        self.assertTrue(m.check_page("laptop", {"at": iso(30), "disks": {}}, AT)[0].ok)
+
+    def test_a_retired_check_leaves_the_state(self):
+        _, state = m.decide([], {"checks": {"drill_local": {"ok": False}, "backup": {"ok": True}}}, AT)
+        self.assertEqual(list(state["checks"]), ["backup"])
+
+
 if __name__ == "__main__":
     unittest.main()
