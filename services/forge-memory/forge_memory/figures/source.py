@@ -11,11 +11,14 @@ from ..read.leads import OPENS
 from ..read.look.decide import GOOD, NO_TABLE
 from ..read.numbers import UNCLEAR
 from .cells import Gap, Table
-from .sentence import Passage, worth_asking
+from .doubt import subjects_in
+from .sentence import Passage, never_read, worth_asking
 from .subjects import ANY
 
 COUNTS = ("latest", "change")
 NOT_SETTLED, BROKEN, NOT_CLEAR = "the reading of this table is not certain", "the letters of this page are broken", "a figure of this table is not clear on the page"
+WAITS, TOO_MUCH = "this table waits for its second look", "this passage is too long or not clear enough to be read"
+WHOLE = (NOT_SETTLED, BROKEN, NOT_CLEAR, WAITS, TOO_MUCH)  # reasons for a whole table or passage
 
 
 @dataclass(frozen=True)
@@ -52,6 +55,7 @@ class Shelf:
     proofs: Mapping[int, tuple[str, int]] = field(default_factory=dict)  # piece -> file and page
     clauses: Mapping[int, str | None] = field(default_factory=dict)
     waiting: int = 0  # tables that have not been looked at a second time yet
+    mark: str = ""  # figure_paper_mark before the first piece was read
 
     @property
     def pieces(self) -> list[int]:
@@ -84,27 +88,32 @@ def grounds_of(con: Any, pieces: Sequence[int]) -> dict[int, Ground]:
 
 
 def shelf(con: Any, paper: Paper) -> Shelf:
+    mark = con.execute("SELECT figure_paper_mark(%s)", (paper.hash,)).fetchone()[0]
     rows = [row for row in con.execute(PIECES, (paper.hash,)).fetchall() if row[6] is not None]
     tables, passages, gaps, waiting = [], [], [], 0
     lead = (0, "")  # where the last words before a table stand, and what they say
     for piece, seq, kind, _, heading, body, _, state, title, only_for, unit, intro, notes, part_of, cells, why, broken in rows:
         if kind != "table":
             lead = (seq, body[-600:] if OPENS.search(body.strip()[-200:]) else "")
+            unread = never_read(Passage(piece, body, heading))
+            gaps += [Gap(piece, BROKEN if broken != "none" else TOO_MUCH, about=subjects_in(unread))] if unread else []
             if worth_asking(Passage(piece, body, heading)):
-                gaps += [Gap(piece, BROKEN)] if broken != "none" else []
+                gaps += [Gap(piece, BROKEN, about=subjects_in(body))] if broken != "none" else []
                 passages += [Passage(piece, body, heading, paper.title)] if broken == "none" else []
             continue
         look = {"title": title, "only_for": only_for, "unit": unit, "intro": intro, "notes": notes, "part_of": part_of, "cells": cells}
         if state == NO_TABLE or not ANY.search("\n".join([body, title or "", heading, str((cells or {}).get("rows", ""))])):
             continue
+        about = subjects_in("\n".join([body, title or "", heading, str((cells or {}).get("rows", ""))]))
         if state is None:
             waiting += 1
+            gaps.append(Gap(piece, WAITS, about=about))
             continue
         clear = UNCLEAR.strip() not in str((cells or {}).get("rows", ""))
         if state == GOOD and broken == "none" and clear:
             tables.append(Table.from_look(piece, look, heading=heading, lead=lead[1] if seq - lead[0] <= 6 else "", paper=paper.title))
         else:
-            gaps.append(Gap(piece, NOT_CLEAR if state == GOOD and broken == "none" else BROKEN if state == GOOD else f"{NOT_SETTLED}: {why}"[:300]))
+            gaps.append(Gap(piece, NOT_CLEAR if state == GOOD and broken == "none" else BROKEN if state == GOOD else f"{NOT_SETTLED}: {why}"[:300], about=about))
     grounds = grounds_of(con, [one.piece for one in (*tables, *passages, *gaps)])
     counts = {piece for piece, one in grounds.items() if one.code in COUNTS and one.place is not None}
     tables, passages, gaps = ([one for one in kind if one.piece in counts] for kind in (tables, passages, gaps))
@@ -114,4 +123,4 @@ def shelf(con: Any, paper: Paper) -> Shelf:
     words = con.execute("SELECT p.id, COALESCE(NULLIF(k.body, ''), p.body), r.hash, (SELECT min(l.page) FROM piece_place l WHERE l.piece_id = p.id) FROM piece p JOIN reading r ON r.id = p.reading_id "
                         "LEFT JOIN table_look k ON k.piece_id = p.id AND k.state = 'good' WHERE p.id = ANY(%s)", (sorted(later),)).fetchall() if later else []
     return Shelf(tables, passages, gaps, {piece: grounds[piece] for piece in chosen}, {**{piece: body for piece, body, *_ in words}, **{piece: known[piece][5] for piece in chosen}},
-                 {**{piece: (file, page or 1) for piece, _, file, page in words}, **{piece: (paper.hash, known[piece][6]) for piece in chosen}}, {piece: known[piece][3] for piece in chosen}, waiting)
+                 {**{piece: (file, page or 1) for piece, _, file, page in words}, **{piece: (paper.hash, known[piece][6]) for piece in chosen}}, {piece: known[piece][3] for piece in chosen}, waiting, mark)

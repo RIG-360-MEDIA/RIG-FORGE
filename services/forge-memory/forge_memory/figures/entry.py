@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
+from .doubt import could_be_for, may_be
 from .steps import Step, as_range
 
 
@@ -55,4 +56,5 @@ class Entry:
         return {"type": self.type, "place": ground["place"], "num": format(self.num, "f"), "unit": self.unit, "printed": self.printed, "from": ground["from"], "to": ground["to"],
                 "proof_hash": ground["proofs"][proof][0], "page": ground["proofs"][proof][1], "clause": ground.get("clause"), "case": self.case(), "run_piece": self.piece, "proof_piece": proof,
                 "row": self.row, "col": self.col, "row_words": self.row_words, "col_words": self.col_words, "direction": self.direction, "per": None if self.per is None else format(self.per, "f"),
-                "per_what": self.per_what, "case_words": self.case_words, "why": list(self.why), "changed_by": list(self.changed_by), "sign": self.sign()}
+                "per_what": self.per_what, "case_words": self.case_words, "why": list(self.why), "about": list(may_be(self.type, self.why, self.col_words or self.row_words)),
+                "cases": [could_be_for(self.steps, self.choices, self.why)], "changed_by": list(self.changed_by), "sign": self.sign()}

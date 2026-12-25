@@ -11,6 +11,16 @@ import psycopg
 
 
 @dataclass(frozen=True)
+class Doubt:
+    """Something beside a ready figure that may be a more special rule and is not read for certain."""
+
+    cases: Sequence[Mapping[str, Mapping[str, Any]]] = ()  # for whom it may count, in the shape of ReadyFigure.conditions. None: for anybody
+    paper: str = ""  # empty when the person may not open it
+    page: int | None = None
+    why: str = ""
+
+
+@dataclass(frozen=True)
 class ReadyFigure:
     id: int
     type: str
@@ -34,6 +44,7 @@ class ReadyFigure:
     place: int
     state: str
     changed_by: Sequence[int]
+    doubts: Sequence[Doubt] = ()  # never tell the figure without having held these against the case (answer/wanted.py)
 
 
 class FigureShelf:
@@ -49,8 +60,8 @@ class FigureShelf:
 
     def ready(self, seal: str, place: int, types: Sequence[str]) -> list[ReadyFigure]:
         """All that may count in this place. Which case they are for is held against the question by the program (answer/ready.py)."""
-        return [ReadyFigure(*row) for row in self._rows(
-            "SELECT id, type, label, num, unit, printed, value, direction, per, per_what, conditions, piece, run_piece, row_no, col_no, row_words, col_words, page, clause, place, state, changed_by "
+        return [ReadyFigure(*row[:-1], doubts=tuple(Doubt(**one) for one in row[-1])) for row in self._rows(
+            "SELECT id, type, label, num, unit, printed, value, direction, per, per_what, conditions, piece, run_piece, row_no, col_no, row_words, col_words, page, clause, place, state, changed_by, doubts "
             "FROM ready_figures(%s, %s, %s)", (seal, place, list(types)))]
 
     def stand(self, seal: str, facts: Sequence[int]) -> set[int]:

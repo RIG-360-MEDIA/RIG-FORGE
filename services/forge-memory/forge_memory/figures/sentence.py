@@ -22,10 +22,11 @@ from ..read.numbers import UNCLEAR
 from .amount import Amount, amount_of
 from .case import SPECIAL, Known, choices_of, of_surroundings, of_words, told_for_whom
 from .cells import Gap, Read
+from .doubt import could_be_for, may_be, subjects_in
 from .entry import Entry
 from .labels import CASES, NOTHING, OTHER_CASE, NotOfTheForm, _fixed, _one_of, held
 from .steps import in_base, plain, step_of
-from .subjects import ANY, COVER_WORDS, FAR_WORDS, GAP, GAPS, HEIGHT_WORDS, LEAST, MEANS, SUBJECTS, backed
+from .subjects import ANY, COVER_WORDS, FAR_WORDS, GAP, GAPS, HEIGHT_WORDS, LEAST, MEANS, NOT_THE_RULE, OTHER_THING, SUBJECTS, backed
 
 LONGEST = 3000
 MEANT = [*MEANS, *CASES, OTHER_CASE, NOTHING]
@@ -79,12 +80,24 @@ def spots_of(passage: Passage) -> tuple[list[str], list[Spot]]:
     return sentences, [replace(one, letter=ascii_uppercase[n]) for n, one in enumerate(out)]
 
 
+def _speaking(passage: Passage) -> list[str]:
+    """The sentences that may hold a wanted rule. "The base FAR shall be 3.0" says neither least nor greatest and is a rule all the same; a balcony over the gap is none."""
+    return [one for one in map(plain, printed_sentences(passage))
+            if ANY.search(one) and DUTY.search(one) and (LOWER.search(one) or UPPER.search(one) or not OTHER_THING.search(one)) and any(unit or FAR_WORDS.search(one) for *_, unit in _measures(one))]
+
+
+def _can_be_asked(passage: Passage) -> bool:
+    return len(passage.body) <= LONGEST and UNCLEAR.strip() not in passage.body and bool(spots_of(passage)[1])
+
+
 def worth_asking(passage: Passage) -> bool:
     """Most passages speak of no wanted figure at all. Those are never sent to a model."""
-    if len(passage.body) > LONGEST or UNCLEAR.strip() in passage.body:
-        return False
-    sentences, spots = spots_of(passage)
-    return any(LOWER.search(sentences[one.sentence]) or UPPER.search(sentences[one.sentence]) for one in spots)
+    return _can_be_asked(passage) and bool(_speaking(passage))
+
+
+def never_read(passage: Passage) -> str:
+    """What speaks of a wanted figure in a passage that is too long, too full of measures or not clear enough to be asked about. It is told, so that nobody takes it for silence."""
+    return "" if _can_be_asked(passage) else "\n".join(_speaking(passage))
 
 
 def question_for(passage: Passage) -> str:
@@ -119,12 +132,25 @@ def read_passage(passage: Passage, answer: Mapping[str, Any]) -> Read:
     for spot in spots:
         means = answer[spot.letter]
         if means not in MEANS:
+            out.gaps.extend(_passed_over(passage, sentences, spot) if means == NOTHING else [])
             continue
         beside = [one for one in spots if one.sentence == spot.sentence and one is not spot]
         got = _entries(passage, sentences, spot, means, {one: answer[one.letter] for one in beside})
         out.entries.extend(one for one in got if isinstance(one, Entry))
         out.gaps.extend(one for one in got if isinstance(one, Gap))
     return out
+
+
+def _passed_over(passage: Passage, sentences: Sequence[str], spot: Spot) -> list[Gap]:
+    """ "The front setback shall not be less than 3 m", and the model saw nothing in it: the words of the page say otherwise, so it is not dropped without a word."""
+    sentence, near = sentences[spot.sentence], _near(sentences[spot.sentence], spot)
+    told = f"{near[-90:]} ## {sentence[spot.end:spot.end + 40]}"
+    if not ANY.search(near) or OTHER_THING.search(sentence) or NOT_THE_RULE.search(near) or bool(LOWER.search(told)) == bool(UPPER.search(told)) or re.search(r"\b(?:where|if|when|having|above|exceeding|upto|up to)\W*$", near, re.I):
+        return []
+    known, why = _case(passage, sentence, {})
+    if any(sentence[spot.start:spot.end] in one.words for one in ranges_in(sentence)):
+        return []  # the measure says for whom, not how much
+    return [Gap(passage.piece, "the model saw no wanted figure in this sentence", printed=_words_of(sentence, spot), about=subjects_in(near, heading=True), cases=tuple(could_be_for(known.steps, one, [*known.why, *why]) for one in choices_of(known)))]
 
 
 def _words_of(sentence: str, spot: Spot) -> str:
@@ -147,7 +173,8 @@ def _entries(passage: Passage, sentences: Sequence[str], spot: Spot, means: str,
     for type_id in types:
         got = amount_of(printed, type_id, [sentence] if type_id not in GAPS else [], [Decimal(str(spot.value))])
         if not isinstance(got, Amount):
-            out.append(Gap(passage.piece, got.why or "no figure", type=type_id, printed=printed))
+            reasons = [*known.why, *why]
+            out.append(Gap(passage.piece, got.why or "no figure", type=type_id, printed=printed, about=may_be(type_id, reasons, sentence), cases=tuple(could_be_for(known.steps, one, reasons) for one in choices_of(known))))
             continue
         base = Entry(type_id, got.num, got.unit, printed, SUBJECTS[type_id].direction, passage.piece, None, None, dict(known.steps), {}, page[:600], "", got.per, got.per_what, chain=passage.piece)
         out += [replace(base, choices={**choice, **({"kind": kind} if kind else {})}).because(*got.why, *known.why, *why) for choice in choices_of(known)]

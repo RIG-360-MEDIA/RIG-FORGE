@@ -60,6 +60,13 @@ MIN = re.compile(r"\bmin(?:imum|\.)?(?![a-z])|\bnot\s+(?:be\s+)?less\s+than|\bat
 MAX = re.compile(r"\bmax(?:imum|\.)?(?![a-z])|\bnot\s+(?:to\s+)?(?:be\s+)?(?:exceed\w*|more\s+than|above)|\bup\s?to\b|अधिकतम|से\s+अधिक\s+(?:नहीं|न)", re.I)
 MOST_SAID = re.compile(MAX.pattern + r"|\bpermissible\b|\bpermitted\b|\ballowed\b|\ballowable\b|अनुमन्य|अनुमेय", re.I)
 
+# Things that stand in a gap, or have a height or an area of their own: the ready figures are for the building itself.
+OTHER_THING = re.compile(
+    r"\b(?:in|within|into|inside|over)\s+(?:the\s+|my\s+)?(?:\w+\s+)?(?:set\s?-?backs?|open\s+space|margins?|gap)\b|\b(?:projection|balcon\w*|chh?ajj?a|canop\w*|porch|stair\w*|ramp\w*|lifts?|basement\w*|compound|boundary|"
+    r"fence|gate|guard\s+room|room|kitchen|toilet|bath\w*|parapet|plinth|ceiling|storey\s+height|floor\s+height|door|window|corridor|passage|shaft|courtyard|mezzanine|loft|garage|swimming|tank|tree|hoarding|sign\w*|antenna|"
+    r"aisle|driveway|parking\s+(?:bay|slot|space)\s+size|size\s+of\s+(?:a\s+)?(?:car|parking)|fees?|charges?|penalt\w*|fine|compound(?:ing|able)|deviation|relax\w*|toleran\w*)\b"
+    r"|छज्जा|बालकनी|सीढ़ी|सीढ़ी|रैंप|लिफ्ट|तहखान|बेसमेंट|चारदीवारी|कमर[ाे]|शुल्क|जुर्माना|शमन|सेटबैक\s+में", re.I)
+
 
 def sides_named(text: str) -> frozenset[str]:
     """Which gaps a heading speaks of. "Front, rear and sides" are three, "all round" is all of them."""

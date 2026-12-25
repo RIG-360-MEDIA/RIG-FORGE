@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -17,7 +18,7 @@ from typing import Any, Protocol
 from ..figures.steps import plain
 from ..figures.subjects import COVER, FAR, FRONT, HEIGHT, PARKING, PARKING_SHARE, REAR, SIDE
 from ..read.ask import Model
-from ..search.figures import FigureShelf, ReadyFigure
+from ..search.figures import Doubt, FigureShelf, ReadyFigure
 from ..search.found import Ask, Hit
 from .asked import Asked
 from .check import Part, _sentences, check
@@ -27,12 +28,14 @@ from .measures import _cells
 from .place import Place
 from .proof import proven
 from .reply import Reply
+from .task import Looked
 from .tell import _grouped, beside_lines, clash_lines
-from .wanted import NEEDS, Wish, for_this_case, wish
+from .wanted import NEEDS, Wish, for_this_case, in_the_way, wish
 from .words import say
 
 log = logging.getLogger("forge.answer.ready")
 LONGEST_ROW = 600  # so much of a row is kept with an entry
+MOST_DOUBTS = 3  # so many pages are named at most
 NAMES = {
     FRONT: ("Front gap (setback)", "सामने की खुली जगह (फ्रंट सेटबैक)", "Saamne ki khuli jagah (front setback)"), SIDE: ("Side gap (setback)", "बगल की खुली जगह (साइड सेटबैक)", "Bagal ki khuli jagah (side setback)"),
     REAR: ("Rear gap (setback)", "पीछे की खुली जगह (रियर सेटबैक)", "Peeche ki khuli jagah (rear setback)"), FAR: ("Floor area ratio (FAR)", "फ़्लोर एरिया रेशियो (FAR)", "Floor area ratio (FAR)"),
@@ -58,6 +61,7 @@ class Told:
     parts: tuple[Part, ...] = ()
     need: str = ""
     by_person: bool = False  # every one of them was checked by people
+    held_back: tuple[Doubt, ...] = ()  # why a figure for this case was not told
 
 
 def line_for(entry: ReadyFigure, language: str, *, case: bool) -> str:
@@ -110,9 +114,9 @@ class Ready:
         if not wanted.types or place.not_held:
             return Told()
         entries = self.shelf.ready(seal, place.id, wanted.types)
-        found, need = self._chosen(entries, case, wanted)
+        found, need, held_back = self._chosen(entries, case, wanted)
         if need or not found:
-            return Told(need=need)
+            return Told(need=need, held_back=held_back)
         standing = self.shelf.stand(seal, [one.id for one in found])
         parts, by_person = [], True
         for entry in found:
@@ -121,15 +125,21 @@ class Ready:
             by_person = by_person and entry.state == "checked by a person"
         if parts and self.second_look:
             parts = [part for part in proven(self.model, parts, question, case) if not (part.unlooked or part.only_for or part.case_left)]
-        return Told(tuple(replace(part, left_open="", undecided="") for part in parts), by_person=by_person)
+        return Told(tuple(replace(part, left_open="", undecided="") for part in parts), by_person=by_person, held_back=held_back)
 
     @staticmethod
-    def _chosen(entries: Sequence[ReadyFigure], case: Case, wanted: Wish) -> tuple[list[ReadyFigure], str]:
-        found, needs = [], []
+    def _chosen(entries: Sequence[ReadyFigure], case: Case, wanted: Wish) -> tuple[list[ReadyFigure], str, tuple[Doubt, ...]]:
+        """No entry goes on from here while something doubtful may be the rule for the same case. Nor is the person asked for a detail when that something counts whatever they say."""
+        found, needs, held_back = [], [], []
         for type_id in wanted.types:
-            some, need = for_this_case([one for one in entries if one.type == type_id], case, wanted)
-            found, needs = found + some, needs + [need]
-        return found, "" if found else next((name for name in NEEDS if name in needs), "")
+            mine = [one for one in entries if one.type == type_id]
+            some, need = for_this_case(mine, case, wanted)
+            for entry in some:
+                doubts = [doubt for doubt in entry.doubts if in_the_way(doubt, case, wanted)]
+                held_back += doubts
+                found += [] if doubts else [entry]
+            needs += [need] if need and not any(in_the_way(doubt, case, wanted) == "surely" for entry in mine for doubt in entry.doubts) else []
+        return found, "" if found or held_back else next((name for name in NEEDS if name in needs), ""), tuple(held_back)
 
     def _proven(self, seal: str, entry: ReadyFigure, place: Place, question: str, said: str, case: Case, language: str) -> Part | None:
         pages = self.finder.open(seal, list(dict.fromkeys([entry.piece, entry.run_piece])), Ask(question, place.id), date.today())
@@ -145,12 +155,45 @@ class Ready:
         log.warning("ready figure %s did not pass: %s", entry.id, "; ".join(wrong))
         return None
 
-    def with_figure(self, asked: Asked, reply: Reply) -> Reply:
-        """The answer of the search with the ready figure in front of it."""
+    def in_front(self, asked: Asked, reply: Reply, finding: AbstractContextManager[Any]) -> Reply:
+        """The answer of the search with the ready figure in front of it. finding: one at a time, the connection is shared. A list that breaks never costs the answer of the search."""
+        try:
+            with finding:
+                reply = self._with_figure(asked, reply)
+        except Exception:
+            log.exception("the ready figures could not be read")
+        return _with_doubts(asked, reply)
+
+    def beside(self, asked: Asked, look: Callable[..., Looked], finding: AbstractContextManager[Any]) -> Callable[..., Looked]:
+        """The same for one step of a longer question. look: the look-up of the search."""
+        def with_ready(place: Place, question: str, rule_words: str = "") -> Looked:
+            got, told = look(place, question, rule_words), Told()
+            try:
+                with finding:
+                    told = self.look(asked.seal, place, question, (rule_words,) if rule_words else (), asked.said, "en")
+            except Exception:
+                log.exception("the ready figures could not be read")
+            asked.held_back.extend(told.held_back)
+            there = {one.source.piece for one in told.parts}
+            return replace(got, parts=[*told.parts, *(part for part in got.parts if part.source.piece not in there)]) if there else got
+        return look if asked.day or asked.village else with_ready
+
+    def _with_figure(self, asked: Asked, reply: Reply) -> Reply:
         if asked.place is None or asked.village or asked.day or len(asked.places) > 1 or reply.status == "no_model" or reply.stopped:
             return reply
         told = self.look(asked.seal, asked.place, asked.full, asked.also, asked.said, asked.language)
+        asked.held_back.extend(told.held_back)
         return _in_front(told, asked, reply) if told.parts else _asked_back(told.need, asked, reply) if told.need and "list" not in asked.needs else reply
+
+
+def _with_doubts(asked: Asked, reply: Reply) -> Reply:
+    """A figure was ready and is not told: the person hears that, and where the other rule may stand."""
+    if not asked.held_back or reply.status == "no_model":
+        return reply
+    language = asked.language
+    pages = sorted({(one.paper, one.page) for one in asked.held_back if one.paper and one.page})[:MOST_DOUBTS]
+    where = "; ".join(say("ready_doubt_place", language, paper=paper, page=page) for paper, page in pages) or say("ready_doubt_closed", language)
+    return replace(reply, warnings=list(dict.fromkeys([*reply.warnings, say("ready_doubt", language, where=where)])))
 
 
 def _same(one: Part, two: Part) -> bool:

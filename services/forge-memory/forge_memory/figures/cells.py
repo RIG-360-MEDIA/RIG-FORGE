@@ -93,6 +93,8 @@ class Gap:
     col: int | None = None
     type: str | None = None
     printed: str = ""
+    about: tuple[str, ...] = ()  # every wanted figure that may stand there
+    cases: tuple[Mapping[str, Any], ...] = ()  # for whom it may be a rule (doubt.py). None: for anybody
 
 
 @dataclass(frozen=True)

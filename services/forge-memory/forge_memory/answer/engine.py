@@ -178,18 +178,8 @@ class Answerer:
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
         warnings += [say("from_before", language, things=carried)] if carried else []
-        return self._with_ready(asked, self._lanes(asked, warnings, seconds, started))
-
-    def _with_ready(self, asked: Asked, reply: Reply) -> Reply:
-        """A list that breaks never costs the answer of the search."""
-        if self.ready is None:
-            return reply
-        try:
-            with self._finding:
-                return self.ready.with_figure(asked, reply)
-        except Exception:
-            log.exception("the ready figures could not be read")
-            return reply
+        reply = self._lanes(asked, warnings, seconds, started)
+        return self.ready.in_front(asked, reply, self._finding) if self.ready else reply
 
     def _lanes(self, asked: Asked, warnings: list[str], seconds: dict[str, float], started: float) -> Reply:
         """The quick lane, the one in several steps, or both."""
@@ -397,23 +387,7 @@ class Answerer:
             if stop:
                 return Looked([], "", [stop.page], f"these rules do not count in {place.not_held or place.name}: {stop.words}")
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits, "" if parts else noted or detail)
-
-        def with_ready(place: Place, question: str, rule_words: str = "") -> Looked:
-            got, first = look(place, question, rule_words), self._ready_parts(asked, place, question, rule_words)
-            return replace(got, parts=[*first, *(part for part in got.parts if part.source.piece not in {one.source.piece for one in first})]) if first else got
-        return look if self.ready is None else with_ready
-
-    def _ready_parts(self, asked: Asked, place: Place, question: str, rule_words: str) -> Sequence[Part]:
-        """The ready figure for one step of a longer question."""
-        assert self.ready is not None
-        if asked.day or asked.village:
-            return []
-        try:
-            with self._finding:
-                return self.ready.look(asked.seal, place, question, (rule_words,) if rule_words else (), asked.said, "en").parts
-        except Exception:
-            log.exception("the ready figures could not be read")
-            return []
+        return self.ready.beside(asked, look, self._finding) if self.ready else look
 
     def _deep(self, asked: Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
         """Several steps. If they prove nothing, what the fast lane proved is still the answer."""

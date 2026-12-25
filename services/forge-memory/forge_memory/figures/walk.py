@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
@@ -11,10 +11,11 @@ from ..answer.fits import EXCEPTED
 from .amount import Amount, amount_of, bare_values
 from .case import RANGES, Known, choices_of, of_cell, of_surroundings, of_words, told_for_whom
 from .cells import BLANK, TWO_NUMBERS, Gap, Read, Table
+from .doubt import could_be_for, may_be, subjects_in
 from .entry import Entry
-from .labels import BY_COLUMN, BY_ROW, CASES, MADE_FOR, OTHER_CASE, RULE, Labels
+from .labels import BY_COLUMN, BY_ROW, CASES, MADE_FOR, NOTHING, OTHER_CASE, RULE, Labels
 from .steps import Step, follow_on, in_base, settled, step_of
-from .subjects import ANY, COVER, COVER_WORDS, EXTRA, FAR, FAR_WORDS, GAP, GAPS, HEIGHT, HEIGHT_WORDS, MEANS, NOT_THE_RULE, PARKING_WORDS, SUBJECTS, against_direction, backed
+from .subjects import ANY, COVER, COVER_WORDS, EXTRA, FAR, FAR_WORDS, GAP, GAPS, HEIGHT, HEIGHT_WORDS, MEANS, NOT_THE_RULE, OTHER_THING, PARKING_WORDS, SUBJECTS, against_direction, backed
 
 SERIAL = re.compile(r"^\W*(?:s\.?\s*(?:l\.?\s*)?no|sr|sl|क्र|क्रम)\b|^\W*$", re.I)
 CASE_HEADS = {"plot": re.compile(r"plot|site|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|right\s+of\s+way|\brow\b|सड़क|सड़क|मार्ग", re.I),
@@ -38,9 +39,10 @@ def walk(table: Table, labels: Labels) -> Read:
     """Every entry of the table, ready or with its reasons, and the places that gave none."""
     wanted = [(c, one) for c, one in enumerate(labels.columns) if one.holds in MEANS or one.holds == BY_ROW]
     if labels.about != RULE:
-        return Read()
+        return Read([], _passed_over(table, range(table.width), "the model took the table for something else"))
     if not wanted:
-        return Read([], [Gap(table.piece, "no column or row was seen as one of the wanted figures")] if ANY.search(f"{table.around}\n" + "\n".join(map(table.top, range(table.width)))) else [])
+        heads = "\n".join(map(table.top, range(table.width)))
+        return Read([], [Gap(table.piece, "no column or row was seen as one of the wanted figures", about=subjects_in(f"{table.around}\n{heads}"))] if ANY.search(f"{table.around}\n{heads}") else [])
     whole = of_surroundings(Known(), table.title, table.only_for, f"{table.lead}\n{table.intro}" if table.intro else table.lead, table.heading, table.paper)
     whole = whole.but("made for one scheme, area or group of people only") if labels.made_for == MADE_FOR[2] else whole
     whole = whole.but(*_overlooked(table, labels))
@@ -57,7 +59,25 @@ def walk(table: Table, labels: Labels) -> Read:
             means = labels.rows.get(r, BY_COLUMN) if one.holds == BY_ROW else one.holds
             if means in MEANS:
                 entries += _cell(this, r, c, means, above)
-    return Read(entries, this.gaps, this.empty)
+    left = _passed_over(table, [c for c, one in enumerate(labels.columns) if one.holds == NOTHING], "the model saw no wanted figure in this column")
+    left += [Gap(table.piece, "the model saw no wanted figure in this row", r, about=subjects_in(words, heading=True)) for r in table.body if any(one.holds == BY_ROW for one in labels.columns)
+             and labels.rows.get(r) == NOTHING and _speaks(words := next((cell for cell in table.rows[r] if not BLANK.fullmatch(cell)), "")) and re.search(r"\d", " ".join(table.rows[r][1:]))]
+    return Read(entries, [*this.gaps, *left], this.empty)
+
+
+def _speaks(words: str) -> bool:
+    return bool(ANY.search(words)) and not NOT_THE_RULE.search(words) and not OTHER_THING.search(words)
+
+
+def _passed_over(table: Table, columns: Iterable[int], why: str) -> list[Gap]:
+    """The page is the second reader: a heading that names a wanted figure over a column of figures is not dropped without a word."""
+    out = []
+    for c in columns:
+        near = (table.heading_lines(c) or [""])[-1]
+        words = near if ANY.search(near) else table.top(c)
+        if _speaks(words) and not NOT_THE_RULE.search(table.title) and any(re.search(r"\d", table.rows[r][c]) for r in table.body if not table.names_rows(r)):
+            out.append(Gap(table.piece, why, col=c, about=subjects_in(words, heading=True)))
+    return out
 
 
 def last_name(table: Table) -> str:
@@ -213,7 +233,9 @@ def _cell(this: _Walk, r: int, c: int, means: str, above: str) -> list[Entry]:
         blank = Entry(type_id, Decimal(0), "", "", SUBJECTS[type_id].direction, table.piece, r, c, dict(known.steps), chain=table.chain or table.piece)
         if not isinstance(got, Amount):
             this.empty.extend(replace(blank, choices={**choice, **({"kind": kind} if kind else {})}) for choice in choices_of(known))
-            this.gaps.extend([Gap(table.piece, got.why, r, c, type_id, " ".join(cell.split())[:300])] if got.why else [])
+            if got.why:
+                why = [*known.why, backed(means, full, f"{table.top(c)}\n{first}\n{table.around}")]
+                this.gaps.append(Gap(table.piece, got.why, r, c, type_id, " ".join(cell.split())[:300], may_be(type_id, why, full), tuple(could_be_for(known.steps, one, why) for one in choices_of(known))))
             continue
         why = [*got.why, *known.why, backed(means, full, f"{table.top(c)}\n{first}\n{table.around}"), "the model gave this column two names" if c in this.labels.unsure else "",
                "one cell stands for several different figures" if _several(this, r, c, means) else "",

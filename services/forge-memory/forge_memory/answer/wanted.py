@@ -10,8 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 from ..figures.named import sisters_in
-from ..figures.subjects import COVER, COVER_WORDS, EXTRA, FAR, FAR_WORDS, FRONT, GAP, GAPS, HEIGHT, PARKING, PARKING_SHARE, REAR, SIDE, sides_named
-from ..search.figures import ReadyFigure
+from ..figures.subjects import COVER, COVER_WORDS, EXTRA, FAR, FAR_WORDS, FRONT, GAP, GAPS, HEIGHT, OTHER_THING, PARKING, PARKING_SHARE, REAR, SIDE, sides_named
+from ..search.figures import Doubt, ReadyFigure
 from .fits import Case, _values
 from .uses import suits, wider
 
@@ -22,12 +22,6 @@ LEAVE_FREE = re.compile(r"\b(?:khul[ai]|khali|jagah|chhod\w*|chod\w*|doori|gap)\
 HOW_HIGH = re.compile(r"\b(?:building\s+height|height\s+(?:of\s+(?:a|the|my|an)?\s*(?:\w+\s+){0,3}(?:building|house|hotel|school|hospital|tower)|limit|allowed|permitted|permissible)|(?:max\w*|permissible|allowed)\s+(?:building\s+)?height|how\s+(?:high|tall))\b"
                       r"|\bkitn[iae]\s+(?:oonch\w*|unch\w*|height)|(?:भवन|इमारत|मकान)\s+की\s+(?:अधिकतम\s+)?(?:ऊँचाई|ऊंचाई)|अधिकतम\s+(?:ऊँचाई|ऊंचाई)|कितनी\s+(?:ऊँचाई|ऊंचाई)", re.I)
 HOW_MANY_CARS = re.compile(r"\b(?:how\s+many|number\s+of|kitn[iae])\s+(?:\w+\s+){0,2}(?:parking|car|ecs)|\bparking\s+(?:spaces?|requirement|places?|norms?|standard|required|needed)|\becs\b|\bparking\b.{0,30}\b(?:chahiye|required|needed)|कितनी\s+(?:\S+\s+)?पार्किंग|पार्किंग\s+(?:चाहिए|कितनी)", re.I)
-# Things that stand in a gap, or have a height or an area of their own: the ready figures are for the building itself.
-OTHER_THING = re.compile(
-    r"\b(?:in|within|into|inside|over)\s+(?:the\s+|my\s+)?(?:\w+\s+)?(?:set\s?-?backs?|open\s+space|margins?|gap)\b|\b(?:projection|balcon\w*|chh?ajj?a|canop\w*|porch|stair\w*|ramp\w*|lifts?|basement\w*|compound|boundary|"
-    r"fence|gate|guard\s+room|room|kitchen|toilet|bath\w*|parapet|plinth|ceiling|storey\s+height|floor\s+height|door|window|corridor|passage|shaft|courtyard|mezzanine|loft|garage|swimming|tank|tree|hoarding|sign\w*|antenna|"
-    r"aisle|driveway|parking\s+(?:bay|slot|space)\s+size|size\s+of\s+(?:a\s+)?(?:car|parking)|fees?|charges?|penalt\w*|fine|compound(?:ing|able)|deviation|relax\w*|toleran\w*)\b"
-    r"|छज्जा|बालकनी|सीढ़ी|सीढ़ी|रैंप|लिफ्ट|तहखान|बेसमेंट|चारदीवारी|कमर[ाे]|शुल्क|जुर्माना|शमन|सेटबैक\s+में", re.I)
 GIVEN = re.compile(r"\W{0,3}(?:(?:is|of|hai|=|:)\W{0,2})?\d")  # "my FAR is 2": said, not asked
 
 NEEDS = {"use": "use", "plot": "plot_size", "road": "road_width", "height": "height", "floors": "floors", "old_new": "new_or_old", "zone": "zone"}  # in the order in which it is asked
@@ -66,10 +60,10 @@ def _holds(range_: Mapping[str, Any], value: float) -> bool:
     return (low is None or v > low or v == low and bool(range_["with_low"])) and (high is None or v < high or v == high and bool(range_["with_high"]))
 
 
-def against(entry: ReadyFigure, case: Case, wanted: Wish) -> tuple[bool, tuple[str, ...]]:
-    """Is it for another case? If not: which of its conditions the person said nothing about."""
+def against(conditions: Mapping[str, Mapping[str, Any]], case: Case, wanted: Wish) -> tuple[bool, tuple[str, ...]]:
+    """Are these the conditions of another case? If not: which of them the person said nothing about."""
     values, open_ = _values(case), []
-    for name, told in entry.conditions.items():
+    for name, told in conditions.items():
         choice = told.get("choice", "")
         if name in ("plot", "road", "height", "floors", "width", "depth"):
             if name not in values:
@@ -99,6 +93,12 @@ def against(entry: ReadyFigure, case: Case, wanted: Wish) -> tuple[bool, tuple[s
     return False, tuple(open_)
 
 
+def in_the_way(doubt: Doubt, case: Case, wanted: Wish) -> str:
+    """ "surely" when it counts for this very case, "maybe" when that hangs on something the person did not say, "" when it is for others only."""
+    fits = [open_ for no, open_ in (against(one, case, wanted) for one in doubt.cases or ({},)) if not no]
+    return "" if not fits else "maybe" if all(fits) else "surely"
+
+
 def _narrowest(entries: Sequence[ReadyFigure]) -> list[ReadyFigure]:
     """For a house the rule for houses counts, not the one for all homes, and that one before a rule for every building."""
     def of(entry: ReadyFigure) -> str:
@@ -113,7 +113,7 @@ def _narrowest(entries: Sequence[ReadyFigure]) -> list[ReadyFigure]:
 
 def for_this_case(entries: Sequence[ReadyFigure], case: Case, wanted: Wish) -> tuple[list[ReadyFigure], str]:
     """The entries of one type that are for exactly this case, or what the person has to say first. Neither: there is no ready figure for it."""
-    rest = [(entry, open_) for entry in entries for no, open_ in [against(entry, case, wanted)] if not no]
+    rest = [(entry, open_) for entry in entries for no, open_ in [against(entry.conditions, case, wanted)] if not no]
     missing = {name for _, open_ in rest for name in open_}
     if missing - set(NEEDS):  # a width of the plot, or a condition that is new here: it can not be asked for, so the usual search answers alone
         return [], ""

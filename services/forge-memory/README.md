@@ -11,7 +11,7 @@ One database per firm (`forge_firm_<key>`), and one shared library of official r
 | `forge_memory/index` | keeps the search copy in step, compares it, and refuses to empty itself |
 | `forge_memory/search` | place, day and standing first, then two searches whose results are added together; `office.py` does the same over a firm's own files and projects |
 | `forge_memory/answer` | our own model writes, code checks: every figure must stand in the quoted words of a real page |
-| `forge_memory/figures` | ready figures (gaps, floor area ratio, height, cover, parking): a program walks the checked tables, a model only names rows and columns; what is in doubt goes on a list for a person |
+| `forge_memory/figures` | ready figures (gaps, floor area ratio, height, cover, parking): a program walks the checked tables, a model only names rows and columns; what is in doubt goes on a list for a person and keeps the figures beside it from being told |
 | `forge_memory/door` | the one way in for the app: signed requests, one key per firm, answers, page pictures, marks |
 | `forge_memory/exam` | one way of marking for every system |
 
@@ -47,6 +47,7 @@ Passwords and keys are read from files, never from the settings themselves.
 - A pass (who is asking, for how long) is made by the app and checked by the database. It works in one database only.
 - The search copy holds no words of a file. Rights are checked again in Postgres when a passage is opened.
 - One question searches the official papers and the office's files together; every part of an answer says which of them it comes from.
+- A ready figure is never told while the same paper, a paper of the same law or a paper of the asked place holds something doubtful, waiting or unread that may be the rule for the same case.
 - Draft, replaced and "not sure" papers are never given as today's rule.
 
 Tests: `pytest` in this folder; they need a test server (see `tests/conftest.py`) and are skipped where one is missing.

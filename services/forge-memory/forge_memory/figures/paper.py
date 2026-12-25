@@ -9,6 +9,7 @@ from typing import Any
 from .agree import copies_agree, once, printed_there, steps_fit
 from .cells import Gap, Read
 from .changes import Later, later, worked_in
+from .doubt import subjects_in
 from .entry import Entry
 from .labels import NotOfTheForm, labels_from
 from .sentence import Passage, read_passage
@@ -74,6 +75,7 @@ def as_rows(shelf: Shelf, found: Found) -> tuple[list[dict[str, Any]], list[dict
         ground = shelf.grounds[one.piece]
         entries.append(one.as_json({"place": ground.place, "from": ground.from_day and ground.from_day.isoformat(), "to": ground.to_day and ground.to_day.isoformat(),
                                     "proofs": shelf.proofs, "clause": shelf.clauses.get(one.piece)}))
-    return entries, [{"piece": one.piece, "row": one.row, "col": one.col, "type": one.type, "printed": one.printed, "why": one.why} for one in found.gaps]
+    return entries, [{"piece": one.piece, "row": one.row, "col": one.col, "type": one.type, "printed": one.printed, "why": one.why,
+                      "about": list(one.about or ([one.type] if one.type else subjects_in(shelf.bodies.get(one.piece, "")))), "cases": [dict(case) for case in one.cases]} for one in found.gaps]
 
 

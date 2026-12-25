@@ -199,7 +199,7 @@ def test_walls(lib, city):
     lib.rulebook(city, "Closed Rules")
     lib.read(place=str(city))
     with lib.login("chat") as con:
-        for query in ("SELECT 1 FROM figure", "SELECT 1 FROM figure_run", "SELECT 1 FROM figure_gap", "SELECT save_figures('x', '[]', '[]', '[]', 'x')", "SELECT figures_old('{1}', 'x')"):
+        for query in ("SELECT 1 FROM figure", "SELECT 1 FROM figure_run", "SELECT 1 FROM figure_gap", "SELECT save_figures('x', '[]', '[]', '[]', 'x', 'x')", "SELECT figures_old('{1}', 'x')"):
             with pytest.raises(DENIED):
                 con.execute(query)
         with pytest.raises(psycopg.Error, match="pass not valid"):

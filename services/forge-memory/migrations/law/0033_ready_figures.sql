@@ -76,6 +76,16 @@ CREATE TABLE figure_run (
 
 CREATE INDEX ON figure_run (hash);
 
+-- A paper the program has gone through to its end, also one without any figure. Without this row nobody knows whether it holds another rule, and nothing beside it is told as ready.
+CREATE TABLE figure_paper (
+  hash text PRIMARY KEY,
+  mark text NOT NULL, -- figure_paper_mark at that time
+  counted bigint[] NOT NULL, -- its parts that counted then
+  way text NOT NULL,
+  done boolean NOT NULL DEFAULT TRUE,
+  at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE figure (
   fact_id bigint PRIMARY KEY REFERENCES fact ON DELETE CASCADE,
   type_id text NOT NULL REFERENCES fact_type,
@@ -100,6 +110,8 @@ CREATE TABLE figure (
   floors numrange NOT NULL DEFAULT '(,)',
   checked boolean NOT NULL,
   why text[] NOT NULL DEFAULT '{}', -- what did not pass; empty when checked
+  about text[] NOT NULL, -- while it is doubtful: every figure it may be (figures/doubt.py) ...
+  cases jsonb NOT NULL, -- ... and the cases it may be a rule for, only as far as they are certain. []: for anybody
   changed_by bigint[] NOT NULL DEFAULT '{}', -- later passages that were worked in
   sign text NOT NULL, -- the same cell read the same way has the same sign
   way text NOT NULL,
@@ -129,12 +141,16 @@ CREATE TABLE figure_gap (
   type_id text REFERENCES fact_type,
   printed text NOT NULL DEFAULT '',
   why text NOT NULL CHECK (why <> ''),
+  about text[] NOT NULL,
+  cases jsonb NOT NULL,
   way text NOT NULL,
   at timestamptz NOT NULL DEFAULT now(),
   gone boolean NOT NULL DEFAULT FALSE
 );
 
 CREATE INDEX ON figure_gap (piece_id) WHERE NOT gone;
+
+CREATE INDEX ON figure_gap (hash) WHERE NOT gone;
 
 CREATE TRIGGER no_loss
   BEFORE TRUNCATE ON figure
@@ -182,6 +198,30 @@ CREATE FUNCTION figure_grounds (ids bigint[], d date DEFAULT CURRENT_DATE)
   FROM q
 $$;
 
+CREATE FUNCTION figure_counted (h text)
+  RETURNS bigint[]
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT COALESCE(array_agg(a.id ORDER BY a.id), '{}') FROM paper_part a CROSS JOIN LATERAL part_standing (a.id) s WHERE a.hash = h AND a.newer IS NULL AND s.code IN ('latest', 'change')
+$$;
+
+-- Everything of a paper that decides what is read in it at all: figure_grounds speaks only of pieces that were read, this one also of those that wait or are broken.
+CREATE FUNCTION figure_paper_mark (h text)
+  RETURNS text
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT md5(jsonb_build_array(figure_counted (h), (SELECT max(r.id) FROM reading r WHERE r.hash = h AND r.live),
+    (SELECT jsonb_agg(jsonb_build_array(p.id, k.state, k.why, md5(k.body), md5(k.cells::text), b.kind) ORDER BY p.id)
+     FROM reading r JOIN piece p ON p.reading_id = r.id LEFT JOIN table_look k ON k.piece_id = p.id LEFT JOIN broken_text b ON b.piece_id = p.id
+     WHERE r.hash = h AND r.live AND (k.piece_id IS NOT NULL OR b.piece_id IS NOT NULL)))::text)
+$$;
+
 -- Every way an entry becomes old goes through here. An approved one too: two people approved it on a ground that is gone.
 CREATE FUNCTION figures_old (facts bigint[], because text)
   RETURNS int
@@ -221,6 +261,7 @@ DECLARE
   moved bigint[];
 BEGIN
   DELETE FROM figure_touch WHERE tx = NEW.tx AND hash = NEW.hash;
+  UPDATE figure_paper p SET done = FALSE WHERE p.hash = NEW.hash AND p.done AND p.mark <> figure_paper_mark (p.hash);
   -- a paper can move its own entries, those of its law, and those of the laws it replaces, as its cards say now or said before
   WITH family AS (
     SELECT p.family AS f FROM paper_part p WHERE p.hash = NEW.hash
@@ -236,6 +277,7 @@ BEGIN
   FROM figure_run r LEFT JOIN figure_grounds (pieces) g ON g.piece_id = r.piece_id
   WHERE r.piece_id = ANY (pieces) AND r.ground IS DISTINCT FROM g.ground;
   UPDATE figure_run SET done = FALSE WHERE piece_id = ANY (moved);
+  UPDATE figure_paper p SET done = FALSE WHERE p.done AND EXISTS (SELECT 1 FROM figure_run r WHERE r.hash = p.hash AND r.piece_id = ANY (moved));
   PERFORM figures_old ((SELECT array_agg(fact_id) FROM figure WHERE run_piece = ANY (moved) AND old_because IS NULL), 'its paper, a change to it or the reading of its page has moved');
   RETURN NULL;
 END
@@ -254,7 +296,7 @@ CREATE FUNCTION figure_touched ()
   SET search_path = public, pg_temp
   AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM figure_run) THEN
+  IF NOT EXISTS (SELECT 1 FROM figure_paper) THEN
     RETURN NULL;
   END IF;
   IF TG_ARGV[0] = 'hash' THEN
@@ -316,10 +358,10 @@ CREATE FUNCTION same_case (a figure, b figure)
     AND a.road && b.road AND a.height && b.height AND a.floors && b.floors
 $$;
 
-REVOKE ALL ON figure, figure_run, figure_gap, figure_touch FROM PUBLIC;
+REVOKE ALL ON figure, figure_run, figure_paper, figure_gap, figure_touch FROM PUBLIC;
 
-REVOKE EXECUTE ON FUNCTION in_unit, figure_grounds, figures_old, figure_settle, figure_touched, figure_papers, same_case FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION in_unit, figure_grounds, figure_counted, figure_paper_mark, figures_old, figure_settle, figure_touched, figure_papers, same_case FROM PUBLIC;
 
-GRANT SELECT ON figure, figure_run, figure_gap TO forge_worker;
+GRANT SELECT ON figure, figure_run, figure_paper, figure_gap TO forge_worker;
 
-GRANT EXECUTE ON FUNCTION figure_grounds, figure_papers TO forge_worker;
+GRANT EXECUTE ON FUNCTION figure_grounds, figure_paper_mark, figure_papers TO forge_worker;

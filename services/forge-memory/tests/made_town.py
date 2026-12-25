@@ -46,6 +46,11 @@ class Figures(Linked):
         with self.login("chat") as con:
             return FigureShelf(con).ready(self.seal(), place, types or ("rules.front_gap", "rules.rear_gap", "rules.side_gap", "rules.far"))
 
+    def doubts(self, place: int, printed: str) -> list:
+        """What stands beside the one ready figure with these words: (page, reason, cases)."""
+        one, = (one for one in self.ready(place) if one.printed == printed)
+        return [(doubt.page, doubt.why, list(doubt.cases)) for doubt in one.doubts]
+
     def rows(self, query: str, *values) -> list[tuple]:
         with admin(self.settings, self.database) as con:
             return con.execute(query, values).fetchall()

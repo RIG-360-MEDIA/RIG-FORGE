@@ -24,7 +24,7 @@ from . import labels, sentence
 from .cells import Table
 from .labels import NotOfTheForm
 from .paper import Found, as_rows, read_paper
-from .source import BROKEN, NOT_CLEAR, NOT_SETTLED, Paper, Shelf, papers, shelf
+from .source import WHOLE, Paper, Shelf, papers, shelf
 
 MOST_MISSES = 3  # papers one after the other for which no model was there
 
@@ -69,9 +69,11 @@ def answers(con: Any, paper: Paper, found: Shelf, model: Model | None, *, again:
 
 
 def up_to_date(con: Any, paper: Paper, found: Shelf, rules: str) -> bool:
-    """The same pieces on the same ground, and the same doubtful tables on the list."""
+    """Read to its end and not touched since, the same pieces on the same ground, and the same doubtful tables on the list."""
+    if con.execute("SELECT 1 FROM figure_paper WHERE hash = %s AND done AND way = %s AND mark = %s", (paper.hash, rules, found.mark)).fetchone() is None:
+        return False
     done = {row[0]: row[1] for row in con.execute("SELECT piece_id, ground FROM figure_run WHERE hash = %s AND done AND way = %s", (paper.hash, rules)).fetchall()}
-    told = {(row[0], row[1]) for row in con.execute("SELECT piece_id, why FROM figure_gap WHERE hash = %s AND NOT gone", (paper.hash,)).fetchall() if row[1].startswith((NOT_SETTLED, BROKEN, NOT_CLEAR))}
+    told = {(row[0], row[1]) for row in con.execute("SELECT piece_id, why FROM figure_gap WHERE hash = %s AND NOT gone", (paper.hash,)).fetchall() if row[1].startswith(WHOLE)}
     return done == {piece: found.grounds[piece].mark for piece in found.pieces} and told == {(one.piece, one.why) for one in found.gaps}
 
 
@@ -80,7 +82,7 @@ def save(con: Any, paper: Paper, found: Shelf, said: Mapping[int, Any], question
 
     entries, gaps = as_rows(found, got)
     runs = [{"piece": piece, "ground": found.grounds[piece].mark, "asked": questions[piece], "said": said.get(piece)} for piece in found.pieces]
-    return con.execute("SELECT made, kept, ready FROM save_figures(%s, %s, %s, %s, %s)", (paper.hash, Jsonb(runs), Jsonb(entries), Jsonb(gaps), rules)).fetchone()
+    return con.execute("SELECT made, kept, ready FROM save_figures(%s, %s, %s, %s, %s, %s)", (paper.hash, Jsonb(runs), Jsonb(entries), Jsonb(gaps), rules, found.mark)).fetchone()
 
 
 class Tally:
