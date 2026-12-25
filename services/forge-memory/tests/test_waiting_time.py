@@ -1,8 +1,7 @@
-"""The first pages come at once, talks that do not need each other go side by side, and the bench counts what people wait for."""
+"""The best pages come before the answer, talks that do not need each other go side by side, and the bench counts what people wait for."""
 
 from __future__ import annotations
 
-import threading
 import time
 
 import pytest
@@ -13,25 +12,21 @@ from forge_memory.answer import diary
 from forge_memory.answer.engine import Answerer
 from forge_memory.answer.side import side_by_side
 from forge_memory.exam.bench import crowd, summary
-from forge_memory.search.everyday import in_rule_words
 from test_answer import HERE, StandFinder, StandModel, hit, says
 
 RULE = "The front gap is 3 m."
 
 
-def test_the_first_pages_are_shown_while_the_question_is_still_being_read():
-    seen = threading.Event()
+def test_the_best_pages_are_shown_before_our_model_begins_to_read_them():
+    shown = []
 
     class Slow(StandModel):
         def ask(self, system, question, form, *, longest=1500):
-            if "language" in form["properties"]:
-                assert seen.wait(5), "the pages did not come before the model was done"
+            assert shown or "language" in form["properties"], "nothing was shown before the reading began"
             return super().ask(system, question, form, longest=longest)
 
-    shown = []
-    got = Answerer(StandFinder([hit(1, RULE)]), Slow(says("3 m.", RULE)), {}.get).answer("seal", "Front gap?", HERE, show=lambda hits: (shown.extend(hits), seen.set()))
-    assert got.status == "answered" and shown[0].page == 4 and "pages" in got.seconds
-    assert len(shown) == 2, "once from the bare question, once from the question as it was understood"
+    got = Answerer(StandFinder([hit(1, RULE)]), Slow(says("3 m.", RULE)), {}.get).answer("seal", "Front gap?", HERE, show=shown.append)
+    assert got.status == "answered" and [[page.page for page in pages] for pages in shown] == [[4]]
 
 
 def test_a_screen_that_fails_or_a_question_without_a_place_changes_nothing():
@@ -71,15 +66,3 @@ def test_the_bench_lets_all_start_together_and_counts_failures():
     assert summary([{"pages": 1.0, "answer": 20.0, "status": "answered"}] * 20)["passed"]
     assert not summary([{"pages": 1.0, "answer": 31.0, "status": "answered"}] * 20)["passed"]
     assert not summary([{"pages": None, "answer": 5.0, "status": "answered"}] * 20)["passed"]
-
-
-def test_hindi_questions_get_no_page_before_they_are_understood():
-    for question in ("आगे कितनी जगह छोड़नी है?", "Aage kitni jagah chhodni hai?"):
-        shown = []
-        got = Answerer(StandFinder([hit(1, RULE)]), StandModel(says("3 m.", RULE)), {}.get).answer("seal", question, HERE, show=shown.append)
-        assert len(shown) == 1 and "pages" not in got.seconds
-
-
-def test_everyday_words_become_words_of_a_rule():
-    assert "rear" in in_rule_words("पीछे कितनी जगह छोड़नी है?") and "setback" in in_rule_words("peeche kitni jagah chhodni hai")
-    assert "parking" in in_rule_words("kitni gadi ki jagah chahiye") and in_rule_words("What is a lamp?") == ""

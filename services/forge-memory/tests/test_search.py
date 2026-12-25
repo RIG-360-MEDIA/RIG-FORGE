@@ -339,24 +339,6 @@ def test_a_long_change_brings_its_best_passages_and_one_of_every_page():
     assert 6 in _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, {6}), "what was found by itself stays"
 
 
-def test_first_pages_only_when_both_ways_of_searching_agree(world, monkeypatch):
-    import time
-
-    ask = Ask("front setback metres", place=world.state, how_many=2)
-    pages = world.finder.first(world.seal(), ask, wait=5)
-    assert pages and pages[0].piece in {hit.piece for hit in world.finder.find(world.seal(), ask).hits}
-    slow = Finder(world.chat, world.store, WordEmbedder())
-    real = slow.embedder.question
-    monkeypatch.setattr(slow.embedder, "question", lambda text: (time.sleep(0.6), real(text))[1])
-    begun = time.monotonic()
-    assert slow.first(world.seal(), ask, wait=0.05) == [] and time.monotonic() - begun < 0.5, "too slow: nothing is shown"
-    apart = Finder(world.chat, world.store, WordEmbedder())
-    monkeypatch.setattr(apart, "_best", lambda query, kind, limits: [1] if kind == "words" else [2])
-    assert apart.first(world.seal(), ask, wait=5) == [], "the two ways do not agree: nothing is shown"
-    with pytest.raises(ValueError):
-        world.finder.first(world.seal(), Ask("front setback", place=None))
-
-
 def test_a_change_that_was_changed_again_brings_the_later_one(world, monkeypatch):
     """Which paper changes a change is told by the library; here only that the search follows it once more, and no further."""
     ask = Ask("front setback metres", place=world.state)

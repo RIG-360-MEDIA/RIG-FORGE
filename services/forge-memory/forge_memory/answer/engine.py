@@ -34,7 +34,7 @@ from .reading import TONGUE, Reader
 from .reply import Reply, Turn
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .side import side_by_side
-from .understand import HINDI, HINGLISH, SEVERAL, understand
+from .understand import SEVERAL, understand
 from .where import Where
 from .words import say
 
@@ -43,7 +43,7 @@ OF_PAPERS = re.compile(r"\b(?:amend\w*|sources?|editions?|versions?|gazettes?|sa
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
-FIRST_PAGES = 4  # shown at once, before anything is understood
+FIRST_PAGES = 4  # shown while the answer is still being made
 MEANINGS = 3  # passages that may say what a named class means
 FEW = 8  # passages for one look-up of the agent: it asks one thing at a time, so the right one stands higher, and it asks many
 KEEP_TURNS = 3  # how much of the talk is read again with a new question
@@ -88,7 +88,8 @@ class Answerer:
 
     def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = (),
                tell: Callable[[list[str]], None] | None = None, show: Callable[[list[Hit]], None] | None = None) -> Reply:
-        """tell: hears every step of a question that takes several, for the one who waits. show: gets the first fitting pages at once, long before the answer, and better ones as soon as the question is understood: the later list takes the place of the first."""
+        """tell: hears every step of a question that takes several, for the one who waits. show: gets the best pages as soon as the question is understood and searched, long before the answer. Pages from the bare question were tried
+        and left out: on fresh questions the right one was among them only 7 of 10 times."""
         pages = diary.begin()
         reply = self._which_town(self._answer(seal, question, here, day, before, tell, show), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
         return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings])
@@ -115,11 +116,10 @@ class Answerer:
     def _answer(self, seal: str, question: str, here: Place | None, day: str | None, before: Sequence[Turn], tell: Callable[[list[str]], None] | None, show: Callable[[list[Hit]], None] | None = None) -> Reply:
         diary.note("asked", here=here.name if here else "")
         started, talk = time.monotonic(), before[-KEEP_TURNS:]
-        first, understood = side_by_side([lambda: self._first_pages(seal, question, here, day, show), lambda: understand(self.model, question, talk, here)], 2 if show else 1)
-        shown = {"pages": round(first - started, 1)} if first else {}
+        understood = understand(self.model, question, talk, here)
         if understood.get("failed"):  # not even the place is known for sure: an answer could be the rule of another town
             return Reply("no_model", understood["language"], say("broken", understood["language"]), seconds={"understood": round(time.monotonic() - started, 1)}, place=here)
-        seconds, language, full = {**shown, "understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
+        seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
         place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"])
         diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
@@ -150,21 +150,6 @@ class Answerer:
         if self.agent.limits.second_look and asked.rule and not asked.village and (reply.open or reply.status == "not_found" and not reply.stopped):
             return self._deep(asked, lambda: (reply, seen), warnings, started)
         return reply
-
-    def _first_pages(self, seal: str, question: str, here: Place | None, day: str | None, show: Callable[[list[Hit]], None] | None) -> float:
-        """The pages that fit the bare question, shown while our model still reads it. Only a help for the eye: the answer is made from its own search. Returns when they were there."""
-        said = self.where.said(question) if self.where.said else ()
-        place = self.where.known(said[0]) if len(said) == 1 else here if not said else None
-        if show is None or place is None or HINDI.search(question) or HINGLISH.search(question):  # in these two the first pages were too often wrong: they wait until the question is understood
-            return 0.0
-        try:
-            with self._finding:
-                ask = Ask(question, place.id, day, (), FIRST_PAGES, bool(place.not_held))
-                pages = self.finder.first(seal, ask) if hasattr(self.finder, "first") else self.finder.find(seal, ask).hits
-        except Exception:
-            log.exception("the first pages could not be found")
-            return 0.0
-        return time.monotonic() if pages and self._shown(show, pages) else 0.0
 
     @staticmethod
     def _shown(show: Callable[[list[Hit]], None], pages: Sequence[Hit]) -> bool:

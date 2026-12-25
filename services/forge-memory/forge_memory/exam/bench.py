@@ -1,8 +1,8 @@
 """How long do people wait? The same practice questions, asked by 1, 3, 5 and 10 people at the same time.
 
-    python -m forge_memory.exam.bench DATABASE BUILD questions.jsonl [--people 1,3,5,10] [--each 4] [--pages-only] [--out bench.json]
+    python -m forge_memory.exam.bench DATABASE BUILD questions.jsonl [--people 1,3,5,10] [--each 4] [--out bench.json]
 
-Finish line: first pages within 3 seconds, the middle answer within 30, and 95 of 100 within 120. --pages-only needs no answer model.
+Finish line: first pages within 3 seconds, the middle answer within 30, and 95 of 100 within 120.
 Only times, states and marks are kept, no words of questions or answers. The answers are marked by rule on the way, so that a switch that makes them quicker
 (answer/cuts.py) shows at once what it costs. --out: every row and every size of crowd is written at once; a stopped bench goes on with the next size."""
 
@@ -41,20 +41,19 @@ def crowd(ask: Ask, questions: Sequence[dict[str, Any]], people: int, each: int,
         return [row for rows in pool.map(person, range(people)) for row in rows]
 
 
-def summary(rows: Sequence[dict[str, Any]], *, pages_only: bool = False) -> dict[str, Any]:
+def summary(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     pages, answers = [row["pages"] for row in rows if row["pages"] is not None], [row["answer"] for row in rows]
     out: dict[str, Any] = {"asked": len(rows), "without_pages": len(rows) - len(pages), "pages_95": round(within(pages, 0.95), 1) if pages else None}
     out["passed"] = bool(pages) and within(pages, 0.95) <= PAGES
-    if not pages_only:
-        failed = sum(row["status"] in ("no_model", "failed") for row in rows)
-        talks: dict[str, list[float]] = {}
-        for row in rows:
-            for kind, (count, seconds) in row.get("talks", {}).items():
-                talks[kind] = [talks.get(kind, [0, 0])[0] + count, talks.get(kind, [0, 0])[1] + seconds]
-        out |= {"right": sum(row.get("mark") == "right" for row in rows), "dangerous": sum(row.get("mark") == "dangerous" for row in rows), "to_judge": sum(row.get("mark") == "unsure" for row in rows),
-                "talks_each": round(sum(count for count, _ in talks.values()) / len(rows), 1), "seconds_by_talk": {kind: round(seconds / len(rows), 1) for kind, (_, seconds) in talks.items()}}
-        out |= {"middle": round(within(answers, 0.5), 1), "answers_95": round(within(answers, 0.95), 1), "failed": failed}
-        out["passed"] = out["passed"] and not failed and within(answers, 0.5) <= MIDDLE and within(answers, 0.95) <= MOST
+    failed = sum(row["status"] in ("no_model", "failed") for row in rows)
+    talks: dict[str, list[float]] = {}
+    for row in rows:
+        for kind, (count, seconds) in row.get("talks", {}).items():
+            talks[kind] = [talks.get(kind, [0, 0])[0] + count, talks.get(kind, [0, 0])[1] + seconds]
+    out |= {"right": sum(row.get("mark") == "right" for row in rows), "dangerous": sum(row.get("mark") == "dangerous" for row in rows), "to_judge": sum(row.get("mark") == "unsure" for row in rows),
+            "talks_each": round(sum(count for count, _ in talks.values()) / len(rows), 1), "seconds_by_talk": {kind: round(seconds / len(rows), 1) for kind, (_, seconds) in talks.items()}}
+    out |= {"middle": round(within(answers, 0.5), 1), "answers_95": round(within(answers, 0.95), 1), "failed": failed}
+    out["passed"] = out["passed"] and not failed and within(answers, 0.5) <= MIDDLE and within(answers, 0.95) <= MOST
     return out
 
 
@@ -66,22 +65,17 @@ def main() -> int:
     parser.add_argument("--people", default="1,3,5,10")
     parser.add_argument("--each", type=int, default=4)
     parser.add_argument("--in-all", dest="questions_each", type=int, default=0, help="so many questions for every size of crowd, instead of --each")
-    parser.add_argument("--pages-only", action="store_true")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     from ..answer.open import Desk
     from ..index.embed import OneAtATime
-    from ..read.ask import NoAnswer, OwnModel
+    from ..read.ask import OwnModel
     from ..answer.talks import by_kind
     from .run import _here, from_reply, is_hard
     from .score import mark
 
-    class Away:
-        def ask(self, *_: Any, **__: Any) -> dict[str, Any]:
-            raise NoAnswer("only the pages are timed")
-
     questions = [json.loads(line) for line in args.questions.read_text("utf-8").splitlines() if line.strip()]
-    model: Any = Away() if args.pages_only else OwnModel.from_env()
+    model = OwnModel.from_env()
     first = Desk(args.database, args.build, model)
     shared = OneAtATime(first.embedder)
     free: list[Desk] = [first]
@@ -117,7 +111,7 @@ def main() -> int:
     for people in args.people.split(","):
         if people not in results:
             each = max(1, -(-args.questions_each // int(people))) if args.questions_each else args.each
-            got = summary(crowd(ask, questions, int(people), each, keep), pages_only=args.pages_only)
+            got = summary(crowd(ask, questions, int(people), each, keep))
             if got.get("failed"):
                 print(people, "not kept, the model was away or something broke:", json.dumps(got), flush=True)
                 return 2
