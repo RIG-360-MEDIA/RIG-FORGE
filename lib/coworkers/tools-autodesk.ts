@@ -12,7 +12,7 @@ import { keep, shortName } from './files'
 import { all, FILE, list, maybe, N, T, YES } from './gives'
 import { appeared, inList, sameText } from './look-back'
 import { done, keptAs, outside } from './tools-google-kit'
-import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { defineAction, NotDoneError, type CardNote, type ToolDef } from './tools'
 
 const MOST = { projects: 60, files: 80, versions: 40, issues: 40 } as const
 /** https://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-comments-POST/ */
@@ -22,6 +22,7 @@ const LONGEST_COMMENT = 10_000
 const name = z.string().min(1).max(500)
 const project = z.strictObject({ hub: z.string().regex(/^[ab]\.[\w=-]{1,200}$/), id: z.string().regex(/^[ab]\.[\w=-]{1,200}$/), name }).describe('exactly as autodesk.projects gave it')
 const urn = z.string().regex(/^urn:[\w.:?=~-]{1,400}$/)
+const projectOfFirm = project.extend({ account: name }).describe('exactly as autodesk.projects gave it, with its `account`')
 const file = z.strictObject({ id: urn, name }).describe('id and name of the file, exactly as listed')
 const from = z.number().int().min(0).max(100_000).describe('0 for the first part, then `next`')
 const issueId = z.string().regex(/^[\w-]{1,100}$/)
@@ -37,20 +38,37 @@ function part<X>(items: readonly X[], start: number, most: number, more: boolean
 const projectLine = (p: AutodeskProject) => ({ hub: p.hub, id: p.id, name: p.name, account: p.hubName, kind: p.kind })
 const entryLine = (e: AutodeskEntry) => (e.isFolder ? { id: e.id, name: e.name, isFolder: true, holds: e.holds } : { id: e.id, name: e.name, isFolder: false, version: e.version?.attributes.versionNumber ?? null, bytes: e.version?.attributes.storageSize ?? null, changed: e.changed })
 const issueLine = (i: AutodeskIssue) => ({ id: i.id, number: i.displayId ?? null, title: i.title ?? '', status: i.status, due: i.dueDate, place: i.locationDetails, comments: i.commentCount ?? 0, changed: i.updatedAt })
+const WRITTEN_BY = 'Written by the Autodesk account '
+const writtenBy = (account: string | null): string => `${WRITTEN_BY}${account ?? '(Autodesk did not say which one)'}.`
 const LET_IN = 'Autodesk shows only projects this person is in. When one is missing, the Autodesk admin of that company must first let Forge in: Hub Admin, Custom Integrations.'
 
 export function autodeskTools(a: Autodesk, db: CoworkerDb): ToolDef[] {
-  /** The project and the issue the person saw on the card must still be exactly those. */
-  const stands = async (c: { orgId: string; userId: string; signal: AbortSignal }, x: { project: z.infer<typeof project>; issue: { id: string; number: number; title: string } }): Promise<AutodeskIssue> => {
-    const p = await a.project(c, x.project, c.signal)
+  type Asked = { orgId: string; userId: string; signal: AbortSignal }
+  /** The project the person sees on the card must be exactly the one behind its id. */
+  const isProject = async (c: Asked, x: z.infer<typeof project>): Promise<AutodeskProject> => {
+    const p = await a.project(c, x, c.signal)
     if (!p) throw new NotDoneError('not-found')
+    if (!sameText(p.name, x.name)) throw new NotDoneError('name-does-not-match')
+    return p
+  }
+  /** The same for the company whose project it is, and for the issue. */
+  const stands = async (c: Asked, x: { project: z.infer<typeof project> & { account: string }; issue: { id: string; number: number; title: string } }): Promise<AutodeskIssue> => {
+    const p = await isProject(c, x.project)
+    if (!sameText(p.hubName, x.project.account)) throw new NotDoneError('name-does-not-match')
     if (p.kind === 'BIM 360') throw new NotDoneError('autodesk-old-project')
-    if (!sameText(p.name, x.project.name)) throw new NotDoneError('name-does-not-match')
     const i = await a.issue(c, x.project, x.issue.id, c.signal)
     if (i.deleted) throw new NotDoneError('not-found')
     if (i.displayId !== x.issue.number || !sameText(i.title, x.issue.title)) throw new NotDoneError('name-does-not-match')
     if (i.permittedActions && !i.permittedActions.includes('add_comment')) throw new NotDoneError('autodesk-not-allowed')
     return i
+  }
+  /** Nothing was sent yet, so whatever goes wrong here is a certain no. */
+  const beforeSending = async <X>(p: Promise<X>): Promise<X> => { try { return await p } catch (e) { throw e instanceof NotDoneError ? e : new NotDoneError('autodesk-not-answering') } }
+  /** Whoever connects another account between the card and the yes agreed to something else. */
+  const sameAccount = async (c: Asked & { actionId: string }): Promise<void> => {
+    const [card] = await db.tx((q) => q<{ notes: CardNote[] | null }>(`SELECT "notes" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.actionId))
+    const said = card?.notes?.find((n) => n.text.startsWith(WRITTEN_BY))
+    if (said && said.text !== writtenBy(await a.account(c))) throw new NotDoneError('autodesk-other-account')
   }
 
   const projects = defineAction({
@@ -118,7 +136,9 @@ export function autodeskTools(a: Autodesk, db: CoworkerDb): ToolDef[] {
   const download = defineAction({
     returns: FILE, risk: 'C', describe: 'Bring one file from Autodesk into this job, to read it. `version` null: the newest. PDF, Office files, pictures, text and ZIP up to 20 MB; DWG and RVT cannot be opened here.',
     args: z.strictObject({ project, file, version: z.number().int().min(1).nullable() }), summary: (x) => `Bring in ${x.file.name}${x.version === null ? '' : `, version ${x.version},`} from ${x.project.name} in Autodesk`, place: (x) => x.project.id,
+    before: async (x, c) => { const stop = await holds(() => isProject(c, x.project)); return { ...(stop ? { stop } : {}), notes: [] } },
     run: async (x, c) => {
+      await isProject(c, x.project)
       const every = (await a.versions(c, x.project.id, x.file.id, c.signal)).items
       const v = x.version === null ? every[0] : every.find((o) => o.attributes.versionNumber === x.version)
       if (!v) throw new NotDoneError('not-found')
@@ -132,16 +152,16 @@ export function autodeskTools(a: Autodesk, db: CoworkerDb): ToolDef[] {
 
   const comment = defineAction({
     returns: all({ commented: YES, id: T }), risk: 'S', once: true, describe: 'Write one comment on an Autodesk issue, for everyone who can see it. Read the issue first. Always asks the person.',
-    args: z.strictObject({ project, issue: z.strictObject({ id: issueId, number: z.number().int(), title: name }).describe('id, number and title, exactly as listed'), text: z.string().trim().min(1).max(LONGEST_COMMENT) }),
-    summary: (x) => `Comment on issue ${x.issue.number} "${x.issue.title}" in ${x.project.name} (Autodesk)`, place: (x) => x.project.id,
+    args: z.strictObject({ project: projectOfFirm, issue: z.strictObject({ id: issueId, number: z.number().int(), title: name }).describe('id, number and title, exactly as listed'), text: z.string().trim().min(1).max(LONGEST_COMMENT) }),
+    summary: (x) => `Comment on issue ${x.issue.number} "${x.issue.title}" in ${x.project.name} of ${x.project.account} (Autodesk)`, place: (x) => x.project.id,
     outsideFirm: () => true, outgoing: (x) => [{ kind: 'message', value: x.text }], toWhom: (x) => [`${x.project.id}/${x.issue.id}`],
     before: async (x, c) => {
       const stop = await holds(() => a.mayComment(c), () => stands(c, x))
-      return { ...(stop ? { stop } : {}), notes: [{ kind: 'info', text: 'Everyone who can see this issue at Autodesk can read it, also people of other companies. It cannot be taken back here.' }] }
+      return { ...(stop ? { stop } : {}), notes: [{ kind: 'info', text: writtenBy(await a.account(c).catch(() => null)) }, { kind: 'info', text: 'Everyone who can see this issue at Autodesk can read it, also people of other companies. It cannot be taken back here.' }] }
     },
     run: async (x, c) => {
-      // Nothing was sent yet, so whatever goes wrong here is a certain no.
-      await stands(c, x).catch((e: unknown) => { throw e instanceof NotDoneError ? e : new NotDoneError('autodesk-not-answering') })
+      await beforeSending(sameAccount(c))
+      await beforeSending(stands(c, x))
       const r = await a.comment(c, x.project, x.issue.id, x.text, c.signal)
       return { ...done({ commented: true, id: r.id }), ...keptAs('Autodesk', r.id) }
     },
