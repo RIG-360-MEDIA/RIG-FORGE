@@ -100,6 +100,48 @@ jobs:
         working-directory: services/rag-core
         run: python -m unittest discover -s tests -v
 
+  memory-door:
+    # The tests of the new system's door that the app depends on: the words that
+    # pick a fixed question, the signed routes, pictures, scores and erasure.
+    # A real Postgres; no model, no search server. A skipped test fails the job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      FORGE_PG_HOST: localhost
+      FORGE_PG_PORT: '5432'
+      FORGE_PG_ADMIN: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tesseract (Hindi + English)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin
+      - name: Install test dependencies
+        run: |
+          pip install pytest==9.2.0 'psycopg[binary]==3.3.10' RapidFuzz==4.0.1 qdrant-client==1.20.1 pillow==13.0.0 pytesseract==0.3.13 pypdfium2==5.16.0
+          pip install fastapi==0.168.4 httpx==0.29.0 httpx2==2.18.1 openpyxl==3.1.5 cryptography==51.0.1 numpy regex wordfreq==3.1.1 snowballstemmer
+      - name: Door tests
+        working-directory: services/forge-memory
+        env:
+          PYTHONPATH: .:../ingest:tests
+        run: |
+          echo postgres > "$RUNNER_TEMP/pg-admin.pw"
+          export FORGE_PG_ADMIN_FILE="$RUNNER_TEMP/pg-admin.pw" FORGE_SECRETS_DIR="$RUNNER_TEMP/secrets"
+          python -m pytest -q -rs tests/test_pick.py tests/test_door_facts.py tests/test_door_states.py tests/test_door_words.py tests/test_door_scores.py tests/test_door_erase.py tests/test_door_early.py | tee "$RUNNER_TEMP/door.txt"
+          test "${PIPESTATUS[0]}" = 0
+          if grep -q '^SKIPPED' "$RUNNER_TEMP/door.txt"; then echo "a skipped test is a failure" >&2; exit 1; fi
+
   build:
     # Placeholder settings only: nothing connects to a real service.
     runs-on: ubuntu-latest
