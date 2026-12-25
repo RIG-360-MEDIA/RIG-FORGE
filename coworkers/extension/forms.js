@@ -4,6 +4,7 @@
  * there is nothing to leak while the person decides. When anything differs, nothing is sent.
  */
 import { newLines } from './excerpt.js'
+import { takes } from './fits.js'
 import * as guard from './guard.js'
 
 const MAX_TEXT = 20_000
@@ -11,6 +12,7 @@ const MAX_FIELDS = 300
 const SETTLE_MS = 700
 const ANSWER_MS = 6_000
 
+const NO_FIT = 'this value does not fit this field'
 const stop = (why) => Object.assign(new Error(why), { notDone: true })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -109,7 +111,7 @@ export async function submit({ address, check, button, sendsTo, values }) {
     }
     for (const [label, value] of Object.entries(values)) {
       const f = byLabel.get(label)
-      if (!f.fixed && f.value !== value) await guard.setField(tab, f.at, value).catch((e) => { throw stop(String(e.message)) })
+      if (!f.fixed && f.value !== value) await guard.setField(tab, f.at, value).catch((e) => { throw stop(e.message === NO_FIT ? `${NO_FIT}: ${label.slice(0, 40)}${takes(f.type) ? ` takes ${takes(f.type)}` : ''}` : String(e.message)) })
     }
     // Read back: a page may have changed what was typed, or shown new fields.
     const filled = await read(tab)

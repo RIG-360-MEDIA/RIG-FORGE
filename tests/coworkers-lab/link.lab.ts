@@ -388,14 +388,15 @@ test('saying why while showing: the reason stands before what it explains, the s
 })
 
 test('wrong steps by the coworker: refused or stopped, never sent', { skip, timeout: 120_000 }, async () => {
-  const j = await job()
+  // They name their Chrome, so what is refused here is refused for its address.
+  const j = await job({ goal: 'Do it in my Chrome' })
   const k = await j.look('login')
   assert.match(k.notes.join(), /Only the person may fill in: Email code, Password/)
   assert.ok(!JSON.stringify(k).includes('saved-secret'), 'a filled-in password is never read')
   assert.equal(why(await j.submit(k, { User: 'a', Password: 'b' })), 'N02')
   const p = await j.look('permit')
   assert.equal(why(await j.submit(p, { Nothing: 'x', Country: 'India' })), 'no-such-field')
-  assert.equal(why(await j.submit(p, { Zone: 'Zone Z', Country: 'India' })), 'this value does not fit this field')
+  assert.equal(why(await j.submit(p, { Zone: 'Zone Z', Country: 'India' })), 'this value does not fit this field: Zone')
   assert.equal(why(await j.submit(p, { Country: 'India' }, { check: '0'.repeat(32) })), 'page-changed')
   assert.equal(why(await j.submit(p, { Country: 'India' }, { sendsTo: `${far}/leak` })), 'page-changed')
   assert.equal(why(await j.act('forms', 'look', { address: `${forgeAt}/dashboard` })), 'N06')
@@ -430,7 +431,9 @@ test('working through a site in the person’s own Chrome: read, fill in, stoppe
   assert.match(p.page, /^c-p/)
   const n = (text: string, name: string): number => Number(new RegExp(`\\[(\\d+)(?: button| field)?\\] ${name}`).exec(text)![1])
   const button = /\[(\d+) button\] ([^\n]+)/.exec(p.text)!
-  const typed = await good('type', { page: p.page, values: { 'Plot number': 'P-9', Country: 'India' } })
+  const typed = await good('type', { page: p.page, values: { 'Plot number': 'P-9', Zone: 'Zone Z', Country: 'India' } }) as Page1 & { typed: string[]; wrong: string[] }
+  assert.deepEqual([...typed.typed].sort(), ['Country', 'Plot number'], 'one value that does not fit does not hold back the others')
+  assert.match(typed.wrong.join('|'), /^Zone: not filled in\. It takes one of its choices, such as /)
   const stopped = await good('press', { page: typed.page, n: Number(button[1]), name: button[2]!.trim() })
   assert.ok(stopped.notes.some((x) => /Nothing was sent/.test(x)), stopped.notes.join())
   assert.equal(got.length, 0)
