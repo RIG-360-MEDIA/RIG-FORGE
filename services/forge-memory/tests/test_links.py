@@ -1,0 +1,126 @@
+"""Links in the library, with real logins: pointers both ways, changes tied to their rule, table or annexure. All papers are made up."""
+
+from __future__ import annotations
+
+import psycopg
+import pytest
+
+from forge_memory.db import admin
+from forge_memory.read.links import write
+from test_paper_cards import Papers, part
+
+
+class Linked(Papers):
+    def written(self, *pieces: tuple[str, str | None, str, str]) -> tuple[str, list[int]]:
+        """pieces: kind, clause key, heading, body; one page each."""
+        file_hash = self.paper(1)
+        with self.login("worker") as con, con.transaction():
+            reading = con.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file) VALUES (%s, 'r', '2', %s) RETURNING id", (file_hash, len(pieces))).fetchone()[0]
+            ids = []
+            for n, (kind, key, heading, body) in enumerate(pieces, 1):
+                con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, 'text')", (reading, n))
+                ids.append(con.execute("INSERT INTO piece (reading_id, seq, kind, body, clause_key, heading) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id", (reading, n, kind, body, key, heading)).fetchone()[0])
+                con.execute("INSERT INTO piece_place (piece_id, page) VALUES (%s, %s)", (ids[-1], n))
+            con.execute("SELECT use_reading(%s)", (reading,))
+        return file_hash, ids
+
+    def seal(self) -> str:
+        with self.login("app") as con:
+            return con.execute("SELECT make_pass('{user:1,group:everyone}', 5)").fetchone()[0]
+
+    def along(self, *ids: int, most: int = 6) -> list[tuple]:
+        with self.login("chat") as con:
+            return con.execute("SELECT for_piece, piece_id, way, said, several, other_paper FROM comes_along(%s, %s, %s)", (self.seal(), list(ids), most)).fetchall()
+
+    def changes(self, *ids: int, day: str = "2026-12-23") -> set[tuple[int, int]]:
+        with self.login("chat") as con:
+            return {(row[0], row[1]) for row in con.execute("SELECT for_piece, piece_id FROM rule_changes(%s, %s, %s)", (self.seal(), list(ids), day))}
+
+
+@pytest.fixture(scope="module")
+def lib(settings, library) -> Linked:
+    return Linked(settings, library)
+
+
+@pytest.fixture(scope="module")
+def town(lib, settings):
+    """A main rule of 2017 and two later changes; the second one alters what the first one altered."""
+    place, family = lib.place("Link city"), "Link City Building Rules"
+    main, m = lib.written(("clause", "12", "12. Setbacks", "12. The setback shall be as per Table 7, subject to rule 13 and Annexure IX."), ("table", "12", "12. Setbacks", "Table 7: Setback\n| Plot | m |\n| 100 | 2 |"),
+                          ("clause", "13", "13. Height", "13. Height is 15 m."), ("clause", None, "ANNEXURE-II", "Name of the owner"), ("clause", "14", "14. Stairs", "14. Stairs are 1 m wide."))
+    one, a = lib.written(("clause", "1", "", "1. In the said rules, in rule 13, for \"15 m\", the figure \"16 m\" shall be substituted."), ("clause", "2", "", "2. Table 7 shall be substituted by the following:"),
+                         ("table", None, "", "| Plot | m |\n| 100 | 3 |"), ("clause", "3", "", "3. In Annexure-II, the word \"owner\" shall be omitted. Fees are as per Annexure II."))
+    two, b = lib.written(("clause", "1", "", "1. In rule 13, the figure \"18 m\" shall be substituted."),)
+    for paper, role, day, pages in ((main, "main", "2017-01-01", 5), (one, "change", "2020-01-01", 4), (two, "change", "2023-01-01", 1)):
+        lib.sort(paper, part(place, family, role, day, pages))
+    write(settings, lib.database, [main, one, two])
+    return {"main": m, "one": a, "two": b, "place": place, "papers": (main, one, two)}
+
+
+def test_a_clause_brings_its_table_and_the_table_its_clause(lib, town):
+    clause, table, rule13, *_ = town["main"]
+    got = lib.along(clause)
+    assert (clause, table, "names", "table 7", False, False) in got and (clause, rule13, "names", "rule 13", False, False) in got
+    assert (clause, None, "names", "annexure ix", False, False) in got, "the pointer is known, its target is missing: that is said"
+    assert (table, clause, "named_by", "table 7", False, False) in lib.along(table)
+
+
+def test_a_change_that_points_at_an_annexure_finds_it_in_the_main_rule(lib, town):
+    assert (town["one"][3], town["main"][3], "names", "annexure ii", False, True) in lib.along(town["one"][3])
+
+
+def test_a_change_is_tied_to_the_rule_the_table_and_the_annexure(lib, town):
+    clause, table, height, annexure, stairs = town["main"]
+    one, two = town["one"], town["two"]
+    assert lib.changes(height) == {(height, one[0]), (height, two[0])}
+    assert lib.changes(table) >= {(table, one[1]), (table, one[2])}, "the new table comes with the instruction"
+    assert lib.changes(annexure) == {(annexure, one[3])}
+    assert lib.changes(stairs) == set()
+
+
+def test_a_change_that_was_changed_again_brings_the_later_one(lib, town):
+    assert lib.changes(town["one"][0]) == {(town["one"][0], town["two"][0])}
+    assert lib.changes(town["two"][0]) == set()
+
+
+def test_only_changes_of_that_day_count(lib, town):
+    height = town["main"][2]
+    assert lib.changes(height, day="2021-06-01") == {(height, town["one"][0])}
+
+
+def test_writing_again_changes_nothing_and_a_new_reading_gets_its_links_again(lib, settings, town):
+    before = lib.along(*town["main"], most=20)
+    write(settings, lib.database, town["papers"])
+    assert lib.along(*town["main"], most=20) == before
+
+
+def test_the_same_number_twice_keeps_both_marked(lib, settings):
+    paper, ids = lib.written(("clause", "1", "", "The width is as per Table 3."), ("table", None, "", "Table 3: old\n| 1 |"), ("clause", "2", "", "2. Text"), ("table", None, "", "Table 3: new\n| 2 |"))
+    lib.sort(paper, part(lib.place("Twice city"), "Twice Rules", "main", "2020-01-01", 4))
+    write(settings, lib.database, [paper])
+    assert {row[1:5] for row in lib.along(ids[0])} == {(ids[1], "names", "table 3", True), (ids[3], "names", "table 3", True)}
+
+
+def test_walls(lib, town):
+    with lib.login("chat") as con:
+        with pytest.raises(psycopg.Error, match="pass not valid"):
+            con.execute("SELECT * FROM comes_along('user:1|1|x', '{1}')")
+        with pytest.raises(psycopg.Error, match="too many"):
+            con.execute("SELECT * FROM comes_along(%s, %s)", (lib.seal(), list(range(1, 60))))
+        for forbidden in ("SELECT * FROM refers_to", "SELECT save_links('x', '[]', '[]')"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                con.execute(forbidden)
+    with lib.login("worker") as con, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        con.execute("DELETE FROM change_tie WHERE false")
+    with lib.login("worker") as con, pytest.raises(psycopg.Error, match="another paper"):
+        con.execute("SELECT save_links(%s, %s::jsonb, '[]')", (town["papers"][0], f'[{{"piece": {town["one"][0]}, "said": "x", "label": "x", "to": []}}]'))
+
+
+def test_a_paper_that_may_not_be_seen_brings_nothing(lib, town):
+    with admin(lib.settings, lib.database) as con:
+        con.execute("UPDATE item SET deleted_at = now() WHERE id = (SELECT item_id FROM item_version WHERE hash = %s)", (town["papers"][1],))
+    try:
+        assert all(row[1] not in town["one"] for row in lib.along(*town["main"], most=20))
+    finally:
+        with admin(lib.settings, lib.database) as con:
+            con.execute("UPDATE item SET deleted_at = NULL WHERE id = (SELECT item_id FROM item_version WHERE hash = %s)", (town["papers"][1],))

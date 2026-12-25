@@ -1,0 +1,49 @@
+"""What a changing paper alters. All papers here are made up."""
+
+import pytest
+
+from forge_memory.read.anchors import Piece
+from forge_memory.read.ties import ties_of
+
+
+def piece(n, body, kind="clause", heading=""):
+    return Piece(n, n, kind, None, heading, body, n)
+
+
+def said(*pieces, **more):
+    return [(t.piece, str(t.label), t.action) for t in ties_of(pieces, **more)]
+
+
+@pytest.mark.parametrize(("text", "label", "action"), [
+    ("In the said Rules, in rule 12, for the figures \"3 m\", the figures \"4 m\" shall be substituted.", "clause 12", "replace"),
+    ("4. Amendment of Rule 14: (i) Sub-rule (1) of Rule 14 of the Principal Rules shall be substituted with the following - \"(1) Every application made under Rule 13 shall be online.\"", "clause 14.1", "replace"),
+    ("After regulation 29, the following shall be inserted, namely:- \"29A. Lifts as per rule 44.\"", "clause 29", "insert"),
+    ("Clause 7.3 shall be omitted.", "clause 7.3", "delete"), ("Table 7 of the said rules shall be replaced as under:", "table 7", "replace"),
+    ("In Annexure-II, serial number 4 shall be deleted.", "annexure 2", "delete"), ("नियम-3 के परन्तुक में शब्द प्रतिस्थापित किये जायेंगे।", "clause 3", "replace")])
+def test_an_instruction_names_what_it_alters(text, label, action):
+    assert (1, label, action) in said(piece(1, text))
+    assert "clause 13" not in [x for _, x, _ in said(piece(1, text))] and "clause 44" not in [x for _, x, _ in said(piece(1, text))]
+
+
+def test_the_power_behind_a_change_is_not_what_it_alters():
+    text = "In exercise of the powers conferred by section 12 of the Sample Towns Act, 1973, the Governor hereby amends the Sample Rules, namely:"
+    assert said(piece(1, text)) == []
+
+
+def test_the_new_words_belong_to_the_instruction_before_them():
+    got = said(piece(1, "In rule 12, the following table shall be substituted:"), piece(2, "| a | 1 |", "table"), piece(3, "Note: corner plots."), piece(4, "Rule 15 shall be omitted."))
+    assert got == [(1, "clause 12", "replace"), (2, "clause 12", "new_text"), (3, "clause 12", "new_text"), (4, "clause 15", "delete")]
+
+
+def test_existing_beside_proposed():
+    body = "\n| Sr. | Clause No. | Existing provision | Proposed amendment |\n|---|---|---|---|\n| 1 | 7.4.2 | height 15 m | height 16.5 m |\n| 2 | Table 9 | 2 | 3 |"
+    assert said(piece(1, body, "table")) == [(1, "clause 7.4.2", "replace"), (1, "table 9", "replace")]
+
+
+def test_a_section_counts_only_when_an_act_is_changed():
+    text = "In section 14, the words shall be substituted."
+    assert said(piece(1, text)) == [] and said(piece(1, text), own_act=True) == [(1, "clause 14", "replace")]
+
+
+def test_a_heading_can_hold_the_instruction():
+    assert said(piece(1, "The words \"and\" shall go.", heading="Schedule > 12. Amendment of Rule 47:"))[0][1] == "clause 47"
