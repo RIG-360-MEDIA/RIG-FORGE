@@ -11,3 +11,4 @@ def test_every_table_that_lost_rows_is_named():
 
 def test_a_copy_without_tables_is_not_a_backup():
     assert lost({"page": 0}, {}) == ["no table came back"]
+    assert lost({}, {}) == []

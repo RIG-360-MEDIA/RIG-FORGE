@@ -30,16 +30,17 @@ def rows_file(place: backup.Place, copy: Path) -> Path:
 
 
 def counts(settings: Settings, database: str) -> dict[str, int]:
-    """Rows of every table. Counting reads every page, so a broken page is found as well."""
+    """Rows of every table that a backup holds. Counting reads every page, so a broken page is found as well.
+    Unlogged tables (keys, which must never be in a backup, and the cache of vectors) stay out."""
     with admin(settings, database) as con:
         tables = [r[0] for r in con.execute(
-            "SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY 1")]
+            "SELECT relname FROM pg_class WHERE relkind = 'r' AND relpersistence = 'p' AND relnamespace = 'public'::regnamespace ORDER BY 1")]
         return {t: con.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(t))).fetchone()[0] for t in tables}
 
 
 def lost(before: dict[str, int], back: dict[str, int]) -> list[str]:
     """What the copy does not bring back, table by table. Pure."""
-    if not back:
+    if before and not back:
         return ["no table came back"]
     return [f"{table}: {back.get(table, 0)} of {rows} rows" for table, rows in before.items() if back.get(table, 0) < rows * LEAST_SHARE]
 
