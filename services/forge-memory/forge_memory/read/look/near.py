@@ -50,3 +50,9 @@ def cells_at(table: Seen, places: dict[int, Box], boxes: Iterable[Box]) -> set[t
         if r is not None and c is not None:
             out.add((r, c))
     return out
+
+
+def outside(table: Seen, places: dict[int, Box], boxes: Iterable[Box], slack: float = 0.004) -> int:
+    """How many of the boxes stand beyond all rows or all columns of the table: there it may have a row or a column that was overlooked."""
+    ways = [(1, list(extents(table, places, True).values())), (0, list(extents(table, places, False).values()))]
+    return sum(any(not any(low - slack <= (box[side] + box[side + 2]) / 2 <= high + slack for low, high in reach) for side, reach in ways) for box in boxes)

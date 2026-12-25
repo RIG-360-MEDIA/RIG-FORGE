@@ -100,3 +100,11 @@ def test_a_blank_heading_over_one_line_across_the_table_is_that_line():
 def test_the_title_in_the_first_line_of_the_table_is_no_heading():
     t = Seen("a", 1, (("Table 5 Corridors", "Table 5 Corridors"), ("Length", "Width"), ("6", "1.0")), 2, title="Table 5: Corridors", group=((0, 0), (1, 2), (3, 4)))
     assert shaped(t)[0].rows[0] == ("Length", "Width")
+
+
+def test_the_first_of_several_numbered_sections_is_no_heading():
+    rows = (("Uses", "Uses"), ("1) Food", "3) Metal"), ("Bakery", "Locks"), ("2) Cloth", ""), ("Looms", "Wire"))
+    got, _ = shaped(Seen("a", 1, rows, 2, group=((0, 0), (1, 2), (3, 4), (5, 6), (7, 8))))
+    assert got.heads == 1 and got.rows == rows
+    plain = (("1) Food", "3) Metal"), ("Bakery", "Locks"), ("Oil", "Wire"))
+    assert shaped(Seen("a", 1, plain, 1))[0].heads == 1

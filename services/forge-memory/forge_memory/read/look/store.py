@@ -1,8 +1,9 @@
 """Writes the second look of every table beside its piece.
 
-    python -m forge_memory.read.look.store <database> --answers answers.jsonl --words <folder>
+    python -m forge_memory.read.look.store <database> --answers answers.jsonl --words <folder> [--eyes eyes.jsonl]
 
 answers: one line for each page that was asked, {"file", "page", "said"}. A table is written only when all of its pages have an answer.
+eyes: what the reader of cut-out tables said (look/eyes.py); a table it has not seen is judged without it.
 Nothing of a piece is changed, and a later run writes over what an earlier one said of the same piece."""
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from .ask import AGAIN
 from .chain import Page, finished, smaller
 from .damage import faults
 from .decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision, places_of
+from .eyes import kept, seen_in
 from .join import together
 from .names import with_group_names
 from .seen import Seen
@@ -176,15 +178,15 @@ def in_groups(papers: Sequence[tuple[Any, ...]], size: int) -> list[tuple[Any, .
     return [(file, pieces[n:n + size], *more) for file, pieces, *more in papers for n in range(0, len(pieces), size)]
 
 
-def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], set[int], str]) -> list[tuple[int, int, int, Decision, tuple[str, ...]]]:
-    """Some tables of one paper, in their order: piece, first and last page, decision, faults of the first reading. how: page -> how its words were read; said: page -> answer of the picture reader; small: pages of which only a small picture was read."""
+def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], set[int], dict[int, Any], str]) -> list[tuple[int, int, int, Decision, tuple[str, ...]]]:
+    """Some tables of one paper, in their order: piece, first and last page, decision, faults of the first reading. how: page -> how its words were read; said: page -> answer of the picture reader; small: pages of which only a small picture was read; cut: page -> what was said of its cut-out tables."""
     import pypdfium2 as pdfium
 
     from ..numbers import PictureReader
 
     global _READER
     _READER = _READER or PictureReader()
-    file, pieces, how, said, small, keep = job
+    file, pieces, how, said, small, cut, keep = job
     doc = pdfium.PdfDocument(file)
     pages, got = {}, []
 
@@ -198,7 +200,7 @@ def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], di
             one = Page(PageWords(file, page, lambda sheet=sheet: sheet, Path(keep), _READER, typed=how.get(page) != "font_fixed", scanned=how.get(page) == "scan_read"), sheet,
                        (box[0] / width, 1 - box[3] / height, box[2] / width, 1 - box[1] / height), body)
             none = said[page].strip().upper().startswith("NO TABLE")
-            decisions.append(one.decide(tables_said(said[page], page), stored if len(spots) == 1 or none else None, none=none))
+            decisions.append(one.decide(tables_said(said[page], page), stored if len(spots) == 1 or none else None, none=none, eyes=seen_in(cut.get(page, ()), box, page)))
             verdict = one.judge(stored) if stored and len(spots) == 1 and decisions[-1].state == PICTURE_ONLY else None
         whole = finished(decisions)
         wrong.extend(faults([stored] if stored else [], whole, verdict))
@@ -252,10 +254,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("database")
     parser.add_argument("--answers", type=Path, required=True)
     parser.add_argument("--words", type=Path, required=True, help="folder for what the scan readers saw")
+    parser.add_argument("--eyes", type=Path, help="answers of the reader of cut-out tables")
     parser.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 4)))
     parser.add_argument("--dry", action="store_true", help="write nothing, only count")
     args = parser.parse_args(argv)
     (told, small), rules, total, papers = answers(args.answers), way(), Counter(), 0
+    cut: dict[str, dict[int, Any]] = {}
+    for (name, page), heard in (kept(args.eyes) if args.eyes else {}).items():
+        cut.setdefault(name, {})[page] = heard
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
         jobs = []
         for file, said in told.items():
@@ -273,7 +279,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 how |= dict(con.execute("SELECT n, how FROM page WHERE reading_id = %s AND n = ANY(%s)", (reading, list(first))).fetchall())
                 pieces.append((piece, body, sorted(first.items())))
             if pieces:
-                jobs.append((file, pieces, how, said, small.get(file, set()), str(args.words)))
+                jobs.append((file, pieces, how, said, small.get(file, set()), cut.get(file, {}), str(args.words)))
         jobs = in_groups(jobs, GROUP)
         with ProcessPoolExecutor(args.workers) as pool:
             seen = zip((job[0] for job in jobs), pool.map(_seen_again, jobs), strict=True)

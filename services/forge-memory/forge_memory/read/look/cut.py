@@ -10,14 +10,29 @@ import re
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from .seen import Box, Seen, Sheet
 from .written import rows_of
 
 ORDER = "Table Recognition:"
 MARK = re.compile(r"<(fcel|ecel|lcel|ucel|xcel|nl)>")
+RAISED = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+SIGNS = {"times": "×", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "pm": "±", "div": "÷", "circ": "°", "degree": "°", "prime": "′", "cdot": "·", "sim": "~"}
 AROUND = 0.012  # of the page, left free around the frame
 MOST_PIXELS = 1280 * 28 * 28
+
+
+def told(text: str) -> str:
+    """A cell as it would be typed: the model writes powers and fractions as formulas."""
+    if "$" not in text and "\\" not in text:
+        return " ".join(text.split())
+    text = re.sub(r"(\d?)\s*\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", lambda m: f"{m[1]} {m[2]}/{m[3]}", text)
+    text = re.sub(r"\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\^\s*(?:\{([^{}]*)\}|(\w|\*))", lambda m: (m[1] or m[2] or "").translate(RAISED), text)
+    text = re.sub(r"_\s*\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\\(\w+)", lambda m: SIGNS.get(m[1], " "), text)
+    return " ".join(re.sub(r"\\(?=[%&#_$ ,;])|\$|[{}]", "", text).split())
 
 
 def table_in(answer: str, reader: str, page: int) -> Seen:
@@ -48,7 +63,7 @@ def table_in(answer: str, reader: str, page: int) -> Seen:
             line.append(rows[-1][c])
             numbers.append(groups[-1][c])
         elif mark in ("fcel", "ecel"):
-            line.append(" ".join(text.split()) if mark == "fcel" else "")
+            line.append(told(text) if mark == "fcel" else "")
             numbers.append(fresh)
             fresh += 1
         else:
@@ -92,12 +107,16 @@ class CutReader:
         return out
 
 
+def part_of(whole: Any, box: Box) -> Any:
+    """The picture inside the frame, with a little around it."""
+    left, top, right, bottom = max(0, box[0] - AROUND), max(0, box[1] - AROUND), min(1, box[2] + AROUND), min(1, box[3] + AROUND)
+    return whole.crop((int(left * whole.width), int(top * whole.height), int(right * whole.width), int(bottom * whole.height)))
+
+
 def cut_out(picture: bytes, box: Box) -> bytes:
     from PIL import Image
 
-    whole = Image.open(io.BytesIO(picture)).convert("RGB")
-    left, top, right, bottom = max(0, box[0] - AROUND), max(0, box[1] - AROUND), min(1, box[2] + AROUND), min(1, box[3] + AROUND)
-    part = whole.crop((int(left * whole.width), int(top * whole.height), int(right * whole.width), int(bottom * whole.height)))
+    part = part_of(Image.open(io.BytesIO(picture)).convert("RGB"), box)
     if part.width * part.height > MOST_PIXELS:
         shrink = (MOST_PIXELS / (part.width * part.height)) ** 0.5
         part = part.resize((max(1, int(part.width * shrink)), max(1, int(part.height * shrink))))
