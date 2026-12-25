@@ -304,6 +304,16 @@ SAID = {
         "hi": "यह {paper} के पन्ना {page} की तालिका में हो सकता है। वह तालिका पक्के तौर पर पढ़ी नहीं जा सकी: कृपया पन्ना ख़ुद देखें।",
         "hinglish": "Yeh {paper} ke page {page} ki table mein ho sakta hai. Woh table pakke taur par padhi nahi ja saki: kripya page khud dekhein.",
     },
+    "text_broken": {
+        "en": "This stands on page {page} of {paper}. The stored words of that page are broken, so no figure is given from it: please read it on the page itself.",
+        "hi": "यह {paper} के पन्ना {page} पर है। उस पन्ने के सहेजे हुए शब्द ख़राब हैं, इसलिए उससे कोई आँकड़ा नहीं दिया गया: कृपया पन्ने पर ख़ुद देखें।",
+        "hinglish": "Yeh {paper} ke page {page} par hai. Us page ke saved shabd kharab hain, isliye us se koi figure nahi diya gaya: kripya page par khud dekhein.",
+    },
+    "text_broken_maybe": {
+        "en": "It may stand on page {page} of {paper}. The stored words of that page are broken: please look at the page itself.",
+        "hi": "यह {paper} के पन्ना {page} पर हो सकता है। उस पन्ने के सहेजे हुए शब्द ख़राब हैं: कृपया पन्ना ख़ुद देखें।",
+        "hinglish": "Yeh {paper} ke page {page} par ho sakta hai. Us page ke saved shabd kharab hain: kripya page khud dekhein.",
+    },
     "table_unchecked": {
         "en": "The figures of the table on page {page} of {paper} have not been checked against the page yet. Compare them with the page shown.",
         "hi": "{paper} के पन्ना {page} की तालिका के आँकड़े अभी पन्ने से मिलाए नहीं गए हैं। दिखाए गए पन्ने से मिला लें।",

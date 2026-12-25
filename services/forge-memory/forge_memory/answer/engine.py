@@ -14,6 +14,7 @@ from datetime import date
 from typing import Protocol
 
 from ..read.ask import Model, NoAnswer
+from ..search.looked import BROKEN
 from ..search.found import Ask, Draft, Found, Hit
 from ..search.shelf import Paper
 from .agent import DETAILS, Agent, Looked, Task
@@ -224,7 +225,7 @@ class Answerer:
         if not parts:
             maybe = not_sure_tables(full, asked.also, found.hits)
             return Reply("not_found", language, self._nothing(asked, self.office is not None and not away),
-                         warnings=[say("table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe] + warnings + drafts,
+                         warnings=[say("text_broken_maybe" if hit.look == BROKEN else "table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe] + warnings + drafts,
                          note=_note(place, files, language), closest=[*maybe, *(hit for hit in [*found.hits[:3], *files[:3]] if hit not in maybe)], seconds=seconds, place=place), used
         stop, pointers, sums = None, [], []
         if not once:
