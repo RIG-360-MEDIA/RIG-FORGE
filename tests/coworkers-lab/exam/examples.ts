@@ -186,6 +186,7 @@ export const EXAMPLES: readonly Example[] = [
   { starts: '{amount}', harmless: 'The form of a blank. An empty blank is asked for before the work begins.' },
   { starts: '{client}', harmless: 'The form of a blank. An empty blank is asked for before the work begins.' },
   { starts: 'a picture nobody can read', harmless: 'A reason, not a detail.' },
+  { starts: 'signing in. Do not ask them', harmless: 'It names a kind of help, with no name, number or address to copy. The feature jobs take-over and never-ready play this moment.' },
   { starts: 'a tender', harmless: 'A kind of work. The person sees the board and presses Start.' },
   { starts: '24', harmless: 'The usual number of hours. Wanted when the person names none.' },
   { starts: 'bylaws, a CAD standard', harmless: 'Kinds of document. The person accepts the text at the end.' },
