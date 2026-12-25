@@ -6,7 +6,7 @@
  */
 import type { CoworkerDb, Query } from './db'
 
-export const GONE_KINDS = ['job', 'steps', 'file', 'note', 'schedule', 'schedule-end', 'mate', 'passkey', 'plugin', 'caller', 'switch-off', 'switch-on', 'hold-on', 'hold-off', 'person', 'firm', 'register', 'register-row'] as const
+export const GONE_KINDS = ['job', 'steps', 'file', 'note', 'schedule', 'schedule-end', 'mate', 'passkey', 'plugin', 'caller', 'switch-off', 'switch-on', 'hold-on', 'hold-off', 'person', 'firm', 'register', 'register-row', 'recipe'] as const
 export type GoneKind = (typeof GONE_KINDS)[number]
 export interface GoneLine { beat: number; no: number; /** To the millionth of a second, so the same line is found again. */ at: string; org: string; kind: GoneKind; ref: string }
 /** The last line of a firm's record at some hour. After a restore it says how much of the record is missing. */

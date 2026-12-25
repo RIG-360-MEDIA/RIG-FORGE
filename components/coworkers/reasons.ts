@@ -2,6 +2,7 @@ import { MICROSOFT_WORDS } from '@/lib/coworkers/microsoft-parts'
 
 /** Words for what the newer parts can answer. An unknown word shows as the page's own "something went wrong". */
 export const NO_MAIL: Record<string, string> = {
+  restored: 'An older copy of Forge was put back. Look at this rule, and turn it on if you still want it.',
   'google-does-not-allow-this': 'Google does not allow Forge to see your mail. Connect it again and allow it.', 'google-mail-not-connected': 'Your Google mail is not connected.', 'google-connect-again': 'Your Google mail must be connected again.',
   'too-many-jobs': 'You have 20 jobs open.', 'closed-for-you': 'An admin has closed this for you.', 'switched-off': 'An admin has turned this off.', 'person-left': 'It is paused.', 'no-such-coworker': 'That coworker is gone.', 'no-such-model': 'Its AI model is gone.', 'no-such-project': 'You are not on that project any more.',
 }
@@ -18,6 +19,7 @@ export const REASONS: Record<string, string> = {
   'only-by-itself': 'This one only runs by itself.', 'already-running': 'It is running already.', 'is-a-watch': 'This cannot be changed. Remove it and make it again.', 'only-its-time': 'Only its time can be changed.', 'changed-meanwhile': 'This was changed in the meantime. Nothing was overwritten.',
   'in-the-past': 'That day has already passed.', 'all-in-the-past': 'These days have already passed.', 'not-a-day': 'There is no such day.', 'too-many-dates': 'Too many dates for one reminder.', 'last-one': 'This is your only device. An admin can take it off.', 'not-your-own': 'Your own devices are under Devices.', 'too-many-reminders': 'You have as many reminders as you can have. Remove one first.',
   // Emails and calls that begin jobs.
+  'needs-a-new-key': 'Its old key no longer works. Make a new key first.', 'paused-by-an-admin': 'An admin paused this. Only an admin can switch it on again.',
   'not-an-address': 'This is not an email address.', 'anybody-could-write': 'Anybody can have an address there. Name one person instead.', 'your-own-address': 'This is your own address.', 'needs-our-own-model': 'This needs an AI model in our own office.', 'too-many': 'You have as many of these as you can have. Remove one first.',
   // Offers, skills, documents and boards.
   'choose-a-project': 'Choose a project first.', 'cannot-yet': 'This does not work yet.', 'not-tried-yet': 'It was not tried yet.', 'trial-is-running': 'The trial is still running.', 'trial-did-not-work': 'The trial did not work.', 'no-job-fits': 'None of your last jobs fits. Use it once in a job.', 'no-such-version': 'That version is no longer here.', 'too-many-skill-files': 'A skill can have five files.',

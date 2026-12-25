@@ -154,7 +154,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
   },
   {
     why: 'keys, and names of computers',
-    columns: { CoworkerComputer: ['kind', 'publicKey', 'session', 'state'], CoworkerPasskey: ['name', 'publicKey'], CoworkerPasskeySetup: ['kind', 'challenge'], CoworkerStepUp: ['challenge'], CoworkerCommand: ['signature', 'status'], CoworkerCaller: ['secret', 'status', 'acceptedBy'], CoworkerJobComputer: ['kind'] },
+    columns: { CoworkerComputer: ['kind', 'publicKey', 'session', 'state'], CoworkerPasskey: ['name', 'publicKey'], CoworkerPasskeySetup: ['kind', 'challenge'], CoworkerStepUp: ['challenge'], CoworkerCommand: ['signature', 'status'], CoworkerCaller: ['secret', 'status', 'acceptedBy', 'pausedBy'], CoworkerJobComputer: ['kind'] },
   },
   {
     why: 'one of a few fixed words, a place in a text, a number of a step, or the id of something',

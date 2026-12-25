@@ -187,7 +187,7 @@ export class Plugins {
       const p = await lock(q, who.orgId, id)
       // Something that changed, or was never accepted, cannot be switched on: it must be read first.
       if (!p || (on ? p.status !== 'off' : p.status !== 'on')) return { ok: false, why: 'not-found' }
-      await q(`UPDATE "CoworkerPlugin" SET "status" = $2, "onWhenGood" = false, "changedAt" = $3::timestamptz WHERE "id" = $1`, id, on ? 'on' : 'off', new Date(this.now()).toISOString())
+      await q(`UPDATE "CoworkerPlugin" SET "status" = $2, "statusReason" = NULL, "onWhenGood" = false, "changedAt" = $3::timestamptz WHERE "id" = $1`, id, on ? 'on' : 'off', new Date(this.now()).toISOString())
       await this.note(q, who, on ? 'tool-on' : 'tool-off', p.name)
       return { ok: true, id }
     })
