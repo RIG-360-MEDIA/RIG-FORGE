@@ -150,6 +150,23 @@ def test_a_person_without_rights_gets_nothing(world):
     assert world.finder.find(stranger, Ask("front setback", place=world.town)).hits == []
 
 
+def test_the_second_reader_may_move_passages_and_the_search_works_without_it(world):
+    class Last:
+        def __init__(self, away):
+            self.away = away
+
+        def order(self, question, texts):
+            self.asked = question
+            return None if self.away else list(range(len(texts)))
+
+    plain = {hit.file for hit in world.finder.find(world.seal(), Ask("front setback metres", place=world.town)).hits}
+    for away in (False, True):
+        finder = Finder(world.chat, world.store, WordEmbedder(), Last(away))
+        finder._sure = world.finder._sure
+        got = finder.find(world.seal(), Ask("aage kitni jagah", place=world.town, also=("front setback metres",)))
+        assert {hit.file for hit in got.hits} >= plain and finder.sorter.asked == "front setback metres", "it reads the English question"
+
+
 def test_joining_adds_and_never_pushes_out():
     first, second = [1, 2, 3, 4], [9, 2, 8]
     joined = join_lists(first, second, keep_first=4, at_most=6)
