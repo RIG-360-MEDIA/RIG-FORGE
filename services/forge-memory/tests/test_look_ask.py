@@ -3,7 +3,7 @@
 import io
 import json
 
-from forge_memory.read.look.ask import AGAIN, DPI, ask, to_ask
+from forge_memory.read.look.ask import AGAIN, DPI, LAST, ask, to_ask
 
 JOBS = [{"file": "a.pdf", "a": 1}, {"file": "a.pdf", "a": 2}, {"file": "a.pdf", "a": 2}, {"file": "b.pdf", "a": 1}, {"file": "b.pdf", "a": 3}]
 CUT = "ValueError the answer was cut off (length)"
@@ -12,7 +12,7 @@ CUT = "ValueError the answer was cut off (length)"
 def test_answered_pages_are_left_out_and_cut_off_ones_are_asked_once_more_at_another_size():
     said = [{"file": "a.pdf", "page": 1, "said": "NO TABLE"}, {"file": "a.pdf", "page": 2, "err": CUT, "dpi": DPI},
             {"file": "b.pdf", "page": 1, "err": CUT, "dpi": DPI}, {"file": "b.pdf", "page": 1, "err": CUT, "dpi": AGAIN}]
-    assert list(to_ask(JOBS, said)) == [("a.pdf", 2, AGAIN), ("b.pdf", 3, DPI)]
+    assert list(to_ask(JOBS, said)) == [("a.pdf", 2, AGAIN), ("b.pdf", 1, LAST), ("b.pdf", 3, DPI)]
 
 
 def test_a_page_the_server_did_not_answer_is_asked_again_at_the_same_size():

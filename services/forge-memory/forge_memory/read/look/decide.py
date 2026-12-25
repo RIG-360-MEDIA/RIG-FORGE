@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Sequence, Sized
 from dataclasses import dataclass, replace
 
+from .contents import LISTED, NONE, contents
 from .judge import Verdict
 from .running import running
 from .seen import Seen
@@ -131,6 +132,8 @@ def _one(verdict: Verdict, stored: Verdict | None, eyes: Seen | None = None) -> 
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "the first line across the table may be its heading"))))
     if table.heads >= len(table.rows):
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "only headings were read"))))
+    if contents(table):
+        return Decision(DIFFERS, table, open_cells, readers, LISTED)
     if table.doubt:
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, table.doubt))))
     if not open_cells and len(readers) > 1:
@@ -153,6 +156,8 @@ def decide(seen: Verdict | None, stored: Verdict | None, *, third: Verdict | Non
     if none and stored and running(stored.table):
         return Decision(NO_TABLE, None, (), (), "running text, no table")
     looks = [_one(verdict, stored, eyes) for verdict in (seen, third) if verdict and verdict.table.rows]
+    if any(contents(verdict.table) == NONE for verdict in (seen, third) if verdict):
+        return Decision(NO_TABLE, None, (), (), "a list of contents")
     good = next((one for one in looks if one.state == GOOD), None)
     if good:
         return good

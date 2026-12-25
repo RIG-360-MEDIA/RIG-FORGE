@@ -24,10 +24,12 @@ from typing import Any
 
 from ..lines import cells_of, written
 from ..numbers import UNCLEAR
-from .chain import Page, finished
+from .ask import AGAIN
+from .chain import Page, finished, smaller
 from .damage import faults
 from .decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision, places_of
 from .join import together
+from .names import with_group_names
 from .seen import Seen
 from .shape import CUT
 from .sources import PageWords
@@ -81,6 +83,7 @@ def _halves(first: Decision, later: Decision) -> tuple[Decision, Decision] | Non
     if fit is None:
         return None
     whole, (_, where) = fit
+    whole = with_group_names(whole)
     end, heads = len(top.rows), top.heads
     if len(whole.rows) == end:  # nothing of its own is left on the later page
         return None
@@ -173,15 +176,15 @@ def in_groups(papers: Sequence[tuple[Any, ...]], size: int) -> list[tuple[Any, .
     return [(file, pieces[n:n + size], *more) for file, pieces, *more in papers for n in range(0, len(pieces), size)]
 
 
-def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], str]) -> list[tuple[int, int, int, Decision, tuple[str, ...]]]:
-    """Some tables of one paper, in their order: piece, first and last page, decision, faults of the first reading. how: page -> how its words were read; said: page -> answer of the picture reader."""
+def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], set[int], str]) -> list[tuple[int, int, int, Decision, tuple[str, ...]]]:
+    """Some tables of one paper, in their order: piece, first and last page, decision, faults of the first reading. how: page -> how its words were read; said: page -> answer of the picture reader; small: pages of which only a small picture was read."""
     import pypdfium2 as pdfium
 
     from ..numbers import PictureReader
 
     global _READER
     _READER = _READER or PictureReader()
-    file, pieces, how, said, keep = job
+    file, pieces, how, said, small, keep = job
     doc = pdfium.PdfDocument(file)
     pages, got = {}, []
 
@@ -199,7 +202,8 @@ def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], di
             verdict = one.judge(stored) if stored and len(spots) == 1 and decisions[-1].state == PICTURE_ONLY else None
         whole = finished(decisions)
         wrong.extend(faults([stored] if stored else [], whole, verdict))
-        return whole
+        whole = replace(whole, table=with_group_names(whole.table)) if whole.table else whole
+        return smaller(whole) if small & {page for page, _ in spots} else whole
 
     try:
         for piece, body, spots in pieces:
@@ -211,14 +215,20 @@ def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], di
     return got
 
 
-def answers(path: Path) -> dict[str, dict[int, str]]:
+def answers(path: Path) -> tuple[dict[str, dict[int, str]], dict[str, set[int]]]:
+    """What was said of each page, and the pages of which only a small picture could be read."""
     out: dict[str, dict[int, str]] = {}
+    small: dict[str, set[int]] = {}
     with path.open(encoding="utf-8") as lines:
         for line in lines:
             one = json.loads(line)
             if one.get("said"):
+                tiny, before = one.get("dpi", AGAIN) < AGAIN, out.get(one["file"], {}).get(one["page"])
+                if tiny and before is not None:  # a larger picture was read to its end
+                    continue
                 out.setdefault(one["file"], {})[one["page"]] = one["said"]
-    return out
+                (small.setdefault(one["file"], set()).add if tiny else small.get(one["file"], set()).discard)(one["page"])
+    return out, small
 
 
 COLUMNS = ("piece_id", "state", "title", "only_for", "unit", "intro", "notes", "readers", "why", "faults", "part_of", "body", "cells", "way")
@@ -245,7 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 4)))
     parser.add_argument("--dry", action="store_true", help="write nothing, only count")
     args = parser.parse_args(argv)
-    told, rules, total, papers = answers(args.answers), way(), Counter(), 0
+    (told, small), rules, total, papers = answers(args.answers), way(), Counter(), 0
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
         jobs = []
         for file, said in told.items():
@@ -263,7 +273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 how |= dict(con.execute("SELECT n, how FROM page WHERE reading_id = %s AND n = ANY(%s)", (reading, list(first))).fetchall())
                 pieces.append((piece, body, sorted(first.items())))
             if pieces:
-                jobs.append((file, pieces, how, said, str(args.words)))
+                jobs.append((file, pieces, how, said, small.get(file, set()), str(args.words)))
         jobs = in_groups(jobs, GROUP)
         with ProcessPoolExecutor(args.workers) as pool:
             seen = zip((job[0] for job in jobs), pool.map(_seen_again, jobs), strict=True)
