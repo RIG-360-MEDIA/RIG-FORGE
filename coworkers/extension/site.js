@@ -3,10 +3,11 @@
  * coworker's own browser. Reading and going to the next page run freely. Whatever would change something on the site is
  * stopped at once by the guard, shown, and done afresh after the yes.
  */
-import { pickDate, sameDate } from './calendar.js'
+import { dateOf, pickDate, sameDate } from './calendar.js'
 import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
 import * as guard from './guard.js'
 import { newLines, partOf } from './excerpt.js'
+import { fitting, takes } from './fits.js'
 import { pressKey } from './keys.js'
 import { leave, takeOffered } from './open-tab.js'
 import { seeOf, standsAt } from './picture.js'
@@ -337,21 +338,47 @@ async function blobOf(s, item) {
 }
 
 /** Puts values in and reads them back. `openly`: the gate has allowed these words to go to this site. */
+/**
+ * Everything is looked at before anything is put in. A value that does not fit its field is left out and named with what the
+ * field takes, and the others go in: `set` holds each value as it was put in, `left` what was not. All or nothing for words that
+ * may go to the site, and when nothing at all would be filled in.
+ */
 async function fill(s, values, openly) {
-  const list = Object.entries(values).map(([key, value]) => ({ f: fieldOf(s, key), value }))
-  for (const { f, value } of list) {
+  const list = Object.entries(values).map(([key, value]) => ({ key, f: fieldOf(s, key), value }))
+  const left = [], set = new Map(), now = []
+  for (const { key, f, value } of list) {
     if (f.secret) throw stop('person-fills-this')
     if (f.type === 'file') throw stop('use-attach')
     if (f.fixed && !f.calendar) throw stop('field-cannot-change')
-    if (f.type === 'choice' && !f.options.some((o) => squash(o) === squash(value))) throw stop(`no-such-choice: ${near(f.options, value).join(' / ')}`)
-    if (f.type === 'tick' && !['yes', 'no'].includes(value)) throw stop('write-yes-or-no')
+    const no = (why, takes) => left.push({ why, name: f.name, takes })
+    if (f.type === 'choice') {
+      const o = f.options.find((x) => squash(x) === squash(value))
+      if (o === undefined) no(`no-such-choice: ${near(f.options, value).join(' / ')}`, f.options.length > 0 ? `one of its choices, such as ${near(f.options, value).join(' / ')}` : 'one of its choices, and it has none yet')
+      else now.push({ key, f, v: o })
+    } else if (f.type === 'tick') { if (['yes', 'no'].includes(value)) now.push({ key, f, v: value }); else no('write-yes-or-no', 'yes or no') }
+    else if (f.calendar) { if (dateOf(value)) now.push({ key, f, v: value }); else no('write-the-date-like: 15 March 2027', 'a date like 15 March 2027') }
+    else {
+      const v = fitting(f.type, value)
+      if (v === null) no(`does-not-fit: ${f.name.slice(0, 40)} takes ${takes(f.type)}`, takes(f.type))
+      else now.push({ key, f, v })
+    }
   }
-  for (const { f, value } of list) {
-    if (f.calendar) { await byCalendar(s, f, value, openly); continue }
-    const v = f.type === 'choice' ? f.options.find((o) => squash(o) === squash(value)) : value
-    if (f.type !== 'tick' || f.value !== v) await (openly ? guard.setOpenly : guard.setField)(s.tab, { n: f.n, frame: f.frame }, v)
+  if (left.length > 0 && (openly || now.length === 0)) throw stop(left[0].why)
+  for (const { key, f, v } of now) {
+    try {
+      if (f.calendar) await byCalendar(s, f, v, openly)
+      else if (f.type !== 'tick' || f.value !== v) await (openly ? guard.setOpenly : guard.setField)(s.tab, { n: f.n, frame: f.frame }, v)
+      set.set(key, v)
+    } catch (e) {
+      // The page may be stricter than its kind of field, or its calendar lacks the day. What went in before stands, so it is told.
+      if (openly || !(NO_FIT.test(e.message) || f.calendar && e.notDone)) throw e
+      left.push({ why: NO_FIT.test(e.message) ? `does-not-fit: ${f.name.slice(0, 40)}` : e.message, name: f.name, says: NO_FIT.test(e.message) ? 'The page did not take this value' : e.message })
+    }
   }
+  if (set.size === 0 && left.length > 0) throw stop(left[0].why)
+  return { set, left: left.map((x) => `${x.name}: not filled in. ${x.says ?? `It takes ${x.takes}`}`) }
 }
+const NO_FIT = /^this value does not fit this field/
 /** The page is shut before the first press, unless these words may go to this site. */
 async function byCalendar(s, f, value, openly) {
   const at = (n) => ({ n, frame: f.frame })
@@ -364,9 +391,9 @@ export async function typeInto({ job, page, values, most }) {
   const s = await of(job, page)
   const before = JSON.stringify([...s.items.values()].map((i) => [i.kind, i.name]))
   guard.takeNews(s.tab)
-  await fill(s, values, false)
+  const { set, left } = await fill(s, values, false)
   await rest(s.tab)
-  const wanted = Object.entries(values).map(([key, v]) => { const f = fieldOf(s, key); return { n: f.n, name: f.name, v } })
+  const wanted = [...set].map(([key, v]) => { const f = fieldOf(s, key); return { n: f.n, name: f.name, v } })
   await readAll(s)
   s.stopped = null
   const plain = (x) => squash(x).replace(/\r\n?/g, '\n')
@@ -376,7 +403,7 @@ export async function typeInto({ job, page, values, most }) {
   // On a page that kept its form, the number is surer than the name.
   const fieldNow = (w) => (same ? s.items.get(w.n) : [...s.items.values()].find((i) => i.kind === 'field' && i.name === w.name))
   const valueOf = (w) => fieldNow(w)?.value
-  const wrong = wanted.filter((w) => plain(valueOf(w)) !== plain(w.v) && !(fieldNow(w)?.calendar && sameDate(valueOf(w), w.v))).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`)
+  const wrong = left.concat(wanted.filter((w) => plain(valueOf(w)) !== plain(w.v) && !(fieldNow(w)?.calendar && sameDate(valueOf(w), w.v))).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`))
   return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map((w) => w.name), list: n.blocked.length > 0 ? wanted.map((w) => fieldNow(w)).filter((f) => f?.type === 'choice').map((f) => ({ n: f.n, name: f.name })).at(-1) : undefined, wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
 }
 
