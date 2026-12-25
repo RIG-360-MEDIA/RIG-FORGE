@@ -20,7 +20,7 @@ from .sources import ALL_SOURCES, ANSWER, ANSWER_FORM, OFFICE_SOURCES, SHORT_FOR
 TONGUE = {"en": "English", "hi": "Hindi in Hindi letters", "hinglish": "Hindi in English letters"}
 CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
 ASKING = re.compile(r"\b(?:how|what|can|does|tell|want|need|please|kitn[aeiou]|kya|kaise|kaun\w*|chahiye|hona|hoga|sakte|sakta|karna|mera|mere|meri|hai|hain)\b|कितन[ाेी]|क्या|कैसे|कौन\S*|चाहिए|होना|सकते|मेर[ाेी]", re.I)
-SHORT_HAND, SHORT_ROOM = 8, 20000  # passages and letters of a first reading that is kept short (cuts.py)
+SHORT_ROOM = 26000  # letters of a first reading that is kept short (cuts.py)
 ALONE, SPEAKS = 2, 0.6  # passages that are read once more alone before "not there" is believed, and how much of the question one line of them must name
 
 
@@ -44,10 +44,8 @@ class Reader:
         if not hits:
             return "not_there", [], "", hits
         closer = closer and len(hits) > CLOSE
-        if closer and len(hits) > SHORT_HAND and cuts.on("short_hand"):
-            changed = {change for hit in hits[:SHORT_HAND] for change in hit.changes}
-            hits = [*hits[:SHORT_HAND], *(late := [hit for hit in hits[SHORT_HAND:] if hit.piece in changed]), *(hit for hit in hits[SHORT_HAND:] if hit not in late)]
-            verdict, parts, detail, _ = self.once(question, said, language, hits[:SHORT_HAND + len(late)], also, repair=False, room=SHORT_ROOM)
+        if closer and cuts.on("short_hand"):
+            verdict, parts, detail, _ = self.once(question, said, language, hits, also, repair=False, room=SHORT_ROOM)
             if parts:
                 return verdict, parts, detail, hits
         verdict, parts, detail, named = self.once(question, said, language, hits, also, repair=repair and not closer)

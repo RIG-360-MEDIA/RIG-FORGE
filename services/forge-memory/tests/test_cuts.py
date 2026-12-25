@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("rapidfuzz")
 
 from forge_memory.answer import cuts, diary
-from forge_memory.answer.reading import SHORT_HAND, Reader
+from forge_memory.answer.reading import Reader
 from forge_memory.answer.talks import Timed, by_kind
 from test_answer import StandModel, hit, says
 
@@ -26,19 +26,20 @@ def test_all_switches_are_off_by_themselves_and_a_slip_is_refused(monkeypatch):
 
 def test_a_short_first_reading_never_ends_in_not_there(monkeypatch):
     monkeypatch.setenv("FORGE_CUTS", "short_hand")
-    hits = [hit(n, f"Lamp {n} hangs in the hall.") for n in range(1, 12)] + [hit(12, RULE)]
+    lamps = " ".join(f"Lamp {n} hangs in the hall." for n in range(400))
+    hits = [hit(n, lamps) for n in range(1, 12)] + [hit(12, f"{lamps} {RULE}")]
 
-    class LooksOnlyAtAll(StandModel):
+    class LooksOnlyAtMore(StandModel):
         def ask(self, system, question, form, *, longest=1500):
             if "where" in form["properties"]:
-                self.saw = [*getattr(self, "saw", []), RULE in question]
-                there = RULE in question
+                self.saw = [*getattr(self, "saw", []), len(question)]
+                there = len(question) > 1.2 * self.saw[0]  # it finds the rule only when it is handed more than the first time
                 return {"where": "", "parts": [{"source": 12, "words": RULE, "text": "2.4 m."}] if there else [], "detail": "", "verdict": "answer" if there else "not_there"}
             return super().ask(system, question, form, longest=longest)
 
-    model = LooksOnlyAtAll()
+    model = LooksOnlyAtMore()
     verdict, parts, _, _ = Reader(model).read("How wide is a corridor in a school?", "How wide is a corridor in a school?", "en", hits)
-    assert SHORT_HAND < 12 and model.saw[:2] == [False, True] and verdict == "answer" and parts[0].source.piece == 12
+    assert model.saw[0] <= 28000 < model.saw[1] and verdict == "answer" and parts[0].source.piece == 12
 
 
 def test_closer_readings_side_by_side_choose_the_same_one(monkeypatch):

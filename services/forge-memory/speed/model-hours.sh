@@ -4,6 +4,7 @@
 # In WORK_FOLDER: bench.jsonl (20 questions with keys), fresh.jsonl (60), known/*.jsonl (practice with the words of the page). Results: WORK_FOLDER/out.
 set -u
 DB=$1; BUILD=$2; W=$3; O=$W/out; mkdir -p "$O"; export FORGE_WORK_DIR=$W/keep
+export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}  # on a busy computer more threads for the search model make it many times slower
 export FORGE_MODEL_WAIT=${FORGE_MODEL_WAIT:-300} FORGE_MODEL_PATIENCE=${FORGE_MODEL_PATIENCE:-120}
 M="$PY -m forge_memory.exam"; ALL=${ALL_CUTS:-short_hand,short_notes,tries_together}
 say(){ echo "$(date +%T) $*" | tee -a "$O/progress.txt"; }
