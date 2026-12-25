@@ -1,0 +1,56 @@
+'use client'
+
+// Only for the browser tests of the model screens: it is copied into the app while they run and taken away afterwards.
+import { useCallback, useEffect, useState } from 'react'
+
+import { api, type Job } from '@/components/coworkers/api'
+import Compare from '@/components/coworkers/Compare'
+import css from '@/components/coworkers/coworkers.module.css'
+import ModelPick, { ModelChange, StandsStill } from '@/components/coworkers/ModelPick'
+import Models from '@/components/coworkers/Models'
+
+const TEAM = [{ id: 'w03', name: 'Research' }, { id: 'w05', name: 'Documents' }]
+
+function NewJob({ onJob }: { onJob: (id: string) => void }) {
+  const [goal, setGoal] = useState('')
+  const [model, setModel] = useState('')
+  const [hold, setHold] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const start = async () => onJob((await api<{ id: string }>('jobs', { goal, coworkerId: 'w03', modelId: model || null, ...(agreed ? { mayCost: true } : {}) })).id)
+  return (
+    <form className={css.box} onSubmit={(e) => { e.preventDefault(); void start() }}>
+      <textarea aria-label="What should get done?" value={goal} onChange={(e) => setGoal(e.target.value)} />
+      <ModelPick coworkerId="w03" goal={goal} files={false} value={model} onPick={setModel} onHold={setHold} onAgreed={setAgreed} />
+      <button type="submit" className={css.pill} disabled={hold || goal.trim() === ''}>Start</button>
+    </form>
+  )
+}
+
+function Talk({ id }: { id: string }) {
+  const [job, setJob] = useState<Job | null>(null)
+  const load = useCallback(() => api<Job>(`jobs/${id}`).then(setJob, () => {}), [id])
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 700); return () => clearInterval(t) }, [load])
+  if (!job) return null
+  return (
+    <div className="flex flex-col gap-4">
+      <h2 className="font-medium">{job.goal}</h2>
+      <ul aria-label="Conversation" className="flex flex-col gap-2">{job.messages.map((m) => <li key={m.id} className={css.bubble}>{m.text}</li>)}</ul>
+      {job.reason === 'needs-money' || job.reason === 'needs-other-model' ? <StandsStill jobId={id} reason={job.reason} onChanged={() => void load()} /> : <div className="flex items-center gap-2"><ModelChange jobId={id} onChanged={() => void load()} /></div>}
+    </div>
+  )
+}
+
+export default function Stage() {
+  const [part, setPart] = useState<string | null>(null)
+  const [job, setJob] = useState('')
+  useEffect(() => { const s = new URLSearchParams(window.location.search); setPart(s.get('part')); setJob(s.get('job') ?? '') }, [])
+  return (
+    <div className={css.page} style={{ display: 'block', overflowY: 'auto' }}>
+      <div className="mx-auto max-w-2xl px-4 pb-16 pt-6 md:px-6">
+        {part === 'models' && <Models coworkers={TEAM} />}
+        {part === 'compare' && <Compare />}
+        {part === 'job' && (job ? <Talk id={job} /> : <NewJob onJob={setJob} />)}
+      </div>
+    </div>
+  )
+}
