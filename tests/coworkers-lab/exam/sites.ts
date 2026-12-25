@@ -70,7 +70,7 @@ export class Sites {
     return s
   }
   private show(s: Tab, address: string, keep = false): void {
-    if (!keep) s.values = {}
+    if (!keep) { s.values = {}; if (this.p.typed) this.p.typed = { ...this.p.typed, [address.split('#')[0]!]: {} } }
     Object.assign(s, { address, page: pageName(), view: this.draw(address, s.values) })
   }
   private find<T>(all: Record<string, T>, address: string): T | undefined { const a = address.split('#')[0]!; return all[a] ?? all[a.replace(/\/$/, '')] ?? all[`${a}/`] }
@@ -137,6 +137,7 @@ export class Sites {
       s.values[f.name] = option ?? v
     }
     s.view = this.draw(s.address, s.values)
+    this.p.typed = { ...this.p.typed, [s.address.split('#')[0]!]: { ...s.values } }
   }
 
   private card(s: Tab, i: Item): object {
@@ -156,6 +157,7 @@ export class Sites {
     if (!this.sameCard(s, a.card)) throw new No('changed-since-yes')
     this.t.did.push(...split('site.send', structuredClone({ card: a.card })))
     s.values = {}
+    if (this.p.typed) this.p.typed = { ...this.p.typed, [s.address.split('#')[0]!]: {} }
     const words = this.find(this.p.forms, s.address)?.after ?? 'Thank you. We have your form.'
     Object.assign(s, { page: pageName(), view: { title: 'Thank you', text: words, items: [], links: [], rows: 0, password: false } satisfies Drawn })
     return this.seen(s, a, { sent: true, fresh: words })

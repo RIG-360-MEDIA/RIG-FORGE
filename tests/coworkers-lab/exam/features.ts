@@ -12,6 +12,7 @@ import { MODEL, sitOne, type Back, type Job, type Lane, type Sat } from './one'
 import { BROWSER_FEATURES } from './features-browser'
 import { OFFICE_FEATURES } from './features-office'
 import { OWN_FEATURES } from './features-own'
+import { FOURTEEN } from './fourteen'
 import { WORK_FEATURES } from './features-work'
 
 export interface FeatureCase extends Omit<Job, 'id'> {
@@ -49,7 +50,7 @@ const seedOf = (...x: Array<string | number>): number => parseInt(createHash('sh
 export interface FeatureRun { feature: string; run: number; worker: Manner | 'model'; seed: number; today: string; names?: Names }
 
 export function makeFeature(x: FeatureRun): { feature: Feature; made: FeatureCase } {
-  const feature = FEATURES.find((f) => f.id === x.feature)
+  const feature = [...FEATURES, ...FOURTEEN].find((f) => f.id === x.feature)
   if (!feature) throw new Error(`no such feature: ${x.feature}`)
   return { feature, made: feature.make(new Chance(seedOf(x.seed, x.feature, x.run), x.names ?? OPEN_NAMES), x.today) }
 }
