@@ -7,6 +7,8 @@ import pytest
 pytest.importorskip("rapidfuzz")
 
 from forge_memory.answer.beside import beside
+from forge_memory.answer.check import Part
+from forge_memory.answer.companions import Companions
 from forge_memory.answer.engine import Answerer
 from forge_memory.answer.fits import case_of
 from forge_memory.read.ask import NoAnswer
@@ -96,3 +98,16 @@ def test_the_program_that_counts_complete_answers():
 
     case = {"question": "How high may a shed be?", "heading": "Sheds", "body": MANY.body, "main": "(a) A shed may be 3 m high.", "must": ["(b) Its roof is of tin."], "need_not": ["(c) Lamps are lit at dusk."]}
     assert tried([case], None) == {"cases": 1, "complete": 1, "bans_left_out": 0, "lines": 2, "lines_not_needed": 1}
+
+
+def test_at_most_six_lines_and_the_bans_first():
+    from forge_memory.exam.together import page_of
+
+    main = "(1) A shed may be 3 m high."
+    body = "\n".join([main, *(f"({n}) Its part {word} is of tin." for n, word in enumerate(("roof", "wall", "door", "floor", "gutter"), 2)),
+                      "(7) Provided that a shed on a corner is lower.", "(8) No shed shall be built in the front open space.", "(9) A shed is not permitted over a drain."])
+    page = page_of({"heading": "Sheds", "body": body})
+    parts, _ = Companions().with_them("", None, [Part(main, main, page)], case_of("How high may a shed be?"), "How high may a shed be?", "en")
+    lines = [line for part in parts for line, _ in part.beside]
+    assert len(lines) <= 6 and "No shed shall be built" in " ".join(lines[:3]) and "not permitted over a drain" in " ".join(lines[:3])
+    assert any("Provided that" in line for line in lines[:4])

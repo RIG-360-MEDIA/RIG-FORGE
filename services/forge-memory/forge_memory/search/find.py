@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import threading
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -22,6 +21,7 @@ from .found import Ask, Draft, Found, Hit
 from .schemes import SCHEMES
 
 USABLE = ("latest", "change")
+UNSORTED = ("not_sure",)
 POOL = 60  # entries each single search may bring
 OPEN_AT_MOST = 80
 LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|namely|the following)|निम्न\w*|इस प्रकार|नीचे)[\s\-–—|.:]*$", re.I)
@@ -136,12 +136,12 @@ def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
     return [*general[:seats], *schemes[:LEFT_IN], *general[seats:], *schemes[LEFT_IN:]]
 
 
-def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None) -> m.Filter:
+def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None, standing: Sequence[str] = USABLE) -> m.Filter:
     """only: rules of this one place. strict: nothing that counts only in a town inside the asked place."""
     inside = [] if strict else [m.FieldCondition(key="places", match=m.MatchValue(value=place))]
     here = m.Filter(should=[_any("place", [only])] if only is not None else [_any("place", path), *inside], must_not=[_any("not_in", path)])
     if day == today:
-        return m.Filter(must=[here, _any("standing", USABLE)])
+        return m.Filter(must=[here, _any("standing", standing)])
     number = int(day.strftime("%Y%m%d"))
     started = m.Filter(should=[m.IsEmptyCondition(is_empty=m.PayloadField(key="from")), m.FieldCondition(key="from", range=m.Range(lte=number))])
     not_over = m.Filter(should=[m.IsEmptyCondition(is_empty=m.PayloadField(key="to")), m.FieldCondition(key="to", range=m.Range(gt=number))])
@@ -159,27 +159,6 @@ class Finder:
             while len(self._meant) > KEPT:
                 self._meant.popitem(last=False)
         return self._meant[text]
-
-    def first(self, seal: str, ask: Ask, wait: float = 1.5) -> list[Hit]:
-        """The first pages for the eye, at once: by meaning and words, or by words alone when the meaning is not worked out in time. No answer is made from them."""
-        if ask.place is None:
-            raise ValueError("which place?")
-        today = date.today()
-        day = date.fromisoformat(ask.day) if ask.day else today
-        limits = filter_for(self.con.execute("SELECT place_path(%s)", (ask.place,)).fetchone()[0], ask.place, day, today, strict=ask.strict)
-        done = threading.Event()
-
-        def work_out() -> None:
-            try:
-                self._meaning(ask.question)
-            finally:
-                done.set()
-
-        threading.Thread(target=work_out, daemon=True).start()
-        done.wait(wait)
-        ids = self._search(ask.question, limits, by_meaning=ask.question in self._meant)[:ask.how_many * 3]
-        opened = self.open(seal, ids, ask, day)
-        return once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])[:ask.how_many]
 
     def find(self, seal: str, ask: Ask) -> Found:
         if ask.place is None:
@@ -199,6 +178,16 @@ class Finder:
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
         rank = {piece: n for n, piece in enumerate(ids)}
         return Found(self.with_changes(seal, self._with_next(seal, chosen, ask, day), ask, day, rank), self._drafts(seal, ask.place))
+
+    def unsorted(self, seal: str, ask: Ask) -> list[Hit]:
+        """Passages of papers that nobody could sort for sure. No answer is made from them; that they are there may be said."""
+        today = date.today()
+        if ask.place is None or ask.day and date.fromisoformat(ask.day) != today:
+            return []
+        path = self.con.execute("SELECT place_path(%s)", (ask.place,)).fetchone()[0]
+        ids = self._search(ask.question, filter_for(path, ask.place, today, today, strict=ask.strict, standing=UNSORTED))[:ask.how_many]
+        opened = self.open(seal, ids, ask, today, codes=UNSORTED) if ids else {}
+        return once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])
 
     def _with_next(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
         """A passage that ends with "as under:" brings the one below it, right behind it."""
@@ -229,25 +218,23 @@ class Finder:
             more = list({hit.piece: hit for hit in [*more, *(opened[i] for i in ids if i in opened)]}.values())
         return [hit for hit in once([*chosen, *more]) if hit.piece not in have][:open_seats]
 
-    def _search(self, text: str, limits: m.Filter, *, by_meaning: bool = True) -> list[int]:
+    def _search(self, text: str, limits: m.Filter) -> list[int]:
         """Meaning and exact words together, in one call to the engine. Returns piece ids, best first."""
         words = sparse_question(text)
-        parts = [m.Prefetch(query=self._meaning(text), using=MEANING, filter=limits, limit=POOL)] if by_meaning else []
+        parts = [m.Prefetch(query=self._meaning(text), using=MEANING, filter=limits, limit=POOL)]
         if words:
             parts.append(m.Prefetch(query=m.SparseVector(indices=list(words), values=list(words.values())), using=WORDS, filter=limits, limit=POOL))
-        if not parts:
-            return []
         found = self.store.client.query_points(self.store.collection, prefetch=parts, query=m.RrfQuery(rrf=m.Rrf(k=20)), limit=POOL * 2,
                                                with_payload=["piece"]).points
         return list(dict.fromkeys(int(point.payload["piece"]) for point in found if point.payload))
 
-    def open(self, seal: str, ids: Sequence[int], ask: Ask, day: date) -> dict[int, Hit]:
+    def open(self, seal: str, ids: Sequence[int], ask: Ask, day: date, codes: Sequence[str] = USABLE) -> dict[int, Hit]:
         rows = self.con.execute(
             "SELECT id, hash, page, spots, paper, dated, coalesce(heading, ''), clause, kind, body, how, code, words, only_in, by_person, "
             "place_id, coalesce(of_place, ''), not_in "
             "FROM open_rules(%s, %s, %s, %s)", (seal, list(ids), ask.place, day)).fetchall()
         hits = [Hit(*row[:15], place=row[15], of_place=row[16], not_in=row[17]) for row in rows]
-        kept = {hit.piece: hit for hit in hits if hit.code in USABLE and not (ask.strict and hit.only_in)}
+        kept = {hit.piece: hit for hit in hits if hit.code in codes and not (ask.strict and hit.only_in)}
         every = [piece for piece, hit in kept.items() if hit.kind == "table"]
         for piece, body in self.con.execute("SELECT piece_id, body FROM filled_tables(%s, %s)", (seal, every)) if every else ():
             kept[piece] = replace(kept[piece], body=body)
@@ -270,13 +257,9 @@ class Finder:
     def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
         """A clause never comes without the later paper that changes it.
         rank: how well a passage fits the question. With it a clause brings the best passages of the change, and always one of every page."""
-        mains = [hit.piece for hit in hits if hit.code == "latest"]
-        if not mains:
+        links, extra = self._changes_of(seal, [hit.piece for hit in hits if hit.code in USABLE], ask, day)
+        if not links:
             return hits
-        links: dict[int, list[int]] = {}
-        for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, mains, day)):
-            links.setdefault(main, []).append(change)
-        extra = self.open(seal, sorted({c for changes in links.values() for c in changes}), ask, day)
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)
@@ -285,7 +268,21 @@ class Finder:
             done[hit.piece] = replace(hit, changes=changes, unseen_change=unseen)
             for change in changes:
                 done.setdefault(change, extra[change])
+        # a change may be changed again by a still later paper: that one comes too, once more and no further
+        there = {hit.piece for hit in hits}
+        again, latest = self._changes_of(seal, [piece for piece in done if piece not in there], ask, day)
+        for change, later in again.items():
+            follows = tuple(c for c in later if c in latest and c != change)[:CHANGES]
+            done[change] = replace(done[change], changes=follows, unseen_change=any(c not in latest for c in later))
+            for one in follows:
+                done.setdefault(one, latest[one])
         return list(done.values())
+
+    def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit]]:
+        links: dict[int, list[int]] = {}
+        for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, list(pieces), day)) if pieces else ():
+            links.setdefault(main, []).append(change)
+        return links, self.open(seal, sorted({c for changes in links.values() for c in changes}), ask, day) if links else {}
 
     def _drafts(self, seal: str, place: int) -> list[Draft]:
         return [Draft(*row) for row in self.con.execute("SELECT hash, title, dated, page FROM known_drafts(%s, %s)", (seal, place))]

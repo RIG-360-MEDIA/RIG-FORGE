@@ -113,11 +113,17 @@ def stand_by(words: str, source: Hit, case: Case, told: str = "", question: str 
     said = _plain(told)
     left = [line for line in out if _plain(re.sub(_NUMBER, "", line, flags=re.I)) not in said]
 
-    def rank(line: str) -> tuple[bool, ...]:
-        return not (forbids(line) and _shares(_topic(line), rule)), not (LEANS.match(line) or TIED.search(line)), not forbids(line), not out[line]
-
-    kept = set(sorted(left, key=rank)[:MOST_AROUND])
+    kept = set(sorted(left, key=lambda line: (*_weight(line, rule), not out[line]))[:MOST_AROUND])
     return [(line, out[line]) for line in left if line in kept]
+
+
+def _weight(line: str, rule: set[str]) -> tuple[bool, ...]:
+    """The smaller, the more a reader needs it: first a ban on the very thing, then an exception or condition, then any other ban."""
+    return not (forbids(line) and _shares(_topic(line), rule)), not (LEANS.match(line) or TIED.search(line)), not forbids(line)
+
+
+def weight_of(line: str, rule_words: str, question: str) -> tuple[bool, ...]:
+    return _weight(line, _topic(rule_words) | _topic(question))
 
 
 def pointing(part_words: str, source: Hit, came: Hit, said: str, case: Case, question: str = "") -> list[str]:

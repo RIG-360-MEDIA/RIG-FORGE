@@ -1,8 +1,7 @@
-"""The first pages come at once, talks that do not need each other go side by side, and the bench counts what people wait for."""
+"""The best pages come before the answer, talks that do not need each other go side by side, and the bench counts what people wait for."""
 
 from __future__ import annotations
 
-import threading
 import time
 
 import pytest
@@ -18,19 +17,16 @@ from test_answer import HERE, StandFinder, StandModel, hit, says
 RULE = "The front gap is 3 m."
 
 
-def test_the_first_pages_are_shown_while_the_question_is_still_being_read():
-    seen = threading.Event()
+def test_the_best_pages_are_shown_before_our_model_begins_to_read_them():
+    shown = []
 
     class Slow(StandModel):
         def ask(self, system, question, form, *, longest=1500):
-            if "language" in form["properties"]:
-                assert seen.wait(5), "the pages did not come before the model was done"
+            assert shown or "language" in form["properties"], "nothing was shown before the reading began"
             return super().ask(system, question, form, longest=longest)
 
-    shown = []
-    got = Answerer(StandFinder([hit(1, RULE)]), Slow(says("3 m.", RULE)), {}.get).answer("seal", "Front gap?", HERE, show=lambda hits: (shown.extend(hits), seen.set()))
-    assert got.status == "answered" and shown[0].page == 4 and "pages" in got.seconds
-    assert len(shown) == 2, "once from the bare question, once from the question as it was understood"
+    got = Answerer(StandFinder([hit(1, RULE)]), Slow(says("3 m.", RULE)), {}.get).answer("seal", "Front gap?", HERE, show=shown.append)
+    assert got.status == "answered" and [[page.page for page in pages] for pages in shown] == [[4]]
 
 
 def test_a_screen_that_fails_or_a_question_without_a_place_changes_nothing():
@@ -63,8 +59,9 @@ def test_an_answer_is_the_same_whether_its_checks_go_side_by_side_or_not():
 
 
 def test_the_bench_lets_all_start_together_and_counts_failures():
-    rows = crowd(lambda question, hear: (hear([]), time.sleep(0.05), question["status"])[-1], [{"status": "answered"}, {"status": "no_model"}], people=3, each=2)
+    rows = crowd(lambda question, hear: (hear([]), time.sleep(0.05), {"status": question["status"], "mark": "right", "talks": {"where": [2, 4.0]}})[-1], [{"status": "answered"}, {"status": "no_model"}], people=3, each=2, keep=(kept := []).append)
     got = summary(rows)
+    assert len(kept) == 6 and got["right"] == 6 and got["talks_each"] == 2 and got["seconds_by_talk"] == {"where": 4.0}
     assert got["asked"] == 6 and got["failed"] == 3 and not got["passed"] and got["pages_95"] <= 0.1
     assert summary([{"pages": 1.0, "answer": 20.0, "status": "answered"}] * 20)["passed"]
     assert not summary([{"pages": 1.0, "answer": 31.0, "status": "answered"}] * 20)["passed"]

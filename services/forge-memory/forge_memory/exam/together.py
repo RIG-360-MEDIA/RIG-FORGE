@@ -18,8 +18,22 @@ from ..answer.beside import forbids
 from ..answer.check import Part
 from ..answer.companions import Companions
 from ..answer.fits import case_of
-from ..read.ask import Model, OwnModel
+from ..read.ask import Model, NoAnswer, OwnModel
 from ..search.found import Hit
+
+
+class Counted:
+    """Without an answer of the model everything is told: that would look like a good result of the model, so it is counted."""
+
+    def __init__(self, model: Model) -> None:
+        self.model, self.name, self.away = model, model.name, 0
+
+    def ask(self, *talk: Any, **more: Any) -> dict[str, Any]:
+        try:
+            return self.model.ask(*talk, **more)
+        except NoAnswer:
+            self.away += 1
+            raise
 
 
 def page_of(case: Mapping[str, Any]) -> Hit:
@@ -46,11 +60,14 @@ def main() -> int:
     parser.add_argument("files", type=Path, nargs="+")
     parser.add_argument("--without-model", action="store_true")
     args = parser.parse_args()
-    model, passed = None if args.without_model else OwnModel.from_env(), True
+    model, passed = None if args.without_model else Counted(OwnModel.from_env()), True
     for path in args.files:
         got = tried([json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip()], model)
         passed = passed and got["complete"] * 50 >= got["cases"] * 47 and not got["bans_left_out"]
         print(path.name, json.dumps(got), flush=True)
+    if model and model.away:
+        print(f"the model did not answer {model.away} times: these numbers do not count", flush=True)
+        return 2
     return 0 if passed else 1
 
 

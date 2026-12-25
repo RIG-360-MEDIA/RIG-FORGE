@@ -59,8 +59,8 @@ def is_hard(question: dict[str, Any]) -> bool:
     return "points" in question
 
 
-def sit(questions: Sequence[dict[str, Any]], answer: Callable[[dict[str, Any]], Given], keep: Path, workers: int) -> list[Mark | HardMark]:
-    """Every row is written at once, so a stopped exam goes on where it was."""
+def sit(questions: Sequence[dict[str, Any]], answer: Callable[[dict[str, Any]], Given], keep: Path, workers: int, *, later: bool = False) -> list[Mark | HardMark]:
+    """Every row is written at once, so a stopped exam goes on where it was. later: a question for which the model was away is not counted but left for the next start."""
     keep.parent.mkdir(parents=True, exist_ok=True)
     marked = HardMark if questions and is_hard(questions[0]) else Mark
     done = {row["mark"]["id"]: marked(**row["mark"]) for row in map(json.loads, keep.read_text("utf-8").splitlines())} if keep.exists() else {}
@@ -71,6 +71,8 @@ def sit(questions: Sequence[dict[str, Any]], answer: Callable[[dict[str, Any]], 
 
     with ThreadPoolExecutor(workers) as pool, keep.open("a", encoding="utf-8") as out:
         for given, got in pool.map(one, [q for q in questions if q["id"] not in done]):
+            if later and given.status == "no_model":
+                continue
             done[got.id] = got
             out.write(json.dumps({"mark": asdict(got), "given": asdict(given)}, ensure_ascii=False) + "\n")
             out.flush()
@@ -95,6 +97,7 @@ def main() -> int:
     parser.add_argument("--find-only", type=int, metavar="PASSAGES")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--lane", choices=list(LANES), default="agent")
+    parser.add_argument("--later", action="store_true", help="practice only: leave a question for the next start when the model was away")
     parser.add_argument("--outsider", action="store_true", help="without the papers that are only for use in the house; the default is what the office itself may see")
     parser.add_argument("--show-dropped", "--steps", dest="show", action="store_true", help="print what the checks throw out (practice only)")
     args = parser.parse_args()
@@ -131,10 +134,10 @@ def main() -> int:
 
     keep = Path(os.environ["FORGE_WORK_DIR"]) / "exams" / f"{args.exam.stem}--{args.name}.jsonl"
     steps = keep.with_suffix(".steps")
-    marks = sit(questions, answer, keep, args.workers)
+    marks = sit(questions, answer, keep, args.workers, later=args.later)
     for name, numbers in (summary_hard if is_hard(questions[0]) else summary)(marks).items():
         print(name, json.dumps(numbers), flush=True)
-    return 0
+    return 0 if len(marks) == len(questions) else 2
 
 
 if __name__ == "__main__":

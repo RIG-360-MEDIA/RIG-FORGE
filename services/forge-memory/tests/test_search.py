@@ -339,25 +339,13 @@ def test_a_long_change_brings_its_best_passages_and_one_of_every_page():
     assert 6 in _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, {6}), "what was found by itself stays"
 
 
-def test_the_first_pages_come_by_words_alone_when_the_meaning_takes_too_long(world, monkeypatch):
-    import time
-
-    ask = Ask("front setback metres", place=world.state, how_many=2)
-    both = world.finder.first(world.seal(), ask, wait=5)
-    slow = Finder(world.chat, world.store, WordEmbedder())
-    real, asked = slow.embedder.question, []
-
-    def question(text):
-        asked.append(text)
-        time.sleep(0.6)
-        return real(text)
-
-    monkeypatch.setattr(slow.embedder, "question", question)
-    begun = time.monotonic()
-    words = slow.first(world.seal(), ask, wait=0.05)
-    assert time.monotonic() - begun < 0.5 and words and both and words[0].piece in {hit.piece for hit in both}
-    time.sleep(0.8)
-    slow.find(world.seal(), ask)
-    assert asked.count("front setback metres") == 1, "the meaning of one question is worked out once"
-    with pytest.raises(ValueError):
-        world.finder.first(world.seal(), Ask("front setback", place=None))
+def test_a_change_that_was_changed_again_brings_the_later_one(world, monkeypatch):
+    """Which paper changes a change is told by the library; here only that the search follows it once more, and no further."""
+    ask = Ask("front setback metres", place=world.state)
+    known = {hit.file: hit for hit in world.finder.find(world.seal(), ask).hits}
+    rule, first, second = (replace(known[world.new], piece=n, code=code, changes=()) for n, code in ((-1, "latest"), (-2, "change"), (-3, "change")))
+    follows = {-1: [-2], -2: [-3], -3: [-4]}
+    opened = {-2: first, -3: second}
+    monkeypatch.setattr(world.finder, "_changes_of", lambda seal, pieces, ask, day: ({p: follows[p] for p in pieces if p in follows}, opened) if pieces else ({}, {}))
+    got = {hit.piece: hit for hit in world.finder.with_changes(world.seal(), [rule], ask, date.today())}
+    assert set(got) == {-1, -2, -3} and got[-1].changes == (-2,) and got[-2].changes == (-3,) and got[-3].changes == ()
