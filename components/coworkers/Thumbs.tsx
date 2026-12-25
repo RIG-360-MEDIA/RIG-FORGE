@@ -20,19 +20,22 @@ export default function Thumbs({ jobId, messageId, mark, onChanged }: ThumbsProp
   const [why, setWhy] = useState<Mark['why']>(null)
   const [words, setWords] = useState('')
   const [thanks, setThanks] = useState(false)
+  /** The last press that was kept. The job is read again only later, and a second press must not go by what it said before. */
+  const [pressed, setPressed] = useState<boolean | null | undefined>(undefined)
+  const now = pressed === undefined ? mark?.good ?? null : pressed
   const { busy, error, act } = useAct(onChanged)
-  const send = (good: boolean | null, more: { why?: Mark['why']; words?: string } = {}) => act(() => api(`jobs/${encodeURIComponent(jobId)}/mark`, { message: messageId, good, ...more }))
-  const up = () => { setAsks(false); setThanks(false); void send(mark?.good === true ? null : true) }
+  const send = (good: boolean | null, more: { why?: Mark['why']; words?: string } = {}) => act(async () => { await api(`jobs/${encodeURIComponent(jobId)}/mark`, { message: messageId, good, ...more }); setPressed(good) })
+  const up = () => { setAsks(false); setThanks(false); void send(now === true ? null : true) }
   const down = () => {
     setThanks(false)
-    if (mark?.good === false) { setAsks(false); void send(null); return }
+    if (now === false) { setAsks(false); void send(null); return }
     setWhy(null); setWords('')
     void send(false).then(setAsks)
   }
   return (
     <>
-      <button type="button" className={cn(css.aloud, css.near)} aria-pressed={mark?.good === true} aria-label="Good answer" title="Good answer" disabled={busy} onClick={up}><ThumbsUp size={15} aria-hidden="true" /></button>
-      <button type="button" className={cn(css.aloud, css.near)} aria-pressed={mark?.good === false} aria-label="Not a good answer" title="Not a good answer" disabled={busy} onClick={down}><ThumbsDown size={15} aria-hidden="true" /></button>
+      <button type="button" className={cn(css.aloud, css.near)} aria-pressed={now === true} aria-label="Good answer" title="Good answer" disabled={busy} onClick={up}><ThumbsUp size={15} aria-hidden="true" /></button>
+      <button type="button" className={cn(css.aloud, css.near)} aria-pressed={now === false} aria-label="Not a good answer" title="Not a good answer" disabled={busy} onClick={down}><ThumbsDown size={15} aria-hidden="true" /></button>
       {asks && (
         <form aria-label="What was not good?" className={cn(css.block, css.come, 'mt-2')} onSubmit={(e) => { e.preventDefault(); void send(false, { why, words: words.trim() }).then((ok) => { if (ok) { setAsks(false); setThanks(true) } }) }}>
           <p className="font-medium">What was not good?</p>
