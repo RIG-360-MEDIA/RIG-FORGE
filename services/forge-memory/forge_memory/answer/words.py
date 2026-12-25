@@ -144,6 +144,28 @@ SAID = {
         "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: यह नई इमारत है या पुरानी में बदलाव।",
         "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: yeh nayi building hai ya purani me badlav.",
     },
+    "need_zone": {
+        "en": "To answer this I need one detail from you: the zone of the plot in the master plan (residential, commercial, ...).",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: मास्टर प्लान में प्लॉट का ज़ोन (आवासीय, व्यावसायिक, ...)।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: master plan me plot ka zone (residential, commercial, ...).",
+    },
+    "ready_program": {
+        "en": "The first figure comes from the list of ready figures. A program held it against its page, no person has checked it.",
+        "hi": "पहला आँकड़ा तैयार आँकड़ों की सूची से है। एक प्रोग्राम ने उसे पन्ने से मिलाया है, किसी व्यक्ति ने जाँच नहीं की।",
+        "hinglish": "Pehla figure taiyaar figures ki list se hai. Ek program ne use page se milaya hai, kisi insaan ne jaanch nahi ki.",
+    },
+    "ready_person": {
+        "en": "The first figure comes from the list of ready figures. Two people checked it against its page.",
+        "hi": "पहला आँकड़ा तैयार आँकड़ों की सूची से है। दो लोगों ने उसे पन्ने से मिलाकर जाँचा है।",
+        "hinglish": "Pehla figure taiyaar figures ki list se hai. Do logon ne use page se mila kar jaancha hai.",
+    },
+    "ready_doubt": {
+        "en": "A figure is ready for this, but it was not used: a more special rule may apply, and that one is not read for certain. Please look there yourself: {where}.",
+        "hi": "इसके लिए एक तैयार आँकड़ा है, पर उसे इस्तेमाल नहीं किया गया: कोई ज़्यादा ख़ास नियम लागू हो सकता है, और वह पक्के तौर पर पढ़ा नहीं गया है। कृपया ख़ुद वहाँ देखें: {where}।",
+        "hinglish": "Iske liye ek taiyaar figure hai, par use nahi kiya gaya: koi zyada khaas niyam laagu ho sakta hai, aur woh pakka padha nahi gaya hai. Kripya khud wahan dekhein: {where}.",
+    },
+    "ready_doubt_place": {"en": "{paper}, page {page}", "hi": "{paper}, पन्ना {page}", "hinglish": "{paper}, page {page}"},
+    "ready_doubt_closed": {"en": "a paper that you may not open", "hi": "एक काग़ज़ जिसे आप नहीं खोल सकते", "hinglish": "ek paper jise aap nahi khol sakte"},
     "need_measures": {
         "en": "To answer this I need one detail from you: the measures of your design (plot, open spaces, floors, height).",
         "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: आपके डिज़ाइन के माप (प्लॉट, खुली जगह, मंज़िलें, ऊँचाई)।",

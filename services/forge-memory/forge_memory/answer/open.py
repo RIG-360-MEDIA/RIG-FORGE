@@ -15,6 +15,7 @@ from ..index.embed import OwnEmbedder
 from ..index.run import open_store
 from ..read.ask import Model
 from ..search.along import came_along
+from ..search.figures import FigureShelf
 from ..search.find import Finder
 from ..search.order import SecondReader, Sorter
 from ..search.office import OfficeFinder, Person
@@ -25,11 +26,13 @@ from .agent import Agent, Limits
 from .engine import Answerer, OfficeLook, Place, Reply
 from .cuts import check_names
 from .known import Known
+from .ready import Ready
 from .talks import Timed
 
 EVERYONE = ("user:0", "group:everyone")  # the bylaw library is open to every signed-in person
 SIDE_BY_SIDE = int(os.environ.get("FORGE_SIDE_BY_SIDE", "3"))  # talks with our model at the same time for one question: as many as its server has places
 PASS_MINUTES = int(os.environ.get("FORGE_PASS_MINUTES", "5"))  # longer only where a slow model answers
+READY_FIGURES = os.environ.get("FORGE_READY_FIGURES", "") == "1"  # tell the ready figures in front of what the search finds. Off until they have been tried against the pages
 IN_HOUSE = "group:in-house"  # papers we may read ourselves but not hand out
 
 
@@ -81,7 +84,8 @@ class Desk:
         gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
                         said_places=self.places.said_in, extent=shelf.extent, at_once=SIDE_BY_SIDE, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested,
-                        unsettled=partial(open_points, self.finder))
+                        unsettled=partial(open_points, self.finder),
+                        ready=Ready(FigureShelf(self.chat), self.finder, self.model, second_look=second_look) if READY_FIGURES else None)
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)
