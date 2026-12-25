@@ -123,8 +123,9 @@ def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[
         con.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", VIEW_RECIPE)
         recipe = con.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", VIEW_RECIPE).fetchone()[0]
         rows = con.execute(
-            "SELECT p.id, p.kind, coalesce(p.heading, ''), coalesce(f.body, p.body), p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id) "
-            "FROM piece p JOIN reading r ON r.id = p.reading_id LEFT JOIN filled_table f ON f.piece_id = p.id WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
+            "SELECT p.id, p.kind, coalesce(p.heading, ''), coalesce(k.body, f.body, p.body), p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id) "
+            "FROM piece p JOIN reading r ON r.id = p.reading_id LEFT JOIN filled_table f ON f.piece_id = p.id "
+            "LEFT JOIN table_look k ON k.piece_id = p.id AND k.state IN ('good', 'differs') WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
         rows = with_leads(rows)
         entries = [(piece, kind, body, hashlib.sha256(body.encode("utf8")).hexdigest(), lang, recipe)
                    for row in rows for piece, kind, body, lang in _entries(row, labels)]

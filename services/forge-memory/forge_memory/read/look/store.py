@@ -1,0 +1,217 @@
+"""Writes the second look of every table beside its piece.
+
+    python -m forge_memory.read.look.store <database> --answers answers.jsonl --words <folder>
+
+answers: one line for each page that was asked, {"file", "page", "said"}. A table is written only when all of its pages have an answer.
+Nothing of a piece is changed, and a later run writes over what an earlier one said of the same piece."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from collections import Counter
+from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from ..lines import cells_of, written
+from ..numbers import UNCLEAR
+from .chain import Page, finished
+from .damage import faults
+from .decide import DIFFERS, NO_TABLE, PICTURE_ONLY, Decision, places_of
+from .seen import Seen
+from .sources import PageWords
+from .written import tables_of
+
+READER = "picture model"
+FIRST = "first reader"
+LONGEST = 60_000
+NO_HEADS = "it goes on from another page, and the headings of that page were not found"
+
+
+@dataclass(frozen=True)
+class Look:
+    piece: int
+    decision: Decision
+    part_of: int | None = None
+    faults: Sequence[str] = field(default_factory=list)
+
+
+def way() -> str:
+    """The fingerprint of the rules, so that a look can be told from one of older rules."""
+    folder = Path(__file__).parent
+    code = b"".join(path.read_bytes().replace(b"\r\n", b"\n") for path in [*sorted(folder.glob("*.py")), folder.parent / "lines.py"])
+    return "look-" + hashlib.sha256(code).hexdigest()[:12]
+
+
+def _cell(text: str) -> str:
+    return " ".join(text.split()).replace("|", "/")
+
+
+def body_of(table: Seen, spots: Sequence[tuple[int, int]]) -> str:
+    """The table in words. Title, case and unit in the first line, notes below them, then the rows. An open cell only says that it is not clear."""
+    closed = {place for spot in spots for place in places_of(table, spot)}
+    rows = [[UNCLEAR.strip() if (r, c) in closed else _cell(cell) for c, cell in enumerate(line)] for r, line in enumerate(table.rows)]
+    title, case, unit = (_cell(text) for text in (table.title, table.only_for, table.unit))
+    top = "; ".join(filter(None, (title, f"only for {case}" if case and case.lower() not in title.lower() else "", f"unit: {unit}" if unit and unit.lower() not in title.lower() else "")))
+    return written("\n".join([top, *(_cell(note) for note in table.notes)]), rows[:table.heads], rows[table.heads:])
+
+
+def _named(table: Seen) -> bool:
+    return bool(table.heads) and any(cell.strip() for line in table.rows[:table.heads] for cell in line)
+
+
+def _under(first: Seen, table: Seen) -> Seen:
+    """The later part of a table with the headings, title, case and unit of its first part."""
+    top = first.groups[:first.heads]
+    most = max(n for line in top for n in line) + 1
+    kept = 0 if _named(table) else table.heads
+    rows, groups = table.rows[kept:], table.groups[kept:]
+    return replace(table, rows=first.rows[:first.heads] + rows, group=tuple(top) + tuple(tuple(n + most for n in line) for line in groups), heads=first.heads,
+                   title=table.title or first.title, only_for=table.only_for or first.only_for, unit=table.unit or first.unit)
+
+
+def chained(pieces: Sequence[tuple[int, int, int, Decision]]) -> list[Look]:
+    """pieces: the tables of one paper in their order, each with its first and last page. A table over several pages is often stored in several pieces."""
+    out: list[Look] = []
+    before: tuple[int, Look] | None = None  # last page and look of the piece before, already with its headings
+    for piece, start, end, decision in pieces:
+        table, look = decision.table, Look(piece, decision)
+        if table is not None and table.goes_on and decision.state not in (PICTURE_ONLY, NO_TABLE):
+            last = before[1].decision if before and before[0] in (start - 1, start) else None
+            first = last.table if last and last.state not in (PICTURE_ONLY, NO_TABLE) else None
+            fits = first is not None and _named(first) and first.width == table.width and not any(r < first.heads for r, _ in last.open)
+            if fits and not _named(table):
+                more = first.heads - table.heads
+                decision = replace(decision, table=_under(first, table), open=tuple((r + more, c) for r, c in decision.open if r >= table.heads))
+                look = Look(piece, decision, before[1].part_of or before[1].piece)
+            elif fits and [tuple(map(str.lower, line)) for line in first.rows[:first.heads]] == [tuple(map(str.lower, line)) for line in table.rows[:table.heads]]:
+                look = Look(piece, decision, before[1].part_of or before[1].piece)
+            elif not _named(table):
+                look = Look(piece, replace(decision, state=DIFFERS, why="; ".join(filter(None, (decision.why, NO_HEADS)))))
+        out.append(look)
+        before = (end, look)
+    return out
+
+
+def look_of(look: Look) -> dict[str, Any]:
+    """One row for the database."""
+    got, table = look.decision, look.decision.table
+    out: dict[str, Any] = {"piece_id": look.piece, "state": got.state, "title": "", "only_for": "", "unit": "", "intro": "", "notes": [], "readers": list(got.readers),
+                           "why": got.why, "faults": list(look.faults), "part_of": look.part_of, "body": "", "cells": {}}
+    if table is None or got.state == NO_TABLE:
+        return out
+    body = "" if got.state == PICTURE_ONLY else body_of(table, got.open)
+    if len(body) > LONGEST:
+        return out | {"state": PICTURE_ONLY, "why": "the table is too long to be written down in one piece", "readers": []}
+    return out | {"title": table.title, "only_for": table.only_for, "unit": table.unit, "intro": table.intro, "notes": list(table.notes), "body": body,
+                  "cells": {"heads": table.heads, "rows": [list(line) for line in table.rows], "group": [list(line) for line in table.groups], "open": [list(spot) for spot in got.open]}}
+
+
+Spots = list[tuple[int, tuple[float, float, float, float]]]
+_READER: Any = None
+
+
+def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], dict[int, str], str]) -> list[Look]:
+    """All tables of one paper. how: page -> how its words were read; said: page -> answer of the picture reader."""
+    import pypdfium2 as pdfium
+
+    from ..numbers import PictureReader
+
+    global _READER
+    _READER = _READER or PictureReader()
+    file, pieces, how, said, keep = job
+    doc = pdfium.PdfDocument(file)
+    pages, got, wrong = {}, [], {}
+    try:
+        for piece, body, spots in pieces:
+            above, heads, rows = cells_of(body)
+            stored = Seen(FIRST, spots[0][0], tuple(map(tuple, rows)), heads, above) if rows and len({len(row) for row in rows}) == 1 else None
+            decisions, verdict = [], None
+            for page, box in spots:
+                sheet = pages.setdefault(page, doc[page - 1])
+                width, height = sheet.get_size()
+                one = Page(PageWords(file, page, lambda sheet=sheet: sheet, Path(keep), _READER, typed=how.get(page) != "font_fixed"), sheet,
+                           (box[0] / width, 1 - box[3] / height, box[2] / width, 1 - box[1] / height), body)
+                none = said[page].strip().upper().startswith("NO TABLE")
+                decisions.append(one.decide(tables_of(said[page], READER, page), stored if len(spots) == 1 or none else None, none=none))
+                verdict = one.judge(stored) if stored and len(spots) == 1 and decisions[-1].state == PICTURE_ONLY else None
+            whole = finished(decisions)
+            wrong[piece] = faults([stored] if stored else [], whole, verdict)
+            got.append((piece, spots[0][0], spots[-1][0], whole))
+    finally:
+        doc.close()
+    return [replace(look, faults=wrong[look.piece]) for look in chained(got)]
+
+
+def answers(path: Path) -> dict[str, dict[int, str]]:
+    out: dict[str, dict[int, str]] = {}
+    with path.open(encoding="utf-8") as lines:
+        for line in lines:
+            one = json.loads(line)
+            if one.get("said"):
+                out.setdefault(one["file"], {})[one["page"]] = one["said"]
+    return out
+
+
+COLUMNS = ("piece_id", "state", "title", "only_for", "unit", "intro", "notes", "readers", "why", "faults", "part_of", "body", "cells", "way")
+WRITE = (f"INSERT INTO table_look ({', '.join(COLUMNS)}) VALUES ({', '.join('%s' for _ in COLUMNS)}) ON CONFLICT (piece_id) DO UPDATE SET "
+         + ", ".join(f"{name} = excluded.{name}" for name in COLUMNS[1:]) + ", at = now()")
+
+
+def save_looks(con: Any, looks: Sequence[Look], rules: str) -> None:
+    from psycopg.types.json import Jsonb
+
+    with con.transaction(), con.cursor() as cur:
+        rows = [look_of(look) | {"way": rules} for look in looks]
+        cur.executemany(WRITE, [tuple(Jsonb(row[name]) if name == "cells" else row[name] for name in COLUMNS) for row in rows])
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from ...config import Settings
+    from ...db import login
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("database")
+    parser.add_argument("--answers", type=Path, required=True)
+    parser.add_argument("--words", type=Path, required=True, help="folder for what the scan readers saw")
+    parser.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 4)))
+    parser.add_argument("--dry", action="store_true", help="write nothing, only count")
+    args = parser.parse_args(argv)
+    told, rules, total = answers(args.answers), way(), Counter()
+    with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
+        jobs = []
+        for file, said in told.items():
+            pieces, how = [], {}
+            for piece, body, reading, spots in con.execute(
+                    "SELECT p.id, p.body, p.reading_id, (SELECT json_agg(json_build_array(l.page, l.box) ORDER BY l.page, l.id) FROM piece_place l WHERE l.piece_id = p.id) "
+                    "FROM piece p JOIN reading r ON r.id = p.reading_id AND r.live JOIN original o ON o.hash = r.hash WHERE p.kind = 'table' AND o.place = %s ORDER BY p.seq", (file,)).fetchall():
+                first: dict[int, tuple[float, ...]] = {}
+                for page, box in spots or []:
+                    if box and len(box) == 4:
+                        first.setdefault(page, tuple(map(float, box)))
+                if not first or not set(first) <= set(said):
+                    total["not asked yet"] += 1
+                    continue
+                how |= dict(con.execute("SELECT n, how FROM page WHERE reading_id = %s AND n = ANY(%s)", (reading, list(first))).fetchall())
+                pieces.append((piece, body, sorted(first.items())))
+            if pieces:
+                jobs.append((file, pieces, how, said, str(args.words)))
+        with ProcessPoolExecutor(args.workers) as pool:
+            for n, looks in enumerate(pool.map(_seen_again, jobs), 1):
+                if not args.dry:
+                    save_looks(con, looks, rules)
+                total.update(look.decision.state for look in looks)
+                total["later parts joined"] += sum(look.part_of is not None for look in looks)
+                if n % 25 == 0:
+                    print(f"{n} of {len(jobs)} papers {dict(total)}", flush=True)
+    print(f"LOOKED {len(jobs)} papers with {rules}: {dict(total)}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
