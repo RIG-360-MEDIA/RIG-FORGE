@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -122,7 +123,7 @@ def test_pages_read_beside_the_drive_send_only_words(one: Loader, tmp_path) -> N
     with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
         stream = io.BytesIO()
         for job in scans.jobs(worker, loader, set()):
-            head, blobs = scans_there.prepare(job, one.drive.address, True)
+            head, blobs = scans_there.prepare(job, one.drive.address, ThreadPoolExecutor(2))
             assert head["how"] == "texts" and len(blobs[0]) < 2000
             scans_there.write_frame(stream, head, blobs)
         stream.seek(0)
@@ -150,3 +151,11 @@ def run_old(one: Loader, tmp_path) -> scans.Counter:
             scans_there.write_frame(stream, *scans_there.prepare(job, one.drive.address))
         stream.seek(0)
         return scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 1, tell=lambda _: None)
+
+
+def test_useful_papers_are_read_first() -> None:
+    made = [([name], place, day) for name, place, day in (
+        ("catalog", "s/Projects/Tower/Tile catalogue.pdf", "2026-01-01"), ("old", "s/Projects/Tower/old/letter.pdf", "2026-01-01"),
+        ("sheet", "s/Projects/Tower/sheet.pdf", "2026-01-01"), ("noc", "s/Projects/Tower/fire NOC.pdf", "2025-01-01"),
+        ("dead", "s/Projects/Shed/approval letter.pdf", "2019-01-01"))]
+    assert [job[0] for job in scans.in_order(made)] == ["noc", "dead", "sheet", "catalog", "old"]

@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 from collections import Counter, deque
 from collections.abc import Iterator
@@ -30,12 +31,12 @@ from ..read.save import language
 from . import identity
 from .child import Reader
 from .limits import Limits
-from .listing import Entry
+from .listing import SPARE, Entry
 from .pieces import Piece, heading_of, pieces_of
 from .read_there import without_identity
 from .readers import Page, Read, from_plain
 from .save import RECIPE, SAME_FILE
-from .scans_there import DPI, LONGEST, page_words, read_frame
+from .scans_there import DPI, LONGEST, read_frame, read_many
 from .words import is_rubbish, tidy
 
 READER, READER_VERSION = "office-scan", "1"
@@ -52,6 +53,25 @@ def places(loader: psycopg.Connection, hashes: list[str]) -> dict[str, str]:
         "WHERE v.hash = ANY(%s) AND v.id = (SELECT max(n.id) FROM item_version n WHERE n.item_id = v.item_id) GROUP BY v.hash", (hashes,)).fetchall())
 
 
+FIRST_WORK = re.compile(r"approv|sanction|\bnoc\b|permi|letter|\bform\b|application|tender|agreement|contract|\bboq\b|estimat|minutes|\bmom\b|report|submi|\bgfc\b|invoice|work.?order", re.I)
+LAST_WORK = re.compile(r"catalog|brochure|price.?list|rate.?list|manual|handbook|standard|\bcodes?\b|\bnbc\b|librar|sample|reference|leaflet|data.?sheet", re.I)
+
+
+def in_order(found: list[tuple[list, str, str]]) -> list[list]:
+    """(job, place, date of the file): approvals, letters and forms of the projects that are alive first; catalogues and spare copies last."""
+    project, newest = {}, {}
+    for job, place, day in found:
+        project[job[0]] = tuple(place.split("/")[:3])
+        newest[project[job[0]]] = max(day, newest.get(project[job[0]], ""))
+
+    def rank(place: str) -> int:
+        path = place.replace("_", " ")
+        return 3 if SPARE.search(path) else 2 if LAST_WORK.search(path) else 0 if FIRST_WORK.search(path) else 1
+
+    by_date = sorted(found, key=lambda one: (newest[project[one[0][0]]], one[2], one[0][0]), reverse=True)
+    return [job for job, place, _ in sorted(by_date, key=lambda one: rank(one[1]))]
+
+
 def jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str], most_pages: int = 0) -> list[list]:
     """[fingerprint, server, path, bytes, pages] of every PDF with pages that wait. With a limit, a mixed sample: the same one every time."""
     rows = worker.execute(
@@ -59,8 +79,10 @@ def jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str],
         "JOIN page g ON g.reading_id = r.id AND g.how = 'not_read' WHERE r.live AND r.reader = %s AND o.media = 'pdf' "
         "GROUP BY o.hash, o.bytes ORDER BY md5(o.hash)", (FIRST_READER,)).fetchall()
     where = places(loader, [row[0] for row in rows])
+    days = dict(loader.execute("SELECT v.hash, max(i.details->>'dated') FROM item_version v JOIN item i ON i.id = v.item_id WHERE v.hash = ANY(%s) GROUP BY v.hash",
+                               (list(where),)).fetchall())
     found, total = [], 0
-    for file_hash, size, pages in rows:
+    for file_hash, size, pages in rows:  # one fingerprint, one job: the same file at two places is read once
         place = where.get(file_hash)
         if place is None or file_hash in done:
             continue
@@ -69,9 +91,9 @@ def jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str],
         if most_pages and len(pages) > most_pages // 5:  # a trial takes many files, not one long one
             continue
         server, _, path = place.partition("/")
-        found.append([file_hash, server, "/" + path, size, pages])
+        found.append(([file_hash, server, "/" + path, size, pages], place, days.get(file_hash) or ""))
         total += len(pages)
-    return found
+    return in_order(found)
 
 
 def old_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:
@@ -82,6 +104,11 @@ def old_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[s
     where = places(loader, [row[0] for row in rows])
     return [[file_hash, server, "/" + path, size, []] for file_hash, size in rows if file_hash in where and file_hash not in done
             for server, _, path in (where[file_hash].partition("/"),)]
+
+
+def _append(file: Path, line: dict) -> None:
+    with os.fdopen(os.open(file, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600), "a", encoding="utf8") as handle:
+        handle.write(json.dumps(line) + "\n")
 
 
 def done_before(file: Path) -> set[str]:
@@ -102,7 +129,11 @@ def read_picture(data: bytes, hindi: bool) -> str:
     with Image.open(io.BytesIO(data)) as picture:
         out = io.BytesIO()
         picture.convert("L").save(out, "PNG", compress_level=1)
-    return clean(page_words(out.getvalue(), hindi))
+    with ThreadPoolExecutor(1) as alone:
+        text = read_many(lambda _, dpi: out.getvalue(), [1], alone, hindi)[0]
+    if text is None:
+        raise RuntimeError("the page was not read")
+    return clean(text)
 
 
 def clean(text: str) -> str:
@@ -127,18 +158,19 @@ def _pictures_of(data: bytes, pages: list[int]) -> Iterator[bytes]:
 
 
 class Taker:
-    def __init__(self, worker: psycopg.Connection, loader: psycopg.Connection, done: Path) -> None:
-        self.worker, self.loader, self.done = worker, loader, done
+    def __init__(self, worker: psycopg.Connection, loader: psycopg.Connection, done: Path, texts: Path | None = None) -> None:
+        self.worker, self.loader, self.done, self.texts = worker, loader, done, texts
         worker.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", RECIPE)
         self.recipe = worker.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", RECIPE).fetchone()[0]
 
     def note(self, file_hash: str, what: str) -> None:
-        with os.fdopen(os.open(self.done, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600), "a", encoding="utf8") as handle:
-            handle.write(json.dumps({"hash": file_hash, "what": what}) + "\n")
+        _append(self.done, {"hash": file_hash, "what": what})
 
     def save(self, file_hash: str, texts: dict[int, str | None]) -> str:
         """texts: page number to its words; None where the page could not be read."""
         read = {n: text for n, text in texts.items() if text is not None}
+        if self.texts is not None and read:
+            _append(self.texts, {"hash": file_hash, "texts": read})
         if not read:
             return "failed: no page read"
         whole, private = identity.look([read[n] for n in sorted(read)])
@@ -233,6 +265,19 @@ class Taker:
         return new
 
 
+def apply(texts: Path, taker: Taker) -> Counter:
+    """Words that were read before, into a database that does not have them yet."""
+    counts = Counter()
+    for line in texts.read_text("utf8").splitlines():
+        try:
+            one = json.loads(line)
+            what = taker.save(one["hash"], {int(n): text for n, text in one["texts"].items()})
+        except (ValueError, KeyError):
+            continue
+        counts["files", what] += 1
+    return counts
+
+
 def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=print) -> Counter:
     """Pages are read side by side; files are saved in the order they came. The stream is read only as fast as the pages are."""
     counts, room = Counter(), BoundedSemaphore(workers * 3)
@@ -301,12 +346,13 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
 
 def main(words: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scans", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("jobs", "old", "take"))
+    parser.add_argument("step", choices=("jobs", "old", "take", "apply"))
     parser.add_argument("database")
     parser.add_argument("--done", type=Path, required=True)
     parser.add_argument("--pages", type=int, default=0, help="jobs: a sample of about so many pages")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--no-hindi", action="store_true")
+    parser.add_argument("--texts", type=Path, help="take: also keep the words here; apply: the words to put in")
     args = parser.parse_args(words)
     if kind_of(args.database) != "firm":
         print("NOTHING DONE: office files are in a firm's own database")
@@ -314,12 +360,15 @@ def main(words: list[str] | None = None) -> int:
     settings = Settings.from_env()
     with login(settings, args.database, "loader", autocommit=True) as loader:
         with login(settings, args.database, "worker", autocommit=True) as worker:
-            if args.step != "take":
+            if args.step in ("jobs", "old"):
                 done = done_before(args.done)
                 for job in jobs(worker, loader, done, args.pages) if args.step == "jobs" else old_jobs(worker, loader, done):
                     print(json.dumps(job))
                 return 0
-            counts = take(sys.stdin.buffer, Taker(worker, loader, args.done), args.workers, not args.no_hindi, lambda line: print(line, flush=True))
+            if args.step == "apply":
+                counts = apply(args.texts, Taker(worker, loader, args.done))
+            else:
+                counts = take(sys.stdin.buffer, Taker(worker, loader, args.done, args.texts), args.workers, not args.no_hindi, lambda line: print(line, flush=True))
     for (of, what), n in sorted(counts.items()):
         print(f"{of:6} {what}: {n}")
     bad = sum(n for (of, what), n in counts.items() if of == "files" and what.startswith(("failed", "not sent")))

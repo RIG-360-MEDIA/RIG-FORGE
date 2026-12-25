@@ -20,14 +20,16 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import BinaryIO
 
 DPI, LONGEST, QUALITY = 300, 5000, 40  # a smaller picture or a lower quality loses words; measured on office pages
 PAGE_BYTES = 137_000  # what one page costs as a picture, measured
 MOST_FILE = 300 << 20
 SURE = 30  # of 100: words the page reader itself doubts more than this are left out
-HINDI_BELOW = 60  # middle mark of an English reading below which the page is read again with Hindi
+GOOD = 60  # a page whose middle mark is below this was read badly
+FIRST_DPI = 200  # the quick first reading; it finds as many sure words as 300 on office pages, at two thirds of the time
 FILE_SECONDS = 900
 LOCAL = ("127.0.0.1", "localhost", "::1")
 
@@ -75,8 +77,8 @@ def pictures(data: bytes, pages: list[int]) -> list[bytes]:
         doc.close()
 
 
-def words_of(tsv: str) -> tuple[str, float]:
-    """(the text, how sure the reader was: middle of its marks)"""
+def words_of(tsv: str) -> tuple[str, float, int]:
+    """(the text, middle of the reader's marks, how many words it is sure of)"""
     lines: dict[tuple[str, str, str], list[str]] = {}
     marks: list[float] = []
     for row in tsv.splitlines()[1:]:
@@ -93,48 +95,71 @@ def words_of(tsv: str) -> tuple[str, float]:
             out.append("")
         out.append(" ".join(words))
         last = (block, part)
-    return "\n".join(out), sorted(marks)[len(marks) // 2] if marks else 0.0
+    return "\n".join(out), sorted(marks)[len(marks) // 2] if marks else 0.0, sum(mark >= GOOD for mark in marks)
 
 
-def _tesseract(png: bytes, languages: str) -> tuple[str, float]:
+def _tesseract(png: bytes, dpi: int, languages: str, layout: str) -> tuple[str, float, int]:
     program = os.environ.get("FORGE_TESSERACT", "tesseract")
-    got = subprocess.run([program, "stdin", "stdout", "-l", languages, "--oem", "1", "--psm", "1", "--dpi", str(DPI), "tsv"],
+    got = subprocess.run([program, "stdin", "stdout", "-l", languages, "--oem", "1", "--psm", layout, "--dpi", str(dpi), "tsv"],
                          input=png, capture_output=True, timeout=600, env={**os.environ, "OMP_THREAD_LIMIT": "1"}, check=True)
     return words_of(got.stdout.decode("utf8", "replace"))
 
 
-def page_words(png: bytes, hindi: bool) -> str:
-    text, sure = _tesseract(png, "eng")
-    if hindi and sure < HINDI_BELOW:
-        both, again = _tesseract(png, "hin+eng")
-        if again > sure:
-            text = both
-    return text
+def is_weak(found: tuple[str, float, int]) -> bool:
+    return found[1] < GOOD
 
 
-def read_here(data: bytes, pages: list[int]) -> list[str | None]:
-    """The words of the pages, read on this computer: only the words travel, and no picture loses anything."""
+def read_many(draw: Callable[[int, int], bytes], pages: list[int], pool: ThreadPoolExecutor, hindi: bool = True) -> list[str | None]:
+    """The words of the pages; None where a page could not be read. draw(page, dots per inch) is called only from this thread.
+    Every page is read once, quickly; only the pages read badly are read again: larger and turned if need be, then with Hindi."""
+    found: dict[int, tuple[str, float, int] | None] = {}
+
+    def turn(wanted: list[int], dpi: int, languages: str, layout: str) -> None:
+        waiting = {}
+        for n in wanted:
+            try:
+                waiting[n] = pool.submit(_tesseract, draw(n, dpi), dpi, languages, layout)
+            except Exception:  # noqa: BLE001  one bad page does not cost the others
+                found.setdefault(n, None)
+        for n, future in waiting.items():
+            try:
+                got = future.result()
+            except Exception:  # noqa: BLE001
+                found.setdefault(n, None)
+                continue
+            if found.get(n) is None or got[2] > found[n][2]:
+                found[n] = got
+
+    for at in range(0, len(pages), 6):  # a few pictures in memory at a time
+        some = pages[at:at + 6]
+        turn(some, FIRST_DPI, "eng", "3")
+        turn([n for n in some if found[n] is not None and is_weak(found[n])], DPI, "eng", "1")
+        if hindi:
+            turn([n for n in some if found[n] is not None and is_weak(found[n])], FIRST_DPI, "hin+eng", "3")
+    return [None if found[n] is None else found[n][0] for n in pages]
+
+
+def read_here(data: bytes, pages: list[int], pool: ThreadPoolExecutor) -> list[str | None]:
+    """Read on this computer: only the words travel."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(data)
+
+    def draw(n: int, dpi: int) -> bytes:
+        page = doc[n - 1]
+        wide, high = page.get_size()
+        out = io.BytesIO()
+        page.render(scale=min(dpi / 72, LONGEST * dpi / DPI / max(wide, high)), grayscale=True).to_pil().save(out, "PNG", compress_level=1)
+        page.close()
+        return out.getvalue()
+
     try:
-        found = []
-        for n in pages:
-            try:
-                page = doc[n - 1]
-                wide, high = page.get_size()
-                out = io.BytesIO()
-                page.render(scale=min(DPI / 72, LONGEST / max(wide, high)), grayscale=True).to_pil().save(out, "PNG", compress_level=1)
-                page.close()
-                found.append(page_words(out.getvalue(), True))
-            except Exception:  # noqa: BLE001  one bad page does not cost the others
-                found.append(None)
-        return found
+        return read_many(draw, pages, pool)
     finally:
         doc.close()
 
 
-def prepare(job: list, connector: str, read: bool = False) -> tuple[dict, list[bytes]]:
+def prepare(job: list, connector: str, read: ThreadPoolExecutor | None = None) -> tuple[dict, list[bytes]]:
     """One file of the drive: (what it is, what travels)."""
     file_hash, server, path, _, pages = job
     head = {"hash": file_hash, "pages": pages}
@@ -149,7 +174,7 @@ def prepare(job: list, connector: str, read: bool = False) -> tuple[dict, list[b
         if not pages:  # an old office paper: small, so it travels whole and is opened over there
             return {**head, "how": "file"}, [data]
         if read:
-            return {**head, "how": "texts"}, [json.dumps(read_here(data, pages)).encode()]
+            return {**head, "how": "texts"}, [json.dumps(read_here(data, pages, read)).encode()]
         if len(data) <= PAGE_BYTES * len(pages):
             return {**head, "how": "pdf"}, [data]
         return {**head, "how": "pictures"}, pictures(data, pages)
@@ -157,13 +182,13 @@ def prepare(job: list, connector: str, read: bool = False) -> tuple[dict, list[b
         return {**head, "how": "failed", "why": type(problem).__name__}, []
 
 
-def _all(jobs: list, connector: str, workers: int, read: bool = False) -> Iterator[tuple[dict, list[bytes]]]:
+def _all(jobs: list, connector: str, workers: int) -> Iterator[tuple[dict, list[bytes]]]:
     """A few files at a time, so that a slow line never fills the memory. A file that hangs or kills its process costs only itself and its neighbours."""
     make = lambda: mp.get_context("spawn").Pool(workers, maxtasksperchild=200)  # noqa: E731
     pool = make()
     try:
         for at in range(0, len(jobs), workers):
-            waiting = [(job, pool.apply_async(prepare, (job, connector, read))) for job in jobs[at:at + workers]]
+            waiting = [(job, pool.apply_async(prepare, (job, connector))) for job in jobs[at:at + workers]]
             broken = False
             for job, result in waiting:
                 try:
@@ -188,10 +213,17 @@ def main(words: list[str] | None = None) -> int:
         print("the connector must be on this computer", file=sys.stderr)
         return 2
     if hasattr(os, "nice"):
-        os.nice(10)
+        os.nice(19)
+    if hasattr(os, "sched_setaffinity"):  # never more processors than workers, whatever runs under us
+        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-args.workers:])
     jobs = [json.loads(line) for line in sys.stdin if line.strip()]
     start, files, sent, failed = time.monotonic(), 0, 0, 0
-    for head, blobs in _all(jobs, args.connector, args.workers, args.read):
+    if args.read:  # files one after another, their pages side by side
+        readers = ThreadPoolExecutor(args.workers)
+        made = (prepare(job, args.connector, readers) for job in jobs)
+    else:
+        made = _all(jobs, args.connector, args.workers)
+    for head, blobs in made:
         write_frame(sys.stdout.buffer, head, blobs)
         files, sent, failed = files + 1, sent + sum(map(len, blobs)), failed + (head["how"] == "failed")
         if files % 100 == 0:
