@@ -355,3 +355,15 @@ def test_first_pages_only_when_both_ways_of_searching_agree(world, monkeypatch):
     assert apart.first(world.seal(), ask, wait=5) == [], "the two ways do not agree: nothing is shown"
     with pytest.raises(ValueError):
         world.finder.first(world.seal(), Ask("front setback", place=None))
+
+
+def test_a_change_that_was_changed_again_brings_the_later_one(world, monkeypatch):
+    """Which paper changes a change is told by the library; here only that the search follows it once more, and no further."""
+    ask = Ask("front setback metres", place=world.state)
+    known = {hit.file: hit for hit in world.finder.find(world.seal(), ask).hits}
+    rule, first, second = (replace(known[world.new], piece=n, code=code, changes=()) for n, code in ((-1, "latest"), (-2, "change"), (-3, "change")))
+    follows = {-1: [-2], -2: [-3], -3: [-4]}
+    opened = {-2: first, -3: second}
+    monkeypatch.setattr(world.finder, "_changes_of", lambda seal, pieces, ask, day: ({p: follows[p] for p in pieces if p in follows}, opened) if pieces else ({}, {}))
+    got = {hit.piece: hit for hit in world.finder.with_changes(world.seal(), [rule], ask, date.today())}
+    assert set(got) == {-1, -2, -3} and got[-1].changes == (-2,) and got[-2].changes == (-3,) and got[-3].changes == ()

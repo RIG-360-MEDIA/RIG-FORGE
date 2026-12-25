@@ -288,13 +288,9 @@ class Finder:
     def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
         """A clause never comes without the later paper that changes it.
         rank: how well a passage fits the question. With it a clause brings the best passages of the change, and always one of every page."""
-        mains = [hit.piece for hit in hits if hit.code == "latest"]
-        if not mains:
+        links, extra = self._changes_of(seal, [hit.piece for hit in hits if hit.code in USABLE], ask, day)
+        if not links:
             return hits
-        links: dict[int, list[int]] = {}
-        for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, mains, day)):
-            links.setdefault(main, []).append(change)
-        extra = self.open(seal, sorted({c for changes in links.values() for c in changes}), ask, day)
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)
@@ -303,7 +299,21 @@ class Finder:
             done[hit.piece] = replace(hit, changes=changes, unseen_change=unseen)
             for change in changes:
                 done.setdefault(change, extra[change])
+        # a change may be changed again by a still later paper: that one comes too, once more and no further
+        there = {hit.piece for hit in hits}
+        again, latest = self._changes_of(seal, [piece for piece in done if piece not in there], ask, day)
+        for change, later in again.items():
+            follows = tuple(c for c in later if c in latest and c != change)[:CHANGES]
+            done[change] = replace(done[change], changes=follows, unseen_change=any(c not in latest for c in later))
+            for one in follows:
+                done.setdefault(one, latest[one])
         return list(done.values())
+
+    def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit]]:
+        links: dict[int, list[int]] = {}
+        for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, list(pieces), day)) if pieces else ():
+            links.setdefault(main, []).append(change)
+        return links, self.open(seal, sorted({c for changes in links.values() for c in changes}), ask, day) if links else {}
 
     def _drafts(self, seal: str, place: int) -> list[Draft]:
         return [Draft(*row) for row in self.con.execute("SELECT hash, title, dated, page FROM known_drafts(%s, %s)", (seal, place))]

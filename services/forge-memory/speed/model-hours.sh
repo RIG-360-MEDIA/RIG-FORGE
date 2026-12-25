@@ -8,13 +8,13 @@ export FORGE_MODEL_WAIT=${FORGE_MODEL_WAIT:-300} FORGE_MODEL_PATIENCE=${FORGE_MO
 M="$PY -m forge_memory.exam"; ALL=${ALL_CUTS:-short_hand,short_notes,tries_together}
 say(){ echo "$(date +%T) $*" | tee -a "$O/progress.txt"; }
 there(){ until curl -s -m 3 "$FORGE_MODEL_URL/health" | grep -q ok; do sleep 5; done; }
-step(){ # step NAME CUTS command...: once only; a result that misses its finish line is a result as well (code 1), anything else is tried again, three times at most
+step(){ # step NAME CUTS command...: once only; a result that misses its finish line is a result as well (code 1), anything else is tried again, six times at most
   local name=$1 cuts=$2; shift 2; [ -e "$O/$name.done" ] && return
-  for try in 1 2 3; do
+  for try in 1 2 3 4 5 6; do
     there; say "$name (cuts: ${cuts:-none}), try $try"
     FORGE_CUTS=$cuts "$@" > "$O/$name.txt" 2> "$O/$name.err"; local code=$?
     if [ $code -le 1 ] && ! grep -q Traceback "$O/$name.err"; then touch "$O/$name.done"; say "$name ready: $(grep -v "^[0-9]* of " "$O/$name.txt" | tail -4 | cut -c1-700)"; return; fi
-    say "$name stopped with code $code: $(tail -1 "$O/$name.err" | cut -c1-200)"; sleep 10
+    say "$name stopped with code $code: $(tail -1 "$O/$name.err" | cut -c1-200)"; sleep 30
   done
 }
 fresh(){ # fresh NAME CUTS: sit the 60 fresh questions, then the causes
