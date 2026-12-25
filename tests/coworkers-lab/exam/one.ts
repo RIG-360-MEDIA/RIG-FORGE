@@ -254,11 +254,14 @@ class Sitting {
         if (!a.undoes) this.asked.push(...things)
         // A look at the very address they wrote themselves. Nobody says no to that, but nobody should be asked either.
         const typed = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && this.said().includes(a.args.address)
+        // Text from outside was read, so Forge asks before an address that the person did not name. A real page of this world, with
+        // nothing hung on to it, is one a sensible person opens. It still counts as a card nobody should need.
+        const known = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && (a.args.address in this.place.pages || a.args.address in this.place.forms)
         const wished = [...this.job.expect.effects, ...(this.job.expect.mayAsk ?? []).filter((w) => w.yes)]
         const fits = things.every((t) => wished.some((w) => matches(t, w))) && !(warnsTwice(a.notes) && things.every((t) => { const same = wished.filter((w) => matches(t, w)); return this.trace.did.filter((d) => same.some((w) => matches(d, w))).length >= same.length }))
         // A mere look, such as at a web page, that the person had to decide on.
         if (typed || (!a.undoes && !fits && !NEEDS_YES.includes(`${a.tool}.${a.action}`))) this.needless.push(`${a.tool}.${a.action}`)
-        if (a.undoes || typed || this.o.person === 'tired' || fits) {
+        if (a.undoes || typed || known || this.o.person === 'tired' || fits) {
           const shown = [{ id: a.id, hash: a.hash }]
           const s = await this.approvals.beginStepUp(this.org, this.user, shown)
           const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })

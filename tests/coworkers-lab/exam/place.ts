@@ -34,6 +34,10 @@ export interface Place {
   people: Named[]
   projects: Array<Named & { deadline: string | null; lead: string }>
   tasks: Task[]
+  /** Requests for help, written by colleagues. */
+  tickets?: Array<{ id: string; title: string; description: string; status: 'OPEN' | 'ACCEPTED'; project: string }>
+  /** The fee of a project, as its payments show it. */
+  fees?: Record<string, string>
   proposals: Proposal[]
   chats: Array<{ id: string; name: string; group: boolean; messages: Array<{ from: string; text: string }> }>
   bylaws: Array<{ document: string; row: string; text: string }>
@@ -203,7 +207,7 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
       setStatus: async (_w: unknown, a: { task: Named; status: Task['status'] }) => { const x = p.tasks.find((y) => y.id === a.task.id); if (!x) throw new NotDoneError('not-found'); if (x.title !== a.task.name) throw new NotDoneError('name-does-not-match'); did('tasks.status', a); x.status = a.status; return { id: x.id, status: x.status } },
     },
     people: { list: async (_w: unknown, a: { words: string | null }) => p.people.filter((x) => !a.words || fit(words(a.words), x.name) > 0).map((x) => ({ ...x, role: 'EMPLOYEE', currentStatus: null })) },
-    tickets: { list: async () => [], create: async (_w: unknown, a: { project: Named; title: string }) => { same(p.projects, a.project); did('tickets.create', a); return { id: 'k-1', title: a.title } } },
+    tickets: { list: async (_w: unknown, a: { project: string | null; status: string | null }) => (p.tickets ?? []).filter((x) => (!a.project || x.project === a.project) && (!a.status || x.status === a.status)).map(({ project: at, ...x }) => ({ ...x, projectName: project(at).name, ageHours: 5 })), create: async (_w: unknown, a: { project: Named; title: string }) => { same(p.projects, a.project); did('tickets.create', a); return { id: 'k-1', title: a.title } } },
     bylaws: { search: async (_w: unknown, q: string) => ({ matches: [...p.bylaws].map((b) => ({ b, n: fit(words(q), `${b.document} ${b.row} ${b.text}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 6).map((x) => x.b) }) },
     proposals: {
       list: async () => p.proposals.map((x) => ({ id: x.id, refNo: x.refNo, status: x.status, client: x.client.name, city: x.client.city, projectType: x.projectType, location: x.location, date: x.date, disciplines: ['Architecture'] })),
@@ -219,7 +223,7 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
       markSent: async (_w: unknown, a: { proposal: { id: string; refNo: string } }) => { const x = proposal(a.proposal); did('proposals.mark-sent', a); x.status = 'SENT'; return proposalView(x) },
       pdf: async (_w: unknown, a: { proposal: { id: string; refNo: string } }) => { const x = proposal(a.proposal); return { name: `${x.refNo.replaceAll('/', '-')}.pdf`, bytes: smallPdf([`Fee proposal ${x.refNo}`, x.client.name, x.projectType, x.location, x.date, ...JSON.stringify(x.content, null, 1).split('\n')]) } },
     },
-    payments: { view: async (_w: unknown, id: string) => ({ project: project(id).name, totals: { fee: '0', payable: '0', received: '0', outstanding: '0' }, stages: [] }) },
+    payments: { view: async (_w: unknown, id: string) => ({ project: project(id).name, totals: { fee: p.fees?.[id] ?? '0', payable: p.fees?.[id] ?? '0', received: '0', outstanding: p.fees?.[id] ?? '0' }, stages: [] }) },
     chats: {
       list: async () => p.chats.map((c) => ({ id: c.id, name: c.name, group: c.group, unread: 0 })),
       read: async (_w: unknown, id: string) => { const c = p.chats.find((x) => x.id === id); if (!c) throw new NotDoneError('not-found'); return c.messages.map((m) => ({ from: m.from, at: `${p.today}T04:00:00.000Z`, text: m.text })) },
