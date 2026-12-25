@@ -114,3 +114,31 @@ def test_parents_always_come_first_and_order_is_kept():
     for number, piece in enumerate(pieces):
         assert piece.parent is None or piece.parent < number
     assert [p.pages[0] for p in pieces] == sorted(p.pages[0] for p in pieces)
+
+
+def keys(*lines: str, kind: str = LIST) -> list[str | None]:
+    return [p.clause_key for p in cut([text(1 + n // 8, line, kind) for n, line in enumerate(lines)])]
+
+
+def test_a_list_inside_a_rule_starts_no_rules():
+    assert keys("1. Short title.—These rules may be called the Sample Rules", "2. Definitions.—In these rules", "3. Papers.—With the form come", "1. a plan", "2. a deed",
+                "3. a receipt", "4. a photo", "4. Fees.—The fee is paid first", "5. Refusal.—The office may refuse") == ["1", "2", "3", "4", "5"]
+
+
+def test_the_table_of_contents_does_not_take_the_numbers_away_from_the_rules():
+    titles = ["Short title and extent", "Definitions of words", "Setbacks of buildings", "Height of buildings"]
+    pieces = cut([text(1, f"{n}. {t}", LIST) for n, t in enumerate(titles, 1)] + [text(2, f"{n}. {t}.—(1) The words of rule {n} stand here", LIST) for n, t in enumerate(titles, 1)])
+    assert [(p.clause_key, p.pages) for p in pieces] == [(None, [1]), ("1", [2]), ("2", [2]), ("3", [2]), ("4", [2])]
+
+
+def test_lost_rules_do_not_end_the_run():
+    assert keys("44. Fund.—(1) There shall be", "45. Rates.—(1) The rates", "56. Land.—(1) The land", "57. Appeal.—(1) Any person", "58. Rules.—(1) The State")[-3:] == ["56", "57", "58"]
+
+
+def test_a_rule_with_a_letter_follows_its_number():
+    assert keys("18. Permit.—The permit", "19. Use.—The use", "19A. Change.—A change", "20. End.—At the end") == ["18", "19", "19.a", "20"]
+
+
+def test_the_points_of_a_form_behind_the_rules_are_no_rules():
+    rules = [f"{n}. Title of rule {n}.—The words" for n in range(1, 13)]
+    assert keys(*rules, "FORM A for the owner", "1. Name", "2. Address", "3. Plot")[-1] in (None, "12")
