@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -38,12 +39,19 @@ class Hit:
     of_place: str = ""
     not_in: str | None = None  # towns the paper itself leaves out
     changes: tuple[int, ...] = ()  # pieces it is changed by
+    maybe_changed_by: tuple[Hit, ...] = ()  # later papers that may belong to it: which rule they change is not certain, so nothing is taken from them
     unseen_change: bool = False  # a later paper changes it, and that paper can not be shown to this reader here
     origin: str = "law"  # law | office | project
     project: str = ""
     state: str = ""  # office files: how good this copy is
     look: str = ""  # a table: what its second look said (good | differs | picture only | no table). Empty: nobody looked yet
     lead: str = ""  # the sentence above a table, which often is the only one that says what the table is for
+
+    @property
+    def year(self) -> str:
+        """The year of a paper that prints no day: "with changes up to the year 2019"."""
+        found = re.search(r"\bup to the year (\d{4})", self.words)
+        return found[1] if found and self.dated is None else ""
 
     @property
     def above(self) -> str:

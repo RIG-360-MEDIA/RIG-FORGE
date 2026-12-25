@@ -87,7 +87,7 @@ def struck(part: Part, later: Sequence[Hit], language: str) -> Part | None:
             kind = "table" if found[1].lower() == "table" else "rule"
             if (kind, _number(found[2])) in mine and not (kind == "rule" and ONLY_A_PIECE.search(before)) and not (kind == "table" and re.search(r"\b(?:rows?|notes?|items?|entry|words?|serial|columns?)\b|[\"“”]", before, re.I)):
                 what = f"{found[1].capitalize()} {found[2].strip()}"
-                return replace(part, text=say("struck", language, named=what, day=str(hit.dated or "?")), words=found[0], source=hit, shown="", only_for="", case_left="",
+                return replace(part, text=say("struck", language, named=what, day=str(hit.dated or hit.year or "?")), words=found[0], source=hit, shown="", only_for="", case_left="",
                                undecided="", only_if=(), unclear=False, held=True, change_seen=True)
     return None
 
@@ -165,7 +165,8 @@ def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language
         if gone:
             return [gone]
         linked.sort(key=lambda hit: -likeness(f"{part.source.heading} {part.words} {question}", f"{hit.heading} {hit.body}"))
-        again_said = same_words_later(look_for, ask, part)
+        unsure = {one.file for one in part.source.maybe_changed_by}  # which rule they change is not certain: they are named, never quoted
+        again_said = [hit for hit in same_words_later(look_for, ask, part) if hit.file not in unsure]
         changes = list({hit.piece: hit for hit in [*again_said[:MOST_CHANGES], *linked]}.values())[:MOST_CHANGES]
         again = read_once(AFTER.format(question=question, text=part.text), said, language, [part.source, *changes])[1] if changes else []
         if any(new.source.piece != part.source.piece for new in again):

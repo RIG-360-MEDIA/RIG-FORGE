@@ -32,6 +32,7 @@ MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
 NUMBERED = re.compile(r"(?:\btable|\bannexure|\bschedule|तालिका|सारणी|अनुसूची)[\s.:–—-]*[0-9IVX]", re.I)
 SIGNS = re.compile(r"[#$*+;<>=\"^~`{}\\@]")
+AT_ONCE = 400  # changes the database takes in one question
 CHANGES = 3  # passages of a later paper that a changed clause brings along
 
 
@@ -258,20 +259,21 @@ class Finder:
     def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
         """A clause never comes without the later paper that changes it.
         rank: how well a passage fits the question. With it a clause brings the best passages of the change, and always one of every page."""
-        links, extra = self._changes_of(seal, [hit.piece for hit in hits if hit.code in USABLE], ask, day)
-        if not links:
+        links, extra, maybe = self._changes_of(seal, [hit.piece for hit in hits if hit.code in USABLE], ask, day)
+        if not links and not maybe:
             return hits
+        hits = self._without_unsure(hits, links, maybe, extra, rank or {})
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)
             unseen = any(c not in extra for c in links.get(hit.piece, ()))
             changes = changes if rank is None else _best_changes(changes, extra, rank, {h.piece for h in hits})
-            done[hit.piece] = replace(hit, changes=changes, unseen_change=unseen)
+            done[hit.piece] = replace(hit, changes=changes, unseen_change=unseen or hit.unseen_change)
             for change in changes:
                 done.setdefault(change, extra[change])
         # a change may be changed again by a still later paper: that one comes too, once more and no further
         there = {hit.piece for hit in hits}
-        again, latest = self._changes_of(seal, [piece for piece in done if piece not in there], ask, day)
+        again, latest, _ = self._changes_of(seal, [piece for piece in done if piece not in there], ask, day)
         for change, later in again.items():
             follows = tuple(c for c in later if c in latest and c != change)[:CHANGES]
             done[change] = replace(done[change], changes=follows, unseen_change=any(c not in latest for c in later))
@@ -279,11 +281,43 @@ class Finder:
                 done.setdefault(one, latest[one])
         return list(done.values())
 
-    def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit]]:
+    @staticmethod
+    def _without_unsure(hits: list[Hit], links: Mapping[int, list[int]], maybe: Mapping[int, list[int]], extra: Mapping[int, Hit], rank: Mapping[int, int]) -> list[Hit]:
+        """A change that only may belong to a rule found here is named at that rule. It is not handed over itself: its figure would be taken for the new value."""
+        sure, there = {change for changes in links.values() for change in changes}, {hit.piece for hit in hits}
+        aside = {change for main, changes in maybe.items() if main in there for change in changes if change in extra} - sure
+        out = []
+        for hit in hits:
+            if hit.piece in aside:
+                continue
+            papers: dict[str, Hit] = {}
+            for change in sorted(maybe.get(hit.piece, ()), key=lambda c: rank.get(c, len(rank))):
+                if change in extra:
+                    papers.setdefault(extra[change].file, extra[change])
+            out.append(replace(hit, maybe_changed_by=tuple(papers.values()), unseen_change=any(change not in extra for change in maybe.get(hit.piece, ()))))
+        return out
+
+    def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit], dict[int, list[int]]]:
+        """The changes that surely belong to each piece, all of them opened, and those that only may belong to it."""
+        pairs = [(main, change) for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, list(pieces), day))] if pieces else []
+        if not pairs:
+            return {}, {}, {}
+        certain = self._sure(seal, pairs)
         links: dict[int, list[int]] = {}
-        for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, list(pieces), day)) if pieces else ():
-            links.setdefault(main, []).append(change)
-        return links, self.open(seal, sorted({c for changes in links.values() for c in changes}), ask, day) if links else {}
+        maybe: dict[int, list[int]] = {}
+        for main, change in pairs:
+            (links if (main, change) in certain else maybe).setdefault(main, []).append(change)
+        return links, self.open(seal, sorted({change for _, change in pairs}), ask, day), maybe
+
+    def _sure(self, seal: str, pairs: Sequence[tuple[int, int]]) -> set[tuple[int, int]]:
+        """law 0030. A library that can not say it has no certain pair."""
+        mains, changes, sure = sorted({main for main, _ in pairs}), sorted({change for _, change in pairs}), set()
+        try:
+            for start in range(0, len(changes), AT_ONCE):
+                sure |= set(self.con.execute("SELECT for_piece, piece_id FROM sure_changes(%s, %s, %s)", (seal, mains[:200], changes[start:start + AT_ONCE])))
+        except psycopg.errors.UndefinedFunction:
+            return set()
+        return sure
 
     def _drafts(self, seal: str, place: int) -> list[Draft]:
         return [Draft(*row) for row in self.con.execute("SELECT hash, title, dated, page FROM known_drafts(%s, %s)", (seal, place))]
