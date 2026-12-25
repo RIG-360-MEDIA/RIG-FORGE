@@ -34,3 +34,7 @@ test('every offered wording counts as a question about what the app holds', () =
     assert.ok(wantsAppFacts(said), said)
   }
 })
+
+test('a question about work in Latin-letter Hindi reaches the engine too', () => {
+  for (const said of ['mera kaam is mahine complete hua kya', 'Meena abhi kaam pe hai kya']) assert.ok(wantsAppFacts(said), said)
+})
