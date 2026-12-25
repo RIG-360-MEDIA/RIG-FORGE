@@ -69,3 +69,23 @@ def test_words_in_the_wrong_column_are_a_doubt():
     wrong = (head, ("Public", "P1", "small schools"), ("Public", "P1", "temples and halls"), ("other public uses", "", ""), ("Farms", "A1", "all farm uses"))
     got = judge(Seen("a", 1, wrong, 1), [page(*printed, x=(0.1, 0.3, 0.5, 0.8))])
     assert (3, 0) in got.doubts and not got.proved
+
+
+def test_a_figure_typed_in_the_file_but_missing_in_the_table_opens_its_cell_even_if_the_scan_readers_did_not_see_it():
+    rows = (("Load", "Front", "Rear"), ("6", "70", "80"), ("8", "", "90"), ("9", "75", "95"))
+    printed = (rows[0], rows[1], ("8", "17", "90"), rows[3])
+    table = seen(rows)
+    assert (2, 1) in judge(table, [page(*printed), page(*rows)], typed=True).beside
+
+
+def test_a_figure_cut_in_pieces_in_the_file_is_not_missing_when_another_source_has_it_whole():
+    rows = (("Load", "Front", "Rear"), ("6", "1.00", "80"), ("8", "2.5", "90"))
+    cut = [w for w in page(*rows) if w.text != "1.00"] + [Word("1", (0.4, 0.23, 0.41, 0.242)), Word("00", (0.43, 0.23, 0.45, 0.242))]
+    assert not judge(seen(rows), [cut, page(*rows)], typed=True).beside
+
+
+def test_pieces_from_two_lines_are_not_read_as_one_figure():
+    rows = (("Load", "Front", "Rear"), ("6", "1.5", "80"), ("8", "1.5", "90"))
+    split = [Word("1", (0.4, 0.232, 0.41, 0.24)), Word("5", (0.42, 0.232, 0.43, 0.24)), Word("1", (0.4, 0.246, 0.41, 0.254)), Word("5", (0.42, 0.246, 0.43, 0.254))]
+    cut = [w for w in page(*rows) if w.text != "1.5"] + split
+    assert not judge(seen(rows), [cut, page(*rows)], typed=True).beside

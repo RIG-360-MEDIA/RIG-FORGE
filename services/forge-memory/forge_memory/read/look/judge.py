@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from .near import cells_at
-from .proof import AROUND, WORDS_FOUND, alike, lay
+from .proof import AROUND, WORDS_FOUND, Proof, alike, lay
 from .seen import Seen
 from .words import Box, Word, within
 
@@ -80,7 +80,32 @@ def _headed(table: Seen, places: dict[int, Box], left_out: Left, printed: Sequen
     return replace(table, rows=tuple(tuple(fresh.get(number, cell) for cell, number in zip(line, numbers, strict=True)) for line, numbers in zip(table.rows, table.groups, strict=True)))
 
 
-def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
+def _missing_in_file(table: Seen, proof: Proof) -> set[tuple[int, int]]:
+    """Cells beside which the file has a figure that they do not say. Pieces that make up the figure of the cell ("1", "00" for 1.00) are no other figure."""
+    at: dict[tuple[int, int], list[tuple[str, Box]]] = {}
+    for text, box in proof.lost_at:
+        for spot in cells_at(table, dict(proof.places), [box]):
+            at.setdefault(spot, []).append((text, box))
+
+    def digits(text: str) -> str:
+        return "".join(ch for ch in text if ch.isdigit())
+    out = set()
+    for (r, c), pieces in at.items():
+        lines: list[list[tuple[str, Box]]] = []
+        for piece in sorted(pieces, key=lambda one: one[1][1]):
+            if lines and piece[1][1] < (lines[-1][0][1][1] + lines[-1][0][1][3]) / 2:
+                lines[-1].append(piece)
+            else:
+                lines.append([piece])
+        for line in lines:
+            said = digits("".join(text for text, _ in sorted(line, key=lambda one: one[1][0])))
+            if not said or said not in digits(table.rows[r][c]):
+                out.add((r, c))
+    return out
+
+
+def judge(table: Seen, sources: Sequence[Sequence[Word]], *, typed: bool = False) -> Verdict:
+    """typed: the first source is what is typed in the file; a figure that stands there needs no second witness."""
     if table.box:
         left, top, right, bottom = table.box
         near: Sequence[Sequence[Word]] = [within(words, (left - AROUND, top - AROUND, right + AROUND, bottom + AROUND)) for words in sources]
@@ -88,10 +113,12 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
         near = sources
     table = alike(table, [words for words in near if words])
     proofs = [lay(table, words) for words in near if words] or [lay(table, [])]
+    of_file = proofs[0] if typed and near and near[0] and proofs[0].words_found >= WORDS_FOUND and not proofs[0].good else None
+    in_file = _missing_in_file(table, of_file) if of_file else set()
     good = next((one for one in proofs if one.good), None)
     if good:
         table = _headed(table, dict(good.places), _in_all([one.lost_text_at for one in proofs]), next((words for words in near if words), []))
-        return Verdict(table, (), (), (), good.spread, good.words_found, places=good.places)
+        return Verdict(table, (), (), (), good.spread, good.words_found, places=good.places, beside=tuple(sorted(in_file)))
     if len(proofs) > 1:  # a source that has hardly any figure of the table in its place says nothing about it: a bad text layer behind a scan
         most = min(len(one.doubts) for one in proofs)
         proofs = [one for one in proofs if len(one.doubts) <= max(2 * most, 3)] or proofs
@@ -104,7 +131,7 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
     table = _headed(table, dict(proofs[0].places), words, next((words for words in near if words), []))
     beside = _beside(table, dict(proofs[0].places), lost, words)
     return Verdict(table, tuple(sorted(doubts)), tuple(text for text, _ in lost), tuple(sorted(crossed)), proofs[0].spread, max(one.words_found for one in proofs),
-                   all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside)), squeezed=tuple(sorted(squeezed)))
+                   all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside | in_file)), squeezed=tuple(sorted(squeezed)))
 
 
 def without_doubts(verdict: Verdict, mark: str = "[?]") -> Seen:

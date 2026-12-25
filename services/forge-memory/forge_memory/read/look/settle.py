@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from ..lines import Grid
 from .judge import Verdict
 from .near import extents, middles
 from .seen import Seen
-from .words import Box, hull
+from .words import Box, Word, hull
 
 NARROWEST = 0.015  # share of the page: two lines closer than this are a double line, no column
 OUTSIDE = 0.004  # share of the page a row may lie outside the frame
@@ -35,10 +35,16 @@ def _only(verdict: Verdict, kept: list[int]) -> Verdict:
     return moved(verdict, fresh, {old: new for new, old in enumerate(kept)})
 
 
+def _one_list(table: Seen, grid: Grid) -> bool:
+    """A drawn row below the headings, in which only one column goes on and the reader gave one merged cell in each of the others."""
+    body = table.groups[table.heads:]
+    return len(grid.ys) == 3 and table.heads == 1 and table.width > 1 and grid.size[1] == table.width and len(body) > 1 and sum(len({line[c] for line in body}) > 1 for c in range(table.width)) == 1
+
+
 def folded(verdict: Verdict, grid: Grid | None) -> Verdict:
     """Lines inside one drawn row are one row when only one column goes on, or when the reader itself gave them one merged cell."""
     table, places = verdict.table, dict(verdict.places)
-    if grid is None or len(grid.ys) < 4 or not places:
+    if grid is None or not places or len(grid.ys) < 4 and not _one_list(table, grid):
         return verdict
     down = middles(table, places, True)
     rows, groups, where = [], [], {}
@@ -162,3 +168,49 @@ def with_blank_columns(verdict: Verdict, grid: Grid | None) -> Verdict:
 
     return replace(verdict, table=replace(table, rows=tuple(rows), group=tuple(groups)), doubts=shifted(verdict.doubts), squeezed=shifted(verdict.squeezed),
                    spread=shifted(verdict.spread), blank=shifted(verdict.blank), beside=shifted(verdict.beside))
+
+
+def filled_blanks(verdict: Verdict, grid: Grid | None, sources: Sequence[Sequence[Word]]) -> set[tuple[int, int]]:
+    """Blank cells in whose box the page has something: a figure in any source, or a word in two of them (or in the only one)."""
+    table, places = verdict.table, dict(verdict.places)
+    empty = [(r, c) for r in range(table.heads, len(table.rows)) for c in range(table.width) if not table.rows[r][c].strip()]
+    if not empty or not places:
+        return set()
+    rows, columns = extents(table, places, True), extents(table, places, False)
+    down, across = middles(table, places, True), middles(table, places, False)
+    out = set()
+    for r, c in empty:
+        y = _at(grid.ys, down[r]) if grid and r in down else None
+        x = _at(grid.xs, across[c]) if grid and c in across else None
+        if y is not None and x is not None:
+            cell = [(i, j) for i, line in enumerate(grid.group) for j, n in enumerate(line) if n == grid.group[y][x]]
+            box = (grid.xs[min(j for _, j in cell)], grid.ys[min(i for i, _ in cell)], grid.xs[max(j for _, j in cell) + 1], grid.ys[max(i for i, _ in cell) + 1])
+        elif r in rows and c in columns:
+            box = (columns[c][0], rows[r][0], columns[c][1], rows[r][1])
+        else:
+            continue
+        inside = [[word for word in words if box[0] < (word.box[0] + word.box[2]) / 2 < box[2] and box[1] < (word.box[1] + word.box[3]) / 2 < box[3]
+                   and not any(_inside(word.box, place) for place in places.values())] for words in sources]
+        if any(ch.isdigit() for words in inside for word in words for ch in word.text) or sum(any(any(ch.isalpha() for ch in word.text) for word in words) for words in inside) >= min(2, len(sources)):
+            out.add((r, c))
+    return out
+
+
+def _inside(box: Box, place: Box) -> bool:
+    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return place[0] - 0.002 <= x <= place[2] + 0.002 and place[1] - 0.002 <= y <= place[3] + 0.002
+
+
+def uncrossed(verdict: Verdict, grid: Grid | None) -> Verdict:
+    """Two rows whose words stand crooked to each other are still two rows when a drawn line parts them."""
+    if grid is None or not verdict.crossed:
+        return verdict
+    table, places = verdict.table, dict(verdict.places)
+
+    def drawn(r: int) -> set[int | None]:
+        return {_at(grid.ys, (places[n][1] + places[n][3]) / 2) for n in set(table.groups[r]) if n in places and sum(n in line for line in table.groups) == 1}
+
+    def parted(a: int, b: int) -> bool:
+        above, below = drawn(a), drawn(b)
+        return len(above) == len(below) == 1 and None not in above | below and above != below
+    return replace(verdict, crossed=tuple((a, b) for a, b in verdict.crossed if not parted(a, b)))

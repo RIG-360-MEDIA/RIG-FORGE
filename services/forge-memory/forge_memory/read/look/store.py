@@ -22,14 +22,17 @@ from ..lines import cells_of, written
 from ..numbers import UNCLEAR
 from .chain import Page, finished
 from .damage import faults
-from .decide import DIFFERS, NO_TABLE, PICTURE_ONLY, Decision, places_of
+from .decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision, places_of
+from .join import together
 from .seen import Seen
+from .shape import CUT
 from .sources import PageWords
 from .written import tables_of
 
 READER = "picture model"
 FIRST = "first reader"
 LONGEST = 60_000
+TURN = "cells at the page turn are open"
 NO_HEADS = "it goes on from another page, and the headings of that page were not found"
 
 
@@ -65,36 +68,51 @@ def _named(table: Seen) -> bool:
     return bool(table.heads) and any(cell.strip() for line in table.rows[:table.heads] for cell in line)
 
 
-def _under(first: Seen, table: Seen) -> Seen:
-    """The later part of a table with the headings, title, case and unit of its first part."""
-    top = first.groups[:first.heads]
-    most = max(n for line in top for n in line) + 1
-    kept = 0 if _named(table) else table.heads
-    rows, groups = table.rows[kept:], table.groups[kept:]
-    return replace(table, rows=first.rows[:first.heads] + rows, group=tuple(top) + tuple(tuple(n + most for n in line) for line in groups), heads=first.heads,
-                   title=table.title or first.title, only_for=table.only_for or first.only_for, unit=table.unit or first.unit)
+def _halves(first: Decision, later: Decision) -> tuple[Decision, Decision] | None:
+    """Two parts of one table, stored apart: the later one with the headings of the first, and a row that the page end cut in two made whole in the first."""
+    top = first.table
+    fit = together([replace(top, unsure=()), later.table])
+    if fit is None:
+        return None
+    whole, (_, where) = fit
+    end, heads = len(top.rows), top.heads
+    if len(whole.rows) == end:  # nothing of its own is left on the later page
+        return None
+    spots = {(where[r], c) for r, c in later.open if r in where} | set(whole.unsure)
+    fresh = max(n for line in whole.groups for n in line) + 1
+    group = whole.groups[:heads] + tuple(tuple(n + fresh for n in line) for line in whole.groups[end:])
+    own = replace(later.table, rows=whole.rows[:heads] + whole.rows[end:], group=group, heads=heads, title=later.table.title or top.title, only_for=later.table.only_for or top.only_for,
+                  unit=later.table.unit or top.unit, unsure=(), doubt="")
+    return (_with(first, replace(top, rows=whole.rows[:end], group=whole.groups[:end]), {*first.open, *(spot for spot in spots if spot[0] < end)}),
+            _with(later, own, {(r - end + heads, c) for r, c in spots if r >= end}))
+
+
+def _with(decision: Decision, table: Seen, spots: set[tuple[int, int]]) -> Decision:
+    if decision.state == DIFFERS and decision.why == CUT:  # the other half of the row is found
+        decision = replace(decision, state=GOOD, why="")
+    if decision.state == GOOD and spots:
+        return replace(decision, state=DIFFERS, table=table, open=tuple(sorted(spots)), why=TURN)
+    return replace(decision, table=table, open=tuple(sorted(spots)))
 
 
 def chained(pieces: Sequence[tuple[int, int, int, Decision]]) -> list[Look]:
     """pieces: the tables of one paper in their order, each with its first and last page. A table over several pages is often stored in several pieces."""
     out: list[Look] = []
-    before: tuple[int, Look] | None = None  # last page and look of the piece before, already with its headings
-    for piece, start, end, decision in pieces:
+    end = None  # last page of the piece before
+    for piece, start, last, decision in pieces:
         table, look = decision.table, Look(piece, decision)
         if table is not None and table.goes_on and decision.state not in (PICTURE_ONLY, NO_TABLE):
-            last = before[1].decision if before and before[0] in (start - 1, start) else None
-            first = last.table if last and last.state not in (PICTURE_ONLY, NO_TABLE) else None
-            fits = first is not None and _named(first) and first.width == table.width and not any(r < first.heads for r, _ in last.open)
-            if fits and not _named(table):
-                more = first.heads - table.heads
-                decision = replace(decision, table=_under(first, table), open=tuple((r + more, c) for r, c in decision.open if r >= table.heads))
-                look = Look(piece, decision, before[1].part_of or before[1].piece)
-            elif fits and [tuple(map(str.lower, line)) for line in first.rows[:first.heads]] == [tuple(map(str.lower, line)) for line in table.rows[:table.heads]]:
-                look = Look(piece, decision, before[1].part_of or before[1].piece)
+            before = out[-1] if out and end in (start - 1, start) else None
+            first = before.decision.table if before and before.decision.state not in (PICTURE_ONLY, NO_TABLE) else None
+            fits = first is not None and _named(first) and not first.doubt and first.width == table.width and not any(r < first.heads for r, _ in before.decision.open)
+            halves = _halves(before.decision, decision) if fits else None
+            if halves:
+                out[-1] = replace(before, decision=halves[0])
+                look = Look(piece, halves[1], before.part_of or before.piece)
             elif not _named(table):
                 look = Look(piece, replace(decision, state=DIFFERS, why="; ".join(filter(None, (decision.why, NO_HEADS)))))
         out.append(look)
-        before = (end, look)
+        end = last
     return out
 
 
@@ -135,7 +153,7 @@ def _seen_again(job: tuple[str, list[tuple[int, str, Spots]], dict[int, str], di
             for page, box in spots:
                 sheet = pages.setdefault(page, doc[page - 1])
                 width, height = sheet.get_size()
-                one = Page(PageWords(file, page, lambda sheet=sheet: sheet, Path(keep), _READER, typed=how.get(page) != "font_fixed"), sheet,
+                one = Page(PageWords(file, page, lambda sheet=sheet: sheet, Path(keep), _READER, typed=how.get(page) != "font_fixed", scanned=how.get(page) == "scan_read"), sheet,
                            (box[0] / width, 1 - box[3] / height, box[2] / width, 1 - box[1] / height), body)
                 none = said[page].strip().upper().startswith("NO TABLE")
                 decisions.append(one.decide(tables_of(said[page], READER, page), stored if len(spots) == 1 or none else None, none=none))

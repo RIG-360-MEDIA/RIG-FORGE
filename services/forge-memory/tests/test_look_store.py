@@ -1,6 +1,7 @@
 """What is written down of a second look, and how pieces of one table find each other."""
 
 from forge_memory.read.lines import cells_of
+from forge_memory.read.look.chain import finished
 from forge_memory.read.look.decide import (
     DIFFERS,
     GOOD,
@@ -78,3 +79,33 @@ def test_a_look_keeps_cells_groups_and_faults():
     assert none["body"] == "" and none["cells"] == {}
     only = look_of(Look(13, Decision(PICTURE_ONLY, TOP, (), (), "words are missing"), None, []))
     assert only["body"] == "" and only["why"]
+
+
+def test_a_row_cut_by_the_end_of_the_page_is_made_whole_in_the_first_piece():
+    top = Seen("model", 4, (HEADS, ("6 persons", "195", "11 5"), ("10 persons", "Two doors that", "15")), 1, "Table 7")
+    rest = Seen("model", 5, (("", "open outside", ""), ("12 persons", "250", "20")), 0, goes_on=True)
+    one, two = chained([(11, 4, 4, good(top)), (12, 5, 5, good(rest))])
+    assert one.decision.table.rows[-1] == ("10 persons", "Two doors that open outside", "15")
+    assert two.decision.table.rows == (HEADS, ("12 persons", "250", "20")) and two.part_of == 11
+
+
+def test_headings_printed_again_on_the_next_page_are_not_rows():
+    rest = Seen("model", 5, (HEADS, ("Above 200", "4.5", "3.0")), 1, goes_on=True)
+    two = chained([(11, 4, 4, good(TOP)), (12, 5, 5, good(rest))])[1]
+    assert two.decision.table.rows == (HEADS, ("Above 200", "4.5", "3.0")) and two.part_of == 11 and two.decision.table.title == TOP.title
+
+
+def test_cells_in_question_at_the_turn_are_open_in_the_piece_where_they_stand():
+    top = Seen("model", 4, (HEADS, ("Homes", "1.5", "1.0"), ("Shops", "3.0", "1.5")), 1, "Table 7")
+    rest = Seen("model", 5, (("Mills", "", "3.0"), ("Halls", "6.0", "4.5")), 0, goes_on=True)
+    one = chained([(11, 4, 4, good(top)), (12, 5, 5, good(rest))])[0]
+    assert one.decision.state == DIFFERS and (2, 2) in one.decision.open  # "1.5" and "3.0" in one cell: nobody can tell
+
+
+def test_a_page_that_begins_with_the_rest_of_a_row_is_marked_alone_and_settled_with_its_first_half():
+    top = Seen("model", 4, (("Use", "Height", "Side"), ("Homes", "less than", "1.0")), 1, "Table 7")
+    rest = Seen("model", 5, (("", "12 m", ""), ("Shops", "15 m", "2.0"), ("Mills", "18 m", "3.0")), 0, goes_on=True)
+    later = finished([good(rest)])
+    assert later.state == DIFFERS and "cut row" in later.why
+    one, two = chained([(11, 4, 4, good(top)), (12, 5, 5, later)])
+    assert one.decision.table.rows[1] == ("Homes", "less than 12 m", "1.0") and two.decision.state == "good" and two.decision.why == ""

@@ -5,7 +5,15 @@ from test_look_proof import page
 from forge_memory.read.lines import Grid
 from forge_memory.read.look.judge import judge
 from forge_memory.read.look.seen import Seen
-from forge_memory.read.look.settle import blanks, folded, framed, moved, one_box
+from forge_memory.read.look.settle import (
+    blanks,
+    filled_blanks,
+    folded,
+    framed,
+    moved,
+    one_box,
+    uncrossed,
+)
 
 HEAD = ("Plot", "Front", "Rear")
 XS = (0.08, 0.38, 0.58, 0.78)
@@ -85,3 +93,34 @@ def test_two_cells_read_out_of_one_drawn_box_are_open():
     grid = Grid(XS, (0.19, 0.22, 0.25, 0.28), ((0, 1, 2), (3, 4, 5), (6, 7, 7)), (False,) * 3)
     assert one_box(v, grid) == {(2, 1), (2, 2)}
     assert not one_box(v, Grid((0.08, 0.38, 0.78), grid.ys, ((0, 1), (2, 3), (4, 5)), (False,) * 2))  # a table without upright lines between its columns
+
+
+def test_a_list_in_one_drawn_cell_beside_one_merged_cell_is_one_row_even_in_a_table_of_two_rows():
+    rows = (("Buildings", "Officer"), ("1. Halls", "One, all day"), ("2. Shops", "One, all day"), ("3. Mills", "One, all day"))
+    v = judge(Seen("a", 1, rows, 1, group=((0, 1), (2, 3), (4, 3), (5, 3))), [page(("Buildings", "Officer"), ("1. Halls", "One, all day"), ("2. Shops", ""), ("3. Mills", ""))])
+    got = folded(v, Grid((0.08, 0.38, 0.78), (0.19, 0.22, 0.31), ((0, 1), (2, 3)), (False,) * 2)).table
+    assert got.rows[1:] == (("1. Halls 2. Shops 3. Mills", "One, all day"),)
+
+
+def test_rows_without_lines_between_them_stay_rows():
+    rows = (("Size", "Front"), ("Small", "1.5"), ("Middle", "2.0"), ("Large", "3.0"))
+    v = judge(Seen("a", 1, rows, 1), [page(*rows)])
+    assert len(folded(v, Grid((0.08, 0.38, 0.78), (0.19, 0.22, 0.31), ((0, 1), (2, 3)), (False,) * 2)).table.rows) == 4
+
+
+def test_a_blank_cell_with_a_word_of_the_page_in_its_box_is_open():
+    rows = (("Load", "Front", "Rear"), ("6", "", "80"), ("8", "170", "90"))
+    v = judge(Seen("a", 1, rows, 1), [page(*rows)])
+    grid = Grid((0.08, 0.38, 0.58, 0.78), (0.19, 0.22, 0.25, 0.28), ((0, 1, 2), (3, 4, 5), (6, 7, 8)), (False,) * 3)
+    said = page(("", "", ""), ("", "17", ""))
+    assert filled_blanks(v, grid, [page(*rows), said]) == {(1, 1)}
+    assert not filled_blanks(v, grid, [page(*rows)])
+
+
+def test_rows_in_drawn_rows_of_their_own_do_not_lie_in_each_other():
+    from dataclasses import replace
+
+    v = replace(verdict(("House", "1.5", "1.0"), ("Shop", "2.5", "2.0")), crossed=((1, 2),))
+    ruled = Grid(XS, (0.19, 0.22, 0.25, 0.28), ((0, 1, 2), (3, 4, 5), (6, 7, 8)), (False,) * 3)
+    loose = Grid(XS, (0.19, 0.22, 0.28), ((0, 1, 2), (3, 4, 5)), (False,) * 3)
+    assert uncrossed(v, ruled).crossed == () and uncrossed(v, loose).crossed == ((1, 2),) and uncrossed(v, None).crossed == ((1, 2),)

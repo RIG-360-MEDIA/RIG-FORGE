@@ -13,22 +13,31 @@ from .judge import Verdict
 from .match import best_of
 from .reach import grid_on, picture_of, reach
 from .seen import Seen
-from .settle import blanks, folded, framed, moved, one_box, with_blank_columns
-from .shape import shaped
+from .settle import (
+    blanks,
+    filled_blanks,
+    folded,
+    framed,
+    moved,
+    one_box,
+    uncrossed,
+    with_blank_columns,
+)
+from .shape import CUT, cut_row, shaped
 from .sources import PageWords, judged
 from .title import titled
-from .words import Box, parts
+from .words import Box, Word, parts
 
 STRANGE = 0.3  # share of the words found
 ORDER = (NO_TABLE, GOOD, DIFFERS, PICTURE_ONLY)
 
 
-def settled(verdict: Verdict, grid: Grid | None) -> Verdict:
+def settled(verdict: Verdict, grid: Grid | None, sources: Sequence[Sequence[Word]] = ()) -> Verdict:
     """What the lines, the frame and the headings say about a judged table."""
-    verdict = framed(folded(with_blank_columns(reach(verdict, grid), grid), grid))
+    verdict = framed(folded(with_blank_columns(uncrossed(reach(verdict, grid), grid), grid), grid))
     table, kept = shaped(verdict.table)
     verdict = moved(verdict, table, {old: new for new, old in enumerate(kept)})
-    return replace(verdict, blank=tuple(sorted(blanks(verdict, grid))), beside=tuple(sorted({*verdict.beside, *one_box(verdict, grid)})))
+    return replace(verdict, blank=tuple(sorted(blanks(verdict, grid))), beside=tuple(sorted({*verdict.beside, *one_box(verdict, grid), *filled_blanks(verdict, grid, sources)})))
 
 
 def elsewhere(verdict: Verdict) -> bool:
@@ -56,7 +65,7 @@ class Page:
         top = min((box[1] for box in places), default=self.box[1])
         if grid and grid.ys[0] < top:  # words in the middle of a high heading stand far below the upper line
             top = grid.ys[0]
-        return settled(replace(verdict, table=titled(verdict.table, self.words.typed_words(), top)), grid)
+        return settled(replace(verdict, table=titled(verdict.table, self.words.typed_words(), top)), grid, self.words.so_far())
 
     def find(self, tables: Sequence[Seen]) -> Seen | None:
         first = next(self.words.ways(), None)
@@ -73,7 +82,10 @@ class Page:
 def finished(pages: Sequence[Decision]) -> Decision:
     """The decisions of the pages of one table as one."""
     if len(pages) == 1:
-        return pages[0]
+        one = pages[0]
+        if one.state == GOOD and one.table and one.table.goes_on and cut_row(one.table, one.table.heads):
+            return replace(one, state=DIFFERS, why=CUT)
+        return one
     if all(one.state == NO_TABLE for one in pages):
         return pages[0]
     halves = [one.table for one in pages if one.table]

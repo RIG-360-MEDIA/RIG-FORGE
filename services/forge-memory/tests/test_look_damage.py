@@ -68,7 +68,13 @@ def test_a_better_reading_shows_what_was_wrong_with_the_first():
 
 def test_the_second_reading_says_what_is_wrong_with_the_first_one():
     from forge_memory.read.look.damage import faults
-    from forge_memory.read.look.decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision
+    from forge_memory.read.look.decide import (
+        DIFFERS,
+        GOOD,
+        NO_TABLE,
+        PICTURE_ONLY,
+        Decision,
+    )
 
     right = Seen("b", 1, (("Plot size", "Front"), ("Up to 100", "1.5"), ("Above", "3.0")), 1)
     pressed = Seen("a", 1, (("Plot size Front",), ("Up to 100 1.5",), ("Above 3.0",)), 1)

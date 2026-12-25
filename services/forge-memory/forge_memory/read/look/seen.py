@@ -28,6 +28,7 @@ class Seen:
     box: Box | None = None
     group: tuple[tuple[int, ...], ...] = ()  # group[r][c] is the number of the printed cell; without it every place is a cell of its own
     unsure: tuple[tuple[int, int], ...] = ()  # cells at a page turn that may belong to the row before
+    doubt: str = ""  # what is not certain about the table as a whole
     intro: str = ""  # a sentence that leads to the table, but is not its title
 
     @property

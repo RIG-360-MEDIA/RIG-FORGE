@@ -114,6 +114,8 @@ def _one(verdict: Verdict, stored: Verdict | None) -> Decision:
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "only one column with words was read"))))
     if not table.heads and table.width > 1 and len(set(table.groups[0])) == 1:
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "the first line across the table may be its heading"))))
+    if table.doubt:
+        return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, table.doubt))))
     if not open_cells and len(readers) > 1:
         return Decision(GOOD, table, (), readers, "")
     return Decision(DIFFERS, table, open_cells, readers, why or ("some cells are open" if open_cells else "read by one reader only, and not all of its words are on the page"))

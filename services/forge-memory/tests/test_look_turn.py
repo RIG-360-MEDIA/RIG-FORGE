@@ -1,6 +1,6 @@
 """A table over a page turn: what is one row, what is a merged cell that goes on, and what is a new row."""
 
-from forge_memory.read.look.join import joined
+from forge_memory.read.look.join import joined, together
 from forge_memory.read.look.seen import Seen
 
 HEAD = ("No", "Class", "Use", "Rule")
@@ -41,3 +41,17 @@ def test_what_can_not_be_told_is_said():
     one = half(HEAD, ("1", "J1", "Homes", "a."))
     got = joined([one, half(("", "", "Shops", "B"), heads=0)])
     assert got.unsure and len(got.rows) == 3
+
+
+def test_an_own_blank_cell_below_a_cut_row_is_not_filled_from_above():
+    one = half(HEAD, ("Water", "1", "Save it", "a"), ("", "1a", "Store it", "b"), ("Air", "2", "Keep it clean and", "c"))
+    two = half(("", "", "open the windows", ""), ("", "2a", "No smoke", "d"), ("Trees", "3", "Plant them", "e"), heads=0)
+    got, _ = together([one, two])
+    assert got.rows[3] == ("Air", "2", "Keep it clean and open the windows", "c") and got.rows[4] == ("", "2a", "No smoke", "d") and not got.unsure
+
+
+def test_a_blank_cell_below_a_cut_row_in_a_table_without_such_blanks_is_said():
+    one = half(HEAD, ("Water", "1", "Save it", "a"), ("Air", "2", "Keep it clean and", "c"))
+    two = half(("", "", "open the windows", ""), ("", "2a", "No smoke", "d"), ("Trees", "3", "Plant them", "e"), heads=0)
+    got, _ = together([one, two])
+    assert got.rows[3][0] == "" and (3, 0) in got.unsure

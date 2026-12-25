@@ -10,6 +10,7 @@ from .seen import Seen
 from .words import parts
 
 FULL = 0.8  # share of the rows in which a column has words
+FIGURE_ALONE = re.compile(r"^\W*\d[\d.,/ ]*\W*$")
 OPEN_END = re.compile(r"(?:\b(?:in|of|or|and|to|by|for|the|a|an|with|as|at|on|than|from|per|shall|be|is|are)|[,;(/&-])$", re.I)
 
 
@@ -46,6 +47,12 @@ def _keys(first: Seen, half: Seen, rows: Sequence[int]) -> tuple[set[int], set[i
     return own, shared
 
 
+def _own_blanks(first: Seen, half: Seen, drop: int, c: int) -> bool:
+    """Away from the page turn the table has blank cells of their own in this column."""
+    return any(not line[c].strip() for line in first.rows[first.heads:]) or any(
+        half.groups[r][c] != half.groups[r - 1][c] and not half.rows[r][c].strip() and any(line[c].strip() for line in half.rows[drop:r]) for r in range(drop + 1, len(half.rows)))
+
+
 def _goes_on(before: str, after: str) -> bool:
     """The words after the page turn are the rest of a sentence."""
     first = next((ch for ch in after if ch.isalpha()), "")
@@ -70,6 +77,8 @@ def _turn(rows: list[list[str]], groups: list[list[int]], first: Seen, half: See
     if same_row:
         for c in said:
             whole, number = f"{last[c]} {top[c]}", groups[-1][c]
+            if FIGURE_ALONE.match(last[c].strip()) and FIGURE_ALONE.match(top[c].strip()):
+                unsure.add((len(rows) - 1, c))  # one figure cut in two, or two figures: the page does not say
             for r, before in enumerate(groups):
                 for k, n in enumerate(before):
                     if n == number:
@@ -84,9 +93,9 @@ def _turn(rows: list[list[str]], groups: list[list[int]], first: Seen, half: See
         run = next((n for n, cells in enumerate(lines) if cells[c].strip()), len(lines))
         if run and last[c].strip() and run <= len(lines):  # blank from the top of the page: the merged cell above goes on
             for r in range(run):
-                if c in shared or same_row:
+                if c in shared or same_row and numbers[r][c] == line[c]:
                     lines[r][c], numbers[r][c] = rows[-1][c], groups[-1][c]
-                else:
+                elif not same_row or not _own_blanks(first, half, drop, c):
                     unsure.add((start + r, c))
         elif not run and not same_row and c in shared and _goes_on(last[c], top[c]):
             whole, number, below = f"{last[c]} {top[c]}", groups[-1][c], numbers[0][c]

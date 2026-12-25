@@ -123,3 +123,11 @@ def test_a_table_of_one_column_is_never_simply_good():
     rows = (("Rule",), ("Homes 1.5",), ("Shops 2.5",))
     got = decide(judge(seen(rows), [page(*rows)]), None)
     assert got.state == DIFFERS and "one column" in got.why
+
+
+def test_a_table_whose_headings_are_not_certain_is_not_good():
+    from dataclasses import replace as other
+
+    v = verdict()
+    got = decide(other(v, table=other(v.table, doubt="the headings may go on below")), None)
+    assert got.state == DIFFERS and "headings" in got.why
