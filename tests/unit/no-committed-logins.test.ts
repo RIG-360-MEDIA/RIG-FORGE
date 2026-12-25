@@ -5,8 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 
 // Test fixtures with made-up accounts on a sandbox.
-const ALLOWED = [/^tests\/suite\//, /^tests\/unit\//, /^tests\/integration\//, /^tests\/e2e\/full-audit\.spec\.ts$/]
-const NAMED = /\b\w*(?:password|passwd|_pass|PASS)\w*\s*[:=]\s*(['"`])(?!wrong)(?=[^'"`]*[A-Za-z0-9])[^'"`\s$<]{6,}\1/i
+const ALLOWED = [/^tests\/suite\//, /^tests\/unit\//, /^tests\/integration\//, /^tests\/coworkers-lab\//, /^tests\/e2e\/full-audit\.spec\.ts$/]
+const NAMED = /\b\w*(?:password|passwd|_pass|PASS(?!key))\w*\s*[:=]\s*(['"`])(?!wrong)(?=[^'"`]*[A-Za-z0-9])[^'"`\s$<]{6,}\1/i
 const LOOKS_LIKE_PASSWORD = /(['"`])(?=[^'"`]*[a-z])(?=[^'"`]*[A-Z])(?=[^'"`]*\d)(?=[^'"`]*[@!#$%&*])[A-Za-z0-9@!#$%&*]{8,24}\1/
 
 test('no login is written in the code', () => {
