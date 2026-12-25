@@ -209,7 +209,8 @@ jobs:
           node scripts/ops/apply-manual-sql.mjs --url-env DATABASE_URL --schema dev_perm --include-data-changes
       - name: Build and start the app
         run: |
-          node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 --build-only
+          # Once more when it fails: the build fetches its fonts from the internet, and that sometimes breaks off.
+          node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 --build-only || node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 --build-only --rebuild
           nohup node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 > practice.log 2>&1 &
           for i in $(seq 1 60); do
             curl -sf --max-time 10 http://localhost:3010/api/health > /dev/null && exit 0
