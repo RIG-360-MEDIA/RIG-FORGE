@@ -15,6 +15,7 @@ import json
 import multiprocessing as mp
 import os
 import struct
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -25,6 +26,8 @@ from typing import BinaryIO
 DPI, LONGEST, QUALITY = 300, 5000, 40  # a smaller picture or a lower quality loses words; measured on office pages
 PAGE_BYTES = 137_000  # what one page costs as a picture, measured
 MOST_FILE = 300 << 20
+SURE = 30  # of 100: words the page reader itself doubts more than this are left out
+HINDI_BELOW = 60  # middle mark of an English reading below which the page is read again with Hindi
 FILE_SECONDS = 900
 LOCAL = ("127.0.0.1", "localhost", "::1")
 
@@ -72,7 +75,66 @@ def pictures(data: bytes, pages: list[int]) -> list[bytes]:
         doc.close()
 
 
-def prepare(job: list, connector: str) -> tuple[dict, list[bytes]]:
+def words_of(tsv: str) -> tuple[str, float]:
+    """(the text, how sure the reader was: middle of its marks)"""
+    lines: dict[tuple[str, str, str], list[str]] = {}
+    marks: list[float] = []
+    for row in tsv.splitlines()[1:]:
+        cells = row.split("\t")
+        if len(cells) != 12 or not cells[11].strip():
+            continue
+        mark = float(cells[10])
+        marks.append(mark)
+        if mark >= SURE:
+            lines.setdefault((cells[2], cells[3], cells[4]), []).append(cells[11])
+    out, last = [], None
+    for (block, part, _), words in lines.items():
+        if last is not None and last != (block, part):
+            out.append("")
+        out.append(" ".join(words))
+        last = (block, part)
+    return "\n".join(out), sorted(marks)[len(marks) // 2] if marks else 0.0
+
+
+def _tesseract(png: bytes, languages: str) -> tuple[str, float]:
+    program = os.environ.get("FORGE_TESSERACT", "tesseract")
+    got = subprocess.run([program, "stdin", "stdout", "-l", languages, "--oem", "1", "--psm", "1", "--dpi", str(DPI), "tsv"],
+                         input=png, capture_output=True, timeout=600, env={**os.environ, "OMP_THREAD_LIMIT": "1"}, check=True)
+    return words_of(got.stdout.decode("utf8", "replace"))
+
+
+def page_words(png: bytes, hindi: bool) -> str:
+    text, sure = _tesseract(png, "eng")
+    if hindi and sure < HINDI_BELOW:
+        both, again = _tesseract(png, "hin+eng")
+        if again > sure:
+            text = both
+    return text
+
+
+def read_here(data: bytes, pages: list[int]) -> list[str | None]:
+    """The words of the pages, read on this computer: only the words travel, and no picture loses anything."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(data)
+    try:
+        found = []
+        for n in pages:
+            try:
+                page = doc[n - 1]
+                wide, high = page.get_size()
+                out = io.BytesIO()
+                page.render(scale=min(DPI / 72, LONGEST / max(wide, high)), grayscale=True).to_pil().save(out, "PNG", compress_level=1)
+                page.close()
+                found.append(page_words(out.getvalue(), True))
+            except Exception:  # noqa: BLE001  one bad page does not cost the others
+                found.append(None)
+        return found
+    finally:
+        doc.close()
+
+
+def prepare(job: list, connector: str, read: bool = False) -> tuple[dict, list[bytes]]:
     """One file of the drive: (what it is, what travels)."""
     file_hash, server, path, _, pages = job
     head = {"hash": file_hash, "pages": pages}
@@ -84,6 +146,8 @@ def prepare(job: list, connector: str) -> tuple[dict, list[bytes]]:
             return {**head, "how": "failed", "why": "too large"}, []
         if hashlib.sha256(data).hexdigest() != file_hash:
             return {**head, "how": "failed", "why": "changed since it was listed"}, []
+        if read:
+            return {**head, "how": "texts"}, [json.dumps(read_here(data, pages)).encode()]
         if len(data) <= PAGE_BYTES * len(pages):
             return {**head, "how": "pdf"}, [data]
         return {**head, "how": "pictures"}, pictures(data, pages)
@@ -91,13 +155,13 @@ def prepare(job: list, connector: str) -> tuple[dict, list[bytes]]:
         return {**head, "how": "failed", "why": type(problem).__name__}, []
 
 
-def _all(jobs: list, connector: str, workers: int) -> Iterator[tuple[dict, list[bytes]]]:
+def _all(jobs: list, connector: str, workers: int, read: bool = False) -> Iterator[tuple[dict, list[bytes]]]:
     """A few files at a time, so that a slow line never fills the memory. A file that hangs or kills its process costs only itself and its neighbours."""
     make = lambda: mp.get_context("spawn").Pool(workers, maxtasksperchild=200)  # noqa: E731
     pool = make()
     try:
         for at in range(0, len(jobs), workers):
-            waiting = [(job, pool.apply_async(prepare, (job, connector))) for job in jobs[at:at + workers]]
+            waiting = [(job, pool.apply_async(prepare, (job, connector, read))) for job in jobs[at:at + workers]]
             broken = False
             for job, result in waiting:
                 try:
@@ -116,6 +180,7 @@ def main(words: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scans_there", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--connector", default="http://127.0.0.1:8787")
     parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--read", action="store_true", help="read the pages here and send only their words; the page reader is in FORGE_TESSERACT")
     args = parser.parse_args(words)
     if urllib.parse.urlsplit(args.connector).hostname not in LOCAL:
         print("the connector must be on this computer", file=sys.stderr)
@@ -124,7 +189,7 @@ def main(words: list[str] | None = None) -> int:
         os.nice(10)
     jobs = [json.loads(line) for line in sys.stdin if line.strip()]
     start, files, sent, failed = time.monotonic(), 0, 0, 0
-    for head, blobs in _all(jobs, args.connector, args.workers):
+    for head, blobs in _all(jobs, args.connector, args.workers, args.read):
         write_frame(sys.stdout.buffer, head, blobs)
         files, sent, failed = files + 1, sent + sum(map(len, blobs)), failed + (head["how"] == "failed")
         if files % 100 == 0:

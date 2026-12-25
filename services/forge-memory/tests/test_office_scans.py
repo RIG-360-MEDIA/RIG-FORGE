@@ -112,3 +112,19 @@ def test_a_scanned_identity_paper_stores_no_words(one: Loader, tmp_path) -> None
     assert counts["files", "identity paper"] == 1
     assert "Aadhaar" not in words(one, "scan001.pdf") and hows(one, "scan001.pdf") == ["not_read"]
     assert not run(one, tmp_path)
+
+
+@needs_reader
+def test_pages_read_beside_the_drive_send_only_words(one: Loader, tmp_path) -> None:
+    one.put("/work/notes.pdf", scan("Parapet height to be checked on site"))
+    one.both()
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        stream = io.BytesIO()
+        for job in scans.jobs(worker, loader, set()):
+            head, blobs = scans_there.prepare(job, one.drive.address, True)
+            assert head["how"] == "texts" and len(blobs[0]) < 2000
+            scans_there.write_frame(stream, head, blobs)
+        stream.seek(0)
+        counts = scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 2, tell=lambda _: None)
+    assert counts["files", "read"] == 1 and "Parapet" in words(one, "notes.pdf")

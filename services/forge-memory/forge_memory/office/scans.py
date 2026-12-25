@@ -13,7 +13,6 @@ import hashlib
 import io
 import json
 import os
-import subprocess
 import sys
 from collections import Counter, deque
 from collections.abc import Iterator
@@ -32,13 +31,11 @@ from .listing import Entry
 from .pieces import Piece, heading_of, pieces_of
 from .readers import Page, Read
 from .save import RECIPE, SAME_FILE
-from .scans_there import DPI, LONGEST, read_frame
+from .scans_there import DPI, LONGEST, page_words, read_frame
 from .words import is_rubbish, tidy
 
 READER, READER_VERSION = "office-scan", "1"
 FIRST_READER = "office-fast"
-SURE = 30  # of 100: words the reader itself doubts more than this are left out
-HINDI_BELOW = 60  # middle doubt of an English reading below which the page is read again with Hindi
 
 
 def places(loader: psycopg.Connection, hashes: list[str]) -> dict[str, str]:
@@ -83,45 +80,16 @@ def done_before(file: Path) -> set[str]:
     return found
 
 
-def words_of(tsv: str) -> tuple[str, float]:
-    """(the text, how sure the reader was: middle of its marks)"""
-    lines: dict[tuple[str, str, str], list[str]] = {}
-    marks: list[float] = []
-    for row in tsv.splitlines()[1:]:
-        cells = row.split("\t")
-        if len(cells) != 12 or not cells[11].strip():
-            continue
-        mark = float(cells[10])
-        marks.append(mark)
-        if mark >= SURE:
-            lines.setdefault((cells[2], cells[3], cells[4]), []).append(cells[11])
-    out, last = [], None
-    for (block, part, _), words in lines.items():
-        if last is not None and last != (block, part):
-            out.append("")
-        out.append(" ".join(words))
-        last = (block, part)
-    return "\n".join(out), sorted(marks)[len(marks) // 2] if marks else 0.0
-
-
-def _tesseract(png: bytes, languages: str) -> tuple[str, float]:
-    program = os.environ.get("FORGE_TESSERACT", "tesseract")
-    got = subprocess.run([program, "stdin", "stdout", "-l", languages, "--oem", "1", "--psm", "1", "--dpi", str(DPI), "tsv"],
-                         input=png, capture_output=True, timeout=600, env={**os.environ, "OMP_THREAD_LIMIT": "1"}, check=True)
-    return words_of(got.stdout.decode("utf8", "replace"))
-
-
 def read_picture(data: bytes, hindi: bool) -> str:
     from PIL import Image
 
     with Image.open(io.BytesIO(data)) as picture:
         out = io.BytesIO()
         picture.convert("L").save(out, "PNG", compress_level=1)
-    text, sure = _tesseract(out.getvalue(), "eng")
-    if hindi and sure < HINDI_BELOW:
-        both, again = _tesseract(out.getvalue(), "hin+eng")
-        if again > sure:
-            text = both
+    return clean(page_words(out.getvalue(), hindi))
+
+
+def clean(text: str) -> str:
     return "" if is_rubbish(text) else tidy(text)
 
 
@@ -250,13 +218,18 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
                     taker.note(head["hash"], head["why"])
                 continue
             try:
-                images = iter(blobs) if head["how"] == "pictures" else _pictures_of(blobs[0], head["pages"])
                 futures = {}
-                for n, image in zip(head["pages"], images, strict=True):
-                    room.acquire()
-                    futures[n] = pool.submit(read_picture, image, hindi)
-                    futures[n].add_done_callback(lambda _: room.release())
-                    finish(False)
+                if head["how"] == "texts":
+                    for n, text in zip(head["pages"], json.loads(blobs[0]), strict=True):
+                        futures[n] = Future()
+                        futures[n].set_result(None if text is None else clean(text))
+                else:
+                    images = iter(blobs) if head["how"] == "pictures" else _pictures_of(blobs[0], head["pages"])
+                    for n, image in zip(head["pages"], images, strict=True):
+                        room.acquire()
+                        futures[n] = pool.submit(read_picture, image, hindi)
+                        futures[n].add_done_callback(lambda _: room.release())
+                        finish(False)
             except Exception as problem:  # noqa: BLE001  a broken file must not end the run
                 counts["files", f"failed: {type(problem).__name__}"] += 1
                 continue
