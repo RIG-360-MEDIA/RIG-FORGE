@@ -29,7 +29,7 @@ from psycopg.types.json import Jsonb
 from ..config import Settings
 from ..db import login
 from .labels import Label
-from .law_words import FIGURES, names_law
+from .law_words import FIGURES, named_without_a_year, names_law
 from .letters import whole_words
 from .links import EMPTY, LONG_PROOF, SHORT_PROOF, Card, Library, _bare, _of_main, _put_in, _tie, read_library
 from .settle_ask import ASKED, FORM, SYSTEM, Words, inner_marks, name_of, question
@@ -96,13 +96,18 @@ def _text(lib: Library, law: Card, pieces: Iterable[int]) -> str:
     return "\n".join(f"{p.heading}\n{p.body}" for p in lib.pieces.get(law.hash, ()) if p.id in wanted)
 
 
-def _by_its_own_words(card: Card, law: Card, lib: Library) -> bool:
-    """The changing paper cites the number or the day of this rule, or writes its name with this year and no other edition's."""
+def _by_its_own_words(card: Card, law: Card, lib: Library) -> str:
+    """ "paper": the changing paper cites the number or the day of this rule, or writes its name with this year and no other edition's.
+    "card": it writes the name, its figures of the year can not be read, and the card of the paper names this edition."""
     others = {one.edition for some in lib.cards.values() for one in some if one.family == law.family and one.place == law.place and one.edition} - {law.edition}
-    return bool(lib.cites(card, law)) or names_law(lib.text(card)[:NAMED_WITHIN], law.family, law.edition, others)
+    start = lib.text(card)[:NAMED_WITHIN]
+    if lib.cites(card, law) or names_law(start, law.family, law.edition, others):
+        return "paper"
+    wrong = any(names_law(start, law.family, other, {law.edition}) for other in others)
+    return "card" if law.edition and card.edition == law.edition and not wrong and named_without_a_year(start, law.family) else ""
 
 
-def _named_well(said: str, card: Card, law: Card, lib: Library) -> bool:
+def _named_well(said: str, card: Card, law: Card, lib: Library) -> str:
     """The rule as the paper itself names it must be this rule, in this edition."""
     read = set(YEAR.findall(said.translate(FIGURES)))
     years = {year for year in read if not card.day or int(year) <= card.day.year}  # "rules of 2072" in a paper of 2017 is a misread figure
@@ -110,15 +115,27 @@ def _named_well(said: str, card: Card, law: Card, lib: Library) -> bool:
     if not said.strip() or _plain(said) not in _plain(lib.text(card)) or read and not years or own_name:  # nothing usable quoted: the paper's own words must do
         return _by_its_own_words(card, law, lib)
     if law.edition and years and law.edition not in years:
-        return False
+        return ""
     words = {w for w in whole_words(said, 4) if w not in EMPTY and w.isascii()}
     known = set(whole_words(law.family, 3))
-    return not words or sum(w in known for w in words) >= SAME_LAW * len(words) or _by_its_own_words(card, law, lib)
+    return "paper" if not words or sum(w in known for w in words) >= SAME_LAW * len(words) else _by_its_own_words(card, law, lib)
 
 
 def _doubtful(tie: Tie) -> bool:
     top = re.escape(tie.label.number.split(".")[0])
     return bool(re.search(rf"(?<!\d){top}\s*\(unclear\)", tie.said.translate(FIGURES), re.I))
+
+
+def _known(tie: Tie, law: Card, lib: Library) -> bool:
+    there = lib.there(law.hash, law).at
+    return bool(there.get(tie.label) or there.get(Label(tie.label.kind, tie.label.number.split(".")[0])))
+
+
+def _opens_with(tie: Tie, old: str) -> bool:
+    """The words quoted from the passage are the number and the title of the clause: "17. Duties and responsibilities"."""
+    top = tie.label.number.split(".")[0]
+    full = re.escape(re.search(r"\d.*", tie.label.number)[0]) if re.search(r"\d", tie.label.number) else ""
+    return tie.label.kind == "clause" and bool(full) and bool(re.match(rf"\W{{0,3}}(?:{full}|{re.escape(top)})\s?[.)\]:\-–]{{1,3}}\s*[^\W\d_]{{4}}", old.translate(FIGURES), re.I))
 
 
 def _by_number(tie: Tie, law: Card, pieces: Sequence[int], lib: Library) -> int:
@@ -162,7 +179,7 @@ def verdict(tie: Tie, card: Card, law: Card, pieces: Sequence[int], rounds: Sequ
         return "", "the quoted old words do not stand there"
     if law.role == "change":
         return _in_change(tie, law, pieces, str(rounds[0]["place_words"]), bool(held), lib)
-    count = _by_number(tie, law, pieces, lib)
+    count = _by_number(tie, law, pieces, lib) or not _known(tie, law, lib) and all(_opens_with(tie, str(one["old_words"])) for one in rounds)  # the reader lost the number as a mark, the text still has it
     holding = {p.id for p in lib.holding(law, tie.old)} if held else set()
     if held and (count or any(len(one) >= LONG_PROOF for one in held) and len(holding) == 1):
         return "read|words", ""
@@ -194,7 +211,7 @@ def judge(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]], ti
     if how in ("", "read|doubted"):
         return {**line, "how": how, "why": why}
     said = answers[ASKED[0]]
-    return {**line, "how": how, "why": str(said.get("why", ""))[:200], "action": tie.action, "old": str(said["old_words"])[:300], "new": str(said.get("new_words", ""))[:300],
+    return {**line, "how": how, "edition": _named_well(str(said.get("rule_named", "")), card, law, lib), "why": str(said.get("why", ""))[:200], "action": tie.action, "old": str(said["old_words"])[:300], "new": str(said.get("new_words", ""))[:300],
             "to": _kept(spot), "twins": [_kept(one) for one in spot.get("twins", ())]}
 
 

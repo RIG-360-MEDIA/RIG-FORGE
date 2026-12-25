@@ -27,6 +27,14 @@ def words_of(text: str) -> set[str]:
     return words | {english for word in words for english in IN_ENGLISH.get(word, ()) if len(english) > 2}
 
 
+def named_without_a_year(text: str, family: str) -> bool:
+    """The name of the law stands there, and the figures behind it can not be read: "Rules, 20 (unclear)i2", "नियम, 2072 (unclear)"."""
+    wanted = words_of(family) - SMALL
+    text = text.translate(FIGURES)
+    return len(wanted) >= 2 and any(len(wanted & words_of(text[max(0, hit.start() - NEAR):hit.start()])) >= NAME_THERE * len(wanted)
+                                    for hit in re.finditer(r"(?<!\d)[\dil]{2,4}\s?\(unclear\)|(?<!\d)20[3-9]\d(?!\d)|(?<!\d)[4i]9\d\d(?!\d)", text))
+
+
 def names_law(text: str, family: str, edition: str, others: Set[str]) -> bool:
     """Does the text name this law with this year, and with no year of another edition? others: the years of its other editions. A doubtful figure proves nothing."""
     wanted = words_of(family) - SMALL
