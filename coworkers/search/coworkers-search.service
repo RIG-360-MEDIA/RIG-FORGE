@@ -6,9 +6,9 @@ StartLimitIntervalSec=0
 [Service]
 WorkingDirectory=%h/coworkers/search/src
 Environment=SEARXNG_SETTINGS_PATH=%h/coworkers/search/settings.yml
-ExecStart=%h/coworkers/search/venv/bin/python -m granian --interface wsgi --host 127.0.0.1 --port 8897 --workers 1 searx.webapp:app
+ExecStart=%h/coworkers/search/venv/bin/python -m searx.webapp
 Restart=always
-RestartSec=15
+RestartSec=1
 MemoryMax=1G
 CPUQuota=100%
 Nice=10

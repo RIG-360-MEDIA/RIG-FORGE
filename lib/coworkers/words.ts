@@ -353,7 +353,9 @@ If something is missing, do it now with a tool. If all is right, call job__finis
 const FOR_ITSELF = /^\W*(?:no|nothing|nobody|never|without)\b.*\b(?:sent|e-?mails?|mails?|messages?|booked|changed|deleted|saved|paid|published|submitted|invented|made[ -]up|guess\w*|assum\w+)\b|^\W*(?:the |my |this |final )*(?:answer|reply|response|table|summary) (?:has|holds?|gives?|names?|shows?|lists?|contains?|includes?|is|says)\b/iu
 /** The name of a tool, such as job__finish, means nothing to a person. */
 const NAMES_A_TOOL = /\b[a-z]+__[a-z]+\b/
-export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l) && !NAMES_A_TOOL.test(l))
+/** "Short list of the changes delivered", "Table with at least three sites": the person has it in front of them. */
+const HANDED_OVER = /^\W*(?:\p{L}+ ){0,3}(?:list|answer|table|reply|summary|comparison) (?:with|of|has|in|covering)\b|^\W*(?:\p{L}+ ){0,3}(?:list|answer|table|reply|summary|comparison)\b[^.;]*\b(?:delivered|given|provided|returned|written|ready)(?: with (?:links|sources))?\W*$/iu
+export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l) && !NAMES_A_TOOL.test(l) && !HANDED_OVER.test(l))
 /** Lines of "Finished when" that no step shows. Said by the program, whatever the coworker wrote. */
 export const unprovedLine = (lines: readonly string[]): string | null => (lines.length > 0 ? `Not proved by anything it did: ${lines.join('; ')}.` : null)
 

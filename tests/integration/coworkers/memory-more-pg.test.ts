@@ -324,7 +324,7 @@ test('a note comes up when its name turns up in what is read, once, and a second
   // Three in one job at most, however many names are read.
   const firms = ['Alpha Cement', 'Bravo Glass', 'Carbon Steelworks', 'Delta Timber', 'Echo Lifts']
   for (const f of firms) await x.me(f, `${f} is paid after thirty days`)
-  const z = await makeWorld(t, (h) => { paper.text = `Offers from ${(h.turn === 1 ? firms.slice(0, 2) : firms.slice(2)).join(', ')}.`; return h.turn <= 3 ? [['paper.read', { page: h.turn }]] : 'Done.' }, { more })
+  const z: Awaited<ReturnType<typeof makeWorld>> = await makeWorld(t, (h) => { z.s.clock.ms += 1000; paper.text = `Offers from ${(h.turn === 1 ? firms.slice(0, 2) : firms.slice(2)).join(', ')}.`; return h.turn <= 3 ? [['paper.read', { page: h.turn }]] : 'Done.' }, { more })
   const many = await z.job('Compare the offers')
   await z.drain()
   assert.deepEqual((await x.extras(many.jobId)).map((e) => e.split('\n- ').length - 1), [2, 1])

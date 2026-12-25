@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 
 import { HELD_AT_MOST_MS, holdForReader, mustBeRead } from './check-things'
 import { addMessage, begunIn, hear, keepLimits, unread, wentOn } from './chat'
-import type { CoworkerDb, Query } from './db'
+import { quick, type CoworkerDb, type Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
@@ -216,18 +216,14 @@ export class Runner {
   }
 
   private async renew(job: Job, claim: string, forMs = this.leaseMs): Promise<void> {
-    await this.cfg.db.tx((q) =>
-      q(
-        `UPDATE "CoworkerJob" SET "leaseUntil" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`,
-        job.organizationId, job.id, claim, new Date(this.now() + forMs).toISOString(),
-      ),
+    await quick(this.cfg.db)(
+      `UPDATE "CoworkerJob" SET "leaseUntil" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`,
+      job.organizationId, job.id, claim, new Date(this.now() + forMs).toISOString(),
     )
   }
 
   private async stillMine(job: Job, claim: string): Promise<boolean> {
-    const { db } = this.cfg
-    const ask = (q: Query) => q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`, job.organizationId, job.id, claim)
-    return (await (db.ask ? ask(db.ask) : db.tx(ask))).length > 0
+    return (await quick(this.cfg.db)(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`, job.organizationId, job.id, claim)).length > 0
   }
 
   private async engine(job: Job, signal: AbortSignal, run: { stands: Stands | null }): Promise<EngineResult> {
@@ -241,12 +237,13 @@ export class Runner {
     const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
       instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined }, lacks: def.lacks,
     }, new Date(this.now())))
-    const whose = await this.cfg.db.tx((q) => personName(q, job))
+    const read = quick(this.cfg.db)
+    const [whose, files, attached] = await Promise.all([personName(read, job), givenFiles(read, job.organizationId, job.id, null), filesNote(read, job.organizationId, job.id, null)])
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
-      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId,
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files, give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId,
       personName: whose,
-      more: whoseNote(whose) + methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + momentNote(remembered) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
+      more: whoseNote(whose) + methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + momentNote(remembered) + attached + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
@@ -264,10 +261,10 @@ export class Runner {
         if (this.left) throw new Leaving()
         return this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args, onlyAsk, signal })
       },
-      begun: (turn) => this.cfg.db.tx((q) => begunIn(q, job.organizationId, job.id, turn)),
+      begun: (turn) => begunIn(read, job.organizationId, job.id, turn),
       stay: (key) => this.cfg.db.tx((q) => takeBack(q, job, key, new Date(this.now()))),
       hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
-      wentOn: (place) => this.cfg.db.tx((q) => wentOn(q, job.organizationId, job.id, place)),
+      wentOn: (place) => wentOn(read, job.organizationId, job.id, place),
       keepLimits: (limits) => this.cfg.db.tx(async (q) => keepLimits(q, job.organizationId, (await rootJob(q, job.organizationId, job.id)) ?? job.id, limits, new Date(this.now()))),
       helpers: (place, asked) => this.cfg.db.tx((q) => helperState(q, job.organizationId, job.id, place, asked)),
       questions: (turn, place, asked) => this.cfg.db.tx((q) => helperQuestions(q, job.organizationId, job.id, turn, place, asked)),

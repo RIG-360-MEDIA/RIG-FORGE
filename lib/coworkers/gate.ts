@@ -9,7 +9,7 @@ import { leftOpen, mayHaveOpen } from './left-open'
 import { ownWords } from './own-words'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
-import type { CoworkerDb, Query } from './db'
+import { quick, together, type CoworkerDb, type Query } from './db'
 import { asksFirst } from './asks-first'
 import { JOB_FAMILY, lockAbove } from './job-family'
 import { isClosed, switchedOff } from './rights'
@@ -274,18 +274,19 @@ export class Gate {
    * away, or an update of Forge may read its details in another way; but what was sent stays sent.
    */
   private async toldBefore(c: TicketClaims, req: GateRequest): Promise<GateAnswer | null> {
-    return this.cfg.db.tx(async (q) => {
-      const mine = `JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" AND j."userId" = $4 AND j."coworkerId" = $5 AND j."projectId" IS NOT DISTINCT FROM $6
-         WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3`
-      const who = [c.orgId, c.jobId, req.requestKey, c.userId, c.coworkerId, c.projectId] as const
-      const [a] = await q<ActionRow>(`SELECT a.* FROM "CoworkerAction" a ${mine}`, ...who)
-      if (a && !hasEffect(a.risk)) return inTalk(a)
-      // An older row without it is compared further on, by its checked details.
-      // Words taken out because the person had them forgotten: its details no longer add up, it is known by its step.
-      if (a) return a.wipedAt ? inTalk(a) : !a.asked ? null : a.asked === askedHash(req.tool, req.action, req.args) ? inTalk(a) : refusal(a.id, 'request-key-reused', 'That step id was already used for something else.')
-      const [r] = await q<{ why: string; message: string }>(`SELECT a."why", a."message" FROM "CoworkerRefused" a ${mine}`, ...who)
-      return r ? refusal(null, r.why, r.message) : null
-    })
+    const q = quick(this.cfg.db)
+    const mine = `JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" AND j."userId" = $4 AND j."coworkerId" = $5 AND j."projectId" IS NOT DISTINCT FROM $6
+       WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3`
+    const who = [c.orgId, c.jobId, req.requestKey, c.userId, c.coworkerId, c.projectId] as const
+    const [[a], [r]] = await Promise.all([
+      q<ActionRow>(`SELECT a.* FROM "CoworkerAction" a ${mine}`, ...who),
+      q<{ why: string; message: string }>(`SELECT a."why", a."message" FROM "CoworkerRefused" a ${mine}`, ...who),
+    ])
+    if (a && !hasEffect(a.risk)) return inTalk(a)
+    // An older row without it is compared further on, by its checked details.
+    // Words taken out because the person had them forgotten: its details no longer add up, it is known by its step.
+    if (a) return a.wipedAt ? inTalk(a) : !a.asked ? null : a.asked === askedHash(req.tool, req.action, req.args) ? inTalk(a) : refusal(a.id, 'request-key-reused', 'That step id was already used for something else.')
+    return r ? refusal(null, r.why, r.message) : null
   }
 
   /** What code finds out first, then the second look; both outside any lock, because they take their time. Nothing for what will not be asked, or was asked already. */
@@ -351,31 +352,40 @@ export class Gate {
       if (seen.hash !== hash && !seen.wipedAt && hasEffect(seen.risk)) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
       return { answer: inTalk(seen) }
     }
-    const stopped = await this.blockedState(q, job, req.tool, now, REQUEST_STATES)
+    const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
+    const form = formMark(def, args)
+    const toWhom = [...whomHashes(def, args), ...(form ? [form] : [])]
+    const out = def.outgoing?.(args) ?? []
+    // All that has to be read for the decision, in one trip. The job is locked meanwhile.
+    const at = together(q)
+    const [stopped, rules, held, unknownOutgoing, ownWords, unknownPlaces, repeat, samePerson, askFirst] = await Promise.all([
+      this.blockedState(at, job, req.tool, now, REQUEST_STATES),
+      matchRules(at, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now),
+      noHolds(at, job, req.tool, req.action, args, sameAs, form),
+      countUnknown(at, job, out.map((o) => o.value)),
+      onlyOwnWords(at, job, out),
+      countUnknown(at, job, out.filter((o) => o.kind !== 'search-words').map((o) => o.value)),
+      hasEffect(def.risk) ? askedBefore(at, job, req.tool, req.action, args, sameAs, def.passingAfterNo ?? []) : false,
+      toWhom.length > 0 ? wroteBefore(at, job, req.tool, req.action, toWhom, def.form !== undefined) : false,
+      asksFirst(at, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
+    ])
     if (stopped) {
       await appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: job.id, actorId: c.coworkerId, summary: `${stopped.why}: ${req.tool}.${req.action}` }, now)
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
-    const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
-    const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
-    const form = formMark(def, args)
-    const toWhom = [...whomHashes(def, args), ...(form ? [form] : [])]
-    const first = (await nobodyWatches(q, job, req, def)) ?? ((await helpedAlready(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'person-did-this' as const } : null) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs, form)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs, form) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
+    const first = (await nobodyWatches(q, job, req, def)) ?? ((await helpedAlready(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'person-did-this' as const } : null) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? held ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs, form) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
       sawOutsideText: job.sawOutsideText,
       outsideFirm: (def.outsideFirm?.(args) ?? false) || noted?.outside === true,
-      unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
-      ownWords: await onlyOwnWords(q, job, def.outgoing?.(args) ?? []),
-      unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
+      unknownOutgoing, ownWords, unknownPlaces,
       // A standing yes is for what the person asked for, nothing else.
       allowRule: rules.allow && (looked === null || looked.fit === 'fits') && !noted?.notes.some((n) => n.kind === 'warn'),
-      repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args, sameAs, def.passingAfterNo ?? [])),
-      samePerson: toWhom.length > 0 && (await wroteBefore(q, job, req.tool, req.action, toWhom, def.form !== undefined)),
+      repeat, samePerson,
       seniorUserId: rules.senior,
-      askFirst: await asksFirst(q, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
+      askFirst,
     })
     const decision = first.kind === 'ask' && req.tool === 'web' && def.risk === 'R' ? (await noMoreLooks(q, job, args)) ?? first : first
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
@@ -548,11 +558,12 @@ export class Gate {
 
   private async blockedState(q: Query, job: JobRow, tool: string, now: Date, states: readonly string[] | null): Promise<{ why: string; message: string } | null> {
     if (states && !states.includes(job.status)) return { why: `job-${job.status}`, message: 'This job is not running.' }
-    if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
+    const [here, closed, off] = await Promise.all([this.cfg.stillHere(q, job.organizationId, job.userId), isClosed(q, job, tool), switchedOff(q, job, tool)])
+    if (!here) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (states && now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
-    if (await isClosed(q, job, tool)) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
-    return (await switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
+    if (closed) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
+    return off ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
 
   private async refuseUnstored(c: TicketClaims, req: GateRequest, why: string, message: string): Promise<GateAnswer> {

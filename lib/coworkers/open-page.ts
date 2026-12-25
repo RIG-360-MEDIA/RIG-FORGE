@@ -15,7 +15,7 @@ export class LoginWanted extends NotDoneError { constructor() { super('page-refu
 export type PageOpener = (address: string, signal: AbortSignal) => Promise<Opened>
 
 const MAX_PAGE = 5 * 1024 * 1024
-const MAX_PDF = 15 * 1024 * 1024
+const MAX_PDF = 40 * 1024 * 1024
 const WHY: Partial<Record<OutboundError['why'], string>> = { 'not-found': 'no-such-site', 'too-large': 'page-too-large', timeout: 'page-too-slow', 'inside-address': 'inside-address' }
 
 export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean; /** The address is one of a service that keeps copies: which page is this a copy of? null: of none we may show. */ copyOf?: (final: string) => string | null }): PageOpener {

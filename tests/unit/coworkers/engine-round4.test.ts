@@ -39,7 +39,7 @@ test('finished when: without a step it is sent back once with the open lines, th
 })
 
 test('finished when: what a coworker wrote for itself is not told to the person as if something were untrue', async () => {
-  const own = { steps: [{ what: 'Read the tender' }], finishedWhen: ['No email sent.', 'Final answer has field/value/source table.', 'No invented project details.', 'Nothing is booked'] }
+  const own = { steps: [{ what: 'Read the tender' }], finishedWhen: ['No email sent.', 'Final answer has field/value/source table.', 'No invented project details.', 'Nothing is booked', 'Short list of 2026 changes delivered.', 'Table with at least 3 distinct sites, each with price, unit and link.'] }
   const run = async (finishedWhen: string[]): Promise<string> => done(await new World((a) => (a.n === 1 ? [['plan.set', { ...own, finishedWhen }]] : a.n === 2 ? [['web.read', { id: 'notice' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It closes on Friday.', calls: [fin()] })).end())
   assert.doesNotMatch(await run(own.finishedWhen), /Not proved/)
   const mixed = await run(['No email sent.', 'No later change to the closing date', 'The deposit is Rs 40,000 on the notice'])
