@@ -29,6 +29,8 @@ def keep(source, folder: Path) -> tuple[int, int]:
     kept = failed = 0
     while frame := read_frame(source):
         head, blobs = frame
+        if "end" in head:
+            break
         if head.get("how") == "sound":
             part = folder / f"{head['hash']}.part"
             part.write_bytes(blobs[0])

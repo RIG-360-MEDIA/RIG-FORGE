@@ -54,6 +54,7 @@ def test_tracks_are_kept_by_fingerprint_and_failures_said_once(tmp_path) -> None
     stream = io.BytesIO()
     write_frame(stream, {"hash": "ab", "how": "sound"}, [b"OggS"])
     write_frame(stream, {"hash": "cd", "how": "failed", "why": "too large"}, [])
+    write_frame(stream, {"end": 2}, [])
     stream.seek(0)
     assert keep(stream, tmp_path / "in") == (1, 1)
     assert (tmp_path / "in" / "ab.ogg").read_bytes() == b"OggS" and "too large" in (tmp_path / "in" / "not-taken.jsonl").read_text()
