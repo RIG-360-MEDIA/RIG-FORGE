@@ -174,7 +174,7 @@ def load(settings: Settings, database: str, rows: Sequence[Mapping[str, Any]], b
     found = {full[row["id"]]: [card_of({**seen[row["id"]][0], "sure": row["sure"] and row["id"] not in doubt, "day_seen": True}, texts[row["id"]], newer=newer.get(row["id"], ""),
                                       warnings=[*(warnings or {}).get(row["id"], ()), *seen[row["id"]][1]])]
              for row in rows if row["id"] in full}
-    done = store(settings, database, state, found, ("sort", f"notes of the collectors: {by}", "1", "list"))
+    done = store(settings, database, state, found, ("sort", f"notes of the collectors: {by}", "1", "list"), names_are_clean=True)
     return done, [row["id"] for row in rows if row["id"] not in full]
 
 
