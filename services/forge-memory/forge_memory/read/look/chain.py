@@ -8,10 +8,12 @@ from typing import Any
 
 from ..lines import Grid
 from .boxes import whole_boxes
+from .contents import LISTED
 from .decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision, decide, places_of
 from .join import heads_in_one, together
 from .judge import Verdict
 from .match import best_of
+from .names import with_group_names
 from .reach import grid_on, picture_of, reach
 from .seen import Seen
 from .settle import (
@@ -30,6 +32,7 @@ from .title import titled
 from .words import Box, Word, parts
 
 STRANGE = 0.3  # share of the words found
+SMALL = "it could only be read from a small picture"
 ORDER = (NO_TABLE, GOOD, DIFFERS, PICTURE_ONLY)
 
 
@@ -91,6 +94,8 @@ def finished(pages: Sequence[Decision]) -> Decision:
         return one
     if all(one.state == NO_TABLE for one in pages):
         return pages[0]
+    if any(one.state == NO_TABLE for one in pages) and all(one.state == NO_TABLE or one.why == LISTED for one in pages):
+        return next(one for one in pages if one.state == NO_TABLE)
     halves = [one.table for one in pages if one.table]
     if not halves:
         return Decision(PICTURE_ONLY, None, (), (), "no reader saw this table")
@@ -106,7 +111,16 @@ def finished(pages: Sequence[Decision]) -> Decision:
     readers = tuple(name for name in pages[0].readers if all(name in one.readers for one in pages))
     if state == GOOD and spots:
         state, why = DIFFERS, "cells at the page turn are open"
+    if whole.doubt and whole.doubt not in why:
+        state, why = max(state, DIFFERS, key=ORDER.index), "; ".join(filter(None, (why, whole.doubt)))
     return Decision(state, whole, tuple(sorted(spots)), readers, why)
+
+
+def smaller(got: Decision) -> Decision:
+    """Only a small picture could be read to its end: this is worth a look, but it is never certain."""
+    if got.state == NO_TABLE:
+        return got
+    return replace(got, state=DIFFERS if got.state == GOOD else got.state, why="; ".join(filter(None, (got.why, SMALL))))
 
 
 def for_ruler(name: str, got: Decision) -> dict[str, Any]:
@@ -115,7 +129,7 @@ def for_ruler(name: str, got: Decision) -> dict[str, Any]:
                            "state": got.state, "readers": list(got.readers), "table_doubt": "" if got.state != PICTURE_ONLY else f"{got.state}: {got.why}"}
     if got.table is None:
         return out
-    table = got.table
+    table = with_group_names(got.table)
     cells = sorted({place for spot in got.open for place in places_of(table, spot) if place[0] >= table.heads})
     return out | {"title": table.title, "only_for": table.only_for, "unit": table.unit, "notes": list(table.notes),
                   "heads": [list(heads_in_one(table)) if table.heads else [""] * table.width], "rows": [list(line) for line in table.rows[table.heads:]],

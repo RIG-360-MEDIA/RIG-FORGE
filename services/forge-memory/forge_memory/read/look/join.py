@@ -7,8 +7,13 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from .seen import Seen
+from .title import CAPTION
 from .words import parts
 
+AGAIN = {"contd", "continued", "cont", "concld", "table"}
+KNOWN = 0.6  # share of the words of a title that stood on the page before
+VALUE = re.compile(r"^\W*\d[\d.,]*\W*(?:%|m|mts?|mtrs?|sq\.?\s?m\S*)?\W*$", re.I)
+ONLY_THERE = "a line over the table stands only on the later page"
 FULL = 0.8  # share of the rows in which a column has words
 FIGURE_ALONE = re.compile(r"^\W*\d[\d.,/ ]*\W*$")
 OPEN_END = re.compile(r"(?:\b(?:in|of|or|and|to|by|for|the|a|an|with|as|at|on|than|from|per|shall|be|is|are)|[,;(/&-])$", re.I)
@@ -26,9 +31,25 @@ def own_rows(first: Seen, table: Seen) -> int:
     return 0
 
 
-def _figures(rows: Sequence[Sequence[str]]) -> bool:
-    """A row with figures at the top of a page is no heading, even when the reader took it for one."""
-    return any(text[0].isdigit() for line in rows for cell in line for text in parts(cell))
+def _values(line: Sequence[str]) -> bool:
+    """A row with values at the top of a page is no heading, even when the reader took it for one."""
+    return any(VALUE.match(cell.strip()) for cell in line)
+
+
+def _another(first: Seen, half: Seen, drop: int) -> bool:
+    """The later page brings a title or headings of its own: another table begins there."""
+    known = {text for cell in (first.title, first.only_for, first.intro, *(cell for line in first.rows[:first.heads] for cell in line)) for text in parts(cell)}
+    if half.page == first.page:  # its own lines stay as rows, and nothing is lost
+        known |= {text for line in half.rows for cell in line for text in parts(cell)}
+    title = [text for text in parts(half.title) if text not in AGAIN]
+    caption = CAPTION.match(half.title)
+    if any(text not in known and text not in AGAIN for text in [*(parts(caption[0]) if caption else []), *(text for text in title if text[0].isdigit())]):
+        return True
+    if title and sum(text in known for text in title) < KNOWN * len(title):
+        return True
+    if not half.heads or drop or not first.heads:
+        return False
+    return any(any(cell.strip() for cell in line) and not _values(line) for line in half.rows[:half.heads])
 
 
 def _keys(first: Seen, half: Seen, rows: Sequence[int]) -> tuple[set[int], set[int]]:
@@ -115,19 +136,22 @@ def together(halves: Sequence[Seen]) -> tuple[Seen, list[dict[int, int]]] | None
     Also told: for each half, which of its rows became which row of the whole."""
     first, *rest = halves
     rows, groups, notes = [list(line) for line in first.rows], [list(line) for line in first.groups], list(first.notes)
-    where, unsure = [{r: r for r in range(len(rows))}], set(first.unsure)
+    where, unsure, lost = [{r: r for r in range(len(rows))}], set(first.unsure), []
     for half in rest:
         if half.width != first.width:
             return None
         drop = own_rows(first, half)
-        if half.heads and not drop and first.heads and not _figures(half.rows[:half.heads]):
+        if _another(first, half, drop):
             return None
+        kept = (first.title, first.only_for, *(cell for line in half.rows[drop:] for cell in line))
+        if set(parts(half.only_for)) - {text for cell in kept for text in parts(cell)}:
+            lost.append(half.only_for)
         moved, more = _turn(rows, groups, first, half, drop)
         where.append(moved)
         unsure |= more
         notes += half.notes
     return replace(first, rows=tuple(map(tuple, rows)), group=tuple(map(tuple, groups)), notes=tuple(dict.fromkeys(notes)), box=first.box if not rest else None,
-                   unsure=tuple(sorted(unsure))), where
+                   unsure=tuple(sorted(unsure)), doubt=first.doubt or (f"{ONLY_THERE}: {lost[0]}" if lost else "")), where
 
 
 def joined(halves: Sequence[Seen]) -> Seen | None:

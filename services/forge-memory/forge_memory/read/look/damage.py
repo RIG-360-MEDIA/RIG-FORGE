@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
+from difflib import SequenceMatcher
 
 from .decide import NO_TABLE, PICTURE_ONLY, Decision
 from .join import heads_in_one
@@ -20,6 +22,7 @@ SHARE = re.compile(r"cover(?:ed|age)|ground cover|open space|landscap", re.I)
 YEAR = re.compile(r"^(?:19|20)\d\d(?:-\d\d(?:\d\d)?)?$")
 LETTER = re.compile(r"[^\W\d_]{2}")
 MOST_NAMED = 6
+SPELLED = 0.94  # so alike are two spellings of the same words
 
 
 def _cells(table: Seen) -> list[tuple[int, int, str]]:
@@ -98,6 +101,22 @@ def damage(table: Seen, verdict: Verdict | None = None) -> list[str]:
     return out
 
 
+def _same(own: str, other: str) -> bool:
+    """The same words, or the same but for a letter here and there. Figures must be the same."""
+    a, b = parts(own), parts(other)
+    if a == b:
+        return True
+    if [text for text in a if text[0].isdigit()] != [text for text in b if text[0].isdigit()]:
+        return False
+    return SequenceMatcher(None, "".join(a), "".join(b), autojunk=False).ratio() >= SPELLED
+
+
+def _heads(table: Seen) -> tuple[str, ...]:
+    """The bare word "table" over all headings says nothing. A name or a condition read into every heading is a fault."""
+    bare = table.heads > 1 and all(parts(cell) in (["table"], parts("तालिका"), parts("सारणी")) for cell in table.rows[0])
+    return heads_in_one(replace(table, rows=table.rows[1:], group=table.groups[1:], heads=table.heads - 1) if bare else table)
+
+
 def unlike(first: Seen, good: Seen) -> list[str]:
     """What the first reading has otherwise than a better one that two readers agree on."""
     body, there = first.rows[first.heads:], good.rows[good.heads:]
@@ -105,10 +124,9 @@ def unlike(first: Seen, good: Seen) -> list[str]:
         return [f"{first.width} columns, the page has {good.width}"]
     if len(body) != len(there):
         return [f"{len(body)} rows, the page has {len(there)}"]
-    cells = [(r, c, own, other) for r, (line, right) in enumerate(zip(body, there, strict=True), 1) for c, (own, other) in enumerate(zip(line, right, strict=True), 1) if parts(own) != parts(other)]
+    cells = [(r, c, own, other) for r, (line, right) in enumerate(zip(body, there, strict=True), 1) for c, (own, other) in enumerate(zip(line, right, strict=True), 1) if not _same(own, other)]
     out = [f"row {r}, column {c}: {own[:30] or 'blank'} is {other[:30] or 'blank'}" for r, c, own, other in cells[:MOST_NAMED]]
-    heads = [[parts(text) for text in heads_in_one(table)] for table in (first, good)]
-    if heads[0] != heads[1]:
+    if not all(_same(own, other) for own, other in zip(_heads(first), _heads(good), strict=True)):
         out.append("other headings than the page")
     return out
 

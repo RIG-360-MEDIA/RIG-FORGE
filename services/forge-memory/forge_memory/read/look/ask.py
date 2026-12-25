@@ -27,6 +27,7 @@ from .seen import Sheet
 from .written import ASK
 
 DPI, AGAIN = 170, 150
+LAST = 120  # only for pages on which the larger pictures were cut off; what comes of it is never called good
 LARGEST = 3000  # pixels of the longer side
 AT_ONCE = 5
 PROMPT = "ask1-" + hashlib.sha256(ASK.encode()).hexdigest()[:8]
@@ -54,7 +55,7 @@ def to_ask(jobs: Iterable[dict[str, Any]], answers: Iterable[dict[str, Any]]) ->
             cut.setdefault(page, set()).add(one.get("dpi", DPI))
     for job in jobs:
         page = job["file"], job["a"]
-        size = next((dpi for dpi in (DPI, AGAIN) if dpi not in cut.get(page, ())), None)
+        size = next((dpi for dpi in (DPI, AGAIN, LAST) if dpi not in cut.get(page, ())), None)
         if page not in done and size:
             yield *page, size
         done.add(page)
