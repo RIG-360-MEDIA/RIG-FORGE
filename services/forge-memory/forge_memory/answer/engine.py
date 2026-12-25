@@ -88,7 +88,7 @@ class Answerer:
 
     def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = (),
                tell: Callable[[list[str]], None] | None = None, show: Callable[[list[Hit]], None] | None = None) -> Reply:
-        """tell: hears every step of a question that takes several, for the one who waits. show: gets the first fitting pages at once, long before the answer."""
+        """tell: hears every step of a question that takes several, for the one who waits. show: gets the first fitting pages at once, long before the answer, and better ones as soon as the question is understood: the later list takes the place of the first."""
         pages = diary.begin()
         reply = self._which_town(self._answer(seal, question, here, day, before, tell, show), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
         return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings])
@@ -134,7 +134,7 @@ class Answerer:
         warnings += [say("as_of_day", language, day=on.isoformat())] if on and on < date.today() else []
         asked = Asked(seal, question, full + sides, said + sides, language, place,
                        day or (on.isoformat() if on else None), also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
-                       tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell)
+                       tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell, show)
         if place is None and asked.rule and not ((asked.several or named) and self.agent):
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
@@ -161,11 +161,19 @@ class Answerer:
             with self._finding:
                 ask = Ask(question, place.id, day, (), FIRST_PAGES, bool(place.not_held))
                 pages = self.finder.first(seal, ask) if hasattr(self.finder, "first") else self.finder.find(seal, ask).hits
-            show(list(pages)[:FIRST_PAGES])
         except Exception:
-            log.exception("the first pages could not be shown")
+            log.exception("the first pages could not be found")
             return 0.0
-        return time.monotonic()
+        return time.monotonic() if pages and self._shown(show, pages) else 0.0
+
+    @staticmethod
+    def _shown(show: Callable[[list[Hit]], None], pages: Sequence[Hit]) -> bool:
+        try:
+            show(list(pages)[:FIRST_PAGES])
+        except Exception:  # the screen is gone: the answer is made all the same
+            log.exception("the pages could not be shown")
+            return False
+        return True
 
     def _fast(self, asked: Asked, warnings: list[str], seconds: dict[str, float], started: float, *, once: bool = False) -> tuple[Reply, Sequence[Hit]]:
         """One search, one reading, one wider try. Right for most questions, and the first step of all others.
@@ -173,6 +181,8 @@ class Answerer:
         place, language, full = asked.place, asked.language, asked.full
         ask = Ask(full, place.id, asked.day, asked.also, FIRST, bool(place.not_held)) if place else None
         ask, found = self._rules(asked.seal, ask, asked.village)
+        if asked.show and found.hits:
+            self._shown(asked.show, found.hits)
         files, away = self._files(full, asked.also)
         warnings = warnings + ([say("office_away", language)] if away else [])
         seconds = {**seconds, "found": round(time.monotonic() - started, 1)}

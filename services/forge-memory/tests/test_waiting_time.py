@@ -30,6 +30,7 @@ def test_the_first_pages_are_shown_while_the_question_is_still_being_read():
     shown = []
     got = Answerer(StandFinder([hit(1, RULE)]), Slow(says("3 m.", RULE)), {}.get).answer("seal", "Front gap?", HERE, show=lambda hits: (shown.extend(hits), seen.set()))
     assert got.status == "answered" and shown[0].page == 4 and "pages" in got.seconds
+    assert len(shown) == 2, "once from the bare question, once from the question as it was understood"
 
 
 def test_a_screen_that_fails_or_a_question_without_a_place_changes_nothing():

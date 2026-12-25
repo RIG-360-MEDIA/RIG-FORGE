@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..search.found import Hit
 from .place import Place
 from .regions import Land
 from .words import say
@@ -28,6 +29,7 @@ class Asked:
     needs: tuple[str, ...] = ()  # what the question asks for, as the model sorted it
     village: bool = False  # a village we hold no paper for: rules made for towns do not count there
     tell: Callable[[list[str]], None] | None = None  # hears the steps while they are made
+    show: Callable[[list[Hit]], None] | None = None  # shows pages to the one who waits, before there is an answer
 
     @property
     def one_sum(self) -> bool:
