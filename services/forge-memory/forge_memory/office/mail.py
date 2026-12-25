@@ -27,7 +27,7 @@ def old_texts(ending: str, data: bytes, limits: Limits, depth: int = 0) -> list[
     if ending == "eml":
         return eml(data, limits, depth)
     if not data.startswith(OLE):
-        if ending in ("doc", "dot", "xls"):  # a web page or plain text that carries an office ending
+        if ending in ("doc", "dot", "xls", "msg"):  # a web page or plain text that carries such an ending (program files end in .msg too)
             return [_plain_of_page(data)]
         raise ValueError("not what its name says")
     import olefile

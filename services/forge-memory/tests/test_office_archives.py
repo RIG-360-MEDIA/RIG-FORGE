@@ -152,3 +152,8 @@ def test_a_trial_takes_a_mixed_sample_of_each_kind() -> None:
     jobs = [Job(Entry("s", f"/a/{n}.{ending}", 1, 0), (), ("group:staff",)) for ending in ("zip", "eml") for n in range(10)]
     got = mixed(jobs, 3)
     assert [job.entry.kind for job in got] == ["archive"] * 3 + ["mail"] * 3 and got == mixed(list(reversed(jobs)), 3)
+
+
+def test_a_program_file_that_ends_like_a_mail_is_read_as_text() -> None:
+    read = read_container("msg", b"# coding of a sensor message\nfloat64 height\n", LIMITS)
+    assert read.state == "ok" and "sensor message" in text_of(read)
