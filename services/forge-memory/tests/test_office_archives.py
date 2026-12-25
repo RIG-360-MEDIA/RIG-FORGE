@@ -143,3 +143,12 @@ def test_archives_and_old_papers_travel_and_load_with_the_rights_of_the_file(one
     settings, database = one.firm.settings, one.firm.database
     with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
         assert scans.old_jobs(worker, loader, set()) == []  # the fuller reading is there already
+
+
+def test_a_trial_takes_a_mixed_sample_of_each_kind() -> None:
+    from forge_memory.office.listing import Entry, Job
+    from forge_memory.office.read_there import mixed
+
+    jobs = [Job(Entry("s", f"/a/{n}.{ending}", 1, 0), (), ("group:staff",)) for ending in ("zip", "eml") for n in range(10)]
+    got = mixed(jobs, 3)
+    assert [job.entry.kind for job in got] == ["archive"] * 3 + ["mail"] * 3 and got == mixed(list(reversed(jobs)), 3)

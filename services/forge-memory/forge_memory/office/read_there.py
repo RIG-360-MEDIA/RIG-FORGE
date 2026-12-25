@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import signal
 import sys
 import threading
@@ -221,6 +222,15 @@ def _kind(job: Job, data: bytes) -> str:
     return f"{job.entry.kind}:{job.entry.ending}" if job.entry.kind in ("old", *OPENED_KINDS) else job.entry.kind
 
 
+def mixed(jobs: list[Job], each: int) -> list[Job]:
+    """A random "each" files of every kind."""
+    kinds: dict[str, list[Job]] = {}
+    for job in sorted(jobs, key=lambda job: job.entry.place):
+        kinds.setdefault(job.entry.kind, []).append(job)
+    pick = random.Random(41)
+    return [job for _, some in sorted(kinds.items()) for job in pick.sample(some, min(each, len(some)))]
+
+
 def table_of(counts: Counter, first: str = "kind") -> str:
     """Counts per kind as a small table. No names."""
     whats, kinds = sorted({what for _, what in counts}), sorted({kind for kind, _ in counts})
@@ -245,6 +255,7 @@ def _arguments(words: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--memory-mb", type=int, default=2000, help="for one file")
     parser.add_argument("--free-memory-mb", type=int, default=6000, help="wait while less than this is free")
     parser.add_argument("--free-disk-mb", type=int, default=8000)
+    parser.add_argument("--sample", type=int, default=0, help="only so many files of each kind, picked at random")
     parser.add_argument("--plan-only", action="store_true", help="count what would be read, fetch nothing")
     return parser.parse_args(words)
 
@@ -268,6 +279,8 @@ def main(words: list[str] | None = None) -> int:
     print(table_of(left_out, "left out"), flush=True)
     if args.plan_only:
         return 0
+    if args.sample:  # a mixed trial: so many of each kind, the same ones every time
+        jobs = mixed(jobs, args.sample)
     go_gently()
     limits = Limits(bytes=args.file_mb * MB, seconds=args.seconds, memory=args.memory_mb * MB)
     args.out.mkdir(parents=True, exist_ok=True)
