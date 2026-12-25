@@ -30,6 +30,7 @@ from .ties import Tie, ties_of
 ACT = re.compile(r"\b(?:act|ordinance|adhiniyam|sanhita|bill)\b")
 UNNAMED = {"the Act", "another law", "a national standard"}  # nothing says which paper is meant
 NAMED_LAW = re.compile(r"(?:\b(?:of|to|in) (?:the |‘the )?|\|\s*(?:The\s+)?)([A-Z][A-Za-z.]*(?:[\s,&()-]+(?:[A-Z][A-Za-z.]*|and|of|for|the|in|as)){1,14}?[\s)-]+(?:Act|Code|Rules|Regulations?|Bye-?\s?[Ll]aws|Ordinance))\b")
+CALLED = re.compile(r"\bmay be called (?:as )?(?:the )?[\"“‘']?((?:[A-Z(][\w.()&-]*|and|of|for|the|in|to)(?:[\s,]+(?:[A-Z(][\w.()&-]*|and|of|for|the|in|to)){2,20})")
 EMPTY = {"the", "and", "for", "said", "principal", "amendment", "act", "rules", "regulations", "regulation", "code", "ordinance", "section"}
 MOST_OF_CHANGE = 12
 SAME_THING = 0.35  # so many of the words of a row must stand in the rule
@@ -76,6 +77,7 @@ class Library:
         """What a changing paper alters, worked out once."""
         if card not in self.altered:
             some = [p for p in self.pieces.get(card.hash, ()) if self.card_at(card.hash, p.page) is card]
+            some = _under_its_law(some, card.family)
             self.altered[card] = [tie for tie in ties_of(some, own_act=bool(ACT.search(card.family))) if not _names_another_law(tie, card.family) and not _other_kind(tie, card.family)]
         return self.altered[card]
 
@@ -104,6 +106,22 @@ class Library:
         if len({c.place for c in same}) > 1:
             same = [c for c in same if card and c.place == card.place]
         return sorted(same, key=lambda c: (not c.latest, -(c.day or date.min).toordinal()))
+
+
+def _under_its_law(pieces: Sequence[Piece], family: str) -> list[Piece]:
+    """A gazette holds many papers. After "This Act may be called the ... Tax (Amendment) Act" come the changes of that law, until the next one names itself."""
+    out, own = [], True
+    for piece in sorted(pieces, key=lambda p: p.seq):
+        if called := CALLED.findall(piece.body):
+            words = [_law_words(name) for name in called]
+            own = any(len(one) < 2 or len(one & set(family.split())) >= 0.6 * len(one) for one in words)
+        if own:
+            out.append(piece)
+    return out
+
+
+def _law_words(name: str) -> set[str]:
+    return set(re.findall(r"[a-z]{3,}", name.lower().replace("bye-laws", "byelaws").replace("bye laws", "byelaws"))) - EMPTY
 
 
 def _spread(places: Sequence[Place], table: bool) -> list[list[int]]:
@@ -190,7 +208,7 @@ def _before(label: Label) -> list[Label]:
 def _names_another_law(tie: Tie, family: str) -> bool:
     """A paper that changes several laws at once: "section 3A of the Indian Stamp Act" is not section 3A of this one."""
     named = NAMED_LAW.search(tie.said)
-    words = {w for w in re.findall(r"[a-z]{3,}", named[1].lower().replace("bye-laws", "byelaws").replace("bye laws", "byelaws"))} - EMPTY if named else set()
+    words = _law_words(named[1]) if named else set()
     return len(words) > 1 and len(words & set(family.split())) < 0.6 * len(words)
 
 

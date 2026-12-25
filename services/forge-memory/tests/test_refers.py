@@ -102,3 +102,14 @@ def test_a_list_in_the_middle_does_not_take_the_place_of_the_rules():
     uses = [piece(40 + n, f"{n}. For some use.", key=str(n), heading=f"CHAPTER IV > {n}. For some use") for n in (1, 2, 3)]
     there = anchors_of([*rules, *uses, *(piece(20 + n, f"{n}. Rule text.", key=str(n), heading=f"{n}. Rule") for n in range(30, 50))])
     assert [place.inside for place in there.find(Label("clause", "2"))] == [True] and [place.inside for place in there.find(Label("clause", "12"))] == [False]
+
+
+def test_a_line_of_the_contents_is_not_the_schedule():
+    there = anchors_of([piece(1, "| Sl | Part | Page |\n| 50. | First Schedule: Forms | 29 |", kind="table"), *(piece(n, f"{n}. Rule text.", key=str(n), heading=f"{n}. Rule") for n in range(2, 9)),
+                        piece(20, "FIRST SCHEDULE\nFees for the use of the hall.")])
+    assert [place.pieces for place in there.find(Label("schedule", "1"))] == [(20,)]
+
+
+def test_words_under_a_rule_are_not_that_rule():
+    there = anchors_of([*(piece(n, f"{n}. Rule text.", key=str(n), heading=f"{n}. Rule") for n in range(1, 9)), piece(9, "नियम 37 के अधीन जारी प्रमाणपत्र निलंबित समझा जाएगा।", key="37")])
+    assert there.find(Label("clause", "37")) == []

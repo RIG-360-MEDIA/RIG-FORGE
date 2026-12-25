@@ -22,6 +22,8 @@ OF_A_CHANGE = re.compile(r"^[\s\W]*(?:\d{1,3}\W+)?(?:amendment|insertion|substit
 
 
 # A form, or an annexure "[see rule 9]": its numbers are never the rules themselves, even where the rules lost theirs. A whole rulebook printed as "Annexure" is.
+CONTENTS_ROW = re.compile(r"^.*\|\s*\d{1,3}\s*\|\s*$")  # "50. First Schedule: Forms | 29 |": a line of the list of contents
+UNDER_A_RULE = re.compile(r"^\W*(?:नियम|धारा|विनियम)\W{0,3}\d+\w?\W{0,3}(?:के\s+(?:अधीन|अनुसार|अंतर्गत|अन्तर्गत))")  # "a certificate under rule 37 ..." is not rule 37
 FILLED_IN = re.compile(r"^\W*form\b|^\W*(?:प्ररूप|प्रपत्र)|(?:annexure|appendix|schedule|परिशिष्ट|अनुसूची|अनुलग्नक).{0,25}[\[(]\s*(?:see|vide|refer|under|rules?|regulations?|clause|bye-?\s?law|नियम|देखें|धारा)|^\W*(?:परिशिष्ट|अनुसूची|अनुलग्नक).{0,40}देखि", re.I)
 
 
@@ -135,7 +137,8 @@ def _parts(real: Sequence[Piece], order: Mapping[int, int], strong: dict[Label, 
     for piece in real:
         for label in {found[0][0] for step in piece.heading.split(" > ") if (found := titles_in(step, PAPERS))}:
             under[label].append(piece)
-        titles = titles_in(piece.body, PAPERS)
+        titles = titles_in(piece.body, PAPERS) if piece.kind != "table" else [
+            (label, start) for label, start in titles_in(piece.body, PAPERS) if not CONTENTS_ROW.match(piece.body[start:].split("\n")[0])]
         for label, _ in titles if len({label for label, _ in titles}) < LIST_OF else ():
             weak[label].append(Place((piece.id,), piece.seq, piece.page))
     for label, some in under.items():
@@ -148,7 +151,7 @@ def _clauses(real: Sequence[Piece], order: Mapping[int, int], strong: dict[Label
     inside: dict[Label, list[Piece]] = defaultdict(list)
     forms: set[int] = set()
     for piece in real:
-        if piece.key and piece.kind == "clause":
+        if piece.key and piece.kind == "clause" and not UNDER_A_RULE.match(piece.body):
             number = tidy("clause", piece.key)
             if re.match(r"\d", number):
                 steps = piece.heading.split(" > ")

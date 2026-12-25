@@ -81,3 +81,13 @@ def test_a_paragraph_of_a_clause_is_a_step():
 def test_the_old_words_are_kept_as_proof_and_the_new_ones_are_not():
     text = "In rule 20, in sub-rule (1),\n(a) for the words \"not less than one metre\", the words \"not less than two metres\" shall be substituted;\n(b) after the words \"the owner of the plot\", the words \"or the lessee\" shall be inserted."
     assert ties_of([piece(1, text)])[0].old == ("not less than one metre", "the owner of the plot")
+
+
+def test_a_paragraph_of_an_appendix_is_not_a_rule():
+    got = ties_of([Piece(1, 1, "clause", None, "", "(b) in Appendix XI,- (i) for paragraph 6, the following shall be substituted, namely:-", 1)])
+    assert [str(tie.label) for tie in got] == ["appendix 11"]
+
+
+def test_the_rule_in_the_title_of_a_hindi_form_is_not_altered():
+    got = ties_of([Piece(1, 1, "clause", None, "", "प्ररूप-ख (नियम 3 (4) देखिए) में शब्द \"शपथपत्र\" प्रतिस्थापित किया जाए।", 1)])
+    assert not [tie for tie in got if tie.label.kind == "clause"]

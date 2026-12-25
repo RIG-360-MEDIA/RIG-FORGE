@@ -228,3 +228,10 @@ def test_a_rule_is_not_item_20_of_a_form(lib, settings):
                              ("clause", "20", "APPENDIX-A4 > 20. Certificate", "20. Certified that the plan is right."))
     write(settings, lib.database, [paper])
     assert ids[-1] not in {row[1] for row in lib.along(ids[-2])}
+
+
+def test_the_changes_of_another_law_in_the_same_gazette_are_not_ours(lib, settings):
+    main, _, ties = _changed(lib, settings, "Gazette Town Planning Act, 1966", main=[("clause", "17", "17. Plans", "17. Every plan shall be drawn to scale."), ("clause", "9", "9. Fees", "9. Fees are paid at once.")],
+                             late=[("clause", "1", "", "1. This Act may be called the Gazette Goods and Services Tax (Amendment) Act, 2021."), ("clause", "2", "", "2. In section 17, the word \"drawn\" shall be omitted."),
+                                   ("clause", "1", "", "1. This Act may be called the Gazette Town Planning (Amendment) Act, 2021."), ("clause", "2", "", "2. In section 9, the words \"at once\" shall be omitted.")])
+    assert {to for _, to in ties} == {main[1]}

@@ -9,10 +9,10 @@ import pytest
 pytest.importorskip("psycopg")
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.read.noted import card_of, clauses_in, edition, older_editions, state_name
+from forge_memory.read.noted import card_of, clauses_in, edition, older_editions, order_in_doubt, state_name, with_copies
 
 ROW = {"id": "a", "state": "Kerala", "law": "Sample Building Rules, 2019", "place": "", "role": "main", "stage": "final", "dated": "2019-11-08", "number": "77", "replaces": [],
-       "replaced_by": "", "sure": True, "note": "Sample rules, 2019-11-08"}
+       "replaced_by": "", "day_seen": True, "sure": True, "note": "Sample rules, 2019-11-08"}
 
 
 def test_a_line_becomes_a_card_that_says_where_it_comes_from():
@@ -81,3 +81,25 @@ def test_a_kind_of_area_is_no_town_and_the_land_around_a_town_belongs_to_it(said
     row = {"id": "a", "law": "Building Rules, 2020", "place": said, "role": "main", "stage": "final", "dated": "2020-01-02", "replaces": [], "replaced_by": "", "sure": True}
     card = card_of(row, {1: "text"})
     assert card.place == place and any(note["words"] == f"This rule is made for: {said}." for note in card.notes) is told
+
+
+def test_a_notice_that_alters_the_rule_is_kept_as_a_change_with_the_papers_own_day():
+    row = {"id": "a" * 10, "state": "Goa", "law": "Sample Town Building Rules, 2016", "place": "", "role": "notice", "stage": "final", "dated": "2024-10-25", "number": "", "replaces": [], "replaced_by": "", "sure": True}
+    text = "GAZ. (EXTRA), OCTOBER 25, 2024\nNOTIFICATION\nThe 21st October, 2024\nIn clause 4.8 of the Sample Town Building Rules, 2016, the word \"red\" shall be read as \"green\"."
+    card = card_of(row, {1: text})
+    told = [note["words"] for note in card.notes if note["kind"] == "warning"]
+    assert (card.role, card.dated, card.title) == ("change", date(2024, 10, 21), "Sample Town Building Rules, 2016: change of 2024-10-21")
+    assert any("alters the text" in words for words in told) and any("2024-10-25 was the day of the gazette" in words for words in told)
+
+
+def test_two_main_texts_close_in_time_and_no_day_on_the_page_are_not_ranked():
+    rows = [{"id": i, "law": "Sample Rules", "place": "", "role": "main", "stage": "final", "dated": day, "sure": True} for i, day in (("a", "2020-01-01"), ("b", "2020-06-01"), ("c", "2010-01-01"))]
+    assert order_in_doubt(rows, ["b", "c"]) == {"b"} and order_in_doubt(rows, []) == set()
+
+
+def test_a_copy_gets_the_day_that_was_put_right():
+    row = {"law": "Sample Act, 1998", "place": "", "role": "main", "stage": "final", "dated": "1999-04-29", "sure": True}
+    before = [{**row, "id": "a"}, {**row, "id": "b"}, {**row, "id": "c"}]
+    seen = {"a": ({**before[0], "dated": "1999-03-08"}, ["Dated 1999-03-08 as the paper itself says"]), "b": (before[1], ["The text of the paper does not show the day 1999-04-29 clearly."]), "c": (before[2], [])}
+    got = with_copies(before, seen)
+    assert got["b"][0]["dated"] == "1999-03-08" and got["c"][0]["dated"] == "1999-04-29" and "copy" in got["b"][1][0]

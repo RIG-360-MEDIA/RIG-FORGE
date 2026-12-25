@@ -41,6 +41,8 @@ NEXT = re.compile(r"^\W*(?:\w{1,4}\W+)?(?:in|for|after)\s+(?:the\s+)?(?:rule|reg
 THINGS = r"(?:words?|figures?|expressions?|letters?|brackets?|symbols?|signs?|numbers?|entry|sentence)"
 QUOTES_OLD = re.compile(rf"\b(?:for|after|before|in place of|instead of)\s+(?:the\s+)?(?:existing\s+)?{THINGS}[^\"“”;.]{{0,50}}[\"“](?P<old>[^\"“”]{{8,220}})[\"”]", re.I)
 PARAGRAPH = re.compile(r"para", re.I)
+OWN_PARAGRAPHS = ("appendix", "annexure", "schedule")
+SEE = re.compile(r"^[^)।;\n]{0,24}देखि")
 FAR = 330  # letters between the label and what is done with it
 
 
@@ -95,6 +97,10 @@ def _labels(unit: str, own_act: bool) -> list[Mention]:
             continue  # "In Bye-law A2.58, clause 1": a step again
         if PARAGRAPH.match(one.word) and any(m.label.kind == "clause" and not PARAGRAPH.match(m.word) and m.start < one.start for m in out):
             continue  # "In Clause 2.14.2, after paragraph 5"
+        if PARAGRAPH.match(one.word) and any(m.label.kind in OWN_PARAGRAPHS and m.start < one.start for m in out):
+            continue  # "in Appendix XI, for paragraph 6": the paragraph of the appendix
+        if SEE.match(plain[one.end:one.end + 40]):
+            continue  # "Form B (see rule 3)" in Hindi: the title of the form
         if re.search(r"\bof\s+(?:the\s+)?G\.?\s?O\b", plain[one.end:one.end + 80]):
             continue
         before = plain[max(0, one.start - 160):one.start]
