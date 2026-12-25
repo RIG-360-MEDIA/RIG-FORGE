@@ -15,7 +15,7 @@ import type { RefusalId } from './refusals'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
 
 const questions = z.array(z.strictObject({ ask: z.string().trim().min(3).max(300).describe('One question'), kind: z.enum(KINDS).describe('What the answer is') })).min(1).max(10)
-const answers = list({ ask: T, answer: maybe(T), quote: maybe(T) })
+const answers = list({ ask: T, answer: maybe(T), quote: maybe(T), at: T.optional().describe('the page and the clause or heading the quote stands under, found by Forge') })
 const NOT_THERE = ours('Where the answer is empty, the text does not say it. Do not guess: look elsewhere, or say that it is not there.')
 const IN_PART = 'The text is long. Only the parts that fit the questions were read.'
 const notes = (r: { answers: ReadonlyArray<{ answer: string | null }>; whole: boolean }): string[] => [...(r.answers.some((a) => a.answer === null) ? [NOT_THERE] : []), ...(r.whole ? [] : [IN_PART])]

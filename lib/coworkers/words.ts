@@ -351,7 +351,9 @@ If something is missing, do it now with a tool. If all is right, call job__finis
 
 /** Lines a coworker writes for itself: what it must not do, and what its own answer looks like. No step can show them, and the person sees for themselves. */
 const FOR_ITSELF = /^\W*(?:no|nothing|nobody|never|without)\b.*\b(?:sent|e-?mails?|mails?|messages?|booked|changed|deleted|saved|paid|published|submitted|invented|made[ -]up|guess\w*|assum\w+)\b|^\W*(?:the |my |this |final )*(?:answer|reply|response|table|summary) (?:has|holds?|gives?|names?|shows?|lists?|contains?|includes?|is|says)\b/iu
-export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l))
+/** The name of a tool, such as job__finish, means nothing to a person. */
+const NAMES_A_TOOL = /\b[a-z]+__[a-z]+\b/
+export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l) && !NAMES_A_TOOL.test(l))
 /** Lines of "Finished when" that no step shows. Said by the program, whatever the coworker wrote. */
 export const unprovedLine = (lines: readonly string[]): string | null => (lines.length > 0 ? `Not proved by anything it did: ${lines.join('; ')}.` : null)
 

@@ -14,6 +14,7 @@ import type { PageOpener } from './open-page'
 import { wasSeen } from './page-kind'
 import { KINDS, objectsIn, readFor, type AskReader, type Question } from './reader'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
+import { andShorter } from './web-address'
 import { copyDay } from './web-copies'
 import { asData, isRecord } from './words'
 
@@ -22,6 +23,8 @@ const [SEARCHES, PAGES, PER_PAGE] = [4, 4, 8]
 /** Our own model may have a line in front of it. What was not read in this time is read first in the next round. */
 const READ_MS = 4 * 60_000
 const WORDS_MS = 60_000
+/** Pages that are read side by side. More would only wait in the model's line. */
+const BESIDE = 2
 /** Rounds of any kind, also those that only read on. */
 const MOST_CALLS = 8
 const MOST_WORDS = 200
@@ -29,7 +32,7 @@ const MOST_WORDS = 200
 export interface Hit { address: string; title: string; about: string }
 export interface FindConfig { db: CoworkerDb; kept: KeptPages; opener: PageOpener; ask: AskReader; search: (words: string, signal: AbortSignal) => Promise<Hit[]>; readMs?: number }
 /** `copyOf`: the page did not open, and this stands in a copy of that day. */
-interface FoundAnswer { n: number; answer: string; quote: string; page: string; copyOf?: string }
+interface FoundAnswer { n: number; answer: string; quote: string; page: string; at?: string; copyOf?: string }
 interface Open { n: number; ask: string; tried: string[]; next: string }
 /** `searches`: how often it has searched. `later`: pages that came up and could not be read in time. */
 interface Round { round: number; searches: number; found: FoundAnswer[]; open: Open[]; seen: string[]; later: string[]; newPages: number; finished: boolean }
@@ -57,7 +60,7 @@ async function before(db: CoworkerDb, c: ToolContext, key: string): Promise<Roun
 /** Several of these at once would each take the model's line for long. */
 export function findAction(o: FindConfig): ActionDef<never> {
   return defineAction({
-    returns: all({ round: N, finished: YES, found: list({ n: N, answer: T, quote: T, page: T, copyOf: T.optional() }), open: list({ n: N, ask: T, tried: z.array(T), next: T }), differ: list({ n: N, say: z.array(T) }), opened: z.array(T).optional() }),
+    returns: all({ round: N, finished: YES, found: list({ n: N, answer: T, quote: T, page: T, at: T.optional().describe('the page and the clause or heading the quote stands under'), copyOf: T.optional() }), open: list({ n: N, ask: T, tried: z.array(T), next: T }), differ: list({ n: N, say: z.array(T) }), opened: z.array(T).optional() }),
     asksModel: true, risk: 'R', describe: 'Find the answers to several questions. Each call is one round of searching and reading by the program. Call it again with the same questions until "finished" is true. What stays in "open" was not found: say so.',
     args: z.strictObject({ questions: z.array(question).min(1).max(PER_PAGE) }),
     summary: (a) => `Look for the answers to ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} questions`}`,
@@ -72,7 +75,7 @@ export function findAction(o: FindConfig): ActionDef<never> {
       const none = await withoutAnswer(o, ctx, r, past)
       return {
         result: { ...r, ...(none.length > 0 ? { opened: none } : {}), differ: differences(told).map((d) => ({ n: Number(d.name), say: d.say.map((s) => `${s.value} [${s.by}]`) })), next: r.finished ? `This is all. Name what is in "open" as not found.${r.later.length > 0 ? ` ${r.later.length} pages that came up were not read: there was no time. Say that too.` : ''}${none.length > 0 && r.open.length > 0 ? ' The pages in "opened" did open. Look into those that fit with web__ask or web__read before you say that nothing was found, and never say that they could not be opened.' : ''}` : 'Call web__find again with the same questions.' },
-        label: 'public', outsideText: true, known: r.seen, cover: { opened: pages.map((p) => ({ id: p.asked, name: p.title || p.asked, kind: 'page' as const })) },
+        label: 'public', outsideText: true, known: andShorter(r.seen), cover: { opened: pages.map((p) => ({ id: p.asked, name: p.title || p.asked, kind: 'page' as const })) },
       }
     },
   })
@@ -120,22 +123,23 @@ async function searchFor(o: FindConfig, ctx: ToolContext, open: readonly Open[],
 async function readAll(o: FindConfig, ctx: ToolContext, mine: ReadonlyArray<Question & { n: number }>, pages: readonly string[], seen: Set<string>): Promise<{ found: FoundAnswer[]; later: string[]; opened: number }> {
   const inTime = { ...ctx, signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(o.readMs ?? READ_MS)]) }
   const before = await o.kept.readBefore(ctx, pages)
-  const found: FoundAnswer[] = []
-  let opened = 0
-  for (const [i, address] of pages.entries()) {
-    const page = inTime.signal.aborted ? null : await copyOf(o, inTime, address, before.get(address))
-    const got = !page || page.same ? [] : inTime.signal.aborted ? null : await answers(o, { ...inTime, actionId: `${ctx.actionId}:${i}` }, page.text, mine)
-    if (inTime.signal.aborted && (page === null || got === null)) {
-      if (ctx.signal.aborted) throw new NotDoneError('timeout')
-      // It had all the time there is and was not done: it would never be.
-      if (i === 0) seen.add(address)
-      return { found, later: pages.slice(i === 0 ? 1 : i), opened }
+  const done: Array<{ opened: boolean; found: FoundAnswer[] } | undefined> = pages.map(() => undefined)
+  let next = 0
+  const lane = async (): Promise<void> => {
+    while (next < pages.length && !inTime.signal.aborted) {
+      const i = next++
+      const page = await copyOf(o, inTime, pages[i]!, before.get(pages[i]!))
+      const got = !page || page.same ? [] : inTime.signal.aborted ? null : await answers(o, { ...inTime, actionId: `${ctx.actionId}:${i}` }, page.text, mine)
+      if (inTime.signal.aborted && (page === null || got === null)) return
+      done[i] = { opened: page !== null, found: (got ?? []).flatMap((r, k) => (r.answer !== null && r.quote !== null ? [{ n: mine[k]!.n, answer: r.answer, quote: r.quote, page: page!.page, ...(r.at ? { at: r.at } : {}), ...(page!.copyOf ? { copyOf: page!.copyOf } : {}) }] : [])) }
     }
-    seen.add(address)
-    if (page) opened += 1
-    for (const [k, r] of (got ?? []).entries()) if (r.answer !== null && r.quote !== null) found.push({ n: mine[k]!.n, answer: r.answer, quote: r.quote, page: page!.page, ...(page!.copyOf ? { copyOf: page!.copyOf } : {}) })
   }
-  return { found, later: [], opened }
+  await Promise.all(Array.from({ length: BESIDE }, lane))
+  if (ctx.signal.aborted && done.includes(undefined)) throw new NotDoneError('timeout')
+  // The first ones had all the time there is. What was not done then would never be.
+  const later = pages.filter((_, i) => !done[i] && i >= BESIDE)
+  for (const p of pages) if (!later.includes(p)) seen.add(p)
+  return { found: done.flatMap((d) => d?.found ?? []), later, opened: done.filter((d) => d?.opened).length }
 }
 
 /** The copy this job has already, or the page itself. `same`: it says word for word what another page said, so it is no second source. */
@@ -157,7 +161,7 @@ function chosen(lists: ReadonlyArray<readonly Hit[]>, isNew: (h: Hit) => boolean
 }
 
 /** A broken answer of the reader gets one more try. After that this page gave nothing, and the round goes on. Null: no time. */
-async function answers(o: FindConfig, ctx: ToolContext, text: string, qs: readonly Question[]): Promise<Array<{ answer: string | null; quote: string | null }> | null> {
+async function answers(o: FindConfig, ctx: ToolContext, text: string, qs: readonly Question[]): Promise<Array<{ answer: string | null; quote: string | null; at?: string }> | null> {
   for (const more of ['', ':again']) {
     try { return (await readFor(o.ask, { ...ctx, actionId: `${ctx.actionId}${more}` }, text, qs)).answers } catch (e) { if (!(e instanceof NotDoneError)) throw e }
     if (ctx.signal.aborted) return null

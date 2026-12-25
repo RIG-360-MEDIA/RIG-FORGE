@@ -34,6 +34,7 @@ import { all, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 import { storedResult } from './tools-results'
 import { FINISHED } from './wake'
+import { andShorter } from './web-address'
 import { asData, DEFAULT_ROOM, partEnd, readable, REASONS, shownFor } from './words'
 
 /** More at once did not make work better in any test we know. The others stand in line: the runner takes so many of one person's jobs at a time. */
@@ -120,7 +121,9 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string, asHe
           if (!FINISHED.includes(child.status)) throw new NotDoneError('not finished')
           const opened = await openedBy(q, child)
           const report = await account(q, child, nameOf)
-          return { ownLines: ownLinesIn(report), result: { ...report, read: (opened.opened ?? []).slice(0, 40).map((o) => `${o.name}${o.span ? ' (only in part)' : ''}`) }, cover: opened, label: LABELS[child.label] ?? 'private', outsideText: child.sawOutsideText }
+          // Pages this team opened already: its lead may open them again without a new yes.
+          const pages = await q<{ asked: string; address: string }>(`SELECT "asked", "address" FROM "CoworkerKeptPage" WHERE "organizationId" = $1 AND "jobId" = $2`, ctx.orgId, await rootJob(q, ctx.orgId, ctx.jobId))
+          return { known: andShorter(pages.flatMap((p) => [p.asked, p.address])), ownLines: ownLinesIn(report), result: { ...report, read: (opened.opened ?? []).slice(0, 40).map((o) => `${o.name}${o.span ? ' (only in part)' : ''}`) }, cover: opened, label: LABELS[child.label] ?? 'private', outsideText: child.sawOutsideText }
         }),
       }),
     },

@@ -13,6 +13,7 @@ import { all, list, maybe, N, T } from './gives'
 import { partEnd, SHOWN_CHARS } from './words'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 import { wasSeen } from './page-kind'
+import { andShorter, withoutTail } from './web-address'
 import { askPageAction } from './web-ask'
 import { checkAction } from './web-check'
 import { copiesFrom, withCopies } from './web-copies'
@@ -26,6 +27,8 @@ export type SearchService = (words: string, kind: SearchKind, signal: AbortSigna
 
 const PAGE_CHARS = 11_000
 const MAX_RESULTS = 10
+/** Fewer than this, and the second page is asked for too. */
+const FEW = 8
 const webAddress = z.string().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v), 'a full web address')
 
 const searxAnswer = z.object({
@@ -37,9 +40,9 @@ const CATEGORY: Record<SearchKind, Record<string, string>> = { web: { categories
 
 /** SearXNG: a free search service RIG runs itself. `fetcher` may reach that one machine and nothing else. */
 export function searxng(base: string, fetcher: Fetcher): SearchService {
-  return async (words, kind, signal) => {
+  const page = async (words: string, kind: SearchKind, signal: AbortSignal, no: number): Promise<Found[]> => {
     const u = new URL('search', base.endsWith('/') ? base : `${base}/`)
-    u.search = new URLSearchParams({ q: words, format: 'json', ...CATEGORY[kind], safesearch: '1' }).toString()
+    u.search = new URLSearchParams({ q: words, format: 'json', ...CATEGORY[kind], safesearch: '1', ...(no > 1 ? { pageno: String(no) } : {}) }).toString()
     const res = await fetcher(u.href, { signal, maxRedirects: 0, timeoutMs: 20_000 })
     if (res.status !== 200) throw new NotDoneError('search-not-working')
     let raw: unknown
@@ -48,7 +51,13 @@ export function searxng(base: string, fetcher: Fetcher): SearchService {
     if (!answer.success) throw new NotDoneError('search-not-working')
     // Nothing found because nobody could be asked is not "nothing found".
     if (answer.data.results.length === 0 && (answer.data.unresponsive_engines?.length ?? 0) > 0) throw new NotDoneError('search-not-working')
-    return answer.data.results.map((r) => ({ title: r.title ?? '', address: r.url, about: r.content ?? '', date: r.publishedDate ?? null }))
+    return answer.data.results.map((r) => ({ title: r.title ?? '', address: withoutTail(r.url), about: r.content ?? '', date: r.publishedDate ?? null }))
+  }
+  return async (words, kind, signal) => {
+    const first = await page(words, kind, signal, 1)
+    if (first.length === 0 || first.length >= FEW) return first
+    const more = await page(words, kind, signal, 2).catch((e: unknown) => { if (signal.aborted) throw e; return [] })
+    return [...new Map([...first, ...more].reverse().map((f) => [f.address, f])).values()].reverse()
   }
 }
 
@@ -97,9 +106,9 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
             const [read, before] = [await o.kept.readBefore(ctx, results.map((r) => r.address)), await o.kept.foundBefore(ctx, results.map((r) => r.address))]
             const fresh = results.filter((r) => !before.has(r.address)).length
             const marked = results.map((r) => ({ ...r, ...(read.has(r.address) ? { read: read.get(r.address) } : {}) }))
-            return { result: { results: marked, ...(before.size > 0 ? { note: fresh === 0 ? 'Nothing new: earlier searches of this job already gave all of these. Stop searching for this, or use quite different words.' : `${fresh} of these ${results.length} are new.` } : {}) }, label: 'public', outsideText: true, known: results.map((r) => r.address) }
+            return { result: { results: marked, ...(before.size > 0 ? { note: fresh === 0 ? 'Nothing new: earlier searches of this job already gave all of these. Stop searching for this, or use quite different words.' : `${fresh} of these ${results.length} are new.` } : {}) }, label: 'public', outsideText: true, known: andShorter(results.map((r) => r.address)) }
           }
-          return { result: results.length > 0 ? { results } : { results, note: 'Nothing found.' }, label: 'public', outsideText: true, known: results.map((r) => r.address) }
+          return { result: results.length > 0 ? { results } : { results, note: 'Nothing found.' }, label: 'public', outsideText: true, known: andShorter(results.map((r) => r.address)) }
         },
       }),
       read: defineAction({
@@ -128,7 +137,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
           const links = linksIn(text)
           const rest = restAt(end)
           const notes = [...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
-          return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, ...(rest.length > 0 ? { rest } : {}), notes }, label: 'public', outsideText: true, known: [p.address, ...links.map((l) => l.address)], cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
+          return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, ...(rest.length > 0 ? { rest } : {}), notes }, label: 'public', outsideText: true, known: andShorter([p.address, ...links.map((l) => l.address)]), cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),
       ...(o.kept && o.ask ? { ask: askPageAction({ kept: o.kept, opener, ask: o.ask, webAddress, refuse: (a) => pageRefusal(a, o.forgeHosts) }) } : {}),
