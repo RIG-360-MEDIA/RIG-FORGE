@@ -134,8 +134,7 @@ export class Runner {
       }).finally(() => { looking = false })
     }, this.cfg.watchMs ?? WATCH_MS)
     try {
-      await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
-      await this.cfg.door.closeInterrupted(job.organizationId, job.id)
+      await Promise.all([this.cfg.gate.closeInterrupted(job.organizationId, job.id), this.cfg.door.closeInterrupted(job.organizationId, job.id)])
       const run: { stands: Stands | null } = { stands: null }
       const result = await this.engine(job, stop.signal, run)
       await this.finish(job, claim, result, run.stands)
@@ -227,23 +226,26 @@ export class Runner {
   }
 
   private async engine(job: Job, signal: AbortSignal, run: { stands: Stands | null }): Promise<EngineResult> {
-    const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId, job.id)
+    // Side by side: the person waits for the first word, and each of these asks a database that may be far away.
+    const [def, mayWork] = await Promise.all([this.cfg.coworker(job.organizationId, job.coworkerId, job.userId, job.id), this.cfg.gate.personMayWork(job.organizationId, job.userId)])
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
-    if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
+    if (!mayWork) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     // The run stands in every ticket: a run that lost the job, and does not know it yet, starts nothing more.
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id, run: job.runs }
-    const remembered = await this.remembered(job)
-    const contextTokens = await this.room(job)
-    const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
+    const [remembered, contextTokens] = await Promise.all([this.remembered(job), this.room(job)])
+    const read = quick(this.cfg.db)
+    const setting = this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
       instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined }, lacks: def.lacks,
     }, new Date(this.now())))
-    const read = quick(this.cfg.db)
-    const [whose, files, attached] = await Promise.all([personName(read, job), givenFiles(read, job.organizationId, job.id, null), filesNote(read, job.organizationId, job.id, null)])
+    const [set, whose, files, attached, skills] = await Promise.all([
+      setting, personName(read, job), givenFiles(read, job.organizationId, job.id, null), filesNote(read, job.organizationId, job.id, null),
+      offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now())),
+    ])
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files, give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId,
       personName: whose,
-      more: whoseNote(whose) + methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + momentNote(remembered) + attached + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
+      more: whoseNote(whose) + methodNote(job) + standingNote(job) + skills + momentNote(remembered) + attached + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.

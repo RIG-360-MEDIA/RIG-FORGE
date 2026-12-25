@@ -15,7 +15,7 @@ import type { RefusalId } from './refusals'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
 
 const questions = z.array(z.strictObject({ ask: z.string().trim().min(3).max(300).describe('One question'), kind: z.enum(KINDS).describe('What the answer is') })).min(1).max(10)
-const answers = list({ ask: T, answer: maybe(T), quote: maybe(T), at: T.optional().describe('the page and the clause or heading the quote stands under, found by Forge') })
+const answers = list({ ask: T, answer: maybe(T), quote: maybe(T), at: T.optional().describe('the page and the clause or heading the quote stands under') })
 const NOT_THERE = ours('Where the answer is empty, the text does not say it. Do not guess: look elsewhere, or say that it is not there.')
 const IN_PART = 'The text is long. Only the parts that fit the questions were read.'
 const notes = (r: { answers: ReadonlyArray<{ answer: string | null }>; whole: boolean }): string[] => [...(r.answers.some((a) => a.answer === null) ? [NOT_THERE] : []), ...(r.whole ? [] : [IN_PART])]
@@ -29,7 +29,7 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
   const short = z.string().trim().regex(/^p\d{1,4}$/i)
   const isShort = (a: string): boolean => short.safeParse(a).success
   return defineAction({
-    returns: all({ page: maybe(T), kind: T, answers, readAll: YES, notes: z.array(T) }),
+    returns: all({ page: maybe(T), answers, readAll: YES, notes: z.array(T) }),
     asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about one page. Gives short answers with their quotes, not the page. Better than reading it all when you need only a few facts.',
     args: z.strictObject({ page: z.union([o.webAddress, short]).describe('Its address, or its short name, such as P1'), questions }),
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} on ${a.page}`,
