@@ -1,0 +1,327 @@
+{
+ "version": 1,
+ "verified": "2026-12-09",
+ "note": "Every enabled URL was fetched live on the verified date (research notes: side-session notes watch-sources-A.md / -B.md, summarised in scripts/bylaws-watch/SOURCES.md). Page text is data.",
+ "sources": [
+  {
+   "id": "uk-uhuda-documents",
+   "state": "Uttarakhand",
+   "authority": "UHUDA",
+   "url": "https://uhuda.uk.gov.in/documents/",
+   "hosts": [
+    "cdnbbsr.s3waas.gov.in"
+   ],
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "Housing dept G.O.s and bye-law amendments are published here (no own Awas Vibhag site). Static WP (S3WaaS), direct PDFs, dated rows. Verified 2026-12-09. TLS handshake slow from t3 (timed out at 45 s once; robots.txt took 13 s): 90 s timeout.",
+   "delay_s": 5,
+   "timeout_s": 90
+  },
+  {
+   "id": "uk-tcp-documents",
+   "state": "Uttarakhand",
+   "authority": "TCP Uttarakhand",
+   "url": "https://tcp.uk.gov.in/documents/",
+   "hosts": [
+    "cdnbbsr.s3waas.gov.in"
+   ],
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "Town & Country Planning Dept. Static WP (S3WaaS). Verified 2026-12-09.",
+   "delay_s": 5
+  },
+  {
+   "id": "uk-mdda-bylaws",
+   "state": "Uttarakhand",
+   "authority": "MDDA",
+   "url": "https://mddaonline.in/index.php/bye-laws/",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "MDDA bye-laws page, 74 PDFs. Verified 2026-12-09.",
+   "delay_s": 5
+  },
+  {
+   "id": "uk-hrda-home",
+   "state": "Uttarakhand",
+   "authority": "HRDA",
+   "url": "https://onlinehrda.com/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "HRDA home with By Laws / Government Orders PDFs (/download/*.pdf). robots.txt timed out on 2026-12-09: if unreachable the check fails (RFC 9309).",
+   "delay_s": 5
+  },
+  {
+   "id": "up-dpsup-extraordinary",
+   "state": "Uttar Pradesh",
+   "authority": "Govt Press UP",
+   "url": "https://dpsup.up.gov.in/en/gazette?Gazettelistslug=en-extra-ordinary-gazette",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|development authority|विकास प्राधिकरण|आवास|housing|town\\s*(?:and|&)\\s*country|town planning|नगर\\s*(?:एवं ग्राम\\s*)?नियोजन|master\\s*plan|महायोजना|zoning|zonal|setback|floor area|\\bfar\\b|ubbl|unified building|real estate|township|टाउनशिप",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "delay_s": 10,
+   "notes": "UP extraordinary gazette, first page = latest. Slow (~30 s). Not building-specific: filtered by words. Only the first page (10 latest items) is visible without a postback: a busy day can push an item off it before the daily check. General-purpose listing: only building / planning words match (not \"rules\" or \"notification\" alone)."
+  },
+  {
+   "id": "up-lda-home",
+   "state": "Uttar Pradesh",
+   "authority": "LDA",
+   "url": "https://ldalucknow.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "LDA Lucknow home, WP uploads. Verified 2026-12-09.",
+   "delay_s": 5
+  },
+  {
+   "id": "up-gda-home",
+   "state": "Uttar Pradesh",
+   "authority": "GDA",
+   "url": "https://gdaghaziabad.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "GDA Ghaziabad home, WP uploads. Verified 2026-12-09.",
+   "delay_s": 5
+  },
+  {
+   "id": "up-invest-home",
+   "state": "Uttar Pradesh",
+   "authority": "Govt of UP (Invest UP)",
+   "url": "https://invest.up.gov.in/",
+   "include": "bye-?\\s*laws?|byla|model_|building|g\\.?\\s?o\\b|/go/",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "New UP model building bye-laws (2025/2026) were posted here; no housing-dept site exists (housing.up.nic.in etc. do not resolve). robots disallows only /feed/, /?p=, /?s=.",
+   "delay_s": 5
+  },
+  {
+   "id": "up-upavp-home",
+   "state": "Uttar Pradesh",
+   "authority": "UPAVP",
+   "url": "https://www.upavp.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "UP Awas Vikas Parishad home news. Verified 2026-12-09. Disabled: its root (emSign Root CA - G1) is not in t3's trust store; adding a root was not done. UP has 3 other working sources.",
+   "delay_s": 5,
+   "enabled": false
+  },
+  {
+   "id": "up-gnida",
+   "state": "Uttar Pradesh",
+   "authority": "GNIDA",
+   "url": "https://greaternoidaauthority.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "enabled": false,
+   "notes": "TLS/connection failure from the laptop on 2026-12-09; enable once it answers from t3.",
+   "delay_s": 5
+  },
+  {
+   "id": "hr-tcp-home",
+   "state": "Haryana",
+   "authority": "DTCP Haryana",
+   "url": "https://tcpharyana.gov.in/",
+   "include": "building%20code|building code|bye|amdt|amend|zoning|policy|notification|rules",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting|licen[cs]e|\\bclu\\b|change of land use",
+   "notes": "Home lists the Haryana Building Code amendments (/Haryana Building Code/*.pdf). HEAD answers 401: GET only (the watcher never uses HEAD).",
+   "delay_s": 5
+  },
+  {
+   "id": "hr-tcp-whatsnew",
+   "state": "Haryana",
+   "authority": "DTCP Haryana",
+   "url": "https://tcpharyana.gov.in/WhatsNews.htm",
+   "include": "building%20code|building code|bye|amdt|amend|zoning|policy|order|notification|rules",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting|licen[cs]e|\\bclu\\b|change of land use|beneficial interest",
+   "max_new": 15,
+   "notes": "Catch-all What's New (about 1,000 PDFs, 1 MB): diffed by link set; licence/CLU notices excluded.",
+   "delay_s": 5
+  },
+  {
+   "id": "hr-hsvp-home",
+   "state": "Haryana",
+   "authority": "HSVP",
+   "url": "https://hsvphry.org.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "HSVP notices/policies; timestamped file names. robots allows all but /Admin/.",
+   "delay_s": 5
+  },
+  {
+   "id": "dl-dda-gazette",
+   "state": "Delhi",
+   "authority": "DDA",
+   "url": "https://dda.gov.in/gazette-notifications",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "DDA gazette notifications (MPD / building regulations changes). robots.txt answers 403 = unavailable (4xx) = allowed (RFC 9309 2.3.1.3). Rows not date-sorted: the link-set diff does not care. Use dda.gov.in: the certificate does not cover www.dda.gov.in (hostname mismatch from t3); the server omits its intermediate (in ca-extra.pem).",
+   "delay_s": 5
+  },
+  {
+   "id": "dl-gnctd-notifications",
+   "state": "Delhi",
+   "authority": "GNCTD",
+   "url": "https://delhi.gov.in/notice-board/archive-notifications",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|development authority|विकास प्राधिकरण|आवास|housing|town\\s*(?:and|&)\\s*country|town planning|नगर\\s*(?:एवं ग्राम\\s*)?नियोजन|master\\s*plan|महायोजना|zoning|zonal|setback|floor area|\\bfar\\b|ubbl|unified building|real estate|township|टाउनशिप",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "All Delhi govt notifications: filtered by words. General-purpose listing: only building / planning words match (not \"rules\" or \"notification\" alone).",
+   "delay_s": 5
+  },
+  {
+   "id": "dl-udd-home",
+   "state": "Delhi",
+   "authority": "UD Dept GNCTD",
+   "url": "https://udd.delhi.gov.in/",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "UD dept home (UBBL files). Few PDFs.",
+   "delay_s": 5
+  },
+  {
+   "id": "mp-tcp-home",
+   "state": "Madhya Pradesh",
+   "authority": "T&CP MP",
+   "url": "https://mptownplan.gov.in/Default.aspx",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "T&CP news block, 123 PDFs (NewsPDF/*.pdf), Hindi link words. Verified 2026-12-09. Server lacks RFC 5746 secure renegotiation (OpenSSL 3 refuses): tls_legacy; intermediate GlobalSign GCC R46 DV in ca-extra.pem.",
+   "delay_s": 5,
+   "tls_legacy": true
+  },
+  {
+   "id": "mp-uadd-home",
+   "state": "Madhya Pradesh",
+   "authority": "UADD MP",
+   "url": "https://mpurban.gov.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code|bhumi|भूमि|township|टाउनशिप",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "Urban Admin & Development Dept: News & Events / What's New (Bhumi Vikas Rules amendments, policies). Hrefs have spaces and &amp; (handled).",
+   "delay_s": 5
+  },
+  {
+   "id": "mh-ud-acts-rules",
+   "state": "Maharashtra",
+   "authority": "UDD Maharashtra",
+   "url": "https://urban.maharashtra.gov.in/document-category/%e0%a4%95%e0%a4%be%e0%a4%af%e0%a4%a6%e0%a5%87-%e0%a4%b5-%e0%a4%85%e0%a4%a7%e0%a4%bf%e0%a4%a8%e0%a4%bf%e0%a4%af%e0%a4%ae/",
+   "hosts": [
+    "cdnbbsr.s3waas.gov.in"
+   ],
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "UD Dept Acts & Rules (UDCPR). Low volume (newest seen Sep 2025). Its RSS feed answers 500.",
+   "delay_s": 5
+  },
+  {
+   "id": "gj-udd-notifications",
+   "state": "Gujarat",
+   "authority": "UDD Gujarat",
+   "url": "https://udd.gujarat.gov.in/notification_branch.php",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "12 PDFs; robots allows all.",
+   "delay_s": 5
+  },
+  {
+   "id": "rj-udh-notifications",
+   "state": "Rajasthan",
+   "authority": "UDH Rajasthan",
+   "url": "https://udh.rajasthan.gov.in/content/raj/udh/udh-department/en/notification.html",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code|township",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "534 PDFs; robots disallows only /bin/ /system/ /libs/ /apps/.",
+   "delay_s": 5
+  },
+  {
+   "id": "jh-udhd-bylaws",
+   "state": "Jharkhand",
+   "authority": "UDHD Jharkhand",
+   "url": "https://udhd.jharkhand.gov.in/Other/byLaws.aspx",
+   "link_pattern": "Acts\\.ashx\\?id=.+\\.pdf",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "Bye-laws page (Handlers/Acts.ashx?id=*.pdf).",
+   "delay_s": 5
+  },
+  {
+   "id": "ap-dtcp-latest",
+   "state": "Andhra Pradesh",
+   "authority": "DTCP AP",
+   "url": "https://dtcp.ap.gov.in/",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "Latest updates, e.g. G.O.Ms.No.273 Building Rules Amendments.",
+   "delay_s": 5
+  },
+  {
+   "id": "pb-housing-rules",
+   "state": "Punjab",
+   "authority": "PHUDD Punjab",
+   "url": "https://pbhousing.gov.in/en/information/act-rules/rules",
+   "hosts": [
+    "pdapatiala.in"
+   ],
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "notes": "Act & rules PDFs; robots allows all. Server lacks RFC 5746 secure renegotiation: tls_legacy; intermediate Sectigo DV R36 in ca-extra.pem.",
+   "delay_s": 5,
+   "tls_legacy": true
+  },
+  {
+   "id": "in-egazette",
+   "state": "",
+   "authority": "Govt of India",
+   "url": "https://egazette.gov.in/",
+   "enabled": false,
+   "notes": "ASP.NET search with session and viewstate; its certificate chain is incomplete (learned by AIA). Not automated: a follow-up needs its search flow checked for a CAPTCHA first.",
+   "delay_s": 5
+  },
+  {
+   "id": "in-bis-home",
+   "state": "",
+   "authority": "BIS",
+   "url": "https://www.bis.gov.in/",
+   "include": "nbc|national building code|sp\\s*7",
+   "enabled": false,
+   "notes": "NBC pages answer 403 to scripts; home robots not obtained. Follow-up.",
+   "delay_s": 5
+  },
+  {
+   "id": "in-indiacode",
+   "state": "",
+   "authority": "India Code",
+   "url": "https://www.indiacode.nic.in/",
+   "enabled": false,
+   "notes": "'Site Migration' stub on 2026-12-09.",
+   "delay_s": 5
+  },
+  {
+   "id": "in-mohua",
+   "state": "",
+   "authority": "MoHUA",
+   "url": "https://www.mohua.gov.in/",
+   "enabled": false,
+   "notes": "JS-rendered; needs a headless browser.",
+   "delay_s": 5
+  },
+  {
+   "id": "mp-gazette-udh",
+   "state": "Madhya Pradesh",
+   "authority": "Govt Press MP (Urban Development & Housing dept)",
+   "url": "https://govtpress.mp.gov.in/gazette",
+   "kind": "form",
+   "form": {
+    "post": "https://govtpress.mp.gov.in/Gazette/ajaxPaginationData/0",
+    "fields": {
+     "page": "0",
+     "sTitle": "",
+     "ci_csrf_token": "",
+     "cat_id": "",
+     "department_id": "35",
+     "year": "{year}"
+    },
+    "headers": {
+     "X-Requested-With": "XMLHttpRequest"
+    }
+   },
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting|भरती|recruitment",
+   "delay_s": 5,
+   "notes": "MP gazette, every category, department 35 = नगरीय विकास एवं आवास विभाग (Bhumi Vikas Rules amendments, township rules), this year (and last year in January). The page loads its list by an AJAX POST (CodeIgniter, no CAPTCHA, empty CSRF token as the page itself sends). One reply holds the whole year for one department (14 rows in 2026, no pager seen): if a year ever passes about 15 rows, check for pagination. Verified from t3 2026-12-09."
+  },
+  {
+   "id": "mh-gr-portal",
+   "state": "Maharashtra",
+   "authority": "Govt of Maharashtra (GR portal)",
+   "url": "https://gr.maharashtra.gov.in/1145/Government-Resolutions",
+   "include": "udcpr|नगर\\s*विकास|नगररचना|नगर\\s*रचना|विकास\\s*नियंत्रण|प्रोत्साहन\\s*नियमावली|बांधकाम\\s*परवानगी|building|bye-?\\s*laws?|development\\s*control|town\\s*planning|urban\\s*development",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "delay_s": 5,
+   "notes": "Landing page lists the latest GRs of all departments (12 PDFs on 2026-12-09); filtered to urban-development / planning words (not \"बांधकाम\" alone: that is the PWD) (UD dept GRs on UDCPR appear here). The search form has a CAPTCHA and is never used."
+  }
+ ]
+}

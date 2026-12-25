@@ -68,6 +68,9 @@ jobs:
       - name: Eval tooling tests
         working-directory: scripts/eval
         run: for t in test_verify_gold.py test_judge_pack.py test_label_pack.py; do python "$t" || exit 1; done
+      - name: Bylaws source watcher tests (local HTTP server, no network)
+        working-directory: scripts/bylaws-watch
+        run: python test_watcher.py
 
   services:
     # The Python services that run on the office box. Only what their tests
