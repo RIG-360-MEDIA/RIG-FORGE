@@ -12,6 +12,7 @@ from .seen import Seen
 from .words import Box, Word, within
 
 SAME_PLACE = 0.012  # share of the page
+HEADING = 6  # words
 LINE = 2  # words left out at one cell that make a line
 
 
@@ -61,6 +62,24 @@ def _beside(table: Seen, places: dict[int, Box], figures: Left, words: Left) -> 
     return cells_at(table, places, [box for _, box in figures]) | {spot for spot, times in near.items() if spot and times >= LINE}
 
 
+def _headed(table: Seen, places: dict[int, Box], left_out: Left, printed: Sequence[Word]) -> Seen:
+    """A blank heading in whose place the page has a word or two: the reader left them out."""
+    said: dict[int, list[Word]] = {}
+    for _, box in left_out:
+        word = next((one for one in printed if one.box[0] - 0.001 <= (box[0] + box[2]) / 2 <= one.box[2] + 0.001 and one.box[1] <= (box[1] + box[3]) / 2 <= one.box[3]), None)
+        if word is None:
+            continue
+        for r, c in cells_at(table, places, [box]):
+            if r < table.heads and not table.rows[r][c].strip():
+                some = said.setdefault(table.groups[r][c], [])
+                if word not in some:
+                    some.append(word)
+    if not said:
+        return table
+    fresh = {number: " ".join(one.text for one in sorted(some, key=lambda one: (round(one.box[1], 2), one.box[0]))) for number, some in said.items() if len(some) <= HEADING}
+    return replace(table, rows=tuple(tuple(fresh.get(number, cell) for cell, number in zip(line, numbers, strict=True)) for line, numbers in zip(table.rows, table.groups, strict=True)))
+
+
 def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
     if table.box:
         left, top, right, bottom = table.box
@@ -71,6 +90,7 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
     proofs = [lay(table, words) for words in near if words] or [lay(table, [])]
     good = next((one for one in proofs if one.good), None)
     if good:
+        table = _headed(table, dict(good.places), _in_all([one.lost_text_at for one in proofs]), next((words for words in near if words), []))
         return Verdict(table, (), (), (), good.spread, good.words_found, places=good.places)
     if len(proofs) > 1:  # a source that has hardly any figure of the table in its place says nothing about it: a bad text layer behind a scan
         most = min(len(one.doubts) for one in proofs)
@@ -81,6 +101,7 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
     doubts |= {(r, c) for c in pressed for r in range(table.heads, len(table.rows)) if table.rows[r][c].strip()}
     crossed = set.intersection(*(set(one.crossed) for one in proofs))
     lost, words = _in_all([one.lost_at for one in proofs]), _in_all([one.lost_text_at for one in proofs])
+    table = _headed(table, dict(proofs[0].places), words, next((words for words in near if words), []))
     beside = _beside(table, dict(proofs[0].places), lost, words)
     return Verdict(table, tuple(sorted(doubts)), tuple(text for text, _ in lost), tuple(sorted(crossed)), proofs[0].spread, max(one.words_found for one in proofs),
                    all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside)), squeezed=tuple(sorted(squeezed)))

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..lines import Grid
-from .decide import DIFFERS, GOOD, PICTURE_ONLY, Decision, decide, places_of
+from .decide import DIFFERS, GOOD, NO_TABLE, PICTURE_ONLY, Decision, decide, places_of
 from .join import heads_in_one, together
 from .judge import Verdict
 from .match import best_of
@@ -16,10 +16,11 @@ from .seen import Seen
 from .settle import blanks, folded, framed, moved, one_box, with_blank_columns
 from .shape import shaped
 from .sources import PageWords, judged
+from .title import titled
 from .words import Box, parts
 
 STRANGE = 0.3  # share of the words found
-ORDER = (GOOD, DIFFERS, PICTURE_ONLY)
+ORDER = (NO_TABLE, GOOD, DIFFERS, PICTURE_ONLY)
 
 
 def settled(verdict: Verdict, grid: Grid | None) -> Verdict:
@@ -50,23 +51,30 @@ class Page:
         verdict = judged(replace(table, box=self.box), self.words)
         if self._grey is None:
             self._grey = picture_of(self.sheet)
-        return settled(verdict, grid_on(self._grey, [box for _, box in verdict.places], self.box))
+        places = [box for _, box in verdict.places]
+        grid = grid_on(self._grey, places, self.box)
+        top = min((box[1] for box in places), default=self.box[1])
+        if grid and grid.ys[0] < top:  # words in the middle of a high heading stand far below the upper line
+            top = grid.ys[0]
+        return settled(replace(verdict, table=titled(verdict.table, self.words.typed_words(), top)), grid)
 
     def find(self, tables: Sequence[Seen]) -> Seen | None:
         first = next(self.words.ways(), None)
         found = best_of(tables, self.box, [first] if first else [], self.body) if tables else None
         return found or (best_of(tables, self.box, list(self.words.ways()), self.body) if tables else None)
 
-    def decide(self, tables: Sequence[Seen], stored: Seen | None, third: Sequence[Seen] = ()) -> Decision:
-        """tables: all that the second reader saw on this page. third: what one more look saw."""
+    def decide(self, tables: Sequence[Seen], stored: Seen | None, third: Sequence[Seen] = (), *, none: bool = False) -> Decision:
+        """tables: all that the second reader saw on this page. third: what one more look saw. none: the second reader said that there is no table on it."""
         looks = [self.judge(found) if (found := self.find(some)) else None for some in (tables, third)]
         seen, again = (verdict if verdict and not elsewhere(verdict) else None for verdict in looks)
-        return decide(seen, self.judge(stored) if stored else None, third=again)
+        return decide(seen, self.judge(stored) if stored else None, third=again, none=none and not tables)
 
 
 def finished(pages: Sequence[Decision]) -> Decision:
     """The decisions of the pages of one table as one."""
     if len(pages) == 1:
+        return pages[0]
+    if all(one.state == NO_TABLE for one in pages):
         return pages[0]
     halves = [one.table for one in pages if one.table]
     if not halves:
@@ -88,7 +96,7 @@ def finished(pages: Sequence[Decision]) -> Decision:
 
 def for_ruler(name: str, got: Decision) -> dict[str, Any]:
     """The form in which tables are compared with what was written down from the picture."""
-    out: dict[str, Any] = {"t": name, "title": "", "only_for": "", "unit": "", "heads": [], "rows": [], "notes": [], "unreadable": [], "not_a_table": False,
+    out: dict[str, Any] = {"t": name, "title": "", "only_for": "", "unit": "", "heads": [], "rows": [], "notes": [], "unreadable": [], "not_a_table": got.state == NO_TABLE,
                            "state": got.state, "readers": list(got.readers), "table_doubt": "" if got.state != PICTURE_ONLY else f"{got.state}: {got.why}"}
     if got.table is None:
         return out

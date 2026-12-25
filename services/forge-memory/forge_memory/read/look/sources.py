@@ -64,6 +64,12 @@ class PageWords:
         return [Word(text, (left / width, top / height, (left + across) / width, (top + down) / height))
                 for text, left, top, across, down in zip(found["text"], found["left"], found["top"], found["width"], found["height"], strict=True) if text.strip()]
 
+    def typed_words(self) -> list[Word]:
+        """What is typed in the file; nothing for a scan."""
+        next(self.ways(), None)
+        words = (self._got or {}).get("file", [])
+        return words if len(words) >= FEW else []
+
     def ways(self) -> Iterator[list[Word]]:
         self._got = self._got or {}
         for name, make in (("file", lambda: of_page(self.sheet()) if self.typed else self._kept("old font", lambda: words_of(self.file, self.page, self.sheet()))), ("picture", lambda: self._kept(f"picture {DPI}", self._picture_reader)),

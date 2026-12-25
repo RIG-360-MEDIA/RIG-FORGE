@@ -8,10 +8,12 @@ from collections.abc import Sequence, Sized
 from dataclasses import dataclass, replace
 
 from .judge import Verdict
+from .running import running
 from .seen import Seen
 from .words import parts
 
 GOOD, DIFFERS, PICTURE_ONLY = "good", "differs", "picture only"
+NO_TABLE = "no table"  # running text that the first reader took for a table; its words are read as text
 FEW = 0.2  # share of the cells with figures that may be open in a table that is still used
 PAGE = "words of the page"
 
@@ -126,8 +128,10 @@ def _first(table: Seen, spot: tuple[int, int]) -> tuple[int, int]:
     return places_of(table, spot)[0]
 
 
-def decide(seen: Verdict | None, stored: Verdict | None, *, third: Verdict | None = None) -> Decision:
-    """seen: the reading from the picture, judged. stored: the first reading, judged. third: one more look, judged."""
+def decide(seen: Verdict | None, stored: Verdict | None, *, third: Verdict | None = None, none: bool = False) -> Decision:
+    """seen: the reading from the picture, judged. stored: the first reading, judged. third: one more look, judged. none: the second reader says that this page has no table."""
+    if none and stored and running(stored.table):
+        return Decision(NO_TABLE, None, (), (), "running text, no table")
     looks = [_one(verdict, stored) for verdict in (seen, third) if verdict and verdict.table.rows]
     good = next((one for one in looks if one.state == GOOD), None)
     if good:

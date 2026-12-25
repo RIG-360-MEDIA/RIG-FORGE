@@ -27,8 +27,8 @@ class Seen:
     goes_on: bool = False  # it began on the page before
     box: Box | None = None
     group: tuple[tuple[int, ...], ...] = ()  # group[r][c] is the number of the printed cell; without it every place is a cell of its own
-
     unsure: tuple[tuple[int, int], ...] = ()  # cells at a page turn that may belong to the row before
+    intro: str = ""  # a sentence that leads to the table, but is not its title
 
     @property
     def body(self) -> Rows:
