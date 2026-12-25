@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import type { Page } from '@playwright/test'
 
 import { MENU } from './controls'
-import { field, type Scene, type Stage } from './walker'
+import type { Scene, Stage } from './walker'
 
 const file = (name: string, text: string | Buffer) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.isBuffer(text) ? text : Buffer.from(text) })
 /** Through the button, as a person does it. */
@@ -51,9 +51,11 @@ export const START: Scene = {
     } },
     { n: 'A5', way: 'New job, beside the box', act: 'Pick a project', must: 'The project is chosen', go: async (s) => { await s.page.getByLabel('Project').selectOption({ label: 'Lake House' }); assert.equal(await s.page.getByLabel('Project').inputValue(), s.id('lake')) } },
     { n: 'A6', way: 'New job, beside the box', act: 'Pick another AI model', must: 'It says where that model runs', go: async (s) => {
-      const box = field(s.page, 'AI model')
-      await box.selectOption('second')
-      assert.match(await box.locator('option:checked').innerText(), /Second model · stays inside RIG/)
+      await s.button('AI model: Main model, in our office').click()
+      const one = s.page.getByRole('dialog', { name: 'Choose a model' }).getByRole('radio', { name: /^Second model/ })
+      await one.getByText(/^In our office · /).waitFor()
+      await one.click()
+      await s.button('AI model: Second model, in our office').waitFor()
     } },
     { n: 'A7', needs: 'NewJob.tsx', way: 'New job, under the box', act: 'Pick a second model for when it gets stuck', must: 'It is chosen; without this it asks no other model', go: async (s) => {
       const box = s.page.getByLabel('A second model for when it gets stuck')
