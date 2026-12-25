@@ -136,8 +136,7 @@ export default function ProjectHeader({
       </div>
 
       {/* Tabs */}
-      <ProjectTabs showPayments={showPayments} showTaskList={showTaskList} showApprovals={showApprovals} />
-      <ProjectTabs showPayments={showPayments} showTaskList={showTaskList} showDrawings={showDrawings} />
+      <ProjectTabs showPayments={showPayments} showTaskList={showTaskList} showApprovals={showApprovals} showDrawings={showDrawings} />
     </header>
   )
 }

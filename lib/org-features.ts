@@ -14,8 +14,7 @@
  * default "trijya".
  */
 
-export const ORG_FEATURES = ['payments', 'proposals', 'taskPlanning', 'approvals'] as const
-export const ORG_FEATURES = ['payments', 'proposals', 'taskPlanning', 'drawings'] as const
+export const ORG_FEATURES = ['payments', 'proposals', 'taskPlanning', 'approvals', 'drawings'] as const
 export type OrgFeature = (typeof ORG_FEATURES)[number]
 
 function architectureOrgs(): string[] {

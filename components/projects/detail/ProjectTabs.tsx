@@ -2,30 +2,24 @@
 
 import { useEffect, useState, useCallback } from 'react'
 
-export type ProjectTabId = 'overview' | 'tasklist' | 'tasks' | 'updates' | 'payments' | 'approvals'
+export type ProjectTabId = 'overview' | 'tasklist' | 'tasks' | 'updates' | 'payments' | 'approvals' | 'drawings'
 
 function parseHash(hash: string): ProjectTabId {
   const h = hash.replace(/^#/, '').toLowerCase()
-  if (h === 'tasklist' || h === 'tasks' || h === 'updates' || h === 'payments' || h === 'approvals') return h
-export type ProjectTabId = 'overview' | 'tasklist' | 'tasks' | 'updates' | 'payments' | 'drawings'
-
-function parseHash(hash: string): ProjectTabId {
-  const h = hash.replace(/^#/, '').toLowerCase()
-  if (h === 'tasklist' || h === 'tasks' || h === 'updates' || h === 'payments' || h === 'drawings') return h
+  if (h === 'tasklist' || h === 'tasks' || h === 'updates' || h === 'payments' || h === 'approvals' || h === 'drawings') return h
   return 'overview'
 }
 
 /** showPayments: ADMIN / SUPER_ADMIN only (the page decides; the API checks again). Proposals live in Workspace. */
-export default function ProjectTabs({ showPayments = false, showTaskList = false, showApprovals = false }: { showPayments?: boolean; showTaskList?: boolean; showApprovals?: boolean }) {
-export default function ProjectTabs({ showPayments = false, showTaskList = false, showDrawings = false }: { showPayments?: boolean; showTaskList?: boolean; showDrawings?: boolean }) {
+export default function ProjectTabs({ showPayments = false, showTaskList = false, showApprovals = false, showDrawings = false }: { showPayments?: boolean; showTaskList?: boolean; showApprovals?: boolean; showDrawings?: boolean }) {
   const [active, setActive] = useState<ProjectTabId>('overview')
 
   const syncFromLocation = useCallback(() => {
     if (typeof window === 'undefined') return
     const h = window.location.hash
     const t = parseHash(h || '#overview')
-    setActive((t === 'tasklist' && !showTaskList) || (t === 'payments' && !showPayments) || (t === 'drawings' && !showDrawings) ? 'overview' : t)
-  }, [showTaskList, showPayments])
+    setActive((t === 'tasklist' && !showTaskList) || (t === 'payments' && !showPayments) || (t === 'approvals' && !showApprovals) || (t === 'drawings' && !showDrawings) ? 'overview' : t)
+  }, [showTaskList, showPayments, showApprovals, showDrawings])
 
   useEffect(() => {
     syncFromLocation()

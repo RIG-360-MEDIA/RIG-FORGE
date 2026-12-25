@@ -94,16 +94,18 @@ export default function ProjectDetailPage() {
   const canSeePayments = !!user && isAdminRole(user.role) && !user.isExternal && userHasFeature(user, 'payments')
   // Approvals: the whole project team (the API checks membership), firm accounts only.
   const canSeeApprovals = !!user && !user.isExternal && userHasFeature(user, 'approvals')
-  const canSeeTaskList = userHasFeature(user, 'taskPlanning')
-
-  // A tab this company does not have (an old link to #tasklist or #payments) opens Overview.
-  const tab = (hashTab === 'tasklist' && !canSeeTaskList) || (hashTab === 'payments' && !canSeePayments) || (hashTab === 'approvals' && !canSeeApprovals) ? 'overview' : hashTab
   // Drawing register: the whole project team (the API checks membership), firm accounts only.
   const canSeeDrawings = !!user && !user.isExternal && userHasFeature(user, 'drawings')
   const canSeeTaskList = userHasFeature(user, 'taskPlanning')
 
   // A tab this company does not have (an old link to #tasklist or #payments) opens Overview.
-  const tab = (hashTab === 'tasklist' && !canSeeTaskList) || (hashTab === 'payments' && !canSeePayments) || (hashTab === 'drawings' && !canSeeDrawings) ? 'overview' : hashTab
+  const tab =
+    (hashTab === 'tasklist' && !canSeeTaskList) ||
+    (hashTab === 'payments' && !canSeePayments) ||
+    (hashTab === 'approvals' && !canSeeApprovals) ||
+    (hashTab === 'drawings' && !canSeeDrawings)
+      ? 'overview'
+      : hashTab
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -248,6 +250,8 @@ export default function ProjectDetailPage() {
         {tab === 'approvals' && canSeeApprovals && (
           <div className="px-4 sm:px-6 lg:px-8 py-6">
             <ApprovalsTab projectId={project.id} />
+          </div>
+        )}
         {tab === 'drawings' && canSeeDrawings && (
           <div className="px-4 sm:px-6 lg:px-8 py-6">
             <DrawingsTab projectId={project.id} />
