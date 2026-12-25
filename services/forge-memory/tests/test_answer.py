@@ -40,7 +40,7 @@ class StandModel:
     def __init__(self, *answers, **understood):
         self.answers = list(answers)
         self.understood = {"language": "en", "english": "", "other_words": [], "places": [], "asked_day": "", "same_case": True, **understood}
-        self.seen, self.holds = [], []
+        self.seen, self.holds, self.belongs = [], [], []
 
     def ask(self, system, question, form, *, longest=1500):
         self.seen.append(question)
@@ -49,6 +49,9 @@ class StandModel:
         if "looks" in form["properties"]:  # the second look at every point
             self.seen.pop()
             return {"looks": [{"says": "", "holds": one} for one in self.holds or [True] * question.count("\nPoint: ")]}
+        if "belongs" in form["properties"]:  # which sentences beside the rule belong to it
+            self.seen.pop()
+            return {"belongs": self.belongs}
         given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(given, Exception):
             raise given

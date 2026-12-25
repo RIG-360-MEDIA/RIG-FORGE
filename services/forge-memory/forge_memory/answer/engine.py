@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -15,8 +16,10 @@ from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
+from . import diary
+from .beside import _shares, _topic
 from .cases import classes_of, really_differ
-from .check import Part, check
+from .check import Part, _sentences, check
 from .companions import Companions, ComesAlong
 from .fits import Case, case_of
 from .measures import facts_of, plot_from_sides
@@ -37,6 +40,8 @@ FIRST, MORE = 12, 24
 MEANINGS = 3  # passages that may say what a named class means
 FEW = 8  # passages for one look-up of the agent: it asks one thing at a time, so the right one stands higher, and it asks many
 CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
+ASKING = re.compile(r"\b(?:how|what|can|does|tell|want|need|please|kitn[aeiou]|kya|kaise|kaun\w*|chahiye|hona|hoga|sakte|sakta|karna|mera|mere|meri|hai|hain)\b|कितन[ाेी]|क्या|कैसे|कौन\S*|चाहिए|होना|सकते|मेर[ाेी]", re.I)
+ALONE, SPEAKS = 2, 0.6  # passages that are read once more alone before "not there" is believed, and how much of the question one line of them must name
 KEEP_TURNS = 3  # how much of the talk is read again with a new question
 TONGUE = {"en": "English", "hi": "Hindi in Hindi letters", "hinglish": "Hindi in English letters"}
 log = logging.getLogger("forge.answer")
@@ -72,6 +77,15 @@ class _Asked:
 _Read = tuple[str, list[Part], str, Sequence[Hit]]  # verdict, proven points, what it depends on, passages read
 
 
+def _speak_of_it(question: str, hits: Sequence[Hit]) -> list[int]:
+    """The passages in which one sentence or row has nearly everything that is asked for. A "not there" about these is not believed at once."""
+    asked = _topic(ASKING.sub(" ", question))
+    if not asked:
+        return []
+    best = {n: max((sum(_shares({word}, _topic(line)) for word in asked) / len(asked) for line in _sentences(f"{hit.heading}\n{hit.body}")), default=0) for n, hit in enumerate(hits) if hit.origin == "law"}
+    return [n for n in sorted(best, key=lambda n: (-best[n], n)) if best[n] >= SPEAKS][:ALONE]
+
+
 def _broken(reply: Reply, language: str) -> Reply:
     """Something was down while this was looked up. That is never told as "not found"."""
     return replace(reply, status="no_model", text=say("broken", language))
@@ -86,7 +100,7 @@ class Answerer:
                  said_places: Callable[[str], Sequence[str]] | None = None,
                  extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None) -> None:
         self.where = Where(known_place, near_place, said_places, agent is not None)
-        self.companions = Companions(along)  # what belongs to a rule and stands somewhere else
+        self.companions = Companions(along, model)  # what belongs to a rule and stands somewhere else
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.office, self.agent = finder, model, office, agent
@@ -95,7 +109,9 @@ class Answerer:
     def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = (),
                tell: Callable[[list[str]], None] | None = None) -> Reply:
         """tell: hears every step of a question that takes several, for the one who waits."""
-        return self._which_town(self._answer(seal, question, here, day, before, tell), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
+        pages = diary.begin()
+        reply = self._which_town(self._answer(seal, question, here, day, before, tell), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
+        return replace(reply, diary=pages)
 
     @staticmethod
     def _which_town(reply: Reply, said: Sequence[str], here: Place | None) -> Reply:
@@ -109,12 +125,14 @@ class Answerer:
         return replace(reply, status="ask", missing="place", text=f"{asked_back}\n\n{reply.text}")
 
     def _answer(self, seal: str, question: str, here: Place | None, day: str | None, before: Sequence[Turn], tell: Callable[[list[str]], None] | None) -> Reply:
+        diary.note("asked", here=here.name if here else "")
         started, talk = time.monotonic(), before[-KEEP_TURNS:]
         understood = understand(self.model, question, talk, here)
         if understood.get("failed"):  # not even the place is known for sure: an answer could be the rule of another town
             return Reply("no_model", understood["language"], say("broken", understood["language"]), seconds={"understood": round(time.monotonic() - started, 1)}, place=here)
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
         place, named, warnings = self.where.look(understood, question, here, language)
+        diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
         plot = plot_from_sides(said)  # the rules speak of the size of a plot, people often of its sides
@@ -128,7 +146,7 @@ class Answerer:
         warnings += [say("from_before", language, things=carried)] if carried else []
         if (asked.several or place is None and named) and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
             with ThreadPoolExecutor(1) as beside:
-                return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
+                return self._deep(asked, beside.submit(copy_context().run, self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
         if self.agent is None or reply.status == "no_model":
             return reply
@@ -400,7 +418,13 @@ class Answerer:
         changed_by = {change for n in close for change in hits[n].changes}
         close += [n for n, hit in enumerate(hits) if hit.piece in changed_by and n not in close]
         again = self._read_once(question, said, language, [hits[n] for n in sorted(close)], also, repair=True)
-        return (*again[:3], hits) if again[1] else (verdict, parts, detail, hits)
+        if again[1]:
+            return (*again[:3], hits)
+        for n in _speak_of_it(" ".join([question, *also]), hits):  # one passage alone, at full length: here our model overlooks nothing
+            alone = self._read_once(question, said, language, [hits[n]], also, repair=True)
+            if alone[1]:
+                return (*alone[:3], hits)
+        return verdict, parts, detail, hits
 
     def _read_once(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str], *, repair: bool) -> tuple[str, list[Part], str, list[int]]:
         """One reading, checked. The last value: the passages that the model spoke of, by their place in the list."""
@@ -409,10 +433,13 @@ class Answerer:
         asked = f"====\n{sources}\n====\nLanguage of the answer: {TONGUE[language]}\nQuestion: {question}"
         system = ANSWER + OFFICE_SOURCES if any(hit.origin != "law" for hit in hits) else ANSWER
         raw = self.model.ask(system, asked, ANSWER_FORM)
+        read = {"question": question, "handed": [{"piece": hit.piece, "paper": hit.file, "page": hit.page, "letters": len(hit.body)} for hit in hits], "sources": sources}
         parts, wrong = check(raw["parts"], hits, said, case)
         if wrong and not parts and repair:
             again = self.model.ask(system, f"{asked}\n\nYour last answer was refused:\n" + "\n".join(wrong[:4]), ANSWER_FORM)
+            diary.note("refused", raw=raw, wrong=wrong)
             raw, (parts, wrong) = again, check(again["parts"], hits, said, case)
+        diary.note("read", **read, raw=raw, wrong=wrong, held=[part.text for part in parts])
         named = [n - 1 for n in (*(part["source"] for part in raw["parts"]), *map(int, re.findall(r"\[(\d{1,2})\]", raw.get("where", "")))) if 0 < n <= len(hits)]
         if raw["verdict"] == "not_there":
             return raw["verdict"], [], raw["detail"], named

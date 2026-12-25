@@ -12,8 +12,8 @@ from .check import _figures, _found, _plain, _sentences
 from .fits import Case, fit
 
 NEAR = 7  # so many sentences after a rule a ban is told even when it shares no word with it: "Blasting is prohibited" under a rule on digging
-MOST, LONGEST = 6, 420  # lines that come along, and letters of one of them
-_NUMBER = r"^\s*(?:(?:rule|clause|note|नियम|टिप्पणी)\s*)?(?:\(?(?:\d+(?:\.\d+)*|[a-z]|[ivx]+|[क-ह])[.):]*(?:\([a-z\d]+\))*\s+)?"
+MOST, MOST_AROUND, LONGEST = 6, 8, 420  # lines that come along, lines that are looked at, and letters of one of them
+_NUMBER = r"^\s*(?:[•▪●*–-]\s*)?(?:(?:rule|clause|notes?|नियम|टिप्पणी)\s*:?\s*)?(?:\(?(?:\d+(?:\.\d+)*|[a-z]|[ivx]+|[क-ह])[.):]*(?:\([a-z\d]+\))*\s+)?"
 # Leans on the sentence before it.
 LEANS = re.compile(_NUMBER + r"(?:provided|exception|except\b|however|but\b|nothing in|notwithstanding|save\b|unless|प्रतिबन्ध|प्रतिबंध\s|परन्तु|परंतु|किन्तु|किंतु|लेकिन|बशर्ते|शर्त|अपवाद|सिवाय|यह\s+(?:भी\s+)?शर्त|तथापि|यद्यपि)", re.I)
 # Goes on speaking of the thing in the sentence right before it.
@@ -23,6 +23,7 @@ BANS = re.compile(r"\b(?:prohibited|forbidden|banned|not\s+(?:be\s+)?(?:permitte
 # "shall not be less than 1 m", "shall not exceed 2 m": a measure of its own, no ban.
 MEASURE = re.compile(r"\bnot\s+(?:be\s+)?(?:exceed(?:ing)?|less|more|lower|higher|smaller|greater|wider|narrower|steeper|below|above)\b|(?:से\s+)?(?:कम|अधिक|ज़्यादा|ज्यादा)\s+(?:\S+\s+)?(?:नहीं|न\s)", re.I)
 TIED = re.compile(r"^\W*[\d.]*\s*only\b|\b(?:unless|in\s+addition|additional(?:ly)?|further|except|subject\s+to|only\s+(?:if|when|for|after|where)|counted\s+(?:in|towards)|licen[cs]e|prior\s+(?:approval|permission|sanction)|no[- ]objection|condition(?:s|al)?|treated\s+as)\b|के\s+अधीन|तभी|अतिरिक्त|संलग्न|केवल|बिना|छोड़कर|के\s+सिवाय|अनुमति\s+(?:से|के|लेकर|लेना|आवश्यक)|अनापत्ति|शर्त|गिना\s+जाए", re.I)
+CHANGES = re.compile(r"\bshall be (?:added|inserted|substituted|omitted|deleted|replaced)\b|namely\W*$", re.I)  # says how the text is changed, not what the rule is
 _SMALL = frozenset("""the and for with from that this such any all every shall should must may will not than less more least most provided further however except unless where when which who whose into onto over under above below
 upto between within also only other each same said there their these those have having has been being be are is was one two case per cent area plot plots building buildings minimum maximum permitted allowed required provide used
 sq sqm mtr metre metres meter meters rule rules clause table note width height wide high size
@@ -66,7 +67,12 @@ def _belongs(sentence: str, rule: set[str], head: set[str]) -> bool:
 
 
 def beside(words: str, source: Hit, case: Case, told: str = "", question: str = "") -> list[str]:
-    """The sentences of the same piece that belong to the rule in these words, in the order of the page. told: what the answer says already."""
+    """The sentences of the same piece that surely belong to the rule in these words, in the order of the page. told: what the answer says already."""
+    return [line for line, sure in stand_by(words, source, case, told, question) if sure][:MOST]
+
+
+def stand_by(words: str, source: Hit, case: Case, told: str = "", question: str = "") -> list[tuple[str, bool]]:
+    """Every sentence beside the rule that may belong to it, and whether that is sure. Which of the others belong, only a reader can say (companions.py)."""
     if source.origin != "law" or source.kind == "sum":
         return []
     body, at = source.body, _found(words, source.body)
@@ -85,27 +91,33 @@ def beside(words: str, source: Hit, case: Case, told: str = "", question: str = 
     rule = _topic(" ".join(lines[n] for n in mine)) | _topic(question)
     head = set().union(*(_topic(lines[n]) if re.search(r"[\u0900-\u097f]", lines[n]) else _head(lines[n]) for n in mine)) or rule
     head |= _topic(question) & _topic(" ".join(lines[n] for n in mine))  # "the lift": what is asked and what the rule speaks of
-    taken, out = set(mine), []
+    taken, out = set(mine), {}
     prose = [n for n, line in enumerate(lines) if not line.lstrip().startswith("|")]  # a note under a table stands next to every row
     for n, line in enumerate(lines):
         after = sum(mine[-1] < k <= n for k in prose)  # so many sentences behind the rule
-        if n in taken or line.lstrip().startswith("|") or len(re.sub(r"[\W\d_]+", "", line)) < 3:
+        if n in taken or line.lstrip().startswith("|") or CHANGES.search(line) or len(re.sub(r"[\W\d_]+", "", line)) < 3:
             continue
         leans, bans = bool(LEANS.match(line)), bool(BANS.search(MEASURE.sub(" ", line)))
         close = n > mine[0] and (n - 1 in taken or after == 1)
         same = _belongs(line, rule, head)
         next_one = after == 1 and not re.match(r"\s*(?:\(?\d|\(\w{1,4}\))", line)
         next_one = next_one or 0 < after <= 2 and bool(TIED.search(line))
-        if not (next_one or GOES_ON.match(line) and close or leans and (close or same) or bans and (_shares(_topic(line), rule) or 0 < after <= NEAR) or same and (TIED.search(line) or (_shares(_head(line), head) or _head(line) <= rule) and 0 < after <= NEAR)):
+        sure = bool(next_one or GOES_ON.match(line) and close or leans and (close or same) or bans and (_shares(_topic(line), rule) or 0 < after <= NEAR) or same and (TIED.search(line) or (_shares(_head(line), head) or bool(_head(line)) and _head(line) <= rule) and 0 < after <= NEAR))
+        if not sure and not 0 < after <= NEAR:
             continue
-        taken.add(n)
+        if sure:
+            taken.add(n)
         if fit(line, source, case).against and not (bans and not _figures(re.sub(_NUMBER, "", line))):
             continue
-        out.append(" ".join(line.split())[:LONGEST])
+        out[" ".join(line.split())[:LONGEST]] = sure
     said = _plain(told)
-    out = [line for line in out if _plain(re.sub(_NUMBER, "", line, flags=re.I)) not in said]
-    kept = set(sorted(out, key=lambda line: (not (forbids(line) and _shares(_topic(line), rule)), not (LEANS.match(line) or TIED.search(line)), not forbids(line)))[:MOST])
-    return [line for line in out if line in kept]
+    left = [line for line in out if _plain(re.sub(_NUMBER, "", line, flags=re.I)) not in said]
+
+    def rank(line: str) -> tuple[bool, ...]:
+        return not (forbids(line) and _shares(_topic(line), rule)), not (LEANS.match(line) or TIED.search(line)), not forbids(line), not out[line]
+
+    kept = set(sorted(left, key=rank)[:MOST_AROUND])
+    return [(line, out[line]) for line in left if line in kept]
 
 
 def pointing(part_words: str, source: Hit, came: Hit, said: str, case: Case, question: str = "") -> list[str]:

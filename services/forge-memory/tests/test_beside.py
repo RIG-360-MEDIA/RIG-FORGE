@@ -9,6 +9,7 @@ pytest.importorskip("rapidfuzz")
 from forge_memory.answer.beside import beside
 from forge_memory.answer.engine import Answerer
 from forge_memory.answer.fits import case_of
+from forge_memory.read.ask import NoAnswer
 from forge_memory.search.along import Came
 from test_answer import HERE, StandFinder, StandModel, hit, says
 
@@ -63,6 +64,24 @@ def test_a_pointer_that_leads_nowhere_or_to_several_places_is_said(came, words):
     rule = "The gap in front is 3 m, more where Table 7 says so."
     got = ask(StandFinder([hit(1, rule)]), StandModel(says("3 m.", rule)), "Front gap?", lambda seal, ids, ask: came)
     assert got.status == "answered" and any("Table 7" in line and words in line for line in got.warnings)
+
+
+MANY = hit(1, "(a) A shed may be 3 m high.\n(b) Its roof is of tin.\n(c) Lamps are lit at dusk.")
+
+
+def test_our_model_says_which_of_the_other_sentences_belong_and_without_it_all_are_told():
+    model, away = StandModel(says("3 m.", "A shed may be 3 m high.")), StandModel(says("3 m.", "A shed may be 3 m high."))
+    model.belongs = [1]
+
+    def nobody(system, question, form, **more):
+        if "belongs" in form["properties"]:
+            raise NoAnswer("away")
+        return StandModel.ask(away, system, question, form)
+
+    away.ask = nobody
+    chosen, all_told = ask(StandFinder([MANY]), model, "How high may a shed be?"), ask(StandFinder([MANY]), away, "How high may a shed be?")
+    assert "roof" in chosen.text and "Lamps" not in chosen.text
+    assert "roof" in all_told.text and "Lamps" in all_told.text
 
 
 def test_broken_links_never_stop_an_answer():

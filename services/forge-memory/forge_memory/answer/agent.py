@@ -15,6 +15,7 @@ from dataclasses import replace
 from ..read.ask import Model, NoAnswer
 from ..search.shelf import MOST_PAGES
 from .check import LINK, Part, _figures, check
+from .diary import note
 from .evidence import _amounts, _asked_for  # noqa: F401  read by the tests
 from .fits import case_of
 from .measures import meant, table_top, weight
@@ -70,6 +71,7 @@ class Agent:
         try:
             raw = self.model.ask(FINAL, asked, FINAL_FORM, longest=2500)
             parts, wrong = check(raw["parts"], hits, task.said, case)
+            note("written", question=task.question, handed=[{"piece": hit.piece, "paper": hit.file, "page": hit.page} for hit in hits], sources=self._sources(run), raw=raw, wrong=wrong)
             lacks = run.left_out(parts)
             if wrong or lacks:  # one repair, with the reasons; what was right stays
                 why = ("\n\nThese parts were refused:\n" + "\n".join(wrong[:5]) if wrong else "")

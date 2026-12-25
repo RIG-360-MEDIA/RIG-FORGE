@@ -6,7 +6,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..search.found import Hit
-from .measures import shorten_table, weight
+from .measures import weight
+from .shorten import shorten
 
 PER_SOURCE, ALL_SOURCES = 4500, 38000  # letters of one passage, and of all together, that our model reads at once
 ANSWER_FORM: dict[str, Any] = {
@@ -43,8 +44,13 @@ OFFICE_SOURCES = (
     "that it is there, in which folder, and when it was last changed: when a file is looked for, name the file, its folder and that day, and never say what is in it.")
 
 
+def _letters(body: str, share: int) -> int:
+    """So many letters of this passage take the share of room it has: a Hindi letter counts for about two."""
+    return len(body) if weight(body) <= share else int(share * len(body) / weight(body))
+
+
 def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURCE, about: str = "") -> str:
-    body = shorten_table(hit.body, room, facts, about)
+    body = shorten(hit.body, room, facts, about)
     if hit.origin != "law":
         about = [f"[{n}] OFFICE FILE: {hit.paper}", *([f"project {hit.project}"] if hit.project else []), f"page {hit.page}",
                  *([f"dated {hit.dated}"] if hit.dated else []), *([hit.state] if hit.state not in ("", "not checked") else [])]
@@ -64,10 +70,11 @@ def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURC
 def all_sources(hits: Sequence[Hit], facts: dict[str, float], about: str = "") -> str:
     """Every passage keeps its number. When all together are too long, the later ones are shown shorter."""
     texts, room = [], ALL_SOURCES
+    most = max(PER_SOURCE, ALL_SOURCES // max(1, len(hits)))  # few passages may be read at full length
     for n, hit in enumerate(hits, 1):
         fair = room // max(1, len(hits) - n + 1)
-        share = min(PER_SOURCE, max(300, fair * 2 if n <= 4 else fair))  # the best ones are shown at greater length
-        text = source_text(n, hit, facts, share if weight(hit.body[:PER_SOURCE]) > share else PER_SOURCE, about)
+        share = min(most, max(300, fair * 2 if n <= 4 else fair))  # the best ones are shown at greater length
+        text = source_text(n, hit, facts, _letters(hit.body, share), about)
         room -= weight(text)
         texts.append(text)
     return "\n\n".join(texts)

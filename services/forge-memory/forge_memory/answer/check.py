@@ -87,7 +87,13 @@ def _sentences(body: str) -> list[str]:
     out: list[str] = []
     for line in body.split("\n"):
         out += [line] if line.startswith("|") else re.split(r"(?<=[^\W\d_]{3}[.;।])\s+|(?<=\bm\.)\s+(?=[A-Z])|(?<=\d\.)\s+(?=[A-Z][a-z])|(?<=।)\s+|(?<=[.;])\s+(?=\([a-z]{1,4}\)\s+[A-Z])|(?<=[.;])\s+(?=\d{1,2}(?:\.\d{1,2})+\.?\s+[A-Z\u0900-\u097f])", line)
-    return [s for s in out if s.strip()]
+    whole: list[str] = []
+    for part in out:  # "2." alone is the number of the sentence behind it
+        if whole and re.fullmatch(r"\W*(?:notes?\W+|टिप्पणी\W+)?(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})\)?\.?)?\s*", whole[-1], re.I) and whole[-1].strip() and not part.startswith("|"):
+            whole[-1] = f"{whole[-1].strip()} {part}"
+        else:
+            whole.append(part)
+    return [s for s in whole if s.strip()]
 
 
 def pieces(words: str) -> list[str]:

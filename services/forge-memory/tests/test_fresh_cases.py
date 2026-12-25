@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.beside import beside, forbids
+from forge_memory.answer.beside import forbids, stand_by
 from forge_memory.answer.check import check
 from forge_memory.answer.fits import case_of
 from forge_memory.search.found import Hit
@@ -46,12 +46,12 @@ def test_a_condition_nobody_spoke_of_is_seen():
     assert len(out) == 18 and out.count("condition") >= 17
 
 
-@pytest.mark.parametrize("name", ["beside.jsonl", "beside2.jsonl"])
+@pytest.mark.parametrize("name", ["beside.jsonl", "beside2.jsonl", "beside3.jsonl"])
 def test_provisos_exceptions_and_bans_come_along(name):
     """Finish line: 47 of 50 complete, and no ban left out."""
     complete = 0
     for case in rows(name):
-        told = " ".join(beside(case["main"], page(case), case_of(case["question"]), "", case["question"]))
+        told = " ".join(line for line, _ in stand_by(case["main"], page(case), case_of(case["question"]), "", case["question"]))
         left = [line for line in case["must"] if " ".join(line.split()) not in told]
         assert not any(forbids(line) for line in left), left
         complete += not left

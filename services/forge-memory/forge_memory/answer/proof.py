@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 from ..read.ask import Model, NoAnswer
+from .diary import note
 from .check import Part, _figures, _row, around
 from .fits import Case, case_of, is_their_case
 from .measures import chosen_by, table_top, titles_of
@@ -94,6 +95,7 @@ def _dropped(model: Model, pages: Sequence[Part], looks: Sequence[dict[str, Any]
     except NoAnswer:
         again = []
     out = {id(part): look["says"] for (part, look), second in zip(against, [*again, *[{"holds": False}] * len(against)], strict=False) if not second["holds"]}
+    note("second look", points=[{"text": part.text, "words": part.words, "says": look["says"], "why": look.get("why", ""), "dropped": id(part) in out} for part, look in against])
     for part, look in against:
         dropped_log.debug("LOOK question=%r point=%r words=%r says=%r why=%r dropped=%r", question, part.text, part.words, look["says"], look.get("why", ""), id(part) in out)
     return out
