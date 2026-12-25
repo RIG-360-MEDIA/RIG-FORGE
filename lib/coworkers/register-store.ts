@@ -139,7 +139,14 @@ export async function acceptRegister(q: Query, who: Person, id: string, now: Dat
   await appendRecord(q, { orgId: who.orgId, event: 'register-in-use', jobId: null, actorId: who.userId, summary: `firm: ${r.name}` }, now)
   return true
 }
-/** With all its rows and their old values. Not while something of this person or the firm is kept on purpose. */
+/** Everybody whose words stand in it, in a row or in what stood there before. `rowId`: in this row alone. */
+export async function writersOf(q: Query, orgId: string, registerId: string, rowId: string | null = null): Promise<string[]> {
+  const found = await q<{ userId: string }>(
+    `SELECT "byUserId" AS "userId" FROM "CoworkerRegisterChange" WHERE "organizationId" = $1 AND "registerId" = $2 AND ($3::text IS NULL OR "rowId" = $3)
+     UNION SELECT x."userId" FROM "CoworkerRegisterRow" r CROSS JOIN LATERAL (VALUES (r."byUserId"), (r."changedByUserId")) AS x("userId") WHERE r."organizationId" = $1 AND r."registerId" = $2 AND ($3::text IS NULL OR r."id" = $3)`, orgId, registerId, rowId)
+  return found.map((f) => f.userId)
+}
+/** With all its rows and their old values. Not while something of anybody who wrote in it, or of the firm, is kept on purpose. */
 export async function deleteRegister(q: Query, who: Person, id: string, now: Date): Promise<'done' | 'not-found' | 'not-allowed' | 'needs-senior' | 'on-hold'> {
   await holdsFast(q, who.orgId)
   const [r] = await q<Register & { may: boolean }>(`SELECT r.*, ${MAY_DELETE} AS "may" FROM "CoworkerRegister" r WHERE ${MINE} AND r."id" = $3 FOR UPDATE OF r`, who.orgId, who.userId, id)
@@ -147,7 +154,8 @@ export async function deleteRegister(q: Query, who: Person, id: string, now: Dat
   if (!r.may) return 'not-allowed'
   // Deleting all of it changes more than any row does.
   if (await needsSenior(q, who, r, now)) return 'needs-senior'
-  for (const userId of new Set([who.userId, r.userId])) if (await onHold(q, who.orgId, { userId })) return 'on-hold'
+  // The same as for one row: what somebody wrote is kept with them, also where it is an older value by now.
+  for (const userId of new Set([who.userId, r.userId, ...(await writersOf(q, who.orgId, id))])) if (await onHold(q, who.orgId, { userId })) return 'on-hold'
   await q(`DELETE FROM "CoworkerRegister" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id)
   await appendRecord(q, { orgId: who.orgId, event: 'register-deleted', jobId: null, actorId: who.userId, summary: r.scope === 'me' ? 'own register' : `${r.scope}: ${r.name}` }, now)
   return 'done'

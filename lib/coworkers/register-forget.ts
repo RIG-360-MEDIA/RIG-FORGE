@@ -8,16 +8,15 @@ import type { Marks } from './memory-stored'
 import { same, wipeAny, wipeText } from './memory-trace'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
-import type { Register } from './register-store'
+import { writersOf, type Register } from './register-store'
 import { shown, type Cell, type Column } from './register-values'
 
 /** One row and its history. `r` is held by `findRegister(…, { change: true })` in the same step of the database, which also looked at the rights. */
 export async function deleteRow(q: Query, who: Person, r: Register, a: { rowId: string; ver: number }, now: Date): Promise<'done' | 'not-found' | 'changed-meanwhile' | 'on-hold'> {
-  const [row] = await q<{ ver: number; byUserId: string; changedByUserId: string }>(`SELECT "ver","byUserId","changedByUserId" FROM "CoworkerRegisterRow" WHERE "organizationId" = $1 AND "registerId" = $2 AND "id" = $3 AND "state" <> 'gone'`, r.organizationId, r.id, a.rowId)
+  const [row] = await q<{ ver: number }>(`SELECT "ver" FROM "CoworkerRegisterRow" WHERE "organizationId" = $1 AND "registerId" = $2 AND "id" = $3 AND "state" <> 'gone'`, r.organizationId, r.id, a.rowId)
   if (!row) return 'not-found'
   if (row.ver !== a.ver) return 'changed-meanwhile'
-  const others = await q<{ byUserId: string }>(`SELECT DISTINCT "byUserId" FROM "CoworkerRegisterChange" WHERE "organizationId" = $1 AND "rowId" = $2`, r.organizationId, a.rowId)
-  for (const userId of new Set([who.userId, r.userId, row.byUserId, row.changedByUserId, ...others.map((o) => o.byUserId)])) if (await onHold(q, r.organizationId, { userId })) return 'on-hold'
+  for (const userId of new Set([who.userId, r.userId, ...(await writersOf(q, r.organizationId, r.id, a.rowId))])) if (await onHold(q, r.organizationId, { userId })) return 'on-hold'
   await dropRows(q, r.organizationId, [a.rowId])
   await q(`UPDATE "CoworkerRegister" SET "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, r.organizationId, r.id, now.toISOString())
   // The record can never be changed, so it does not say what stood there.
