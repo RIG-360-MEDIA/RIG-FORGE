@@ -51,7 +51,7 @@ async function main(): Promise<void> {
     // Our own search service may sit on an inside address; pages may not.
     search: searchInTurn([s.searchUrl, s.searchUrl2].filter((u) => u !== null).map((u) => searxng(u, (a, o) => outboundFetch(a, o, { allowAddress: () => true }))), { onFail: (which, e) => log('problem', { part: `search service ${which}`, kind: e instanceof Error ? e.name : 'unknown' }) }),
     copiesUrl: s.copiesUrl,
-    fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }),
+    fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }), microsoft: s.microsoft,
     office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
     book, afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),

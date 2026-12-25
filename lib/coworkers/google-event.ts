@@ -8,7 +8,7 @@ export interface RawEvent {
   attendees?: ReadonlyArray<{ email?: string | null; self?: boolean | null }> | null
   attachments?: readonly unknown[] | null
 }
-export interface EventNow { title: string; start: string; end: string; guests: string[]; cancelled: boolean; place: string; notes: string; /** It repeats or holds files: more than Forge ever puts there. */ more: boolean }
+export interface EventNow { title: string; start: string; end: string; guests: string[]; cancelled: boolean; place: string; notes: string; /** It repeats or holds files: more than Forge ever puts there. */ more: boolean; /** Whose calendar it is, when it is not Google's. */ keptBy?: string }
 
 export function eventNow(e: RawEvent): EventNow {
   return {

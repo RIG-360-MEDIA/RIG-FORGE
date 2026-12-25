@@ -8,7 +8,7 @@ import { actionName } from './visible'
 
 /** A read has no name on a card of its own. */
 const TOOLS: Readonly<Record<string, string>> = {
-  added: 'Added tool', apps: 'Windows programs', bylaws: 'Bylaws', calendar: 'Calendar', chats: 'Forge messages', contacts: 'Contacts', docs: 'Making documents', drive: 'Google Drive', files: 'Files', forms: 'Web forms', knowledge: 'Company knowledge', library: 'Learned documents',
+  added: 'Added tool', apps: 'Windows programs', bylaws: 'Bylaws', calendar: 'Calendar', chats: 'Forge messages', contacts: 'Contacts', docs: 'Making documents', drive: 'Google Drive', onedrive: 'OneDrive and SharePoint', files: 'Files', forms: 'Web forms', knowledge: 'Company knowledge', library: 'Learned documents',
   mail: 'Email', page: 'Chrome', payments: 'Payments', pc: 'Folders on the PC', pdf: 'PDFs', pictures: 'Pictures', projects: 'Projects', proposals: 'Proposals', social: 'Social media', tasks: 'Tasks', team: 'Asking a coworker', tickets: 'Tickets', web: 'Web',
 }
 const named = (tool: string, action: string): string => { const n = actionName(tool, action); return n === `${action} (${tool})` ? `${TOOLS[tool] ?? tool}: ${action}` : n }
@@ -24,7 +24,7 @@ const ITS_OWN = '^(empty|enough|closed|not-(found|allowed|a-|now)|no-(such|answe
 
 const SAY: Readonly<Record<string, string>> = {
   timeout: 'took too long', 'took-too-long': 'took too long', 'tool-error': 'broke off', 'tool-not-answering': 'did not answer', 'no-answer': 'did not answer', 'search-not-working': 'did not answer', 'service-said-no': 'was refused by the service', 'tool-said': 'was refused by the service',
-  'key-refused': 'was refused: the key is no longer good', 'key-cannot-be-opened': 'has a key that can no longer be read: put it in again', 'google-connect-again': 'needs Google to be connected again', 'computer-not-connected': 'found the PC switched off or not connected', 'account-not-set': 'has no account set up',
+  'key-refused': 'was refused: the key is no longer good', 'key-cannot-be-opened': 'has a key that can no longer be read: put it in again', 'microsoft-connect-again': 'needs somebody to sign in to Microsoft again', 'microsoft-app-refused': 'was refused by Microsoft: the key of Forge itself is no longer good', 'google-connect-again': 'needs Google to be connected again', 'computer-not-connected': 'found the PC switched off or not connected', 'account-not-set': 'has no account set up',
   'office-not-working': 'did not work: the program for documents is not running', 'could-not-be-made': 'could not make the file',
   'tool-changed': 'was changed by its maker: look at it and allow it again', 'tool-speaks-another-version': 'speaks another version', 'unreadable-answer': 'gave an answer that could not be read', 'result-too-large': 'gave too much at once', 'no-access': 'was not let in',
 }

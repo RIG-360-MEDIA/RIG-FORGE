@@ -15,6 +15,7 @@ import { namesFor } from './mates'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { dropLeftFiles } from './schedule-files'
+import { endMicrosoft } from './microsoft-signin'
 import { endSignIns } from './sign-in'
 import { isAdmin, staffOf } from './staff'
 import { stopTree } from './stop'
@@ -36,6 +37,8 @@ export interface LeavePlan {
   knowsKey: string[]
   /** Their Google account is still connected in Forge. */
   google: boolean
+  /** Their own sign-in to Microsoft. It ends at once. */
+  microsoft: boolean
   /** A colleague can go on with these. */
   repeats: Array<{ id: string; coworker: string; when: string; page: boolean }>
   /** Watches of their own folders and emails, and repeating jobs nobody can read any more. They end. */
@@ -75,8 +78,9 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
   const nameOf = await namesFor(q, orgId)
   const repeats = await q<{ id: string; coworkerId: string; kind: string; rule: unknown }>(`SELECT "id","coworkerId","kind","rule" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`, orgId, userId)
   const google = (await q<{ t: string | null }>(`SELECT to_regclass('"GoogleIntegration"')::text AS t`))[0]?.t ? (await q(`SELECT 1 AS x FROM "GoogleIntegration" WHERE "userId" = $1`, userId)).length > 0 : false
+  const microsoft = (await q(`SELECT 1 AS x FROM "CoworkerMicrosoft" WHERE "organizationId" = $1 AND "userId" = $2 AND ("refresh" IS NOT NULL OR "ask" IS NOT NULL)`, orgId, userId)).length > 0
   return {
-    name: u.name ?? 'Someone', stillSignsIn: u.isActive, jobs: n!.jobs, cards: n!.cards, cardsOfOthers: n!.others, seniorFor: n!.senior, devices: n!.devices, google,
+    microsoft, name: u.name ?? 'Someone', stillSignsIn: u.isActive, jobs: n!.jobs, cards: n!.cards, cardsOfOthers: n!.others, seniorFor: n!.senior, devices: n!.devices, google,
     computers: await names(`SELECT "name" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt","id"`),
     callers: await names(`SELECT "name" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id"`),
     signedIn: await names(`SELECT DISTINCT p."name" FROM "CoworkerPlugin" p JOIN "CoworkerSignIn" s ON s."pluginId" = p."id" AND s."organizationId" = $1 WHERE p."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in') ORDER BY 1`),
@@ -173,6 +177,8 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
     await endSignIns(q, orgId, s.id, o.now)
     await q(`UPDATE "CoworkerPlugin" SET "secret" = NULL, "status" = CASE WHEN "status" = 'on' THEN 'off' ELSE "status" END, "onWhenGood" = false, "goodAt" = NULL, "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, s.id, at)
   }
+
+  await endMicrosoft(q, orgId, userId, o.now)
 
   const repeats = await q<{ id: string }>(`SELECT "id" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' ORDER BY "createdAt","id" FOR UPDATE`, ...mine)
   for (const r of repeats) {

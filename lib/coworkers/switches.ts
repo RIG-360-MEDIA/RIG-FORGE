@@ -25,7 +25,7 @@ export type SwitchResult = { ok: true; stopped: number } | { ok: false; why: Swi
 
 /** The tools an admin can turn off, in plain words. What keeps a coworker's own work in order is not in the list. */
 export const TOOL_NAMES: Readonly<Record<string, string>> = {
-  web: 'Web pages and search', page: 'Reading the open page', forms: 'Web forms', mail: 'Email', calendar: 'Calendar', contacts: 'Contacts', drive: 'Google Drive', social: 'Social media', pc: 'Folders on PCs', apps: 'Programs on PCs',
+  web: 'Web pages and search', page: 'Reading the open page', forms: 'Web forms', mail: 'Email', calendar: 'Calendar', contacts: 'Contacts', drive: 'Google Drive', onedrive: 'OneDrive and SharePoint', social: 'Social media', pc: 'Folders on PCs', apps: 'Programs on PCs',
   files: 'Files in a job', docs: 'Making documents', pdf: 'Work on PDFs', pictures: 'Looking at pictures', projects: 'Projects', tasks: 'Tasks', people: 'List of people', tickets: 'Tickets', chats: 'Forge messages', proposals: 'Proposals', payments: 'Payments', bylaws: 'Bylaws',
   memory: 'What they remember', knowledge: 'Company knowledge', skills: 'Skills', schedules: 'Repeating jobs', coworkers: 'Making new coworkers', team: 'Asking each other', added: 'Tools your company added', math: 'Sums',
 }

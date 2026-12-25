@@ -107,6 +107,10 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
     columns: { CoworkerSiteSignIn: ['locked'] },
   },
   {
+    why: 'a sign-in to Microsoft: the keys are locked, the account is the address of the person themselves, the rest are fixed words of the program. It goes when the person signs out',
+    columns: { CoworkerMicrosoft: ['account', 'parts', 'granted', 'refresh', 'access', 'why', 'ask', 'askParts', 'askState', 'askVerifier', 'askCode', 'askReturn'], CoworkerMicrosoftFirm: ['byUserId'] },
+  },
+  {
     why: 'a fixed sentence of the program about a model, with the name of the model in it',
     columns: { CoworkerJob: ['modelWhy', 'stands'], CoworkerModelChange: ['why'] },
   },

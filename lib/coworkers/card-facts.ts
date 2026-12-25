@@ -80,7 +80,7 @@ const seen = new Map<string, { from: CameFrom; what: string | null } | null>()
 const REMEMBER = 1000
 
 const TEAM = `WITH RECURSIVE team AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN team t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
-const FROM_TOOL: Record<string, CameFrom> = { contacts: 'contacts', people: 'colleague', mail: 'mail', web: 'page', page: 'page', forms: 'page', files: 'file', docs: 'file', pdf: 'file', drive: 'file', pc: 'file', pictures: 'file', memory: 'memory', knowledge: 'memory' }
+const FROM_TOOL: Record<string, CameFrom> = { contacts: 'contacts', people: 'colleague', mail: 'mail', web: 'page', page: 'page', forms: 'page', files: 'file', docs: 'file', pdf: 'file', drive: 'file', onedrive: 'file', pc: 'file', pictures: 'file', memory: 'memory', knowledge: 'memory' }
 
 /** What a step read, in a few words: the site, the file, or an email. */
 function nameOfStep(s: { tool: string; args: unknown; cover: unknown }): string | null {

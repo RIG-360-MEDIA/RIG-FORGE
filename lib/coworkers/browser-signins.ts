@@ -2,9 +2,10 @@
  * Sign-ins a person keeps: one per firm, person and site, locked with the firm's own key, with an end date, listed and
  * removable. Only that person's own jobs get them, and only the browser program; no model ever sees one.
  */
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { canLock, lockFor, openFor, type Owner } from './owner-lock'
 import { appendRecord } from './record'
 
 /** Kept for this long, then gone. The person can remove it sooner. */
@@ -12,7 +13,7 @@ export const SIGN_IN_DAYS = 30
 const MOST_LETTERS = 2 * 1024 * 1024
 const MOST_PER_PERSON = 50
 
-export interface Owner { orgId: string; userId: string }
+export type { Owner }
 export interface KeptSignIn { site: string; since: string; until: string; lastUsed: string | null }
 export interface SignInDeps { db: CoworkerDb; /** The installation's secret. Without it nothing is kept at all. */ secret: string; now?: () => Date }
 
@@ -20,33 +21,10 @@ export class SiteSignIns {
   constructor(private readonly d: SignInDeps) {}
   private get now(): Date { return (this.d.now ?? (() => new Date()))() }
   /** Without a key there is no lock, so nothing can be kept. */
-  get possible(): boolean { return this.d.secret.length >= 16 }
+  get possible(): boolean { return canLock(this.d.secret) }
 
-  /** Each firm has a key of its own, made from the installation's secret. */
-  private key(orgId: string): Buffer {
-    return Buffer.from(hkdfSync('sha256', this.d.secret, 'forge-coworker-sign-ins', `firm:${orgId}`, 32))
-  }
-  /** Whose it is and for which site is part of the lock: a row moved to another person or site does not open. */
-  private bound(w: Owner, site: string): Buffer { return Buffer.from(JSON.stringify([w.orgId, w.userId, site])) }
-  private lock(w: Owner, site: string, text: string): string {
-    const iv = randomBytes(12)
-    const c = createCipheriv('aes-256-gcm', this.key(w.orgId), iv)
-    c.setAAD(this.bound(w, site))
-    const body = Buffer.concat([c.update(text, 'utf8'), c.final()])
-    return `v1:${iv.toString('base64')}:${c.getAuthTag().toString('base64')}:${body.toString('base64')}`
-  }
-  private open(w: Owner, site: string, locked: string): string | null {
-    const [v, iv, tag, body] = locked.split(':')
-    if (v !== 'v1' || !iv || !tag || body === undefined) return null
-    try {
-      const d = createDecipheriv('aes-256-gcm', this.key(w.orgId), Buffer.from(iv, 'base64'), { authTagLength: 16 })
-      d.setAAD(this.bound(w, site))
-      d.setAuthTag(Buffer.from(tag, 'base64'))
-      return Buffer.concat([d.update(Buffer.from(body, 'base64')), d.final()]).toString('utf8')
-    } catch {
-      return null
-    }
-  }
+  private lock(w: Owner, site: string, text: string): string { return lockFor(this.d.secret, w, site, text) }
+  private open(w: Owner, site: string, locked: string): string | null { return openFor(this.d.secret, w, site, locked) }
 
   async keep(w: Owner, site: string, content: unknown): Promise<'kept' | 'no-key' | 'too-big' | 'too-many'> {
     if (!this.possible) return 'no-key'

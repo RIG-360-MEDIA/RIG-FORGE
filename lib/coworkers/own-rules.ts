@@ -26,6 +26,8 @@ export const THINGS: Readonly<Record<string, { name: string; acts: readonly stri
   calendar: { name: 'Changing my calendar', acts: ['calendar.add'] },
   drive: { name: 'Making something in Google Drive', acts: ['drive.folder', 'drive.doc'] },
   'drive-look': { name: 'Looking in Google Drive', acts: ['drive.search', 'drive.list', 'drive.read'] },
+  onedrive: { name: 'Saving or changing files in OneDrive and SharePoint', acts: ['onedrive.create', 'onedrive.update', 'onedrive.restore'] },
+  'onedrive-look': { name: 'Looking in OneDrive and SharePoint', acts: ['onedrive.search', 'onedrive.list', 'onedrive.read', 'onedrive.bring', 'onedrive.versions'] },
   projects: { name: 'Changing a project', acts: ['projects.create', 'projects.update', 'projects.add-member'] },
   tasks: { name: 'Creating or changing tasks', acts: ['tasks.create', 'tasks.status'] },
   tickets: { name: 'Creating tickets', acts: ['tickets.create'] },

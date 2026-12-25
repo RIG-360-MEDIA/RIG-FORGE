@@ -27,6 +27,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
   // Signing in to a tool server: the rules, the page's side, and the worker's side that goes out by the checked way. Keys are locked with Forge's own lock.
   'oauth.ts': ['zod'], 'sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'sign-in-run.ts': ['node:crypto', '@/lib/secret-box'],
+  // Microsoft 365: the page's side makes the address and takes the answer; the worker's side has the keys and goes out by the checked way.
+  'owner-lock.ts': ['node:crypto'], 'microsoft-signin.ts': ['node:crypto'], 'microsoft-keys.ts': ['zod'], 'onedrive.ts': ['node:crypto'], 'outlook-shape.ts': ['node:crypto'], 'tools-onedrive.ts': ['zod'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'tools-change.ts': ['zod'], 'tools-unpack.ts': ['zod'], 'tools-remarks.ts': ['zod'], 'doc-parts.ts': ['zod'], 'file-kinds.ts': ['node:zlib'], 'library-words.ts': ['node:crypto'], 'answer-back.ts': ['node:crypto'], 'record-ask.ts': ['zod'], 'rule-ask.ts': ['zod'], 'rules.ts': ['node:crypto'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'web-find.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'edit-card.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
@@ -47,7 +49,7 @@ const ALLOWED: Record<string, readonly string[]> = {
 }
 /** Names that reach the world, run code from text, or read settings. */
 const REACH = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'eval', 'Function', 'require', 'process', 'globalThis', 'global'])
-const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'], 'browser-web.ts': ['process'] }
+const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'], 'browser-web.ts': ['process'], 'microsoft-web.ts': ['process'] }
 
 interface Facts { values: string[]; types: string[]; reach: string[]; dynamic: boolean }
 function read(file: string): Facts {
@@ -113,7 +115,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-change', 'tools-unpack', 'tools-remarks', 'scans', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'social', 'tools-social', 'assemble', 'worker-settings', 'keep-run', 'person-wipe', 'firm-files', 'firm-gone', 'house', 'restore', 'restore-again']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-change', 'tools-unpack', 'tools-remarks', 'scans', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'microsoft-keys', 'graph', 'onedrive', 'outlook-mail', 'outlook-calendar', 'two-accounts', 'tools-onedrive', 'social', 'tools-social', 'assemble', 'worker-settings', 'keep-run', 'person-wipe', 'firm-files', 'firm-gone', 'house', 'restore', 'restore-again']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })
