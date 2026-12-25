@@ -15,7 +15,7 @@ from conftest import Firm  # noqa: E402
 from made_office import Office  # noqa: E402
 
 from forge_memory.db import admin  # noqa: E402
-from forge_memory.office import cards, cards_check  # noqa: E402
+from forge_memory.office import cards, cards_ai_run, cards_check  # noqa: E402
 from forge_memory.office.batch import Line  # noqa: E402
 from forge_memory.office.listing import Entry  # noqa: E402
 from forge_memory.office.readers import Page, Read  # noqa: E402
@@ -97,11 +97,11 @@ R1, R2 = "/Work/Lake Villa/Working drawings/A-101 ground plan R1.pdf", "/Work/La
 
 def test_each_field_says_where_it_came_from(drive):
     card = drive.card(R2, "user:1", "group:staff")
-    assert card["sheet_number"] == ("A-101", "title block", False)
+    assert card["sheet_number"] == ("A-101", "title block", True)
     assert card["project"] == ("Lake Villa for Verma", "folder", False)
     assert card["client"] == ("Asha Verma", "app list", False)
     assert card["newest_or_old"][0] == "newest" and drive.card(R1, "group:staff")["newest_or_old"][0] == "older"
-    assert card["stage"] == ("working drawing", "folder", False)
+    assert card["stage"] == ("working drawing", "folder", True)
     assert card["read_how"][0] == "read" and card["fingerprint"][1] == "fingerprint"
 
 
@@ -178,3 +178,39 @@ def test_the_lists_for_checking_by_hand_hide_our_answers(drive, tmp_path):
     keys = [json.loads(line)["answer"] for line in (out / "hidden_key.jsonl").read_text(encoding="utf8").splitlines()]
     assert {"closed folder", "identity or private paper", "searchable"} <= set(keys)
     assert "answer" not in (out / "hidden_form.jsonl").read_text(encoding="utf8").replace("Answer yes", "")
+
+
+def test_a_models_answers_are_guesses_that_copies_share(drive, tmp_path, monkeypatch):
+    def model_at(url, name):
+        def ask(messages):
+            words = messages[1]["content"]
+            if words.startswith("PATH (a folder)"):
+                return '{"town": {"value": "Work", "quote": "Work", "certainty": 0.9}}'
+            return '{"project_line": {"value": "Ground Floor", "quote": "GROUND FLOOR PLAN", "certainty": 1}}' if "GROUND FLOOR" in words else "{}"
+        return ask
+
+    monkeypatch.setattr(cards_ai_run, "model_at", model_at)
+    drive.put("/Work/Lake Villa/copy/plan sheet.pdf", BLOCK + "160 mm.", 2)
+    first = cards_ai_run.run(drive.firm.settings, drive.firm.database, "http://nowhere/v1", "m", 2, tell=lambda line: None, folders_only=True)
+    assert first["folders asked"] >= 1 and first["files asked"] == 0
+    drive.build(tmp_path)
+    assert drive.rows("SELECT DISTINCT guess, quote FROM office_field WHERE source = 'from the folder'") == [(True, "Work")]
+    counts = cards_ai_run.run(drive.firm.settings, drive.firm.database, "http://nowhere/v1", "m", 2, tell=lambda line: None)
+    assert counts["files asked"] >= 1 and counts["folders asked"] == 0
+    again = cards_ai_run.run(drive.firm.settings, drive.firm.database, "http://nowhere/v1", "m", 2, tell=lambda line: None)
+    assert again["files asked"] == 0 and again["folders asked"] == 0
+    drive.build(tmp_path)
+    assert drive.card(R2, "group:staff")["doc_type"][2] is True or drive.card(R2, "group:staff")["doc_type"][1] != "ai guess"
+    assert drive.rows("SELECT count(*) FROM office_field WHERE source = 'ai guess' AND NOT guess")[0][0] == 0
+    assert drive.rows("SELECT count(*) FROM office_field WHERE source = 'ai guess' AND quote <> ''")[0][0] > 0
+
+
+def test_a_reply_is_linked_and_only_shown_to_who_may_read_both(drive, tmp_path):
+    drive.put("/Work/letters/one.pdf", "Ref: AB/2024/17\nDear Sir, please send the plans.")
+    drive.put("/Work/letters/two.pdf", "Dear Sir,\nWith reference to your letter no. AB/2024/17 the plans are enclosed.", 2)
+    assert drive.build(tmp_path)["links between papers"] == 1
+    item = drive.rows("SELECT item_id FROM item_place WHERE source_key = 'one/Work/letters/two.pdf'")[0][0]
+    with drive.firm.login("chat") as chat:
+        ask = "SELECT kind, reference FROM office_links_of(%s, %s)"
+        assert chat.execute(ask, (drive.office.person("group:staff").seal, item)).fetchall() == [("answers", "ab/2024/17")]
+        assert chat.execute(ask, (drive.office.person("user:7").seal, item)).fetchall() == []

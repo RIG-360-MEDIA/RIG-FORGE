@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .card_rules import Field, FileFacts
 
+# Captions and standing words of a title block: a value that is one of these, or holds one, is no value.
+CAPTION = re.compile(r"\b(signature|reference|project\s*(?:no|number|code)|sheet\s*no|drg|dwg|drawn|checked|approved|scale|date|north|notes?|key\s*plan|architect|"
+                     r"consultant|owner|client|contractor|title|revision|description|sr\.?\s*no|seal|stamp|all rights|copyright)\b", re.I)
+NAMED = re.compile(r"^(?:m/s|mr|mrs|ms|dr|sh|shri|smt|col|major)\b|\b(?:pvt|private|limited|ltd|llp|trust|society|foundation|associates)\b", re.I)
+DRAWN_WORD = re.compile(r"\b(plans?|elevations?|sections?|details?|layouts?|schedule|views?|drawing)\b", re.I)
 SPLIT = re.compile(r"[\n;|]+")
 STATES = ("Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh", "Chhattisgarh", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
           "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland",
@@ -72,6 +78,12 @@ def _labelled(segments: list[str], made: type, source: str, page: int) -> Iterat
                 value, sure = segments[n + 1].strip(), 0.6
             if name == "title" or (name == "sheet_number" and not re.search(r"\d", value)) or len(value) < 2 or ANY_LABEL.match(value):
                 continue
+            if name in ("client", "sheet_title", "made_by", "project_line", "sent_to", "sent_by") and CAPTION.search(value):
+                continue
+            if name == "sheet_title" and not DRAWN_WORD.search(value):
+                continue
+            if name == "client" and not NAMED.search(value):
+                sure = min(sure, 0.6)
             yield made(name, value, source, sure, page)
 
 
@@ -127,9 +139,10 @@ def _page(f: FileFacts, page: int, text: str) -> Iterator[Field]:
         yield Field("date_on_paper", value, source, 0.85, page)
     for name, pattern in FIGURES.items():
         if hit := pattern.search(head):
-            yield Field(name, hit[1].upper().replace(" ", "") if name == "floors" else hit[1], source, 0.85, page)
-    if hit := USE.search(head):
-        yield Field("use", hit[1].lower(), source, 0.7 if source != "title block" else 0.8, page)
+            yield Field(name, hit[1].upper().replace(" ", "") if name == "floors" else hit[1], source, 0.85 if name == "floors" else 0.7, page)
+    title = " ".join(said[name].value for name in ("project_line", "sheet_title") if name in said)
+    if hit := USE.search(title) or USE.search(head):
+        yield Field("use", hit[1].lower(), source, 0.82 if USE.search(title) else 0.6, page)
     if hit := AUTHORITY.search(head):
         yield Field("authority", hit[1].strip(), source, 0.8, page)
     if hit := BYLAW.search(head):
@@ -146,6 +159,24 @@ def _page(f: FileFacts, page: int, text: str) -> Iterator[Field]:
         yield Field("doc_type", "drawing", source, 0.8, page)
 
 
+# What the reading of a drawing or model took from the file's own header.
+MADE_WITH = re.compile(r"(?m)^(AutoCAD format \d{4}|Revit 20\d\d)$")
+MEMBER = re.compile(r"(?m)^Inside the archive: (?P<path>.+?) \| \d+ \| (?:\d{4}-\d\d-\d\d|-)$")
+
+
+def _whole_file(f: FileFacts) -> Iterator[Field]:
+    from .card_rules import Field
+
+    words = "\n".join(text for _, text in f.pages)
+    if found := MADE_WITH.search(words):
+        yield Field("program", found[1].replace("AutoCAD format", "AutoCAD, file format of"), "program", 1.0)
+    if members := MEMBER.findall(words):
+        endings = [path.rsplit(".", 1)[-1].lower() for path in members if "." in path]
+        most = ", ".join(f"{e} {n}" for e, n in Counter(endings).most_common(4))
+        yield Field("files_inside", f"at least {len(members)} ({most})", "inside a zip", 0.9)
+
+
 def read_inside(f: FileFacts) -> Iterator[Field]:
+    yield from _whole_file(f)
     for page, text in f.pages:
         yield from _page(f, page, text)

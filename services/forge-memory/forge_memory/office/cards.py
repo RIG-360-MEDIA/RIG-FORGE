@@ -21,6 +21,7 @@ from psycopg.types.json import Jsonb
 from ..config import Settings, kind_of
 from ..db import login
 from .card_rules import GUESS, Field, FileFacts, best, card_of, line_of
+from .cards_links import Paper, links_of
 from .listing import Entry
 from .names import PROGRAM, size
 from .projects import FileSeen, Project, Tie, read_projects, vote
@@ -41,6 +42,20 @@ class Held:
     server: str
     card: list[Field]
     real: bool  # its fingerprint is of the content, not only of name, size and day
+    hash: str = ""
+
+
+def folder_of(server: str, folders: Sequence[str]) -> str:
+    """The folder that is asked about once: at most three deep, where the drive names its projects and clients."""
+    return "/".join((server, *folders[:3]))
+
+
+def with_ai(held: dict[int, Held], by_hash: dict[str, list[Field]], by_folder: dict[str, list[Field]]) -> None:
+    """A folder's answer only where the file says nothing; copies share their answers because they share their fingerprint."""
+    for one in held.values():
+        there = {f.field for f in one.card}
+        folder = [f for f in by_folder.get(folder_of(one.server, one.facts.folders), ()) if f.field not in there]
+        one.card = best([*one.card, *by_hash.get(one.hash, ()), *folder])
 
 
 def _facts(row: tuple) -> Held:
@@ -49,7 +64,7 @@ def _facts(row: tuple) -> Held:
     facts = FileFacts(title, tuple(part for part in folder.split(" / ") if part), kind or "other", tuple((page, body) for page, body in pages),
                       changed.date() if changed else None, bytes_)
     real = not (changed and bytes_ is not None and file_hash == fingerprint(Entry(server, path, bytes_, int(changed.timestamp()))))
-    return Held(facts, server, best([*card_of(facts), *_about_the_file(facts, place, places, copies, real, file_hash, len(pages), not_read)]), real)
+    return Held(facts, server, best([*card_of(facts), *_about_the_file(facts, place, places, copies, real, file_hash, len(pages), not_read)]), real, file_hash)
 
 
 def _about_the_file(f: FileFacts, place: str, places: int, copies: int, real: bool, file_hash: str, pieces: int, not_read: int) -> list[Field]:
@@ -134,6 +149,8 @@ def build(settings: Settings, database: str, projects_file: Path | None = None, 
         tell(f"{len(held)} files read")
         answers = dict(con.execute("SELECT folder, answer FROM decision_answers()").fetchall())
         voted = vote((_seen(item, one) for item, one in held.items()), projects, answers)
+        by_hash, by_folder = _ai_answers(con)
+        with_ai(held, by_hash, by_folder)
         versions = newest_of(Saving(item, one.server, one.facts.folders, one.facts.name, one.facts.kind, one.facts.dated, _revision_of(one.card))
                              for item, one in held.items())
         counts["decisions open"] = con.execute("SELECT decisions_write(%s)", (Jsonb([asdict(d) for d in voted.decisions]),)).fetchone()[0]
@@ -145,16 +162,32 @@ def build(settings: Settings, database: str, projects_file: Path | None = None, 
             facts = "; ".join(by_ref[tie.ref].name for tie in ties if tie.sure >= GUESS)
             line = line_of(one.card, project=facts, newest=version.newest if version and version.sure >= GUESS else None)
             con.execute("SELECT office_tie(%s, %s)", (item, Jsonb([{"ref": t.ref, "source": t.source, "sure": t.sure} for t in ties])))
-            fields = [{"name": f.field, "value": f.value, "source": f.source, "sure": f.sure, "page": f.page} for f in one.card]
+            fields = [{"name": f.field, "value": f.value, "source": f.source, "sure": f.sure, "page": f.page, "quote": f.quote} for f in one.card]
             file_hash = next(f.value for f in one.card if f.field == "fingerprint")
             counts["lines changed"] += con.execute("SELECT card_write(%s, %s, %s, %s)", (item, file_hash, line, Jsonb(fields))).fetchone()[0]
             counts["files"] += 1
             counts.update((f.field, "fact" if f.sure >= GUESS else "guess") for f in one.card)
             if n % 5000 == 0:
                 tell(f"{n} of {len(held)} cards")
+        counts["links between papers"] = con.execute("SELECT links_write(%s)", (Jsonb([asdict(x) for x in links_of(_paper(i, one) for i, one in held.items())]),)).fetchone()[0]
         counts["cards taken away"] = con.execute("SELECT cards_purge()").fetchone()[0]
     counts.update(_left(held, left))
     return counts
+
+
+def _ai_answers(con: psycopg.Connection) -> tuple[dict[str, list[Field]], dict[str, list[Field]]]:
+    by_hash: dict[str, list[Field]] = {}
+    by_folder: dict[str, list[Field]] = {}
+    for into, source, query in ((by_hash, "ai guess", "SELECT hash, name, value, sure, quote FROM ai_answers()"),
+                                (by_folder, "from the folder", "SELECT folder, name, value, sure, quote FROM ai_folders()")):
+        for key, name, value, sure, quote in con.execute(query):
+            into.setdefault(key, []).append(Field(name, value, source, sure, None, quote))
+    return by_hash, by_folder
+
+
+def _paper(item: int, one: Held) -> Paper:
+    said = {f.field: f.value for f in one.card}
+    return Paper(item, "\n".join(body for _, body in one.facts.pages), said.get("date_on_paper"), said.get("doc_type"))
 
 
 def _left(held: dict[int, Held], file: Path | None) -> Counter:

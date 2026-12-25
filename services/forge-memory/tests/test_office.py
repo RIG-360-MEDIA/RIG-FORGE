@@ -10,6 +10,14 @@ pytest.importorskip("qdrant_client")
 from forge_memory.db import admin  # noqa: E402
 from forge_memory.index.compare import compare  # noqa: E402
 from forge_memory.search.office import Person  # noqa: E402
+from made_office import open_office  # noqa: E402
+from conftest import Firm  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def office(settings, make_database):
+    """A firm of its own: these tests look at everything an office holds, and other tests put files into firm X."""
+    yield from open_office(Firm(settings, make_database("firm_of")))
 
 
 def test_a_reader_finds_only_his_own_files(office):

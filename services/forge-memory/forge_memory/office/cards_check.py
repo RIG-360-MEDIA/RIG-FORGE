@@ -20,7 +20,7 @@ import psycopg
 from ..config import Settings, kind_of
 from ..db import admin
 from . import identity
-from .listing import ALL_KINDS, BY_NAME, Entry, is_software, read_list, rights_of
+from .listing import Entry, is_software, read_list, rights_of
 from .rules import Rights, Rules
 
 CARD_FIELDS = ("doc_type", "stage", "sheet_number", "sheet_title", "subject", "scale", "floor", "revision", "date_on_paper", "client", "site_address",
@@ -83,8 +83,6 @@ def why_hidden(entry: Entry, rights: Rights, searchable: frozenset[str]) -> str:
     """What became of one file of the drive."""
     if entry.place in searchable:
         return "searchable"
-    if entry.kind not in (*ALL_KINDS, *BY_NAME):
-        return "kind not taken"
     if not entry.size:
         return "empty file"
     if not rights.who(entry.server, entry.path):
@@ -93,7 +91,7 @@ def why_hidden(entry: Entry, rights: Rights, searchable: frozenset[str]) -> str:
         return "identity or private paper"
     if is_software(entry):
         return "program or library"
-    return "told in the entry of its folder" if entry.kind == "picture" else "not loaded"
+    return "told in the entry of its folder" if entry.kind in ("picture", "other") else "not loaded"
 
 
 def hidden_lists(con: psycopg.Connection, folder: Path, entries: Sequence[Entry], rules: Rules, rng: random.Random, how_many: int = 1000) -> dict[str, int]:
