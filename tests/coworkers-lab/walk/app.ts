@@ -12,6 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import bcrypt from 'bcryptjs'
 
 import { freshDatabase, type TestDb } from '../../integration/coworkers/harness'
+import { startNext, stopNext } from '../next-app'
 import { ModelPlace } from './model-place'
 import { PRETEND, WATCH } from './watch'
 
@@ -24,6 +25,12 @@ const TOUCHED = ['tsconfig.json', 'next-env.d.ts', CONFIG]
 const KEEP_ALL = "  onDemandEntries: { maxInactiveAge: 7_200_000, pagesBufferLength: 500 },\n"
 /** Every address of the coworkers in the app. */
 const ROUTES = (): string[] => (readdirSync('app/api/coworkers', { recursive: true }) as string[]).filter((f) => /(?:^|[\\/])route\.ts$/.test(f)).map((f) => `/api/coworkers/${f.replace(/\\/g, '/').replace(/\/?route\.ts$/, '').replace(/\[[^\]]+\]/g, 'none')}`)
+/**
+ * The app as the real server has it: built first, then quick, also on a full machine. Only the development app knows which line
+ * of our code a button came from, so with this nothing is said about buttons no number used.
+ */
+export const BUILT = (): boolean => process.env.COWORKERS_WALK_BUILT === '1'
+const DIST = '.next-suite-dev-walk'
 /** The first time a page is opened, the app has to build it first. */
 const SLOW = 180_000
 
@@ -36,6 +43,7 @@ export class WalkApp {
   /** How long the app took to answer the page, by address, in ms. */
   readonly took = new Map<string, number[]>()
   private readonly running: ChildProcess[] = []
+  private built: ChildProcess | null = null
   /** Where the worker keeps the list of what was deleted. Without it, it does not start. */
   private readonly book = mkdtempSync(path.join(tmpdir(), 'walk-book-'))
   private readonly password = randomBytes(12).toString('base64url')
@@ -45,9 +53,10 @@ export class WalkApp {
   private run(args: string[], env: Record<string, string>): void {
     // A group of its own on Linux, so its helpers can be stopped with it.
     const p = spawn(process.execPath, args, { detached: process.platform !== 'win32', env: { ...process.env, ...env } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] })
-    for (const s of [p.stdout!, p.stderr!]) s.on('data', (d) => { this.log = `${this.log}${String(d)}`.slice(-60_000) })
+    this.hear(p)
     this.running.push(p)
   }
+  private hear(p: ChildProcess): void { for (const s of [p.stdout!, p.stderr!]) s.on('data', (d) => { this.log = `${this.log}${String(d)}`.slice(-60_000) }) }
 
   async start(): Promise<void> {
     this.was = TOUCHED.map((f) => [f, readFileSync(f, 'utf8')] as const)
@@ -65,10 +74,11 @@ export class WalkApp {
       COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), COWORKERS_MODEL_PLACES: '16',
       COWORKERS_BOOK_DIR: this.book,
     })
-    this.run(['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
-      ...both, NEXT_DIST_DIR: '.next-suite-dev-walk', COWORKERS_SITE_ID: 'localhost', COWORKERS_COMMAND_PUBLIC_KEY: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+    const web = {
+      ...both, NEXT_DIST_DIR: DIST, COWORKERS_SITE_ID: 'localhost', COWORKERS_COMMAND_PUBLIC_KEY: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
       COWORKERS_SPEECH_URL: this.model.url, COWORKERS_SPEECH_KEY: 'pretend-speech-key',
-    })
+    }
+    if (BUILT()) { this.built = await startNext(this.port, { ...process.env, ...web }); this.hear(this.built) } else this.run(['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], web)
     for (let i = 0; i < 400; i++) {
       if (await fetch(`${this.origin}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
       await new Promise((r) => setTimeout(r, 500))
@@ -96,6 +106,7 @@ export class WalkApp {
   async stop(): Promise<void> {
     this.model.stop()
     await this.browser?.close()
+    if (BUILT()) stopNext(this.built, DIST)
     for (const p of this.running) {
       if (!p.pid) continue
       if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f'])
@@ -141,7 +152,7 @@ export class WalkApp {
 
   /** Opens every part of the page once, so no later step has to wait while the app builds it. */
   async warm(page: Page): Promise<void> {
-    for (const at of ROUTES()) await page.context().request.get(`${this.origin}${at}`, { timeout: SLOW }).catch(() => null)
+    if (!BUILT()) for (const at of ROUTES()) await page.context().request.get(`${this.origin}${at}`, { timeout: SLOW }).catch(() => null)
     this.took.clear()
     await page.goto(`${this.origin}/dashboard/coworkers`, { timeout: SLOW })
     // A page that cannot be built never comes: say so at once, with the file.
