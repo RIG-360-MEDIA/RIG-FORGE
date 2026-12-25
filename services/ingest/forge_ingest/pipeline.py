@@ -294,7 +294,7 @@ def process_pdf(settings, path: str, audit: dict) -> list:
                 got = convert.text_in_box(pages[page_no - 1], kfonts, layout._bl_box(item.prov[0].bbox, height))
                 if got:
                     return got
-            return getattr(item, "text", "") or ""
+            return layout.own_text(item)
 
         audit["layout_failures"] = []
         for run in _runs(layout_pages, settings.docling_window):

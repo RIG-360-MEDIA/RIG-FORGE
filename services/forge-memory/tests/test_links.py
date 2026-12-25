@@ -251,3 +251,24 @@ def test_only_a_change_that_cites_its_rule_is_sure(lib, settings):
     write(settings, lib.database, [main, cites, silent])
     assert lib.changes(m[0]) == {(m[0], a[0]), (m[0], b[0])}, "both are shown"
     assert lib.sure(m, [*a, *b]) == {(m[0], a[0])}, "the other one only may belong to it"
+
+
+def test_a_change_of_the_rules_of_2019_is_not_tied_to_those_of_2011(lib, settings):
+    place, ids = lib.place("Edition city"), {}
+    for name, role, day, text in (("Edition City Building Rules, 2011", "main", "2011-02-14", "13. Height is 15 m."), ("Edition City Building Rules, 2019", "main", "2019-11-02", "13. Height is 18 m."),
+                                  ("Edition City Building Rules, 2019", "change", "2020-09-24", "1. In rule 13, for \"18 m\", the figure \"21 m\" shall be substituted.")):
+        paper, some = lib.written(("clause", text[:text.index(".")], "", text))
+        card = part(place, name, role, day, 1)
+        lib.sort(paper, {**card, "title": name if role == "main" else f"{name}: change of {day}"})
+        ids[name[-4:], role] = (paper, some[0])
+    write(settings, lib.database, [paper for paper, _ in ids.values()])
+    change = ids["2019", "change"][1]
+    assert lib.changes(ids["2019", "main"][1]) == {(ids["2019", "main"][1], change)} and not lib.changes(ids["2011", "main"][1])
+
+
+def test_a_whole_rule_printed_behind_its_change_is_a_rule_of_its_own(lib, settings):
+    place, name = lib.place("Two in one city"), "Two In One City Building Rules, 2019"
+    paper, ids = lib.written(("clause", "8", "", "8. In rule 13, for \"18 m\", the figure \"21 m\" shall be substituted."), ("clause", "8", "8. Fees", "8. Fees are paid at once."), ("clause", "13", "13. Height", "13. Height is 18 m."))
+    lib.sort(paper, {**part(place, name, "change", "2020-09-24", 1), "title": f"{name}: change of 2020-09-24"}, {**part(place, name, "main", "2019-11-02", 3), "from": 2, "title": name})
+    write(settings, lib.database, [paper])
+    assert lib.changes(ids[2]) == {(ids[2], ids[0])} and not lib.changes(ids[1])

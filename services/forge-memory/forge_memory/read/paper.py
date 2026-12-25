@@ -16,7 +16,7 @@ from forge_ingest.layout import Block
 from .numbers import inside, mark
 from .scan import CellCheck, ScanPage, join, read_scans
 
-READER, READER_VERSION = "forge-pages", "3"
+READER, READER_VERSION = "forge-pages", "4"
 WINDOW = 12  # pages given to the layout reader at once
 PAUSE = 20.0  # seconds before a window is tried again on a card that had no room
 HEADING_ONLY = 700  # typed letters; with a large picture on the page, fewer than this are only its heading or footer
@@ -96,7 +96,7 @@ def _typed(file: Path, typed: list[int], data: list, fonts: set, routes: dict, t
         return fixed_text(page_no, getattr(cell, "bbox", None), height, cell.text or "")
 
     def item_text(item: object, page_no: int, height: float) -> str:
-        return fixed_text(page_no, item.prov[0].bbox if item.prov else None, height, getattr(item, "text", "") or "")
+        return fixed_text(page_no, item.prov[0].bbox if item.prov else None, height, layout.own_text(item))
 
     return _laid_out(file, typed, lambda i: texts.get(i, ""), cell_text, item_text, threads, problems)
 
@@ -119,7 +119,7 @@ def _scanned(paper: Path, read: dict[int, ScanPage], sizes: dict[int, tuple[floa
                 return look(order[page_no - 1], _share(box, drawn[page_no - 1]), text) if box is not None and text else text
 
             def item_text(item: object, page_no: int, height: float) -> str:
-                text = getattr(item, "text", "") or ""
+                text = layout.own_text(item)
                 if not item.prov:
                     return text
                 return mark(text, inside(order[page_no - 1].second, _share(item.prov[0].bbox, drawn[page_no - 1])))

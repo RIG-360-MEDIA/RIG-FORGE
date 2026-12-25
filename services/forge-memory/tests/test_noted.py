@@ -10,9 +10,9 @@ pytest.importorskip("psycopg")
 pytest.importorskip("rapidfuzz")
 
 from forge_memory.read.days import NOT_SHOWN
-from forge_memory.read.noted import card_of, clauses_in, edition, older_editions, order_in_doubt, state_name, with_copies
+from forge_memory.read.noted import card_of, clauses_in, edition, in_parts, older_editions, order_in_doubt, state_name, with_copies
 
-ROW = {"id": "a", "state": "Kerala", "law": "Sample Building Rules, 2019", "place": "", "role": "main", "stage": "final", "dated": "2019-11-08", "number": "77", "replaces": [],
+ROW = {"id": "a", "state": "Kerala", "law": "Sample Building Rules, 2019", "place": "", "role": "main", "stage": "final", "dated": "2019-11-08", "number": "", "replaces": [],
        "replaced_by": "", "day_seen": True, "sure": True, "note": "Sample rules, 2019-11-08"}
 
 
@@ -109,3 +109,18 @@ def test_a_copy_gets_the_day_that_was_put_right():
 def test_a_text_that_names_only_the_year_of_its_last_change_says_so():
     card = card_of({**ROW, "role": "consolidated", "text_upto": "2020-01-01", "upto_year_only": True}, {1: ""})
     assert card.text_date == date(2020, 1, 1) and any("is of 2020; the day is not printed" in note["words"] for note in card.notes)
+
+
+def test_a_change_that_prints_the_whole_rule_behind_it_gets_two_cards():
+    row = {**ROW, "id": "a", "role": "change", "dated": "2020-09-24", "parts": [{"pages": [1, 3]}, {"pages": [4, 9], "role": "main", "dated": "2019-11-02", "note": "the whole rule"}]}
+    one, two = in_parts(row)
+    assert (one["id"], one["role"], two["id"], two["role"], two["dated"]) == ("a", "change", "a#2", "main", "2019-11-02") and "parts" not in one
+    card = card_of(two, {n: "x" for n in range(4, 10)})
+    assert (card.start, card.end, card.role, card.proof[0]["page"]) == (4, 9, "main", 4)
+    with pytest.raises(ValueError):
+        in_parts({**row, "parts": [{"pages": [1, 4]}, {"pages": [4, 9]}]})
+
+
+def test_a_number_that_the_paper_does_not_show_is_told_and_proves_nothing():
+    shown, hidden = card_of({**ROW, "number": "No. 77/2019"}, {1: "Order No. 77/2019"}), card_of({**ROW, "number": "No. 77/2019"}, {1: "Order No. 7/2019"})
+    assert shown.notes == () and "number of this paper is not proven" in hidden.notes[0]["words"] and hidden.proof[1]["field"] == "number not proven"
