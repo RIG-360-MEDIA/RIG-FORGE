@@ -17,7 +17,7 @@ import pypdfium2 as pdfium  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 from forge_memory.db import login  # noqa: E402
-from forge_memory.office import read_there, scans, scans_there  # noqa: E402
+from forge_memory.office import limits, read_there, scans, scans_there  # noqa: E402
 from test_office_load import Loader, one  # noqa: E402,F401
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -198,3 +198,19 @@ def test_counts_of_a_drawing_stand_beside_its_words(one: Loader, tmp_path) -> No
         stream.seek(0)
         counts = scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 1, tell=lambda _: None)
     assert counts["files", "counted"] == 1 and "Doors placed as blocks: 4" in words(one, "plan.pdf")
+
+
+def test_the_shared_disk_is_never_given_more_than_its_part() -> None:
+    may, mb, gb = limits.may_ask, 1 << 20, 1 << 30
+    assert may({}, 200 * mb, 17 * gb) and not may({}, 200 * mb, 16 * gb)
+    assert may({}, 900 * mb, 20 * gb) and not may({"a": mb}, 900 * mb, 20 * gb) and not may({"a": 900 * mb}, mb, 20 * gb)
+    assert may({"a": 300 * mb, "b": 300 * mb}, 300 * mb, 20 * gb)
+    assert not may({k: 300 * mb for k in "abcde"}, 300 * mb, 20 * gb)
+
+
+def test_a_place_in_the_book_is_given_back(tmp_path) -> None:
+    pytest.importorskip("fcntl")
+    book = str(tmp_path / "book.json")
+    with limits.room(1000, book=book, free=lambda: 1 << 40):
+        assert list(json.loads(open(book).read()).values()) == [1000]
+    assert json.loads(open(book).read()) == {}

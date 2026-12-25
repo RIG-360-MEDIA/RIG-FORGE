@@ -25,7 +25,7 @@ from pathlib import Path
 from .batch import OPENED_KINDS, READER_VERSION, Writer, write_line
 from .child import Reader
 from .identity import look
-from .limits import MB, Limits, Pause, go_gently
+from .limits import MB, Limits, Pause, go_gently, room
 from .listing import ALL_KINDS, BadList, Entry, Job, plan, read_list
 from .readers import Page, Read
 from .rules import Rules, RulesError
@@ -55,7 +55,7 @@ class Drive:
         """(fingerprint, bytes). A file over the limit only gets its fingerprint; nothing is ever written to the disk here."""
         question = urllib.parse.urlencode({"server": entry.server, "path": entry.path})
         seal, kept, size = hashlib.sha256(), bytearray(), 0
-        with self.turn:
+        with self.turn, room(entry.size):
             try:
                 with self.open(f"{self.address}/download?{question}", timeout=self.wait) as answer:
                     said = answer.headers.get("Content-Length")
@@ -186,6 +186,9 @@ class Run:
         return self._read(job, reader)
 
     def _read(self, job: Job, reader: Reader) -> None:
+        largest = int(os.environ.get("FORGE_MOST_FETCH_MB", "0")) << 20
+        if largest and job.entry.size > largest:
+            return self._count(job, "left for later: large")
         if job.entry.size > max(self.limits.bytes, MOST_FETCHED):  # the connector keeps a file on its disk while it sends it
             return self._count(job, "not fetched: far over the size limit")
         try:

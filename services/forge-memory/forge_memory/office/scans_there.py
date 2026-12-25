@@ -24,6 +24,11 @@ from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import BinaryIO
 
+try:
+    from .limits import room
+except ImportError:  # run as a program from a folder that holds limits.py beside this file
+    from limits import room
+
 DPI, LONGEST, QUALITY = 300, 5000, 40  # a smaller picture or a lower quality loses words; measured on office pages
 PAGE_BYTES = 137_000  # what one page costs as a picture, measured
 MOST_FILE = 300 << 20
@@ -177,11 +182,13 @@ def read_here(data: bytes, pages: list[int], pool: ThreadPoolExecutor) -> tuple[
 
 def prepare(job: list, connector: str, read: ThreadPoolExecutor | None = None) -> tuple[dict, list[bytes]]:
     """One file of the drive: (what it is, what travels)."""
-    file_hash, server, path, _, pages = job
+    file_hash, server, path, size, pages = job
     head = {"hash": file_hash, "pages": pages}
+    if size > MOST_FILE:
+        return {**head, "how": "failed", "why": "too large"}, []
     try:
         question = urllib.parse.urlencode({"server": server, "path": path})
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{connector}/download?{question}", timeout=300) as answer:
+        with room(size), urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{connector}/download?{question}", timeout=300) as answer:
             data = answer.read(MOST_FILE + 1)
         if len(data) > MOST_FILE:
             return {**head, "how": "failed", "why": "too large"}, []
