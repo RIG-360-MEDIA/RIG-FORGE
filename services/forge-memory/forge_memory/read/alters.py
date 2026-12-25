@@ -9,7 +9,7 @@ from collections.abc import Mapping
 DOES = re.compile(
     r"\b(?:shall|is|are|stands?|hereby)\W+(?:be\W+|hereby\W+|also\W+|accordingly\W+){0,2}(?:substituted|inserted|omitted|deleted|replaced|(?:amended|revised|modified)\W+as\s+(?:under|follows))\b(?!\s+(?:for\s+and|with\s+flexible|in\s+the\s+licen))"
     r"|\b(?:shall|may|to)\W+be\W+read\W+as\b(?!\s+per)|\bis\s+replaced\s+by\b"
-    r"|प्रतिस्थापित\W{0,3}(?:/\W?संशोधित\W+)?(?:किय|किए|कर)|विलोपित\W+किय|पढ़ा\s+जा|जोड़ते\s+हुए|जोड़ा\s+जा\W{0,4}सक|(?:निम्नानुसार|निम्नवत)\W+संशोधित\W+किय", re.I)
+    r"|प्रतिस्थापित\W{0,3}(?:/\W?संशोधित\W+)?(?:किय|किए|कर)|विलोपित\W+किय|के\s?स्थान\s?पर[^।]{0,120}रख(?:ा|\s+दिया)?\s+जा|बढ़ा(?:या|\s+किया|\s+दिया)\s+जा|पढ़ा\s+जा|जोड़ते\s+हुए|जोड़ा\s+जा\W{0,4}सक|(?:निम्नानुसार|निम्नवत)\W+संशोधित\W+किय", re.I)
 PART = re.compile(r"\b(?:clause|rule|regulation|section|bye-?\s?law|chapter|annexure|appendix|table|schedule|sub-?rule|para(?:graph)?|code|provision|page|s\.?\s?no|serial)\b|नियम|विनियम|उपविधि|धारा|प्रस्तर|अनुसूची|तालिका|अध्याय|कालम", re.I)
 EMPTY = {"the", "and", "for", "act", "rules", "regulations", "code", "order", "policy", "notification", "model", "state", "revised", "unified", "building", "byelaws", "laws", "bye"}
 QUOTES = re.compile(r"following (?:has|have|had|was|were) (?:been )?(?:provided|inserted|notified)", re.I)  # it only repeats an earlier change

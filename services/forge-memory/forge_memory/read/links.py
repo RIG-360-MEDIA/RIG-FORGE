@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from ..config import Settings
 from ..db import login
 from .anchors import Anchors, Piece, Place, anchors_of
+from .certain import cites_parent, is_certain
 from .labels import Label, tidy
 from .refers import Pointer, pointers, targets
 from .ties import Tie, ties_of
@@ -54,6 +55,8 @@ class Card:
     latest: bool
     final: bool = True
     item: int | None = None
+    number: str = ""
+    issued: tuple[date, ...] = ()  # its own day and its start; `day` of a worked-in text is the day up to which it is worked in
 
 
 @dataclass
@@ -64,6 +67,7 @@ class Library:
     families: Mapping[str, str]  # a law as a paper names it -> its short name here
     altered: dict[Card, list[Tie]] = field(default_factory=dict)
     plain: dict[str, dict[int, str]] = field(default_factory=dict)
+    said: dict[Card, str] = field(default_factory=dict)
 
     def holding(self, paper: str, words: Sequence[str]) -> list[Piece]:
         """The passages of a paper in which one of these words stands, spaces and signs aside."""
@@ -80,6 +84,11 @@ class Library:
             some = _under_its_law(some, card.family)
             self.altered[card] = [tie for tie in ties_of(some, own_act=bool(ACT.search(card.family))) if not _names_another_law(tie, card.family) and not _other_kind(tie, card.family)]
         return self.altered[card]
+
+    def text(self, card: Card) -> str:
+        if card not in self.said:
+            self.said[card] = "\n".join(p.body for p in self.pieces.get(card.hash, ()) if card.first <= p.page <= card.last)
+        return self.said[card]
 
     def there(self, paper: str) -> Anchors:
         if paper not in self.anchors:
@@ -249,10 +258,27 @@ def _stand_there(tie: Tie, to: Sequence[int], card: Card, lib: Library) -> bool:
     return any({p.id for p in lib.holding(law.hash, tie.old)} & set(to) for law in (*lib.mains(card)[:3], *lib.earlier(card)))
 
 
+def _spot(tie: Tie, law: Card, to: Sequence[int], lib: Library) -> str:
+    """How sure the place in the main rule is: the quoted old words stand there, exactly one place has the number, or it is a guess."""
+    if tie.old:
+        return "words" if {p.id for p in lib.holding(law.hash, tie.old)} & set(to) else "missing"
+    places = [place for place in lib.there(law.hash).at.get(tie.label, ()) if not place.inside]
+    return "number" if len(places) == 1 and set(places[0].pieces) & set(to) else "behind" if not places else "several"
+
+
 def _tie(tie: Tie, card: Card, lib: Library) -> dict[str, Any]:
-    to = [piece for law in lib.mains(card)[:3] for piece in _proven(tie, law, lib)] or _of_earlier_change(tie, card, lib)
-    return {"piece": tie.piece, "kind": tie.label.kind, "number": tie.label.number, "action": tie.action, "said": tie.said, "to": to,
-            "proof": _stand_there(tie, to, card, lib) if tie.old and to else None}
+    to: list[int] = []
+    cited, spots = set(), set()
+    for law in lib.mains(card)[:3]:
+        if found := _proven(tie, law, lib):
+            to += found
+            cited.add(cites_parent(lib.text(card), [law.number], law.issued, card.day))
+            spots.add(_spot(tie, law, found, lib))
+    if not to:
+        to, spots = _of_earlier_change(tie, card, lib), {"earlier"}
+    certain = bool(to) and any(is_certain(one, spot) for one in cited for spot in spots) and "missing" not in spots
+    return {"piece": tie.piece, "kind": tie.label.kind, "number": tie.label.number, "action": tie.action, "said": tie.said, "to": to, "certain": certain,
+            "how": f"{'/'.join(sorted(cited)) or '-'}|{'/'.join(sorted(spots))}", "proof": _stand_there(tie, to, card, lib) if tie.old and to else None}
 
 
 def links_of(paper: str, lib: Library) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -279,8 +305,8 @@ def read_library(con: psycopg.Connection) -> Library:
     cards: dict[str, list[Card]] = defaultdict(list)
     for row in con.execute(
             "SELECT p.hash, p.page_from, p.page_to, COALESCE(p.family, ''), p.place_id, p.role, COALESCE(p.text_date, p.dated, p.starts), s.code = 'latest', p.stage = 'final', "
-            "(SELECT min(v.item_id) FROM item_version v WHERE v.hash = p.hash) FROM paper_part p CROSS JOIN LATERAL part_standing(p.id) s WHERE p.newer IS NULL"):
-        cards[row[0]].append(Card(*row))
+            "(SELECT min(v.item_id) FROM item_version v WHERE v.hash = p.hash), COALESCE(p.number, ''), array_remove(ARRAY[p.dated, p.starts], NULL) FROM paper_part p CROSS JOIN LATERAL part_standing(p.id) s WHERE p.newer IS NULL"):
+        cards[row[0]].append(Card(*row[:-1], tuple(row[-1])))
     return Library(cards, pieces, {}, {})
 
 

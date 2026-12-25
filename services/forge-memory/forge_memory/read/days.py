@@ -34,6 +34,7 @@ TOWN = re.compile(r"(?:^|\n)\W{0,3}[A-Z][A-Za-z]+(?:\s[A-Z][a-z]+)?\W{1,4}(?:the
 CITED = re.compile(r"\b(?:vide|under|by|in|see|read|refer\w*|cited|supersession|continuation|modification|notified|published|amended|issued|letter|earlier|said|with|and|to|of|from|upto|up to|till)\b[^\n]{0,70}$|(?:द्वारा|प्रसंग|के क्रम)[^\n]{0,50}$|संदर्भ[^\n]{0,110}$|\d\W{0,3}से\s[^\n]{0,12}$", re.I)
 GOES_ON = re.compile(r"^\W{0,3}(?:की|का|के|में|से)\s|^\W{0,3}time\b|^[^\n]{0,45}(?:द्वारा|संदर्भ|के\s+क्रम|के\s+संबंध|के\s+माध्यम|के\s+बिन्दु|में\s+(?:निह|पूर्व|प्रका)|को\s+प्रका|के\s+संस|का\s+अंग्रे|के\s+अनु|\b(?:issued|notified|and|whereas|which|vide|has|was|were|had|under|regarding|published|for|by|as|is)\b)", re.I)  # after a day that is only cited
 TOWN_DATED = re.compile(r"(?:(?:^|\n)\W{0,3}|\d\W{1,4}(?=[^\W\d_]{3,}\W{0,2},))(?!साधारण|असाधारण|राजपत्र|संख्या)[^\W\d_]{3,}(?:\s[^\W\d_]{3,})?\W{1,4}(?:\bdated?|\bdt|दिनांक|दिनाँक)\W{0,6}(?:[A-Z][a-z]+\W{1,3})?(?:the\s?)?$", re.I)
+NOT_SHOWN = "The date of this paper is not clearly readable"
 THREE_TIMES = 3  # a doubtful figure that is read the same way so often in one paper is no misreading
 SLIP_DAYS = 31  # our day stands nowhere in the paper, and its own is this close: ours was a slip
 NEAR_DAYS = 75  # a gazette prints a paper soon after its day; further away it is the day of another paper
@@ -135,5 +136,5 @@ def settle(day: date | None, pages: Mapping[int, str], today: date, law: str = "
         was = {"gazette": "the day of the gazette", "assent": "the day of the assent"}.get(how, "in the list, and stands nowhere in the paper")
         return own, f"Dated {own.isoformat()} as the paper itself says; {day.isoformat()} was {was}."
     if how == "none":
-        return day, f"The text of the paper does not show the day {day.isoformat()} clearly" + (f"; it prints {own.isoformat()}." if own else ".")
+        return day, f"{NOT_SHOWN}: {day.isoformat()} comes from our list and is not proven" + (f"; the paper prints {own.isoformat()}." if own else ".")
     return day, ""

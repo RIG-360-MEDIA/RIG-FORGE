@@ -37,7 +37,7 @@ def test_the_papers_own_day_wins(ours, text, right):
 ])
 def test_a_doubtful_day_is_told_and_not_taken(ours, text):
     day, words = settled(ours, text)
-    assert day == date.fromisoformat(ours) and "does not show" in words
+    assert day == date.fromisoformat(ours) and "not clearly readable" in words and "not proven" in words
 
 
 def test_a_day_the_paper_gives_itself_needs_no_words():
@@ -50,6 +50,7 @@ def test_a_day_the_paper_gives_itself_needs_no_words():
 @pytest.mark.parametrize("text", [
     "CORRIGENDUM to the Sample Town Building Rules: the word \"Annexure 3.1\" in clause 3.2.1 of Chapter 3 shall be read as \"Appendix 3.1\".",
     "Subject: Sample Town Building Rules. The provision in clause 10(9) for sending each case to the Government stands deleted.",
+    "उपविधि के पैरा-3 (3) की प्रविष्टि 2 में 120 से अधिक के स्थान पर 120 या उससे अधिक रख दिया जाए।",
     "नियम 4.10.2 के बिन्दु (ii) को निम्नानुसार प्रतिस्थापित किया जाता है",
 ])
 def test_a_notice_that_alters_a_clause_is_a_change(text):

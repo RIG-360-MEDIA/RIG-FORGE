@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("psycopg")
 pytest.importorskip("rapidfuzz")
 
+from forge_memory.read.days import NOT_SHOWN
 from forge_memory.read.noted import card_of, clauses_in, edition, older_editions, order_in_doubt, state_name, with_copies
 
 ROW = {"id": "a", "state": "Kerala", "law": "Sample Building Rules, 2019", "place": "", "role": "main", "stage": "final", "dated": "2019-11-08", "number": "77", "replaces": [],
@@ -100,6 +101,11 @@ def test_two_main_texts_close_in_time_and_no_day_on_the_page_are_not_ranked():
 def test_a_copy_gets_the_day_that_was_put_right():
     row = {"law": "Sample Act, 1998", "place": "", "role": "main", "stage": "final", "dated": "1999-04-29", "sure": True}
     before = [{**row, "id": "a"}, {**row, "id": "b"}, {**row, "id": "c"}]
-    seen = {"a": ({**before[0], "dated": "1999-03-08"}, ["Dated 1999-03-08 as the paper itself says"]), "b": (before[1], ["The text of the paper does not show the day 1999-04-29 clearly."]), "c": (before[2], [])}
+    seen = {"a": ({**before[0], "dated": "1999-03-08"}, ["Dated 1999-03-08 as the paper itself says"]), "b": (before[1], [f"{NOT_SHOWN}: 1999-04-29"]), "c": (before[2], [])}
     got = with_copies(before, seen)
     assert got["b"][0]["dated"] == "1999-03-08" and got["c"][0]["dated"] == "1999-04-29" and "copy" in got["b"][1][0]
+
+
+def test_a_text_that_names_only_the_year_of_its_last_change_says_so():
+    card = card_of({**ROW, "role": "consolidated", "text_upto": "2020-01-01", "upto_year_only": True}, {1: ""})
+    assert card.text_date == date(2020, 1, 1) and any("is of 2020; the day is not printed" in note["words"] for note in card.notes)

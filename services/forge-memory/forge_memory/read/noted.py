@@ -17,7 +17,7 @@ from ..config import Settings
 from ..db import login
 from .alters import alters
 from .cards import Card
-from .days import settle
+from .days import NOT_SHOWN, settle
 from .places import COUNTRY, STATES
 from .sorter import page_texts, store
 
@@ -97,9 +97,6 @@ def no_one_place(name: str) -> bool:
     return bool(KIND_OF_AREA.search(name)) and not ONE_AREA.search(name)
 
 
-NOT_SHOWN = "does not show the day"
-
-
 def tidy_name(law: str) -> str:
     return re.sub(r"\W+", " ", re.sub(r"(?<=[Bb]ye)-?\s?(?=[Ll]aws)", "", law).lower()).strip()
 
@@ -151,7 +148,8 @@ def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = ""
     around = None if kind_of_area else AROUND.match(place)
     notes = [{"kind": "replaced", "words": row["replaced_by"]}] if row["replaced_by"] else [{"kind": "maybe_replaced", "words": newer}] if newer else []
     no_day = row["role"] == "consolidated" and not (row["dated"] or row.get("text_upto"))
-    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []), *([f"This rule is made for: {place}."] if kind_of_area or around else []),
+    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []),
+            *([f"The last change worked into this text is of {row['text_upto'][:4]}; the day is not printed."] if row.get("upto_year_only") else []), *([f"This rule is made for: {place}."] if kind_of_area or around else []),
             *([f"This paper also holds: {'; '.join(row['also_holds'])}."] if row.get("also_holds") else [])]
     title = row["law"] if row["role"] in ("main", "consolidated") else f"{row['law']}: {row['role']}" + (f" of {row['dated']}" if row["dated"] else "")
     return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else around["town"] if around else place, row.get("number") or None,
