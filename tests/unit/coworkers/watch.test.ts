@@ -63,3 +63,32 @@ test('a page that says itself that it did not change is nothing new, whatever nu
   assert.equal(end, 'no-progress')
   assert.deepEqual(go(false), ['null'])
 })
+
+test('several searches in one message that find nothing new are one step, not several', () => {
+  const w = new ProgressWatch(), hints: string[] = []
+  w.note('bylaws__search', 'start', 'nothing found', true)
+  const message = (n: number): void => { w.nextMessage(); for (let k = 0; k < 4; k++) { const h = w.note('bylaws__search', `${n}-${k}`, 'nothing found', true); if (h) hints.push(h) } }
+  for (let n = 1; n <= 3; n++) message(n)
+  assert.deepEqual([hints, w.verdict()], [[], null], 'three messages with twelve searches')
+  message(4)
+  assert.equal(hints.length, 1, 'told once, not once for each call')
+  assert.match(hints[0]!, /The last 4 steps/)
+  for (let n = 5; n <= 7; n++) message(n)
+  assert.equal(w.verdict(), null)
+  message(8)
+  assert.equal(w.verdict(), 'no-progress', 'it still ends')
+})
+
+test('one new thing in a message is progress, whatever stands before or after it', () => {
+  for (const at of [0, 1, 2]) {
+    const w = new ProgressWatch()
+    w.note('files__read', 'start', 'known', true)
+    for (let n = 0; n < 7; n++) { w.nextMessage(); w.note('files__read', `${n}`, 'known', true) }
+    w.nextMessage()
+    for (let k = 0; k < 3; k++) w.note('files__read', `last ${k}`, k === at ? 'something new' : 'known', true)
+    for (let n = 0; n < 7; n++) { w.nextMessage(); w.note('files__read', `again ${n}`, 'known', true) }
+    assert.equal(w.verdict(), null, `new at place ${at}`)
+    w.nextMessage(); w.note('files__read', 'end', 'known', true)
+    assert.equal(w.verdict(), 'no-progress')
+  }
+})
