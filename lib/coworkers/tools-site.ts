@@ -175,6 +175,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         passing: ['page', 'n', 'hidden'],
         // A filled form sent twice is a mistake. A plain press is not, nor one of many equal buttons: they belong to the rows of a list.
         once: (a) => a.card?.of === 1 && !a.card.list && Object.keys(a.card.values).length + a.card.files.length > 0,
+        form: (a) => (a.card?.of === 1 && !a.card.list && a.card.files.length === 0 ? a.card : null),
         toWhom: (a) => (a.card ? reached(a.card.values, a.card.address) : []),
         told: (a) => (a.card ? a.card.values : {}),
         prepare: async (a, ctx) => {

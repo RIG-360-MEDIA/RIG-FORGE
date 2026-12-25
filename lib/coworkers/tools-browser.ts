@@ -48,7 +48,7 @@ const isSecret = (label: string, type?: string): boolean => fieldKind({ label, t
 /** This job already sent a form of this page. The empty form that is left looks as if nothing had been sent. */
 async function sentHere(db: CoworkerDb, c: ToolContext, addresses: readonly string[]): Promise<boolean> {
   return (await db.tx((q) => q(
-    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = 'forms' AND "action" = 'submit' AND "status" = 'done' AND "args"->>'address' = ANY($3::text[]) LIMIT 1`, c.orgId, c.jobId, [...addresses]))).length > 0
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND (("tool" = 'forms' AND "action" = 'submit' AND "args"->>'address' = ANY($3::text[])) OR ("tool" = 'site' AND "action" = 'send' AND "args"->'card'->>'address' = ANY($3::text[]) AND "args"->'card'->'values' <> '{}'::jsonb)) AND "status" = 'done' LIMIT 1`, c.orgId, c.jobId, [...addresses]))).length > 0
 }
 const SENT_HERE = 'This job has already sent the form on this page, and the site took it. An empty form is what stays behind after that, not a sign that it failed. Do not fill it in again, unless the person asked for more than one.'
 
@@ -92,7 +92,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),
           outsideFirm: () => true,
           told: (a) => a.values,
-          passingAfterNo: ['check'], toWhom: (a) => reached(a.values, a.address),
+          passingAfterNo: ['check'], toWhom: (a) => reached(a.values, a.address), form: (a) => a,
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
           run: async (a, ctx) => {
             const { fresh, ...result } = await ask(sender, ctx, 'forms.submit', a, true, sent)

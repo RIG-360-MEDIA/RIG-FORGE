@@ -23,6 +23,16 @@ export function sameHash(tool: string, action: string, args: unknown, passing: r
   return sha256Hex(canonicalJson({ v: 1, tool, action, args: loosely(kept) }))
 }
 
+/** One mark for a filled form: its page, its button and its values, whichever tool sends it. Null for anything else. */
+export function formMark(def: ActionDef<unknown>, args: unknown): string | null {
+  const f = def.form?.(args) ?? null
+  if (!f || !URL.canParse(f.address)) return null
+  const u = new URL(f.address)
+  u.hash = ''
+  const values = Object.entries(f.values).map(([k, v]) => [plain(k).replace(/[\s:*]+$/, ''), plain(v)]).filter(([, v]) => v !== '').sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0))
+  return values.length > 0 ? sha256Hex(`form.${canonicalJson({ page: u.href, button: plain(f.button), values })}`) : null
+}
+
 /** The people a send goes to, hashed. A web address is a place, not a person: ten forms on one portal are ten different things. */
 export function whomHashes(def: ActionDef<unknown>, args: unknown): string[] {
   if (def.risk !== 'S') return []

@@ -8,6 +8,8 @@ import { SiteSignIns } from '../../../lib/coworkers/browser-signins'
 import { Gate, type GateAnswer } from '../../../lib/coworkers/gate'
 import type { TicketSubject } from '../../../lib/coworkers/ticket'
 import { personTool } from '../../../lib/coworkers/tools-person'
+import type { CommandSender } from '../../../lib/coworkers/link'
+import { browserTools } from '../../../lib/coworkers/tools-browser'
 import { recipeTools } from '../../../lib/coworkers/tools-recipes'
 import { siteTools } from '../../../lib/coworkers/tools-site'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
@@ -25,13 +27,13 @@ export const FORM = '<p>Signed in as: Asha Rao</p><form method=post action="/sav
 export interface Shown { sameAs?: string; newSince?: { step: string; lines: string[] }; readySteps?: Array<{ recipe: string; name: string; needs: string[] }>; steps?: { done: number; of: number }; page: string; text: string; title: string; kind: string; notes: string[]; files?: Array<{ file?: string; name: string; bytes?: number; notKept?: string }>; sent?: boolean; wrong?: string[]; last?: boolean }
 
 /** One coworker's job. It finds its numbers in the text, as a model does. */
-export async function worker(t: TestDb, kit: Kit, portal: Portal, o: { s?: Setup; over?: Partial<TicketSubject>; door?: BrowserDoor | null; lookAfterMs?: number[] } = {}) {
+export async function worker(t: TestDb, kit: Kit, portal: Portal, o: { s?: Setup; over?: Partial<TicketSubject>; door?: BrowserDoor | null; lookAfterMs?: number[]; /** The person's Chrome, pretended: then the coworker has the tools for it too. */ chrome?: CommandSender } = {}) {
   const at = (path: string): string => `http://tender.localhost:${portal.port}${path}`
   const s = o.s ?? (await setup(t))
   s.clock.ms = Date.now()
   const job = await s.job({ coworkerId: 'w02', ...o.over })
   const recipes = new Recipes({ db: t.db })
-  const toolsWith = (hands: BrowserHands) => [...siteTools({ hands, db: t.db, forgeHosts: [FORGE] }), ...recipeTools({ hands, db: t.db, recipes, forgeHosts: [FORGE] }), personTool()]
+  const toolsWith = (hands: BrowserHands) => [...siteTools({ hands, db: t.db, forgeHosts: [FORGE] }), ...recipeTools({ hands, db: t.db, recipes, forgeHosts: [FORGE] }), ...(o.chrome ? browserTools(o.chrome, [FORGE], t.db) : []), personTool()]
   const gateWith = (door: BrowserDoor | null): Gate => new Gate({ db: t.db, keys, oddResult, stillHere: async (_q, _o, u) => !s.world.left.has(u), lookAfterMs: o.lookAfterMs ?? [10, 10], tools: new ToolRegistry(toolsWith(new BrowserHands(door, noChrome, signInsFor(t), t.db))) })
   let gate = gateWith(o.door === undefined ? kit.door : o.door)
   // The whole browser: who was signed in or took over in one test must not colour the next.
