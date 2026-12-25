@@ -15,6 +15,7 @@
 
 import {
   isWhatsAppEnabled,
+  canManageWhatsAppAccount,
   getBridgeStatus,
   sendWhatsappMessage,
   createWhatsappGroup,
@@ -23,7 +24,7 @@ import {
   leaveWhatsappGroup,
 } from '@/lib/whatsapp/bridge'
 
-export { isWhatsAppEnabled }
+export { isWhatsAppEnabled, canManageWhatsAppAccount }
 
 // ─── Read ────────────────────────────────────────────────────────────────────
 

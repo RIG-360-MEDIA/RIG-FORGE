@@ -1,6 +1,7 @@
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 
 import { getOrgId, getRequestOrgId, isOrgScopeDisabled } from '@/lib/tenant-context'
+import { makeNestedStamper, relationMap } from '@/lib/tenant-stamp'
 
 /**
  * Every table that carries an organizationId (the 30 tenant tables). Queries on
@@ -13,7 +14,7 @@ import { getOrgId, getRequestOrgId, isOrgScopeDisabled } from '@/lib/tenant-cont
  * 2026-08-24 and did exactly that. When adding a model with an organizationId,
  * add it here in the same change.
  */
-const TENANT_MODELS = new Set<string>([
+export const TENANT_MODELS: ReadonlySet<string> = new Set<string>([
   'User', 'Client', 'Project', 'ProjectMember', 'Task', 'Ticket', 'TicketComment',
   'DailyLog', 'DailyActivity', 'WeeklyReport', 'TaskThread', 'ProjectThread',
   'ThreadMessage', 'Notification', 'AssistantConversation', 'AssistantMessage',
@@ -26,6 +27,8 @@ const TENANT_MODELS = new Set<string>([
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
   'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory',
 ])
+
+const stampNested = makeNestedStamper(relationMap(Prisma.dmmf.datamodel), TENANT_MODELS)
 
 /**
  * Prisma error codes that indicate the underlying connection went bad
@@ -119,7 +122,11 @@ function makePrisma() {
             const org = getOrgId()
             const reqOrg = getRequestOrgId()     // undefined → don't filter unique lookups
             const unscoped = isOrgScopeDisabled() // withoutOrgScope(): global read-only checks
-            const a = args ?? {}
+            const a = { ...(args ?? {}) }
+            // Rows created inside another write (lib/tenant-stamp.ts).
+            if (a.data && !Array.isArray(a.data)) a.data = stampNested(model, a.data, org)
+            if (a.create) a.create = stampNested(model, a.create, org)
+            if (a.update) a.update = stampNested(model, a.update, org)
             switch (operation) {
               case 'create':
                 if (a.data && a.data.organizationId === undefined) {

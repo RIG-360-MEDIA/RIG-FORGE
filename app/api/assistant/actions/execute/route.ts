@@ -54,7 +54,7 @@ import {
   createGroup as waCreateGroup,
   removeParticipants as waRemoveParticipants,
   leaveGroup as waLeaveGroup,
-  isWhatsAppEnabled,
+  canManageWhatsAppAccount,
 } from '@/lib/assistant/tools/whatsapp'
 
 // ── WhatsApp recipient allow-list ────────────────────────────────────────────
@@ -514,8 +514,8 @@ export async function POST(request: NextRequest) {
         break
       }
       case 'wa_send_message': {
-        if (!isWhatsAppEnabled()) {
-          throw new Error('WhatsApp bridge is not configured on this server.')
+        if (!canManageWhatsAppAccount()) {
+          throw new Error('WhatsApp is not set up for your company.')
         }
         if (!can(caller.capabilities, 'whatsapp.send')) {
           throw new Error('Only admins can send WhatsApp messages from Forgie.')
@@ -529,8 +529,8 @@ export async function POST(request: NextRequest) {
         break
       }
       case 'wa_create_group': {
-        if (!isWhatsAppEnabled()) {
-          throw new Error('WhatsApp bridge is not configured on this server.')
+        if (!canManageWhatsAppAccount()) {
+          throw new Error('WhatsApp is not set up for your company.')
         }
         if (!can(caller.capabilities, 'whatsapp.send')) {
           throw new Error('Only admins can create WhatsApp groups from Forgie.')
@@ -544,8 +544,8 @@ export async function POST(request: NextRequest) {
         break
       }
       case 'wa_remove_participants': {
-        if (!isWhatsAppEnabled()) {
-          throw new Error('WhatsApp bridge is not configured on this server.')
+        if (!canManageWhatsAppAccount()) {
+          throw new Error('WhatsApp is not set up for your company.')
         }
         if (!can(caller.capabilities, 'whatsapp.send')) {
           throw new Error('Only admins can remove WhatsApp participants from Forgie.')
@@ -559,8 +559,8 @@ export async function POST(request: NextRequest) {
         break
       }
       case 'wa_leave_group': {
-        if (!isWhatsAppEnabled()) {
-          throw new Error('WhatsApp bridge is not configured on this server.')
+        if (!canManageWhatsAppAccount()) {
+          throw new Error('WhatsApp is not set up for your company.')
         }
         if (!can(caller.capabilities, 'whatsapp.send')) {
           throw new Error('Only admins can have Forgie leave WhatsApp groups.')

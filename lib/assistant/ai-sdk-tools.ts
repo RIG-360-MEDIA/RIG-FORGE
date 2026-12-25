@@ -531,7 +531,7 @@ function buildChatTools(caller: ToolUser): ToolSet {
 // get the full set.
 export function buildAllTools(caller: ToolUser): ToolSet {
   const base: ToolSet = { ...buildReadTools(caller), ...buildProposeTools(), ...buildChatTools(caller) }
-  if (whatsapp.isWhatsAppEnabled() && isAdminRole(caller.role)) {
+  if (whatsapp.canManageWhatsAppAccount() && isAdminRole(caller.role)) {
     Object.assign(base, buildWhatsappTools())
   }
   return base
@@ -559,7 +559,7 @@ export async function buildAllToolsAsync(caller: ToolUser): Promise<ToolSet> {
   // WhatsApp tools are admin-only: the bridge sends from a single org-wide
   // account, so any send/create-group goes out as the org. Hide them from
   // employees so they can't DM customers as "Forgie".
-  if (whatsapp.isWhatsAppEnabled() && isAdminRole(caller.role)) {
+  if (whatsapp.canManageWhatsAppAccount() && isAdminRole(caller.role)) {
     Object.assign(base, buildWhatsappTools())
   }
 
@@ -715,7 +715,7 @@ function buildGmailTools(caller: ToolUser): ToolSet {
         '',
         'RECIPIENT RESOLUTION — read carefully:',
         'If the user names a TEAMMATE instead of giving a literal email address',
-        '("send a mail to Radhesh", "email Rohit Gandhi sir"), you MUST first call',
+        '("send a mail to Vikram", "email Arjun Mehta sir"), you MUST first call',
         'get_member with that name and use the returned `contactEmail` as the `to`.',
         'NEVER send to a name@rigforge.com address — those are login identifiers',
         'with no mailbox and will bounce. If get_member returns contactEmail=null,',
@@ -1047,17 +1047,17 @@ Call a READ tool only when:
 
 # Name resolution — strip honorifics first
 
-Users naturally use honorifics and nicknames: "Rohit sir", "Radhesh bhai",
+Users naturally use honorifics and nicknames: "Arjun sir", "Vikram bhai",
 "sir", "ma'am", "ji", "bro", etc. NEVER pass these verbatim to get_member
 or list_members — the search will fail. Always extract just the first name
 or full name:
 
-  ✓ "Rohit sir"    → search "Rohit"
-  ✓ "Radhesh bhai" → search "Radhesh"
+  ✓ "Arjun sir"    → search "Arjun"
+  ✓ "Vikram bhai" → search "Vikram"
   ✓ "Pranav ji"    → search "Pranav"
-  ✗ "Rohit sir"    → DO NOT search "Rohit sir"
+  ✗ "Arjun sir"    → DO NOT search "Arjun sir"
 
-If the name alone is ambiguous (multiple Rohits), list the matches and ask
+If the name alone is ambiguous (multiple Arjuns), list the matches and ask
 the user to clarify.
 
 # Scheduling and calendar requests
@@ -1099,17 +1099,17 @@ deadline", "check if anyone's free at 3". Handle these gracefully:
 
 # "Schedule a meet AND email the link to both" — the correct workflow
 
-When the user says "set up a meet with Rohit sir and Radhesh for tomorrow
+When the user says "set up a meet with Arjun sir and Vikram for tomorrow
 and share the link on email with both of them":
 
-1. get_member("Rohit")   → gets rohitgandhii@gmail.com
-2. get_member("Radhesh") → gets radheshtiwaric@gmail.com
+1. get_member("Arjun")   → gets their contactEmail
+2. get_member("Vikram") → gets their contactEmail
 3. propose_gcal_create_event with both as attendees (Google auto-emails
    them the real Meet link via the calendar invite — you don't need to
    manually include it in a separate email for them to get it)
-4. propose_gmail_send to Rohit — body says meeting is set, link is in
+4. propose_gmail_send to Arjun — body says meeting is set, link is in
    their Google Calendar invite
-5. propose_gmail_send to Radhesh — same
+5. propose_gmail_send to Vikram — same
 
 CRITICAL: do NOT put the Meet link URL in the email body — it doesn't
 exist until the user confirms the calendar card. Google's calendar invite
@@ -1117,8 +1117,8 @@ already delivers the link automatically to all attendees. Just tell them
 to check their calendar invite.
 
 Always produce your TEXT reply first, explaining the plan, then the cards
-appear. Example: "I've proposed the meeting and two emails — Rohit and
-Radhesh will get the Meet link via their Google Calendar invite. Confirm
+appear. Example: "I've proposed the meeting and two emails — Arjun and
+Vikram will get the Meet link via their Google Calendar invite. Confirm
 all three cards to send everything."
 
 # WhatsApp (admin-only tools, when bridge is configured)

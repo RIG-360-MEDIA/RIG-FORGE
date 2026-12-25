@@ -93,6 +93,10 @@ export async function createTicket(caller: ToolUser, args: CreateTicketArgs) {
   assertNoHtml(args.title, 'Ticket title')
   assertNoHtml(args.description, 'Ticket description')
 
+  // Company-filtered, for admins too: an id from another company is refused.
+  const project = await prisma.project.findUnique({ where: { id: args.projectId, isActive: true }, select: { id: true } })
+  if (!project) throw new Error('Project not found or you lack access')
+
   // Caller must be a member of the project (or admin)
   const isAdmin = isAdminRole(caller.role)
   if (!isAdmin) {

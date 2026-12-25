@@ -67,3 +67,6 @@ tests/suite/.results/
 tests/coworkers-lab/exam/stamp.json
 tests/coworkers-lab/walk/stamp.json
 coworkers-exam-results/
+# Playwright output: screenshots can show real people and data
+tests/e2e/artifacts/
+tests/e2e/report/

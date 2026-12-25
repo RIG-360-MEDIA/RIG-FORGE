@@ -108,13 +108,15 @@ export async function createTask(caller: ToolUser, args: CreateTaskArgs) {
   assertNoHtml(args.description, 'Task description')
 
   // Must be admin OR project lead OR project member with task-create perm.
+  // The project is looked up for admins too: the lookup is company-filtered, so
+  // an id from another company is refused.
   const isAdmin = isAdminRole(caller.role)
+  const project = await prisma.project.findUnique({
+    where: { id: args.projectId, isActive: true },
+    select: { leadId: true, members: { where: { userId: caller.userId } } },
+  })
+  if (!project) throw new Error('Project not found or you lack access')
   if (!isAdmin) {
-    const project = await prisma.project.findUnique({
-      where: { id: args.projectId },
-      select: { leadId: true, members: { where: { userId: caller.userId } } },
-    })
-    if (!project) throw new Error('Project not found or you lack access')
     const isLead = project.leadId === caller.userId
     const isMember = project.members.length > 0
     if (!isLead && !isMember) throw new Error('You do not have permission to create tasks in this project')
