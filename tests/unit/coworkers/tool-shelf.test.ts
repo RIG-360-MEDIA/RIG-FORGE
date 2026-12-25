@@ -74,7 +74,7 @@ test('a coworker somebody made, with every group ticked, also begins short', () 
 })
 
 test('the model door takes the tools of every coworker, also of one with all of them, and of a firm that added very many', () => {
-  const asks = (d: { tools: EngineTool[]; shelf?: ConstructorParameters<typeof ToolShelf<EngineTool>>[1] }): { ok: boolean; opener: string; groups: string[]; choices: unknown } => {
+  const asks = (d: { tools: readonly EngineTool[]; shelf?: ConstructorParameters<typeof ToolShelf<EngineTool>>[1] }): { ok: boolean; opener: string; groups: string[]; choices: unknown } => {
     const s = new ToolShelf(d.tools, d.shelf)
     const o = s.opener(toModelName)
     const tools = [...d.tools.map((t) => ({ name: toModelName(t.gateName), description: t.description, parameters: t.parameters })), ...(o ? [o] : [])]
