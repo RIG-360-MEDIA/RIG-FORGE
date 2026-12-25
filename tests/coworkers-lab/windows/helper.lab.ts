@@ -2,7 +2,7 @@
 // mouse, no real Windows bin. Everything it touches lies in one folder of its own, which is deleted at the end.
 //   COWORKERS_LAB_TMP=<an empty place> node --import tsx --test tests/coworkers-lab/windows/helper.lab.ts
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
@@ -308,6 +308,18 @@ test('the strip says who works; Stop ends this job here for good, also after a r
   for (const n of ['one', 'three']) rmSync(P(n), { recursive: true })
 })
 
+test('files with keys, names with a dot in front and hidden files stay closed; ordinary ones open', { skip }, async () => {
+  mkdirSync(P('shut', '.git'), { recursive: true })
+  mkdirSync(P('shut', 'veiled'))
+  for (const n of ['.env', 'id_rsa', 'office.kdbx', 'hidden.txt', 'keynote.pptx', 'key plan.pdf', 'Environment report.docx', path.join('.git', 'config'), path.join('veiled', 'a.txt')]) writeFileSync(P('shut', n), 'words')
+  for (const n of ['hidden.txt', 'veiled']) execFileSync('attrib', ['+h', P('shut', n)])
+  const r = await ok<{ folders: string[]; files: Array<{ path: string }> }>('pc.list', { folder: P('shut') })
+  assert.deepEqual([r.folders, r.files.map((f) => path.basename(f.path)).sort()], [[], ['Environment report.docx', 'key plan.pdf', 'keynote.pptx']])
+  for (const n of ['.env', 'id_rsa', 'office.kdbx', 'hidden.txt', path.join('.git', 'config'), path.join('veiled', 'a.txt')]) assert.equal(await no('pc.read', { path: P('shut', n), part: 0, seen: '' }), 'kept-closed', n)
+  for (const n of ['keynote.pptx', 'key plan.pdf', 'Environment report.docx']) await ok('pc.read', { path: P('shut', n), part: 0, seen: '' })
+  assert.equal(await no('pc.copy', { files: [{ from: P('shut', '.env'), to: P('shut', 'b.txt'), seen: 'x' }] }, yes), 'kept-closed')
+})
+
 const dozen = async (from: string, to: string): Promise<{ files: Obj[] }> => {
   for (const d of [from, to]) mkdirSync(P(d), { recursive: true })
   const names = Array.from({ length: 12 }, (_, i) => `d${i}.txt`)
@@ -467,12 +479,13 @@ test('a place in a picture: the nearest named button first; a press only with a 
   assert.equal(drawn().length, n + 2)
   // Private windows: by their title, and by a password field.
   for (const name of ['Accounts', 'Lock']) {
-    l = await look(w)
-    await ok('apps.click', { window: w, key: key(l, name), seen: l.seen, control: name })
+    const v = name === 'Accounts' ? w : await open(null, /^New/)
+    l = await look(v)
+    await ok('apps.click', { window: v, key: key(l, name), seen: l.seen, control: name })
     await sleep(300)
-    assert.equal(await no('apps.picture', { window: w }), 'private-window', name)
-    l = await look(w)
-    assert.equal(await no('apps.near', { window: w, seen: l.seen, x: 500, y: 500 }), 'private-window')
+    assert.equal(await no('apps.picture', { window: v }), 'private-window', name)
+    assert.equal(await no('apps.look', { window: v }), 'private-window', name)
+    assert.equal(await no('apps.near', { window: v, seen: l.seen, x: 500, y: 500 }), 'private-window')
   }
 })
 
