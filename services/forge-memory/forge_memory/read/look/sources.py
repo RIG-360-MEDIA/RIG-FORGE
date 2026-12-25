@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .judge import Verdict, judge
+from .old_fonts import words_of
 from .seen import Seen
 from .words import Word, of_page
 
@@ -65,7 +66,7 @@ class PageWords:
 
     def ways(self) -> Iterator[list[Word]]:
         self._got = self._got or {}
-        for name, make in (("file", lambda: of_page(self.sheet()) if self.typed else []), ("picture", lambda: self._kept(f"picture {DPI}", self._picture_reader)),
+        for name, make in (("file", lambda: of_page(self.sheet()) if self.typed else self._kept("old font", lambda: words_of(self.file, self.page, self.sheet()))), ("picture", lambda: self._kept(f"picture {DPI}", self._picture_reader)),
                            ("tesseract", lambda: self._kept(f"tesseract {self.languages} 11 {DPI}", self._tesseract))):
             if name not in self._got:
                 self._got[name] = make()

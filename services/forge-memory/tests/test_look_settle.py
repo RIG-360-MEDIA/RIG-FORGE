@@ -1,10 +1,11 @@
 """After the words and the lines: rows that are one, rows outside the frame, and blanks nobody can explain."""
 
+from test_look_proof import page
+
 from forge_memory.read.lines import Grid
 from forge_memory.read.look.judge import judge
 from forge_memory.read.look.seen import Seen
-from forge_memory.read.look.settle import blanks, folded, framed, moved
-from test_look_proof import page
+from forge_memory.read.look.settle import blanks, folded, framed, moved, one_box
 
 HEAD = ("Plot", "Front", "Rear")
 XS = (0.08, 0.38, 0.58, 0.78)
@@ -43,9 +44,9 @@ def test_a_blank_cell_drawn_for_itself_is_blank():
     assert not blanks(v, grid)
 
 
-def test_without_lines_a_blank_name_below_a_name_is_open():
+def test_without_lines_a_blank_below_a_name_or_above_a_figure_is_open():
     v = verdict(("House", "1.5", ""), ("", "2.5", "2.0"))
-    assert blanks(v, None) == {(2, 0)}
+    assert blanks(v, None) == {(1, 2), (2, 0)}
 
 
 def test_rows_below_the_frame_belong_to_another_piece():
@@ -58,3 +59,29 @@ def test_marks_move_with_their_rows():
     assert v.doubts == ((2, 2),)
     got = moved(v, Seen("a", 1, (HEAD, ("House", "1.5", "7.7")), 1), {0: 0, 2: 1})
     assert got.doubts == ((1, 2),)
+
+
+def test_rows_the_reader_split_under_one_merged_name_in_one_drawn_row_are_one():
+    rows = (HEAD, ("Shops (i) small (ii) big", "2.00", "1.00"), ("Shops (i) small (ii) big", "3.00", "2.00"), ("Mills", "9.00", "9.00"))
+    v = judge(Seen("a", 1, rows, 1, group=((0, 1, 2), (3, 4, 5), (3, 6, 7), (8, 9, 10))), [page(HEAD, ("Shops (i) small", "2.00", "1.00"), ("(ii) big", "3.00", "2.00"), ("Mills", "9.00", "9.00"))])
+    got = folded(v, Grid(XS, (0.19, 0.22, 0.28, 0.31), ((0, 1, 2), (3, 4, 5), (6, 7, 8)), (False,) * 3))
+    assert got.table.rows[1:] == (("Shops (i) small (ii) big", "2.00 3.00", "1.00 2.00"), ("Mills", "9.00", "9.00"))
+
+
+def test_without_lines_every_blank_in_a_column_with_words_is_open():
+    v = verdict(("House", "1.5", "1.0"), ("Shop", "2.5", ""))
+    assert blanks(v, None) == {(2, 2)}
+
+
+def test_a_column_with_no_word_at_all_is_simply_blank():
+    v = verdict(("House", "1.5", "1.0"), ("Shop", "2.5", "2.0"))
+    from dataclasses import replace
+    wide = replace(v, table=replace(v.table, rows=tuple((*row, "" if r else "Remark") for r, row in enumerate(v.table.rows)), group=()))
+    assert not blanks(wide, None)
+
+
+def test_two_cells_read_out_of_one_drawn_box_are_open():
+    v = verdict(("House", "1.5", "1.0"), ("Shop", "2.5", "2.0"))
+    grid = Grid(XS, (0.19, 0.22, 0.25, 0.28), ((0, 1, 2), (3, 4, 5), (6, 7, 7)), (False,) * 3)
+    assert one_box(v, grid) == {(2, 1), (2, 2)}
+    assert not one_box(v, Grid((0.08, 0.38, 0.78), grid.ys, ((0, 1), (2, 3), (4, 5)), (False,) * 2))  # a table without upright lines between its columns

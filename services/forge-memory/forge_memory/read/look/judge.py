@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from .near import cells_at
-from .proof import AROUND, WORDS_FOUND, Proof, alike, lay
+from .proof import AROUND, WORDS_FOUND, alike, lay
 from .seen import Seen
 from .words import Box, Word, within
 
@@ -28,6 +28,7 @@ class Verdict:
     words_found: float
     text_lost: bool = False  # words of the page that are in no cell
     places: tuple[tuple[int, Box], ...] = ()  # number of the cell -> where it stands on the page
+    squeezed: tuple[tuple[int, int], ...] = ()  # those of the doubts whose words are all there, but in several lines or columns
     blank: tuple[tuple[int, int], ...] = ()  # empty cells that may belong to a cell above or below
     beside: tuple[tuple[int, int], ...] = ()  # cells that lie where the page has a figure or a line of words the table left out
 
@@ -75,13 +76,14 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
         most = min(len(one.doubts) for one in proofs)
         proofs = [one for one in proofs if len(one.doubts) <= max(2 * most, 3)] or proofs
     doubts = set.intersection(*(set(one.doubts) for one in proofs)) | set.intersection(*(set(one.squeezed) for one in proofs))
+    squeezed = set.intersection(*(set(one.squeezed) for one in proofs)) - set.intersection(*(set(one.doubts) for one in proofs))
     pressed = set.intersection(*(set(one.pressed) for one in proofs))
     doubts |= {(r, c) for c in pressed for r in range(table.heads, len(table.rows)) if table.rows[r][c].strip()}
     crossed = set.intersection(*(set(one.crossed) for one in proofs))
     lost, words = _in_all([one.lost_at for one in proofs]), _in_all([one.lost_text_at for one in proofs])
     beside = _beside(table, dict(proofs[0].places), lost, words)
     return Verdict(table, tuple(sorted(doubts)), tuple(text for text, _ in lost), tuple(sorted(crossed)), proofs[0].spread, max(one.words_found for one in proofs),
-                   all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside)))
+                   all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside)), squeezed=tuple(sorted(squeezed)))
 
 
 def without_doubts(verdict: Verdict, mark: str = "[?]") -> Seen:

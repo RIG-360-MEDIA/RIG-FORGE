@@ -11,6 +11,7 @@ from .seen import Seen
 from .words import Box, Word, parts, within
 
 FLOOR = 0.5  # below this it is another table, or a reading so poor that it is of no use
+NEARER = 1.0  # what the frame counts beside the likeness
 PIECES = 4  # a table read in more pieces than this is not put together
 BETTER = 0.05  # so much more like the stored one must several pieces be than the best single one
 
@@ -48,11 +49,13 @@ def _in_pieces(tables: Sequence[Seen]) -> list[Seen]:
 def best_of(tables: Sequence[Seen], box: Box, sources: Sequence[Sequence[Word]], stored: str = "", floor: float = FLOOR) -> Seen | None:
     """The words inside the frame of the stored table and its stored words decide together. None when nothing is like it."""
     inside = [Counter(t.text for t in tokens_of(within(words, box))) for words in sources]
-    bags = [bag for bag in (*inside, Counter(parts(stored))) if sum(bag.values()) >= 3]
+    frames, own_words = [bag for bag in inside if sum(bag.values()) >= 3], Counter(parts(stored))
 
     def score(table: Seen) -> float:
         own = _bag(table)
-        return max((_alike(own, bag) for bag in bags), default=0.0)
+        kept = _alike(own, own_words) if sum(own_words.values()) >= 3 else 0.0
+        framed = max((_alike(own, bag) for bag in frames), default=0.0)
+        return max(framed, kept) + NEARER * framed  # of two like tables the one that stands in the frame
 
     def best(some: Sequence[Seen]) -> tuple[float, Seen | None]:
         scored = [(score(table), -n) for n, table in enumerate(some)]
@@ -62,4 +65,4 @@ def best_of(tables: Sequence[Seen], box: Box, sources: Sequence[Sequence[Word]],
     (one, table), (many, whole) = best(tables), best(_in_pieces(tables))
     if many > one + BETTER:
         one, table = many, whole
-    return table if one >= floor else None
+    return table if one >= floor * (1 + NEARER * bool(frames)) else None

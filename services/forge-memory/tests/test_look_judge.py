@@ -1,8 +1,9 @@
 """Two sources of words for one page: a figure counts when one of them has it in its place, and what is left is named cell by cell."""
 
+from test_look_proof import ROWS, page, seen
+
 from forge_memory.read.look.judge import judge
 from forge_memory.read.look.words import Word
-from test_look_proof import ROWS, page, seen
 
 
 def without(words, *texts):
@@ -50,9 +51,21 @@ def test_a_lost_figure_and_a_lost_line_are_told_at_their_cell():
 
 
 def test_two_long_cells_side_by_side_with_the_same_words_are_two():
-    from forge_memory.read.look.seen import Seen
     from test_look_proof import page
+
+    from forge_memory.read.look.seen import Seen
     long = "rules 1 a 2 b 3 c 4"
     printed = (("Plot", "Homes", "Shops"), ("Small", "rules 1 a", "rules 1 a"), ("", "2 b 3 c 4", "2 b 3 c 4"))
     got = judge(Seen("a", 1, (("Plot", "Homes", "Shops"), ("Small", long, long)), 1), [page(*printed, x=(0.1, 0.3, 0.55, 0.8))])
     assert got.proved
+
+
+def test_words_in_the_wrong_column_are_a_doubt():
+    from test_look_proof import page
+
+    from forge_memory.read.look.seen import Seen
+    head = ("Group", "Code", "Use")
+    printed = (head, ("Public", "P1", "small schools"), ("", "", "temples and halls"), ("", "", "other public uses"), ("Farms", "A1", "all farm uses"))
+    wrong = (head, ("Public", "P1", "small schools"), ("Public", "P1", "temples and halls"), ("other public uses", "", ""), ("Farms", "A1", "all farm uses"))
+    got = judge(Seen("a", 1, wrong, 1), [page(*printed, x=(0.1, 0.3, 0.5, 0.8))])
+    assert (3, 0) in got.doubts and not got.proved

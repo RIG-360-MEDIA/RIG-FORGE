@@ -12,18 +12,29 @@ from .words import parts
 
 MOST_HEADS = 5
 LETTERS = re.compile(r"[^\W\d_]{2}|[^\W\d_]\d")
+VALUE = re.compile(r"^\W*\d[\d.,]*\s*(?:%|m\.?|mt?rs?\.?|met(?:er|re)s?|sq\.? ?m\S*(?: ?m\S*)?|ft\.?|cm\.?|मी\S*|वर्ग ?मी\S*)?\W*$", re.I)
+YEAR = re.compile(r"^(?:19|20)\d\d(?: ?- ?\d\d(?:\d\d)?)?$")
+UNIT = re.compile(r"^\W*(?:in )?(?:rs\.?|₹|%|m|mt?rs?|met(?:er|re)s?|sq\.? ?m\S*(?: ?m\S*)?|nos?\.?)\W*$", re.I)
 NOTE = re.compile(r"^\W*(?:notes?|n\.?b|foot ?notes?|explanation|टिप्पणी|नोट|स्पष्टीकरण)\b\W", re.I)
 
 
+def _bare(cell: str) -> bool:
+    """A figure, alone or with its unit: a value and never a heading, unless it is a year."""
+    return bool(VALUE.match(cell.strip())) and not YEAR.match(cell.strip())
+
+
 def _stacked(table: Seen, r: int) -> bool:
-    """Row r stands below a heading over several columns and names each of them."""
-    above, own = table.groups[r - 1], table.groups[r]
-    for number in {number for number in above if 1 < above.count(number) < table.width and number not in own}:
-        columns = [c for c in range(table.width) if above[c] == number]
-        said = [table.rows[r][c].strip() for c in columns]
-        if len({own[c] for c in columns}) > 1 and len(set(said)) > 1 and all(LETTERS.search(text) for text in said):
-            return True
-    return False
+    """Row r still belongs to the headings: it stands below a wide heading that is not divided yet, or only says the units."""
+    above, own, said = table.groups[r - 1], table.groups[r], [cell.strip() for cell in table.rows[r]]
+    if len(set(own)) == 1 or any(_bare(cell) for cell in said):
+        return False
+    corner = not said[0] or own[0] in {line[0] for line in table.groups[:r]} or not any(line[0].strip() for line in table.rows[:r])
+    if not corner:
+        return False
+    if all(not cell or UNIT.match(cell) for cell in said[1:]) and any(said[1:]):
+        return True
+    wide = [number for number in dict.fromkeys(above) if 1 < above.count(number) < table.width]
+    return any(LETTERS.search(said[c]) for number in wide for c in range(table.width) if above[c] == number and own[c] != number)
 
 
 def _numbers_columns(cells: Sequence[str], numbers: Sequence[int]) -> bool:
@@ -32,13 +43,28 @@ def _numbers_columns(cells: Sequence[str], numbers: Sequence[int]) -> bool:
     return len(own) >= 2 and all(own) and only_labels(own) and all(not cell.isalpha() for cell in own)
 
 
+def _right_heads(table: Seen) -> tuple[int, set[int]]:
+    """How many rows are headings, and which of them are none. A first row with values is no heading. Blank headings over one line that goes
+    across the whole table give way to that line."""
+    heads = table.heads
+    if heads == 1 and any(_bare(cell) for cell in table.rows[0][1:]):
+        return 0, set()
+    if heads and len(table.rows) > heads + 1 and not any(cell.strip() for line in table.rows[:heads] for cell in line):
+        line = {cell.strip() for cell in table.rows[heads]}
+        if table.width > 1 and len(line) == 1 and line != {""}:
+            return heads + 1, set(range(heads))
+    title = parts(table.title)
+    if heads > 1 and len(set(table.groups[0])) == 1 and title and set(parts(table.rows[0][0])) <= set(title):
+        return heads, {0}
+    return heads, set()
+
+
 def shaped(table: Seen) -> tuple[Seen, tuple[int, ...]]:
     """The table without rows that are none (column numbers, headings printed again, notes), and which of its old rows were kept."""
-    heads = table.heads
+    heads, gone = _right_heads(table)
     while 0 < heads < min(len(table.rows) - 1, MOST_HEADS) and _stacked(table, heads):
         heads += 1
     said = [[parts(cell) for cell in line] for line in table.rows]
-    gone: set[int] = set()
     after_heading = heads > 0
     r = 0
     while r < len(table.rows):

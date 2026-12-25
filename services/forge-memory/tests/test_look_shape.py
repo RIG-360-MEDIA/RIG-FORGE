@@ -67,3 +67,36 @@ def test_letters_that_name_zones_stay_but_letters_in_brackets_go():
 def test_column_numbers_under_merged_headings_go_too():
     t = Seen("a", 1, (("Use", "Persons", "Persons"), ("(1)", "(2)", "(2)"), ("Taps", "2", "3")), 1, group=((0, 1, 1), (2, 3, 3), (4, 5, 6)))
     assert len(rows_of(t)) == 2
+
+
+def test_figures_with_a_unit_beside_a_name_are_no_heading():
+    t = Seen("a", 1, (("Least plot size", "2000 sq m."), ("Height", "15 m")), 1)
+    assert shaped(t)[0].heads == 0
+
+
+def test_years_and_sizes_in_words_stay_headings():
+    assert shaped(Seen("a", 1, (("Use", "2021", "2031"), ("Homes", "40", "45")), 1))[0].heads == 1
+    assert shaped(Seen("a", 1, (("Use", "up to 1.00", "above 1.00"), ("Homes", "40", "45")), 1))[0].heads == 1
+
+
+def test_three_lines_of_headings_with_a_unit_under_a_blank_corner():
+    rows = (("", "Rate", "Rate"), ("Use of land", "Floor area", "Floor area"), ("", "up to 1.00", "above 1.00"), ("", "Rs.", "Rs."), ("Homes", "4.00", "5.00"))
+    t = Seen("a", 1, rows, 1, group=((0, 1, 1), (2, 3, 3), (2, 4, 5), (2, 6, 7), (8, 9, 10)))
+    assert shaped(t)[0].heads == 4
+
+
+def test_words_below_a_wide_heading_with_a_name_of_their_own_are_a_row():
+    t = Seen("a", 1, (("Use", "Allowed", "Allowed"), ("Homes", "Yes", "No")), 1, group=((0, 1, 1), (2, 3, 4)))
+    assert shaped(t)[0].heads == 1
+
+
+def test_a_blank_heading_over_one_line_across_the_table_is_that_line():
+    line = "Waste unit for all of the waste"
+    t = Seen("a", 1, (("", ""), (line, line), ("More area", "3%")), 1, group=((0, 1), (2, 2), (3, 4)))
+    got = shaped(t)[0]
+    assert got.heads == 1 and got.rows[0] == (line, line)
+
+
+def test_the_title_in_the_first_line_of_the_table_is_no_heading():
+    t = Seen("a", 1, (("Table 5 Corridors", "Table 5 Corridors"), ("Length", "Width"), ("6", "1.0")), 2, title="Table 5: Corridors", group=((0, 0), (1, 2), (3, 4)))
+    assert shaped(t)[0].rows[0] == ("Length", "Width")

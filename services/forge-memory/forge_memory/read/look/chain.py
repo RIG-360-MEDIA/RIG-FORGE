@@ -7,13 +7,13 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..lines import Grid
-from .decide import DIFFERS, GOOD, PICTURE_ONLY, Decision, places_of, decide
-from .join import own_rows, heads_in_one, joined
+from .decide import DIFFERS, GOOD, PICTURE_ONLY, Decision, decide, places_of
+from .join import heads_in_one, together
 from .judge import Verdict
 from .match import best_of
 from .reach import grid_on, picture_of, reach
 from .seen import Seen
-from .settle import blanks, folded, framed, moved
+from .settle import blanks, folded, framed, moved, one_box, with_blank_columns
 from .shape import shaped
 from .sources import PageWords, judged
 from .words import Box, parts
@@ -24,10 +24,10 @@ ORDER = (GOOD, DIFFERS, PICTURE_ONLY)
 
 def settled(verdict: Verdict, grid: Grid | None) -> Verdict:
     """What the lines, the frame and the headings say about a judged table."""
-    verdict = framed(folded(reach(verdict, grid), grid))
+    verdict = framed(folded(with_blank_columns(reach(verdict, grid), grid), grid))
     table, kept = shaped(verdict.table)
     verdict = moved(verdict, table, {old: new for new, old in enumerate(kept)})
-    return replace(verdict, blank=tuple(sorted(blanks(verdict, grid))))
+    return replace(verdict, blank=tuple(sorted(blanks(verdict, grid))), beside=tuple(sorted({*verdict.beside, *one_box(verdict, grid)})))
 
 
 def elsewhere(verdict: Verdict) -> bool:
@@ -71,18 +71,19 @@ def finished(pages: Sequence[Decision]) -> Decision:
     halves = [one.table for one in pages if one.table]
     if not halves:
         return Decision(PICTURE_ONLY, None, (), (), "no reader saw this table")
-    whole = joined(halves) if len(halves) == len(pages) else None
+    fit = together(halves) if len(halves) == len(pages) else None
     why = "; ".join(dict.fromkeys(one.why for one in pages if one.why))
-    if whole is None:
+    if fit is None:
         first = next(one for one in pages if one.table)
         return Decision(PICTURE_ONLY, first.table, first.open, (), "; ".join(filter(None, ("the halves on the pages do not fit together", why))))
-    spots, at = [], 0
-    for n, (one, half) in enumerate(zip(pages, halves, strict=True)):
-        drop = own_rows(halves[0], half) if n else 0
-        spots += [(at + r - drop, c) for r, c in one.open if r >= drop]
-        at += len(half.rows) - drop
+    whole, where = fit
+    spots = {(rows[r], c) for one, rows in zip(pages, where, strict=True) for r, c in one.open if r in rows and (not whole.rows[rows[r]][c].strip() or one.table and one.table.rows[r][c].strip())}
+    spots |= set(whole.unsure)
+    state = max((one.state for one in pages), key=ORDER.index)
     readers = tuple(name for name in pages[0].readers if all(name in one.readers for one in pages))
-    return Decision(max((one.state for one in pages), key=ORDER.index), whole, tuple(spots), readers, why)
+    if state == GOOD and spots:
+        state, why = DIFFERS, "cells at the page turn are open"
+    return Decision(state, whole, tuple(sorted(spots)), readers, why)
 
 
 def for_ruler(name: str, got: Decision) -> dict[str, Any]:

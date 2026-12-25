@@ -14,6 +14,8 @@ from psycopg.types.json import Jsonb
 
 from .cut import DIGITS, Piece, cut_rows_from_body
 from .leads import lead_of, title_again
+from .look.damage import damage
+from .look.seen import Seen
 from .numbers import UNCLEAR
 from .paper import READER, READER_VERSION, Page
 
@@ -86,16 +88,22 @@ def save_reading(con: psycopg.Connection, file_hash: str, pages: Sequence[Page],
     return reading
 
 
+def damage_of(table: Any) -> list[str]:
+    """What the reader itself complained about and what the damage check finds in the table as it stands."""
+    rows = tuple(tuple(cell.replace(UNCLEAR, "") for cell in row) for row in (*table.header, *table.body))
+    return [*map(str, table.issues), *damage(Seen("first reader", table.page_start, rows, len(table.header), table.caption or ""))]
+
+
 def _save_tables(con: psycopg.Connection, reading: int, pieces: Sequence[Piece], ids: Sequence[int]) -> None:
     saved: dict[int, int] = {}  # one table may be shown in several pieces; its cells are stored once, with the first
     for number, piece in enumerate(pieces):
         table = piece.table
         if table is None or id(table) in saved or not table.ncols:
             continue
+        found = damage_of(table)
         grid = con.execute(
             "INSERT INTO grid (reading_id, piece_id, title, page_from, page_to, checks_passed, problem) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (reading, ids[number], table.caption or None, table.page_start, table.page_end, not table.issues,
-             "; ".join(map(str, table.issues))[:500] or None)).fetchone()[0]
+            (reading, ids[number], table.caption or None, table.page_start, table.page_end, not found, "; ".join(found)[:500] or None)).fetchone()[0]
         saved[id(table)] = grid
         with con.cursor() as cur:
             cur.executemany("INSERT INTO grid_col (grid_id, n, header_path) VALUES (%s, %s, %s)", [

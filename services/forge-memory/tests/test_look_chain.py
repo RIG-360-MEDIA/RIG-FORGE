@@ -1,10 +1,11 @@
 """One stored table from the raw answer to the decision, over one page and over several."""
 
+from test_look_proof import page
+
 from forge_memory.read.look.chain import finished, for_ruler, settled
 from forge_memory.read.look.decide import GOOD, PICTURE_ONLY, Decision, decide
 from forge_memory.read.look.judge import judge
 from forge_memory.read.look.seen import Seen
-from test_look_proof import page
 
 HEAD = ("Plot", "Front", "Rear")
 NUMBERS = ("(1)", "(2)", "(3)")

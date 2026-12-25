@@ -19,6 +19,7 @@ from .tidy import merged, without_empty
 from .words import PART, Box, Word, figure, hull, parts, plain, within
 
 THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:\d{3})* \d{3}(?:\.\d+)?")
+LOOSE_SIDE = 0.03  # share of the page a word of a wide cell may stand outside its columns
 STROKES = str.maketrans("il|", "111")
 LONG = 6  # words of a cell that surely has several lines
 NARROW = 0.75  # of the letter height: "1 000" has a smaller gap than two figures of two columns
@@ -214,7 +215,7 @@ def _recut(said: Sequence[tuple[int, str]], page: Sequence[Token]) -> list[list[
             ahead += len(page[at].text)
             at += 1
         ahead -= len(text)
-        if text[0].isdigit() and (not own or ahead or not _joined(own) or not all(t.is_figure for t in own)):
+        if text[0].isdigit() and (not own or ahead or not (_joined(own) or THOUSANDS.fullmatch(" ".join(t.text for t in own))) or not all(t.is_figure for t in own)):
             return None
         out.append(own)
     return out
@@ -371,12 +372,24 @@ def _wide(cells: Sequence[_Cell], runs: dict[int, list[list[Token]]], sides: Seq
     used: set[int] = set()
     for one in (cell for cell in cells if not cell.one_column):
         left, right = sides[one.columns[0]], sides[one.columns[1] + 1]
-        fits = [run for run in runs.get(one.number, []) if left - 0.01 <= (min(t.box[0] for t in run) + max(t.box[2] for t in run)) / 2 <= right + 0.01 and not used & {id(t) for t in run}]
+        fits = [run for run in runs.get(one.number, []) if left - 0.01 <= (min(t.box[0] for t in run) + max(t.box[2] for t in run)) / 2 <= right + 0.01 and all(left - LOOSE_SIDE <= t.middle[0] <= right + LOOSE_SIDE for t in run) and not used & {id(t) for t in run}]
         near = sure_rows.get(one.rows[0])
         if fits:
             best = min(fits, key=lambda run: abs(run[0].middle[1] - near)) if near is not None else fits[0]
             out[one.number] = best
             used |= {id(t) for t in best}
+    return out
+
+
+def _blocks(wide: Sequence[_Cell], got: dict[int, list[Token]], cells: Sequence[_Cell], page: Sequence[Token], sides: Sequence[float], slope: float) -> dict[int, list[Token]]:
+    """Cells over several columns with several lines, beside others of the same kind: their words stand between their own columns, line by line."""
+    out: dict[int, list[Token]] = {}
+    for one in wide:
+        taken = {id(t) for run in (*got.values(), *out.values()) for t in run}
+        inside = _lines([t for t in page if id(t) not in taken and sides[one.columns[0]] <= t.middle[0] < sides[one.columns[1] + 1]], slope)
+        fits = _runs(one.said, inside, _starts(inside))
+        if len(fits) == 1 and sum(other.said == one.said and other.columns == one.columns for other in cells) == 1:
+            out[one.number] = fits[0]
     return out
 
 
@@ -386,6 +399,7 @@ def _columns(table: Seen, cells: Sequence[_Cell], page: Sequence[Token], runs: d
         if one.one_column and len(runs.get(one.number, [])) == 1:
             sure_rows.setdefault(one.rows[0], runs[one.number][0][0].middle[1])
     got = _wide(cells, runs, sides, sure_rows)
+    got |= _blocks([one for one in cells if not one.one_column and one.number not in got and one.rows[0] >= table.heads], got, cells, page, sides, slope)
     used = {id(t) for run in got.values() for t in run}
     for one in cells:  # whole phrases that stand on the page once, in their column: also headings that run upwards
         found = runs.get(one.number, [])
@@ -413,13 +427,14 @@ def _columns(table: Seen, cells: Sequence[_Cell], page: Sequence[Token], runs: d
     height = median(t.height for t in page)
     where = {one.number: one.spot for one in cells}
     said = {one.number: one.said for one in cells}
+    adrift = {one.spot for one in cells if one.one_column and len(one.said) >= 2 and not got.get(one.number) and runs.get(one.number)}  # its words stand on the page, but in no place that fits its column
     squeezed = [where[number] for number, run in got.items() if _squeezed(run, said[number])]
     words = sum(1 for one in cells for text in one.said if not text[0].isdigit())
     missing_words = sum(1 for _, text in strange if not text[0].isdigit())
     return Proof(tuple(text for _, text in strange if text[0].isdigit()), tuple(t.text for t in lost if t.is_figure), tuple(_crossed(_reaching(table, cells), places, len(table.rows), slope, height)),
                  tuple(sorted(squeezed)), 1 - missing_words / words if words else 1.0, tuple(places.items()), sum(not t.is_figure and len(t.text) > 1 for t in lost), words,
                  tuple(where[one.number] for one in cells if one.rows[0] < one.rows[1] and one.rows[0] >= table.heads),
-                 tuple(sorted({where[number] for number, text in strange if text[0].isdigit()})), tuple((t.text, t.box) for t in lost if t.is_figure),
+                 tuple(sorted({where[number] for number, text in strange if text[0].isdigit()} | adrift)), tuple((t.text, t.box) for t in lost if t.is_figure),
                  tuple((t.text, t.box) for t in lost if not t.is_figure and len(t.text) > 1),
                  _pressed(cells, got, table.heads))
 

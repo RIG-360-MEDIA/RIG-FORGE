@@ -9,10 +9,10 @@ from ..lines import Grid
 from .judge import Verdict
 from .near import extents, middles
 from .seen import Seen
-from .words import hull, parts
+from .words import Box, hull
 
+NARROWEST = 0.015  # share of the page: two lines closer than this are a double line, no column
 OUTSIDE = 0.004  # share of the page a row may lie outside the frame
-OFF_MIDDLE = 0.3  # share of a row: a cell further from the middle of its row seems to stand for several
 
 
 def _at(edges: tuple[float, ...], x: float) -> int | None:
@@ -25,7 +25,7 @@ def _spots(spots: Iterable[tuple[int, int]], where: Mapping[int, int]) -> tuple[
 
 def moved(verdict: Verdict, table: Seen, where: Mapping[int, int]) -> Verdict:
     """The same verdict for the table with other rows. where: old row -> new row; rows that are gone are not in it."""
-    return replace(verdict, table=table, doubts=_spots(verdict.doubts, where), spread=_spots(verdict.spread, where), blank=_spots(verdict.blank, where), beside=_spots(verdict.beside, where),
+    return replace(verdict, table=table, doubts=_spots(verdict.doubts, where), squeezed=_spots(verdict.squeezed, where), spread=_spots(verdict.spread, where), blank=_spots(verdict.blank, where), beside=_spots(verdict.beside, where),
                    crossed=tuple(sorted({(where[a], where[b]) for a, b in verdict.crossed if a in where and b in where and where[a] != where[b]})))
 
 
@@ -36,7 +36,7 @@ def _only(verdict: Verdict, kept: list[int]) -> Verdict:
 
 
 def folded(verdict: Verdict, grid: Grid | None) -> Verdict:
-    """A line that goes on in one column only, inside the drawn row of the line above, is a further line of that cell and no row."""
+    """Lines inside one drawn row are one row when only one column goes on, or when the reader itself gave them one merged cell."""
     table, places = verdict.table, dict(verdict.places)
     if grid is None or len(grid.ys) < 4 or not places:
         return verdict
@@ -44,11 +44,12 @@ def folded(verdict: Verdict, grid: Grid | None) -> Verdict:
     rows, groups, where = [], [], {}
     for r, line in enumerate(table.rows):
         said = [c for c, cell in enumerate(line) if cell.strip() and (r == 0 or table.groups[r][c] != table.groups[r - 1][c])]
-        if r > table.heads and r in down and r - 1 in down and len(said) == 1 and rows and rows[-1][said[0]].strip():
+        if r > table.heads and r in down and r - 1 in down and said and rows and all(rows[-1][c].strip() for c in said):
             above, own = _at(grid.ys, down[r - 1]), _at(grid.ys, down[r])
-            if above is not None and above == own:
-                c = said[0]
-                rows[-1][c] = f"{rows[-1][c]} {line[c]}"
+            shared = any(line[c].strip() and table.groups[r][c] == table.groups[r - 1][c] for c in range(table.width))
+            if above is not None and above == own and (len(said) == 1 or shared):
+                for c in said:
+                    rows[-1][c] = f"{rows[-1][c]} {line[c]}"
                 where[r] = len(rows) - 1
                 continue
         where[r] = len(rows)
@@ -79,23 +80,85 @@ def framed(verdict: Verdict) -> Verdict:
 
 
 def blanks(verdict: Verdict, grid: Grid | None) -> set[tuple[int, int]]:
-    """Blank cells that may belong to a cell above or below: the lines put them into a cell with words, or there are no lines to tell."""
+    """Blank cells that may belong to a cell above or below. Only a drawn box of its own without a word in it proves a blank."""
     table, places = verdict.table, dict(verdict.places)
     empty = [(r, c) for r in range(table.heads, len(table.rows)) for c in range(table.width) if not table.rows[r][c].strip()]
-    if not empty or not places:
-        return set()
+    spoken_columns = {c for c in range(table.width) if any(line[c].strip() for line in table.rows[table.heads:])}
+    empty = [spot for spot in empty if spot[1] in spoken_columns]  # a column without a word has nothing that could reach down
+    if grid is None or not empty:
+        return set(empty)
     down, across = middles(table, places, True), middles(table, places, False)
-    if grid is not None:
-        spoken = {grid.group[y][x] for box in places.values() if (y := _at(grid.ys, (box[1] + box[3]) / 2)) is not None and (x := _at(grid.xs, (box[0] + box[2]) / 2)) is not None}
-        return {(r, c) for r, c in empty if r in down and c in across and (y := _at(grid.ys, down[r])) is not None and (x := _at(grid.xs, across[c])) is not None and grid.group[y][x] in spoken}
-    figures = [any(text[0].isdigit() for r in range(table.heads, len(table.rows)) for text in parts(table.rows[r][c])) for c in range(table.width)]
-    names = next((c for c, has in enumerate(figures) if has and c), table.width)
-    out = {(r, c) for r, c in empty if c < names and any(table.rows[y][c].strip() for y in range(table.heads, r))}
-    gaps = [down[r + 1] - down[r] for r in down if r + 1 in down]
-    height = min((gap for gap in gaps if gap > 0), default=0.0)
-    for r, c in empty:
-        for y in (r - 1, r + 1):
-            if table.heads <= y < len(table.rows) and y in down and height and (box := places.get(table.groups[y][c])) and table.groups[y].count(table.groups[y][c]) == 1:
-                if ((box[1] + box[3]) / 2 - down[y]) * (r - y) > OFF_MIDDLE * height:
-                    out.add((r, c))
+    spoken = {grid.group[y][x] for box in places.values() if (y := _at(grid.ys, (box[1] + box[3]) / 2)) is not None and (x := _at(grid.xs, (box[0] + box[2]) / 2)) is not None}
+
+    def own_box(r: int, c: int) -> bool:
+        y = _at(grid.ys, down[r]) if r in down else None
+        x = _at(grid.xs, across[c]) if c in across else c if grid.size[1] == table.width else None  # a column without a word is known by its number
+        return y is not None and x is not None and grid.group[y][x] not in spoken
+
+    return {(r, c) for r, c in empty if not own_box(r, c)}
+
+
+def one_box(verdict: Verdict, grid: Grid | None) -> set[tuple[int, int]]:
+    """Cells side by side that the reader made out of one drawn box. Only when the lines part the columns elsewhere in the table."""
+    table, places = verdict.table, dict(verdict.places)
+    if grid is None or grid.size[1] < table.width:
+        return set()
+    drawn = {number: grid.group[y][x] for number, box in places.items()
+             if (y := _at(grid.ys, (box[1] + box[3]) / 2)) is not None and (x := _at(grid.xs, (box[0] + box[2]) / 2)) is not None}
+    out = set()
+    for r in range(table.heads, len(table.rows)):
+        line = table.groups[r]
+        for c, number in enumerate(line):
+            if any(other != number and other in drawn and drawn[other] == drawn.get(number) for other in line):
+                out.add((r, c))
     return out
+
+
+def _no_word_in(x: int, grid: Grid, places: dict[int, Box], drawn: dict[int, int]) -> bool:
+    """No cell reaches into this column with its words, but for those whose drawn box does so too."""
+    left, right = grid.xs[x], grid.xs[x + 1]
+    wide = {line[x] for line in grid.group}
+    return all(drawn.get(number) in wide or min(right, box[2]) - max(left, box[0]) <= 0.1 * (right - left) for number, box in places.items())
+
+
+def with_blank_columns(verdict: Verdict, grid: Grid | None) -> Verdict:
+    """The lines show columns in which no word stands. Readers leave them out or not as it comes; the page has them."""
+    table, places = verdict.table, dict(verdict.places)
+    if grid is None or not places or grid.size[1] <= table.width:
+        return verdict
+    down, across = middles(table, places, True), middles(table, places, False)
+    if len(across) < table.width or len(down) < len(table.rows):
+        return verdict
+    drawn = {number: grid.group[y][x] for number, box in places.items()
+             if (y := _at(grid.ys, (box[1] + box[3]) / 2)) is not None and (x := _at(grid.xs, (box[0] + box[2]) / 2)) is not None}
+    taken = [_at(grid.xs, across[c]) for c in range(table.width)]
+    if None in taken or len(set(taken)) < table.width or taken != sorted(taken):
+        return verdict
+    rows_at = [_at(grid.ys, down[r]) for r in range(len(table.rows))]
+    empty = [x for x in range(grid.size[1]) if x not in taken and grid.xs[x + 1] - grid.xs[x] > NARROWEST
+             and all(y is not None and (grid.group[y][x] in drawn.values() or grid.group[y][x] not in {grid.group[y][t] for t in taken}) for y in rows_at)]
+    empty = [x for x in empty if _no_word_in(x, grid, places, drawn) and 2 * sum(grid.group[y][x] not in drawn.values() for y in rows_at[table.heads:]) > len(rows_at) - table.heads]
+    if not empty:
+        return verdict
+    owner = {cell: number for number, cell in drawn.items()}
+    words = {number: cell for line, numbers in zip(table.rows, table.groups, strict=True) for cell, number in zip(line, numbers, strict=True)}
+    order = sorted([*((x, c) for c, x in enumerate(taken)), *((x, None) for x in empty)], key=lambda one: one[0])
+    fresh = max(n for line in table.groups for n in line) + 1
+    rows, groups = [], []
+    for r, y in enumerate(rows_at):
+        line, numbers = [], []
+        for x, c in order:
+            number = table.groups[r][c] if c is not None else owner.get(grid.group[y][x], -1)
+            if c is None and number not in table.groups[r]:
+                number, fresh = fresh, fresh + 1
+            numbers.append(number)
+            line.append(table.rows[r][c] if c is not None else words.get(number, ""))
+        rows.append(tuple(line))
+        groups.append(tuple(numbers))
+    new = {c: n for n, (_, c) in enumerate(order) if c is not None}
+
+    def shifted(spots: Iterable[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
+        return tuple((r, new[c]) for r, c in spots)
+
+    return replace(verdict, table=replace(table, rows=tuple(rows), group=tuple(groups)), doubts=shifted(verdict.doubts), squeezed=shifted(verdict.squeezed),
+                   spread=shifted(verdict.spread), blank=shifted(verdict.blank), beside=shifted(verdict.beside))

@@ -1,10 +1,11 @@
 """How many rows a merged cell counts for is told by the drawn lines, not by the reader."""
 
+from test_look_proof import page
+
 from forge_memory.read.lines import Grid
 from forge_memory.read.look.judge import judge
 from forge_memory.read.look.reach import reach
 from forge_memory.read.look.seen import Seen
-from test_look_proof import page
 
 HEAD = ("Plot", "Front", "Rear")
 
@@ -56,3 +57,11 @@ def test_a_heading_over_two_columns_gets_both():
     g = Grid((0.08, 0.38, 0.58, 0.78), (0.19, 0.22, 0.25, 0.28), ((0, 1, 1), (0, 4, 5), (6, 7, 8)), (False,) * 3)
     got = reach(judge(Seen("a", 1, lines, 2), [page(*lines)]), g)
     assert got.table.rows[0] == ("Use", "Persons", "Persons") and got.table.rows[1][0] == "Use"
+
+
+def test_figures_of_several_lines_in_one_drawn_cell_are_one_cell():
+    words = page(HEAD, ("Shops (i) small", "2.0", "1.0"), ("(ii) big", "3.0", "1.5"), ("Mills", "9.0", "9.5"))
+    rows = (HEAD, ("Shops (i) small (ii) big", "2.0 3.0", "1.0 1.5"), ("Mills", "9.0", "9.5"))
+    first = judge(Seen("a", 1, rows, 1), [words])
+    assert first.doubts
+    assert reach(first, grid(((0, 1, 2), (3, 4, 5), (6, 7, 8)), ys=(0.19, 0.22, 0.28, 0.31))).proved

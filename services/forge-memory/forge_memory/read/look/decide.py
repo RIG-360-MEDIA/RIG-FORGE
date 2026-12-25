@@ -69,7 +69,12 @@ def confirmed(table: Seen, other: Seen) -> set[tuple[int, int]]:
 
 
 def against(table: Seen, other: Seen) -> set[tuple[int, int]]:
-    """Cells where both readings have figures, but not the same ones."""
+    """Cells where both readings have figures, but not the same ones. With other columns only whole rows can be compared."""
+    if table.width != other.width:
+        def of_row(line: Sequence[str]) -> Counter[str]:
+            return Counter(text for cell in dict.fromkeys(line) for text in _figures(cell))
+        return {(r, c) for r, s in _pairs(table.rows, other.rows) if of_row(table.rows[r]) != of_row(other.rows[s])
+                for c in range(table.width) if (own := _figures(table.rows[r][c])) and Counter(own) - of_row(other.rows[s])}
     return {at for at, there in _laid(table, other)
             if (own := _figures(table.rows[at[0]][at[1]])) and (said := _figures(other.rows[there[0]][there[1]])) and own != said}
 
@@ -103,6 +108,10 @@ def _one(verdict: Verdict, stored: Verdict | None) -> Decision:
     open_cells = tuple(sorted({*still, *verdict.beside, *verdict.blank}))
     if verdict.lost or crossed or verdict.text_lost or not figures and not verdict.proved or many:
         return Decision(PICTURE_ONLY, table, open_cells, (), why or "read by one reader only, and its words are not on the page")
+    if table.width == 1:
+        return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "only one column with words was read"))))
+    if not table.heads and table.width > 1 and len(set(table.groups[0])) == 1:
+        return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "the first line across the table may be its heading"))))
     if not open_cells and len(readers) > 1:
         return Decision(GOOD, table, (), readers, "")
     return Decision(DIFFERS, table, open_cells, readers, why or ("some cells are open" if open_cells else "read by one reader only, and not all of its words are on the page"))

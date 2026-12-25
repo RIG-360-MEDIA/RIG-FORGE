@@ -20,8 +20,8 @@ def page(*lines, x=(0.1, 0.4, 0.6, 0.8), top=0.2, step=0.03):
 ROWS = (("Plot size", "Front", "Rear"), ("Up to 100", "1.5", "1.0"), ("100 to 200", "3.0", "1.5"), ("Above 200", "4.5", "3.0"))
 
 
-def seen(rows=ROWS, **more):
-    return Seen("a", 1, tuple(map(tuple, rows)), 1, **more)
+def seen(rows=ROWS, heads=1, **more):
+    return Seen("a", 1, tuple(map(tuple, rows)), heads, **more)
 
 
 def test_a_true_table_is_proved():
@@ -181,3 +181,20 @@ def test_a_roman_one_read_as_a_figure_by_the_scan_reader_is_no_doubt_but_a_wrong
     printed = (("Class", "Front"), ("1", "3.0"), ("11", "4.5"))
     assert prove(seen((("Class", "Front"), ("I", "3.0"), ("II", "4.5"))), page(*printed)).good
     assert not prove(seen((("Class", "Front"), ("I", "3.0"), ("7", "4.5"))), page(*printed)).good
+
+
+def test_a_thousand_cut_by_the_end_of_the_line_is_one_figure():
+    words = page(("Plot", "Front"), ("from 1 001 to 2", "3.0"), ("000 m", ""), ("above 5", "4.5"))
+    table = seen((("Plot", "Front"), ("from 1 001 to 2 000 m", "3.0"), ("above 5", "4.5")))
+    assert prove(table, words).good
+
+
+def test_a_cell_over_two_columns_with_several_lines_beside_another_one():
+    x = (0.1, 0.3, 0.45, 0.6, 0.75)
+    words = page(("Rule", "Light", "", "Heavy", ""), ("", "Area", "Width", "Area", "Width"), ("Size", "744", "15.5", "1800", "27.5"),
+                 ("Homes", "if there is a", "", "if there is a", ""), ("", "yard as in 83", "", "yard as in 83", ""), ("Height", "15", "15", "18", "18"), x=x)
+    long = "if there is a yard as in 83"
+    rows = (("Rule", "Light", "Light", "Heavy", "Heavy"), ("Rule", "Area", "Width", "Area", "Width"), ("Size", "744", "15.5", "1800", "27.5"), ("Homes", long, long, long, long), ("Height", "15", "15", "18", "18"))
+    group = ((0, 1, 1, 2, 2), (0, 3, 4, 5, 6), (7, 8, 9, 10, 11), (12, 13, 13, 14, 14), (15, 16, 17, 18, 19))
+    got = prove(seen(rows, heads=2, group=group), words)
+    assert got.good, got

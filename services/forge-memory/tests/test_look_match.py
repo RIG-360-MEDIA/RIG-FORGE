@@ -1,8 +1,9 @@
 """The right table of a page with several: words and figures of the stored piece decide, a weak match is refused."""
 
+from test_look_proof import page
+
 from forge_memory.read.look.match import best_of
 from forge_memory.read.look.seen import Seen
-from test_look_proof import page
 
 HEAD = ("Plot size", "Front", "Rear")
 ONE = (HEAD, ("Up to 100", "1.5", "1.0"), ("100 to 200", "3.0", "1.5"))

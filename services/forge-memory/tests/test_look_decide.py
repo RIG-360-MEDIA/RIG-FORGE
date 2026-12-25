@@ -2,9 +2,10 @@
 
 from dataclasses import replace
 
+from test_look_proof import ROWS, page, seen
+
 from forge_memory.read.look.decide import DIFFERS, GOOD, PICTURE_ONLY, confirmed, decide
 from forge_memory.read.look.judge import judge
-from test_look_proof import ROWS, page, seen
 
 
 def verdict(rows=ROWS, words=None, **more):
@@ -104,3 +105,21 @@ def test_a_column_more_in_the_other_reading_does_not_matter():
 def test_a_proved_reading_with_fewer_columns_than_the_other_one_is_not_trusted():
     wide = tuple((*row, "9.9") for row in changed(3, 1, ""))
     assert decide(verdict(wide), stored()).state == PICTURE_ONLY
+
+
+def test_a_reading_with_other_columns_is_compared_row_by_row():
+    pressed = (("Plot size", "Front Rear"), ("Up to 100", "1.5 1.0"), ("100 to 200", "3.0 1.5"), ("Above 200", "4.5 3.0"))
+    assert decide(verdict(), sure(pressed)).open == ()
+
+
+def test_when_the_first_line_may_be_a_heading_it_is_said():
+    line = "Waste units on sites"
+    rows = ((line, line), ("More area", "3"))
+    got = decide(judge(seen(rows, heads=0, group=((0, 0), (1, 2))), [page((line, ""), rows[1])]), None)
+    assert got.state == DIFFERS and "heading" in got.why and got.open == ()
+
+
+def test_a_table_of_one_column_is_never_simply_good():
+    rows = (("Rule",), ("Homes 1.5",), ("Shops 2.5",))
+    got = decide(judge(seen(rows), [page(*rows)]), None)
+    assert got.state == DIFFERS and "one column" in got.why

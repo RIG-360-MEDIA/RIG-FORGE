@@ -73,6 +73,33 @@ def _span(value: str | None, most: int) -> int:
     return min(int(value), most) if value and value.isdigit() and int(value) > 0 else 1
 
 
+def _width(lines: list[list[_Cell]]) -> int:
+    """How many columns the first row with cells of its own only has."""
+    taken: dict[int, int] = {}
+    widest = 0
+    for r, line in enumerate(lines):
+        widest = max(widest, sum(cell.across for cell in line) + taken.get(r, 0))
+        for cell in line:
+            for down in range(1, cell.down):
+                taken[r + down] = taken.get(r + down, 0) + cell.across
+    return widest
+
+
+def _reach_down(places: dict[tuple[int, int], tuple[str, int]], r: int, missing: int, width: int) -> None:
+    """A row with too few cells below merged ones that end just above it: the reader counted one row too few, and they reach this row too."""
+    ended = [c for c in range(width) if (r, c) not in places and (r - 1, c) in places and r > 1 and places.get((r - 2, c), ("", -1))[1] == places[r - 1, c][1]]
+    if 0 < missing <= len(ended):
+        for c in ended[:missing]:
+            places[r, c] = places[r - 1, c]
+
+
+def _heading(line: list[_Cell]) -> bool:
+    """The reader marks headings, but often not the cell in the corner. A mark on the first cell alone is the name of a row."""
+    said = [cell for cell in line if "".join(cell.words).strip()]
+    marked = [cell for cell in said if cell.head]
+    return all(cell.head for cell in line) or (any(cell.head for cell in line[1:]) and 2 * len(marked) >= len(said))
+
+
 def rows_of(html: str) -> tuple[Rows, int, tuple[tuple[int, ...], ...]]:
     """Every row as wide as the table, merged cells written into each place they cover; how many rows at the top are headings; which places are one cell."""
     parser = _Rows()
@@ -80,7 +107,9 @@ def rows_of(html: str) -> tuple[Rows, int, tuple[tuple[int, ...], ...]]:
     places: dict[tuple[int, int], tuple[str, int]] = {}
     number = 0
     lines = [line for line in parser.rows if line]
+    wide = _width(lines)
     for r, line in enumerate(lines):
+        _reach_down(places, r, wide - sum(cell.across for cell in line) - sum((r, c) in places for c in range(wide)), wide)
         c = 0
         for cell in line:
             while (r, c) in places:
@@ -94,7 +123,7 @@ def rows_of(html: str) -> tuple[Rows, int, tuple[tuple[int, ...], ...]]:
     rows = tuple(tuple(places.get((r, c), ("", 0))[0] for c in range(width)) for r in range(len(lines)))
     group = tuple(tuple(places[r, c][1] if (r, c) in places else number + r * width + c for c in range(width)) for r in range(len(lines)))
     heads = 0
-    while heads < len(lines) and all(cell.head for cell in lines[heads]):
+    while heads < len(lines) and _heading(lines[heads]):
         heads += 1
     return rows, heads if heads < len(lines) else int(len(lines) > 1), group
 

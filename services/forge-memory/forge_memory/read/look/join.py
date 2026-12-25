@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 
 from .seen import Seen
 from .words import parts
+
+FULL = 0.8  # share of the rows in which a column has words
+OPEN_END = re.compile(r"(?:\b(?:in|of|or|and|to|by|for|the|a|an|with|as|at|on|than|from|per|shall|be|is|are)|[,;(/&-])$", re.I)
 
 
 def _said(line: Sequence[str]) -> list[list[str]]:
@@ -26,21 +30,100 @@ def _figures(rows: Sequence[Sequence[str]]) -> bool:
     return any(text[0].isdigit() for line in rows for cell in line for text in parts(cell))
 
 
-def joined(halves: Sequence[Seen]) -> Seen | None:
-    """halves: in the order of the pages. None when they do not fit: other columns, or a later one with headings of its own."""
+def _keys(first: Seen, half: Seen, rows: Sequence[int]) -> tuple[set[int], set[int]]:
+    """Columns in which every row has words of its own, and columns whose cells often stand for several rows.
+    The first row after the page turn is left out: it is the one in question."""
+    own, shared = set(), set()
+    lines = [(table.rows[r], table.groups[r], table.groups[r - 1] if r > start else None) for table, start, all_ in
+             ((first, first.heads, range(first.heads, len(first.rows))), (half, rows[0] if rows else 0, rows[1:])) for r in all_]
+    if len(lines) < 2:
+        return own, shared
+    for c in range(first.width):
+        if any(before is not None and before[c] == number[c] and line[c].strip() for line, number, before in lines):
+            shared.add(c)
+        elif sum(bool(line[c].strip()) for line, _, _ in lines) >= FULL * len(lines) and len({line[c] for line, _, _ in lines}) > 1:
+            own.add(c)
+    return own, shared
+
+
+def _goes_on(before: str, after: str) -> bool:
+    """The words after the page turn are the rest of a sentence."""
+    first = next((ch for ch in after if ch.isalpha()), "")
+    return bool(before.strip()) and (first.islower() and after.strip()[0].isalpha() or bool(OPEN_END.search(before.strip())))
+
+
+def _turn(rows: list[list[str]], groups: list[list[int]], first: Seen, half: Seen, drop: int) -> tuple[dict[int, int], set[tuple[int, int]]]:
+    """Puts the rows of a later page below those of the pages before. Returns where each of its rows went, and the cells that stay in question."""
+    most = max(n for line in groups for n in line) + 1
+    lines, numbers = [list(line) for line in half.rows[drop:]], [[n + most for n in line] for line in half.groups[drop:]]
+    where, unsure = {drop + n: len(rows) + n for n in range(len(lines))}, set()
+    if not lines or len(rows) <= first.heads:
+        rows += lines
+        groups += numbers
+        return where, unsure
+    own, shared = _keys(first, half, range(drop, len(half.rows)))
+    last, top, line = rows[-1], lines[0], numbers[0]
+    said = [c for c, cell in enumerate(top) if cell.strip()]
+    blank = [c for c in range(first.width) if not top[c].strip() and last[c].strip()]
+    rest = bool(said) and all(last[c].strip() for c in said) and len(said) < first.width
+    same_row = rest and (any(c in own for c in blank) or (bool(blank) and not any(c in shared for c in blank) and all(_goes_on(last[c], top[c]) for c in said)))
+    if same_row:
+        for c in said:
+            whole, number = f"{last[c]} {top[c]}", groups[-1][c]
+            for r, before in enumerate(groups):
+                for k, n in enumerate(before):
+                    if n == number:
+                        rows[r][k] = whole
+            for r, below in enumerate(numbers[1:], 1):  # the cell goes on below the first row of the page
+                if below[c] == line[c]:
+                    lines[r][c], below[c] = whole, number
+        lines, numbers = lines[1:], numbers[1:]
+        where = {drop: len(rows) - 1} | {drop + n + 1: len(rows) + n for n in range(len(lines))}
+    start = len(rows)
+    for c in range(first.width):
+        run = next((n for n, cells in enumerate(lines) if cells[c].strip()), len(lines))
+        if run and last[c].strip() and run <= len(lines):  # blank from the top of the page: the merged cell above goes on
+            for r in range(run):
+                if c in shared or same_row:
+                    lines[r][c], numbers[r][c] = rows[-1][c], groups[-1][c]
+                else:
+                    unsure.add((start + r, c))
+        elif not run and not same_row and c in shared and _goes_on(last[c], top[c]):
+            whole, number, below = f"{last[c]} {top[c]}", groups[-1][c], numbers[0][c]
+            for r, before in enumerate(groups):
+                if before[c] == number:
+                    rows[r][c] = whole
+            for r, cells in enumerate(numbers):
+                if cells[c] == below:
+                    lines[r][c], cells[c] = whole, number
+    rows += lines
+    groups += numbers
+    return where, unsure
+
+
+def together(halves: Sequence[Seen]) -> tuple[Seen, list[dict[int, int]]] | None:
+    """halves: in the order of the pages. None when they do not fit: other columns, or a later one with headings of its own.
+    Also told: for each half, which of its rows became which row of the whole."""
     first, *rest = halves
-    rows, groups, notes = list(first.rows), list(first.groups), list(first.notes)
+    rows, groups, notes = [list(line) for line in first.rows], [list(line) for line in first.groups], list(first.notes)
+    where, unsure = [{r: r for r in range(len(rows))}], set(first.unsure)
     for half in rest:
         if half.width != first.width:
             return None
         drop = own_rows(first, half)
         if half.heads and not drop and first.heads and not _figures(half.rows[:half.heads]):
             return None
-        most = max(n for line in groups for n in line) + 1
-        rows += half.rows[drop:]
-        groups += [tuple(n + most for n in line) for line in half.groups[drop:]]
+        moved, more = _turn(rows, groups, first, half, drop)
+        where.append(moved)
+        unsure |= more
         notes += half.notes
-    return replace(first, rows=tuple(rows), group=tuple(groups), notes=tuple(dict.fromkeys(notes)), box=first.box if not rest else None)
+    return replace(first, rows=tuple(map(tuple, rows)), group=tuple(map(tuple, groups)), notes=tuple(dict.fromkeys(notes)), box=first.box if not rest else None,
+                   unsure=tuple(sorted(unsure))), where
+
+
+def joined(halves: Sequence[Seen]) -> Seen | None:
+    whole = together(halves)
+    return whole[0] if whole else None
 
 
 def heads_in_one(table: Seen) -> tuple[str, ...]:

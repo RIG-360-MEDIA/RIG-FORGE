@@ -20,6 +20,8 @@ def without_empty(table: Seen) -> Seen:
             across.setdefault(number, set()).add(c)
     columns = [c for c in range(table.width) if any(line[c].strip() and len(across[groups[r][c]]) == 1 for r, line in enumerate(table.rows))]
     rows = [r for r, line in enumerate(table.rows) if any(cell.strip() for cell in line)]
+    if all(r < table.heads for r in rows):  # a blank form: its empty rows are all it has
+        rows = list(range(len(table.rows)))
     if not columns or not rows or (len(columns) == table.width and len(rows) == len(table.rows)):
         return table
     return replace(table, rows=tuple(tuple(table.rows[r][c] for c in columns) for r in rows), heads=sum(r < table.heads for r in rows),
