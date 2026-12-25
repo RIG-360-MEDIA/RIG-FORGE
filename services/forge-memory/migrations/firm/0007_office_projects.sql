@@ -158,6 +158,17 @@ BEGIN
 END
 $$;
 
+-- Files of the app's listed projects, for the model to read where their folder said nothing.
+CREATE FUNCTION ai_app_items ()
+  RETURNS TABLE (item_id bigint)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT DISTINCT o.item_id FROM office_item_project o JOIN office_app_project p ON p.thing_id = o.thing_id AND p.listed WHERE o.sure >= 0.8
+$$;
+
 REVOKE ALL ON office_app_project, office_item_project, office_decision FROM PUBLIC;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
@@ -165,5 +176,7 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_projects_load TO forge_loader;
 
 GRANT EXECUTE ON FUNCTION app_projects_kept, office_tie, decisions_write, decision_answers TO forge_worker;
+
+GRANT EXECUTE ON FUNCTION ai_app_items TO forge_worker;
 
 GRANT EXECUTE ON FUNCTION decisions_open, decide TO forge_checker;

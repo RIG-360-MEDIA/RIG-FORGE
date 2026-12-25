@@ -97,11 +97,11 @@ R1, R2 = "/Work/Lake Villa/Working drawings/A-101 ground plan R1.pdf", "/Work/La
 
 def test_each_field_says_where_it_came_from(drive):
     card = drive.card(R2, "user:1", "group:staff")
-    assert card["sheet_number"] == ("A-101", "title block", False)
+    assert card["sheet_number"] == ("A-101", "title block", True)
     assert card["project"] == ("Lake Villa for Verma", "folder", False)
     assert card["client"] == ("Asha Verma", "app list", False)
     assert card["newest_or_old"][0] == "newest" and drive.card(R1, "group:staff")["newest_or_old"][0] == "older"
-    assert card["stage"] == ("working drawing", "folder", False)
+    assert card["stage"] == ("working drawing", "folder", True)
     assert card["read_how"][0] == "read" and card["fingerprint"][1] == "fingerprint"
 
 
@@ -186,19 +186,23 @@ def test_a_models_answers_are_guesses_that_copies_share(drive, tmp_path, monkeyp
             words = messages[1]["content"]
             if words.startswith("PATH (a folder)"):
                 return '{"town": {"value": "Work", "quote": "Work", "certainty": 0.9}}'
-            return '{"doc_type": {"value": "drawing", "quote": "GROUND FLOOR PLAN", "certainty": 1}}' if "GROUND FLOOR" in words else "{}"
+            return '{"project_line": {"value": "Ground Floor", "quote": "GROUND FLOOR PLAN", "certainty": 1}}' if "GROUND FLOOR" in words else "{}"
         return ask
 
     monkeypatch.setattr(cards_ai_run, "model_at", model_at)
     drive.put("/Work/Lake Villa/copy/plan sheet.pdf", BLOCK + "160 mm.", 2)
+    first = cards_ai_run.run(drive.firm.settings, drive.firm.database, "http://nowhere/v1", "m", 2, tell=lambda line: None, folders_only=True)
+    assert first["folders asked"] >= 1 and first["files asked"] == 0
+    drive.build(tmp_path)
+    assert drive.rows("SELECT DISTINCT guess, quote FROM office_field WHERE source = 'from the folder'") == [(True, "Work")]
     counts = cards_ai_run.run(drive.firm.settings, drive.firm.database, "http://nowhere/v1", "m", 2, tell=lambda line: None)
-    assert counts["files asked"] >= 1 and counts["folders asked"] >= 1
+    assert counts["files asked"] >= 1 and counts["folders asked"] == 0
     again = cards_ai_run.run(drive.firm.settings, drive.firm.database, "http://nowhere/v1", "m", 2, tell=lambda line: None)
     assert again["files asked"] == 0 and again["folders asked"] == 0
     drive.build(tmp_path)
     assert drive.card(R2, "group:staff")["doc_type"][2] is True or drive.card(R2, "group:staff")["doc_type"][1] != "ai guess"
     assert drive.rows("SELECT count(*) FROM office_field WHERE source = 'ai guess' AND NOT guess")[0][0] == 0
-    assert drive.rows("SELECT count(*) FROM office_field WHERE source = 'ai guess'")[0][0] > 0
+    assert drive.rows("SELECT count(*) FROM office_field WHERE source = 'ai guess' AND quote <> ''")[0][0] > 0
 
 
 def test_a_reply_is_linked_and_only_shown_to_who_may_read_both(drive, tmp_path):

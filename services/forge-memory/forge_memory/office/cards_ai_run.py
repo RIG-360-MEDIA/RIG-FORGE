@@ -1,10 +1,12 @@
 """Ask our own model for the empty fields of the cards. It reads what the database holds and writes guesses, with their quotes.
 
-FORGE_CARD_MODEL_URL=http://.../v1 python -m forge_memory.office.cards_ai_run <firm database> [--workers 4] [--limit N] [--no-pictures] [--count]
+FORGE_CARD_MODEL_URL=http://.../v1 python -m forge_memory.office.cards_ai_run <firm database> [--workers 4] [--limit N] [--no-pictures] [--count] [--folders-only] [--app-projects-only]
 Files with words come first: the newest version only, one of each set of copies (the copies inherit the answers). A folder is asked
 once for project facts, then each file for the rest. Every answer is kept as it comes, so it can be stopped and started again.
 The machine is a setting: FORGE_CARD_MODEL_URL, and FORGE_CARD_MODEL for the model's name there (--no-pictures for one that reads
-only words). If the model stops answering, the run ends at once. --count only says how many questions are left. Counts, never names.
+only words). If the model stops answering, the run ends at once. --count only says how many questions are left. --folders-only asks the folders and no file: their files inherit the answers, marked
+"from the folder". --app-projects-only then asks only the files of the app's listed projects whose folder gave nothing.
+Counts, never names.
 """
 
 from __future__ import annotations
@@ -77,13 +79,13 @@ def folders_to_ask(held: Sequence[Held], done: frozenset[str] = frozenset()) -> 
 
 
 def ask_folders(model: Model, held: Sequence[Held], workers: int, counts: Counter, done: frozenset[str] = frozenset()):
-    """(folder, what the model could show) as they come."""
+    """(folder, what the model could show, with its quotes) as they come."""
     job = _quietly(lambda one: ask_folder(model, one[0].split("/")[1:], [f.facts for f in one[1]]), counts)
     with ThreadPoolExecutor(workers) as pool:
-        for (key, _), fields in pool.map(job, folders_to_ask(held, done)):
-            if fields is not None:
+        for (key, _), asked in pool.map(job, folders_to_ask(held, done)):
+            if asked is not None:
                 counts["folders asked"] += 1
-                yield key, fields
+                yield key, asked
 
 
 def ask_files(model: Model, held: Sequence[Held], folders: dict[str, list[Field]], workers: int, counts: Counter,
@@ -116,7 +118,7 @@ def _rows(fields: Sequence[Field], quotes: dict[str, str]) -> Jsonb:
 
 
 def run(settings: Settings, database: str, url: str, name: str, workers: int, limit: int = 0, tell=print, pictures: bool = True,
-        count: bool = False) -> Counter:
+        count: bool = False, folders_only: bool = False, app_only: bool = False) -> Counter:
     counts: Counter = Counter()
     model, start = model_at(url, name), time.monotonic()
     with login(settings, database, "worker", autocommit=True) as con:
@@ -125,19 +127,29 @@ def run(settings: Settings, database: str, url: str, name: str, workers: int, li
         older = frozenset(r[0] for r in con.execute("SELECT item_id FROM ai_older()"))
         done = frozenset(r[0] for r in con.execute("SELECT key FROM ai_asked()"))
         todo = most_used_first(held, older, items, done)
+        if app_only:
+            listed = frozenset(r[0] for r in con.execute("SELECT item_id FROM ai_app_items()"))
+            answered = frozenset(r[0] for r in con.execute("SELECT folder FROM ai_folders()"))
+            of_item = dict(zip((id(one) for one in held), items, strict=True))
+            todo = [one for one in todo if of_item[id(one)] in listed and folder_of(one.server, one.facts.folders) not in answered]
         todo = todo[:limit] if limit else todo
+        todo = [] if folders_only and not count else todo
         tell(f"{len(todo)} files to ask")
-        keys = {folder_of(one.server, one.facts.folders) for one in todo}
+        keys = {folder_of(one.server, one.facts.folders) for one in (held if folders_only else todo)}
         folders = {key: [] for key in keys}
         for key, field, value, sure in con.execute("SELECT folder, name, value, sure FROM ai_folders()"):
-            folders.setdefault(key, []).append(Field(field, value, "ai guess", sure))
+            folders.setdefault(key, []).append(Field(field, value, "from the folder", sure))
         around = [one for one in held if folder_of(one.server, one.facts.folders) in keys]
         if count:
-            counts["file questions"], counts["folder questions"] = len(todo), len(folders_to_ask(around, done))
+            asked = folders_to_ask(around, done)
+            counts["file questions"], counts["folder questions"] = 0 if folders_only else len(todo), len(asked[:limit] if limit and folders_only else asked)
             return counts
-        for key, fields in ask_folders(model, around, workers, counts, done):
-            con.execute("SELECT ai_folder_write(%s, %s)", (key, _rows(fields, {})))
-            folders[key] = fields
+        if folders_only and limit:
+            first = {key for key, _ in folders_to_ask(around, done)[:limit]}
+            around = [one for one in around if folder_of(one.server, one.facts.folders) in first]
+        for key, asked in ask_folders(model, around, workers, counts, done):
+            con.execute("SELECT ai_folder_write(%s, %s)", (key, _rows(asked.fields, asked.quotes)))
+            folders[key] = asked.fields
 
         def picture(one: Held) -> bytes | None:
             with login(settings, database, "worker", autocommit=True) as own:  # one connection for each thread
@@ -160,6 +172,8 @@ def main(words: list[str] | None = None) -> int:
     parser.add_argument("--model", default=os.environ.get("FORGE_CARD_MODEL", "qwen3-vl-q4"))
     parser.add_argument("--no-pictures", action="store_true")
     parser.add_argument("--count", action="store_true")
+    parser.add_argument("--folders-only", action="store_true")
+    parser.add_argument("--app-projects-only", action="store_true")
     args = parser.parse_args(words)
     url = os.environ.get("FORGE_CARD_MODEL_URL", "")
     if kind_of(args.database) != "firm" or not url:
@@ -167,7 +181,7 @@ def main(words: list[str] | None = None) -> int:
         return 2
     try:
         counts = run(Settings.from_env(), args.database, url, args.model, args.workers, args.limit, lambda line: print(line, flush=True),
-                     not args.no_pictures, args.count)
+                     not args.no_pictures, args.count, args.folders_only, args.app_projects_only)
     except ModelGone as trouble:
         print(f"STOPPED: {trouble}. What was answered is kept; start again to go on.")
         return 3

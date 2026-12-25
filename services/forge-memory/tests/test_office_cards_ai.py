@@ -42,7 +42,7 @@ def test_only_what_is_missing_is_asked_and_the_folder_answers_for_its_files():
         seen.append(messages[1]["content"])
         return reply(client=("Malik", "Malik House"))
 
-    folder = ask_folder(model, ("Jobs", "Malik House"), [FILE])
+    folder = ask_folder(model, ("Jobs", "Malik House"), [FILE]).fields
     assert [f.field for f in folder] == ["client"] and folder[0].value == "Malik"
     card = [*card_of(FILE), Field("client", "Mr Arun Malik", "words inside", 0.6)]
     ask_file(model, FILE, card, folder)

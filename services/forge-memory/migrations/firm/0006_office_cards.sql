@@ -23,10 +23,11 @@ CREATE TABLE office_field (
   name text NOT NULL,
   value text NOT NULL CHECK (length(value) BETWEEN 1 AND 200),
   source text NOT NULL CHECK (source IN ('name', 'folder', 'title block', 'letter head', 'inside a zip', 'words inside', 'drive list', 'fingerprint',
-    'program', 'app list', 'a person', 'ai guess')),
+    'program', 'app list', 'a person', 'ai guess', 'from the folder')),
+  quote text NOT NULL DEFAULT '',  -- the words a model took the value from
   sure real NOT NULL CHECK (sure BETWEEN 0 AND 1),
   page int,
-  guess boolean GENERATED ALWAYS AS (sure < 0.8 OR source = 'ai guess') STORED,
+  guess boolean GENERATED ALWAYS AS (sure < 0.8 OR source IN ('ai guess', 'from the folder')) STORED,
   PRIMARY KEY (item_id, name)
 );
 
@@ -82,8 +83,8 @@ BEGIN
   INSERT INTO office_card (item_id, hash, line) VALUES (i, h, said)
   ON CONFLICT (item_id) DO UPDATE SET hash = excluded.hash, line = excluded.line, built_at = now();
   DELETE FROM office_field WHERE item_id = i;
-  INSERT INTO office_field (item_id, name, value, source, sure, page)
-  SELECT i, f ->> 'name', f ->> 'value', f ->> 'source', (f ->> 'sure')::real, (f ->> 'page')::int FROM jsonb_array_elements(fields) f;
+  INSERT INTO office_field (item_id, name, value, source, sure, page, quote)
+  SELECT i, f ->> 'name', f ->> 'value', f ->> 'source', (f ->> 'sure')::real, (f ->> 'page')::int, coalesce(f ->> 'quote', '') FROM jsonb_array_elements(fields) f;
   IF coalesce(before, '') <> said THEN
     PERFORM index_again(ARRAY[h], 'card');
     RETURN TRUE;
@@ -110,7 +111,7 @@ $$;
 
 -- The card of a file, for a person who may read the file.
 CREATE FUNCTION office_card_of (pass text, ids bigint[])
-  RETURNS TABLE (item bigint, name text, value text, source text, sure real, guess boolean, page int)
+  RETURNS TABLE (item bigint, name text, value text, source text, sure real, guess boolean, page int, quote text)
   LANGUAGE plpgsql
   STABLE
   SECURITY DEFINER
@@ -119,7 +120,7 @@ CREATE FUNCTION office_card_of (pass text, ids bigint[])
 DECLARE
   me text[] := who_is (pass);
 BEGIN
-  RETURN QUERY SELECT f.item_id, f.name, f.value, f.source, f.sure, f.guess, f.page
+  RETURN QUERY SELECT f.item_id, f.name, f.value, f.source, f.sure, f.guess, f.page, f.quote
   FROM office_field f WHERE f.item_id = ANY (ids[1:200]) AND can_item (me, f.item_id)
   ORDER BY f.item_id, f.name;
 END
@@ -140,6 +141,7 @@ CREATE TABLE office_ai_folder (
   folder text NOT NULL,
   name text NOT NULL,
   value text NOT NULL,
+  quote text NOT NULL,
   sure real NOT NULL CHECK (sure BETWEEN 0 AND 0.75),
   PRIMARY KEY (folder, name)
 );
@@ -168,30 +170,30 @@ CREATE FUNCTION ai_folder_write (f text, fields jsonb)
   SECURITY DEFINER
   SET search_path = public, pg_temp
   AS $$
-  INSERT INTO office_ai_folder (folder, name, value, sure)
-  SELECT f, x ->> 'name', x ->> 'value', (x ->> 'sure')::real FROM jsonb_array_elements(fields) x
-  ON CONFLICT (folder, name) DO UPDATE SET value = excluded.value, sure = excluded.sure;
+  INSERT INTO office_ai_folder (folder, name, value, quote, sure)
+  SELECT f, x ->> 'name', x ->> 'value', x ->> 'quote', (x ->> 'sure')::real FROM jsonb_array_elements(fields) x
+  ON CONFLICT (folder, name) DO UPDATE SET value = excluded.value, quote = excluded.quote, sure = excluded.sure;
   INSERT INTO office_ai_asked (key) VALUES (f) ON CONFLICT (key) DO UPDATE SET at = now()
 $$;
 
 CREATE FUNCTION ai_answers ()
-  RETURNS TABLE (hash text, name text, value text, sure real)
+  RETURNS TABLE (hash text, name text, value text, sure real, quote text)
   LANGUAGE sql
   STABLE
   SECURITY DEFINER
   SET search_path = public, pg_temp
   AS $$
-  SELECT a.hash, a.name, a.value, a.sure FROM office_ai a
+  SELECT a.hash, a.name, a.value, a.sure, a.quote FROM office_ai a
 $$;
 
 CREATE FUNCTION ai_folders ()
-  RETURNS TABLE (folder text, name text, value text, sure real)
+  RETURNS TABLE (folder text, name text, value text, sure real, quote text)
   LANGUAGE sql
   STABLE
   SECURITY DEFINER
   SET search_path = public, pg_temp
   AS $$
-  SELECT a.folder, a.name, a.value, a.sure FROM office_ai_folder a
+  SELECT a.folder, a.name, a.value, a.sure, a.quote FROM office_ai_folder a
 $$;
 
 CREATE FUNCTION ai_asked ()

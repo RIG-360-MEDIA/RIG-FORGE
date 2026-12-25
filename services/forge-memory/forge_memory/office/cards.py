@@ -162,7 +162,7 @@ def build(settings: Settings, database: str, projects_file: Path | None = None, 
             facts = "; ".join(by_ref[tie.ref].name for tie in ties if tie.sure >= GUESS)
             line = line_of(one.card, project=facts, newest=version.newest if version and version.sure >= GUESS else None)
             con.execute("SELECT office_tie(%s, %s)", (item, Jsonb([{"ref": t.ref, "source": t.source, "sure": t.sure} for t in ties])))
-            fields = [{"name": f.field, "value": f.value, "source": f.source, "sure": f.sure, "page": f.page} for f in one.card]
+            fields = [{"name": f.field, "value": f.value, "source": f.source, "sure": f.sure, "page": f.page, "quote": f.quote} for f in one.card]
             file_hash = next(f.value for f in one.card if f.field == "fingerprint")
             counts["lines changed"] += con.execute("SELECT card_write(%s, %s, %s, %s)", (item, file_hash, line, Jsonb(fields))).fetchone()[0]
             counts["files"] += 1
@@ -178,9 +178,10 @@ def build(settings: Settings, database: str, projects_file: Path | None = None, 
 def _ai_answers(con: psycopg.Connection) -> tuple[dict[str, list[Field]], dict[str, list[Field]]]:
     by_hash: dict[str, list[Field]] = {}
     by_folder: dict[str, list[Field]] = {}
-    for into, query in ((by_hash, "SELECT hash, name, value, sure FROM ai_answers()"), (by_folder, "SELECT folder, name, value, sure FROM ai_folders()")):
-        for key, name, value, sure in con.execute(query):
-            into.setdefault(key, []).append(Field(name, value, "ai guess", sure))
+    for into, source, query in ((by_hash, "ai guess", "SELECT hash, name, value, sure, quote FROM ai_answers()"),
+                                (by_folder, "from the folder", "SELECT folder, name, value, sure, quote FROM ai_folders()")):
+        for key, name, value, sure, quote in con.execute(query):
+            into.setdefault(key, []).append(Field(name, value, source, sure, None, quote))
     return by_hash, by_folder
 
 

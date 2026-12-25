@@ -23,11 +23,11 @@ TITLE_BLOCK = ("CLIENT : Mr Asha Verma\nPROJECT : Lake villa at Plot No. 45, Sec
 
 def test_a_title_block_gives_the_drawing_details():
     card = card_of(facts("A-101 ground floor plan R2.dwg", text=TITLE_BLOCK))
-    assert got(card, "sheet_number") == ("A-101", "title block", True)
+    assert got(card, "sheet_number") == ("A-101", "title block", False)
     assert got(card, "sheet_title") == ("GROUND FLOOR PLAN", "title block", False)
     assert got(card, "scale") == ("1:100", "title block", True)
     assert got(card, "revision")[0] == "R2"
-    assert got(card, "date_on_paper") == ("2024-05-03", "title block", True)
+    assert got(card, "date_on_paper") == ("2024-05-03", "title block", False)
     assert got(card, "floor")[0] == "ground floor"
     assert got(card, "subject")[0] == "floor plan"
     assert got(card, "client")[::2] == ("Mr Asha Verma", False)
@@ -36,7 +36,7 @@ def test_a_title_block_gives_the_drawing_details():
     assert got(card, "made_by")[0] == "RK"
     assert got(card, "plot_area")[0] == "500 sq.m" and got(card, "built_area")[0] == "820 sq.m" and got(card, "built_area")[2] is False
     assert got(card, "height")[0] == "12.5 m" and got(card, "use")[0] == "residential"
-    assert got(card, "stage") == ("working drawing", "folder", True)
+    assert got(card, "stage") == ("working drawing", "folder", False)
     assert got(card, "doc_type")[0] == "drawing"
 
 
@@ -74,7 +74,7 @@ def test_guesses_never_go_into_the_line_of_a_passage():
     card = card_of(facts("sheet.dwg", text="DRAWING TITLE; FIRST FLOOR PLAN; SCALE; 1:50"))
     assert "FIRST FLOOR PLAN" not in line_of(card, project="Lake villa", newest=True)
     line = line_of(card_of(facts("A-101.dwg", text=TITLE_BLOCK)), project="Lake villa", newest=True)
-    assert "Project: Lake villa" in line and "sheet A-101" in line and "newest" in line and len(line) <= 300
+    assert "Project: Lake villa" in line and "scale 1:100" in line and "A-101" not in line and "newest" in line and len(line) <= 300
     assert "Asha" not in line
 
 

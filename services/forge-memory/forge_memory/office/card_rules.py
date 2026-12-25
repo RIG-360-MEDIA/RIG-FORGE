@@ -19,9 +19,10 @@ LONGEST = 200
 class Field:
     field: str
     value: str
-    source: str  # name, folder, title block, letter head, inside a zip, words inside, drive list, fingerprint, ai guess
+    source: str  # name, folder, title block, letter head, inside a zip, words inside, drive list, fingerprint, ai guess, from the folder
     sure: float
     page: int | None = None
+    quote: str = ""  # the words a model took the value from
 
 
 @dataclass(frozen=True)
@@ -185,18 +186,21 @@ def best(found: Iterable[Field]) -> list[Field]:
     for one in found:
         value = " ".join(one.value.split())[:LONGEST].strip(" ,;:-|")
         if value and (one.field not in kept or one.sure > kept[one.field].sure):
-            kept[one.field] = Field(one.field, value, one.source, one.sure, one.page)
+            kept[one.field] = Field(one.field, value, one.source, one.sure, one.page, one.quote)
     return list(kept.values())
 
 
-# Under 95 in 100 right in the blind check of 200 files: shown and used as a guess until a new check says otherwise.
-UNPROVEN = frozenset({"subject", "floor", "client", "use", "sheet_title", "revision", "plot_number", "plot_area", "built_area", "height", "made_by"})
+# A field is a fact only where both the blind check and our strict scorer found 95 in 100 right: the kind of paper and a scale in
+# numbers. All others are shown and used as guesses until a new check says otherwise.
+UNPROVEN = frozenset({"stage", "sheet_number", "sheet_title", "subject", "floor", "revision", "date_on_paper", "client", "site_address", "town", "state",
+                      "plot_number", "made_by", "plot_area", "built_area", "floors", "height", "use"})
 
 
 def card_of(f: FileFacts) -> list[Field]:
     inside = list(read_inside(f))
     found = best([*inside, *_kind(f), *_from_name(f), *_from_folders(f)])
-    return [Field(one.field, one.value, one.source, 0.75, one.page) if one.field in UNPROVEN and one.sure >= GUESS else one for one in found]
+    unproven = lambda one: one.field in UNPROVEN or one.field == "scale" and one.value == "not to scale"  # often said of one detail only
+    return [Field(one.field, one.value, one.source, 0.75, one.page) if unproven(one) and one.sure >= GUESS else one for one in found]
 
 
 def line_of(card: Sequence[Field], *, project: str = "", newest: bool | None = None) -> str:

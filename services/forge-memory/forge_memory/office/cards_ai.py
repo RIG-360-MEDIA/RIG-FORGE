@@ -22,6 +22,7 @@ ASKS = {
     "client": "the client or owner the work is for (a person or a firm, not a caption, not the architect or a consultant)",
     "site_address": "the address of the building site, never the address of the architect, a consultant or an office printed on a letterhead or title block",
     "town": "town or city of the site", "state": "Indian state of the site",
+    "project_line": "name of the project the work is for",
     "date_on_paper": "date written on the paper or in the file name, as YYYY-MM-DD",
     "sheet_number": "drawing sheet number", "sheet_title": "title of the drawing (not a caption like REFERENCE or SIGNATURE)",
     "subject": "what the drawing shows: structural, electrical, plumbing, air conditioning, fire, ceiling, flooring, furniture, landscape, door window, "
@@ -33,7 +34,7 @@ ASKS = {
     "use": "use of the building: residential, commercial, institutional, industrial, educational, hospitality",
 }
 DRAWING_ONLY = frozenset({"sheet_number", "sheet_title", "subject", "floor", "scale", "revision", "made_by"})
-FOLDER_ASKS = ("client", "site_address", "town", "state", "use")
+FOLDER_ASKS = ("client", "project_line", "town", "use", "site_address")
 DOC_CUE = {name: words for name, words in TYPES} | {
     "drawing": DRAWN, "photo": re.compile(r"photo|\bimg\b|picture|\.jpe?g", re.I),
     "letter": re.compile(r"\b(letters?|dear|subject|sub\s*:|yours|ref(?:erence)?\b|correspondence)", re.I)}
@@ -127,7 +128,7 @@ def holds(name: str, value: str, quote: str) -> bool:
     if name in ("scale", "revision"):
         digits = re.findall(r"\d+", value)
         return bool(digits) and all(d.lstrip("0") in re.sub(r"\b0+", "", fold(quote)).split() for d in digits)
-    if name in ("client", "sheet_title", "made_by", "site_address") and CAPTION.search(value):
+    if name in ("client", "project_line", "sheet_title", "made_by", "site_address") and CAPTION.search(value):
         return False
     return len(squash(value)) >= 2 and squash(value) in squash(quote)
 
@@ -172,8 +173,9 @@ def ask_file(model: Model, f: FileFacts, card: Sequence[Field], folder: Sequence
     return Asked(fields, {one.field: data[one.field]["quote"][:MOST_QUOTE] for one in fields})
 
 
-def ask_folder(model: Model, folder: Sequence[str], files: Sequence[FileFacts]) -> list[Field]:
+def ask_folder(model: Model, folder: Sequence[str], files: Sequence[FileFacts]) -> Asked:
     names = list(dict.fromkeys(f.name for f in files))[:12]
     words = "\n---\n".join(words_of(f)[:900] for f in [f for f in files if f.pages][:3])
     data = read_reply(model(folder_question(folder, names, words)))
-    return accept(data, FOLDER_ASKS, f"{' / '.join(folder)}\n{' '.join(names)}\n{words[:MOST_WORDS]}")
+    fields = accept(data, FOLDER_ASKS, f"{' / '.join(folder)}\n{' '.join(names)}\n{words[:MOST_WORDS]}")
+    return Asked(fields, {one.field: data[one.field]["quote"][:MOST_QUOTE] for one in fields})
