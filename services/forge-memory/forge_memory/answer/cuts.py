@@ -1,6 +1,8 @@
 """Ways to a quicker answer, each behind its own switch, so that what it wins and what it costs can be measured one by one.
 
-FORGE_CUTS="short_hand,sure_rule" turns two of them on. All are off as long as nobody has measured them."""
+FORGE_CUTS="short_hand,short_notes" turns two of them on. All are off as long as nobody has measured them.
+
+Tried and left out: no second look where code proves the point. On 454 practice points code could tell only 17 of 292 right ones apart from the wrong ones."""
 
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ import os
 CUTS = {
     "short_hand": "the first reading gets the 8 best passages, and less of each; nothing is called \"not there\" before all of them were read as before",
     "short_notes": "our model writes shorter notes to itself before it answers",
-    "sure_rule": "no second look where the code already proves the point: one plain sentence that names all that is asked and hangs on nothing",
+    "tries_together": "when the first reading found nothing, the closer readings go side by side instead of one after the other; the same one counts as before",
     "code_beside": "code alone ranks the sentences beside a rule, our model is not asked which of them belong",
 }
 

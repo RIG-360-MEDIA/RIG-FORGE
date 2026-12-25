@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from functools import partial
 
 from ..read.ask import Model
 from ..search.found import Hit
@@ -13,8 +14,8 @@ from .check import Part, _sentences, check
 from .fits import case_of
 from .measures import facts_of
 from .proof import proven
+from .side import side_by_side
 from .sources import ALL_SOURCES, ANSWER, ANSWER_FORM, OFFICE_SOURCES, SHORT_FORM, all_sources
-from .sure import proved_by_code
 
 TONGUE = {"en": "English", "hi": "Hindi in Hindi letters", "hinglish": "Hindi in English letters"}
 CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
@@ -55,13 +56,11 @@ class Reader:
         close = list(dict.fromkeys([*named, *range(len(hits))]))[:CLOSE]
         changed_by = {change for n in close for change in hits[n].changes}
         close += [n for n, hit in enumerate(hits) if hit.piece in changed_by and n not in close]
-        again = self.once(question, said, language, [hits[n] for n in sorted(close)], also, repair=True)
-        if again[1]:
-            return (*again[:3], hits)
-        for n in speak_of_it(" ".join([question, *also]), hits):  # one passage alone, at full length: here our model overlooks nothing
-            alone = self.once(question, said, language, [hits[n]], also, repair=True)
-            if alone[1]:
-                return (*alone[:3], hits)
+        # a few passages, and then one alone at full length: here our model overlooks nothing
+        tries = [partial(self.once, question, said, language, some, also, repair=True) for some in ([hits[n] for n in sorted(close)], *([hits[n]] for n in speak_of_it(" ".join([question, *also]), hits)))]
+        for again in side_by_side(tries, len(tries)) if cuts.on("tries_together") else (once() for once in tries):
+            if again[1]:
+                return (*again[:3], hits)
         return verdict, parts, detail, hits
 
     def once(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str], *, repair: bool, room: int = ALL_SOURCES) -> tuple[str, list[Part], str, list[int]]:
@@ -84,7 +83,4 @@ class Reader:
             return raw["verdict"], [], raw["detail"], named
         if not self.second_look or not parts:
             return raw["verdict"], parts, raw["detail"], named
-        sure = proved_by_code(raw["verdict"], parts, " ".join([question, *also]), case)
-        held = parts if sure and cuts.on("sure_rule") else proven(self.model, parts, question, case)
-        diary.note("proved by code", sure=sure, looked=held is not parts, changed=[one.text for one in held] != [one.text for one in parts] or any(one.undecided or one.left_open or one.only_for for one in held))
-        return raw["verdict"], held, raw["detail"], named
+        return raw["verdict"], proven(self.model, parts, question, case), raw["detail"], named
