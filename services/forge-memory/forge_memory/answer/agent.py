@@ -16,6 +16,7 @@ from ..read.ask import Model, NoAnswer
 from ..search.shelf import MOST_PAGES
 from .check import LINK, Part, _figures, check
 from .evidence import _amounts, _asked_for  # noqa: F401  read by the tests
+from .fits import case_of
 from .measures import meant, table_top, weight
 from .place import Place
 from .plan import DETAILS, FINAL, FINAL_FORM, FOLLOWS, FOLLOWS_FORM, OFFICE_TOOL, PLAN  # noqa: F401
@@ -65,23 +66,24 @@ class Agent:
             return Work(trail=run.trail, model_away=away)
         wanted = f"What was asked, line by line:\n{run.list_words()}\n" if run.list else ""
         asked = f"====\n{self._sources(run)}\n====\n{wanted}Language of the answer: {task.tongue}\nQuestion: {task.question}"
+        case = case_of(task.said, f"{task.question} {task.english}")
         try:
             raw = self.model.ask(FINAL, asked, FINAL_FORM, longest=2500)
-            parts, wrong = check(raw["parts"], hits, task.said)
+            parts, wrong = check(raw["parts"], hits, task.said, case)
             lacks = run.left_out(parts)
             if wrong or lacks:  # one repair, with the reasons; what was right stays
                 why = ("\n\nThese parts were refused:\n" + "\n".join(wrong[:5]) if wrong else "")
                 why += "\n\nYour answer left these out, write it again with all of them:\n" + "\n".join(f"{_clean(thing)} [{n}]" for thing, n, _ in lacks) if lacks else ""
                 again = self.model.ask(FINAL, asked + why, FINAL_FORM, longest=2500)
-                better, still = check(again["parts"], hits, task.said)
+                better, still = check(again["parts"], hits, task.said, case)
                 if len(run.left_out(better)) <= len(lacks) and (len(better) > len(parts) or (len(better) == len(parts) and len(still) < len(wrong))):
                     raw, parts = again, better
         except NoAnswer:
             return Work(safe, hits=hits, trail=run.trail, model_away=True)
         if raw["parts"] and not parts:  # nothing of the answer could be proven: the points that were proven on the way are still true
-            return Work(proven(self.model, safe, task.question) or safe[:6], hits=hits, trail=run.trail)
+            return Work(proven(self.model, safe, task.question, case) or safe[:6], hits=hits, trail=run.trail)
         parts = list({(id(p.source), p.words, frozenset(_figures(p.text)) or p.text): p for p in reversed(parts)}.values())[::-1]  # the same point twice is one
-        held = proven(self.model, parts, task.question)
+        held = proven(self.model, parts, task.question, case)
         parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in [*held, *self._still_true(run, parts, held)]]
         parts = [self._with_working(part) for part in self._once(parts)] + self._untold(run, parts)
         lacking = {(quote.words, quote.text): replace(quote, based_on=run.found.based_on.get(n, ())) for _, n, quote in run.left_out(parts)}

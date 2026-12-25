@@ -63,6 +63,26 @@ SAID = {
         "hi": "यह AI ने आपकी फ़ाइलों से पढ़ा है। किसी आँकड़े पर भरोसा करने से पहले पन्ना खोलकर देखें।",
         "hinglish": "Yeh AI ne aapki files se padha hai. Figure par bharosa karne se pehle page khol kar dekhein.",
     },
+    "only_if": {
+        "en": "Only if this is your case, {words}: ",
+        "hi": "केवल तभी, जब आपका मामला यह हो, {words}: ",
+        "hinglish": "Sirf tab, jab aapka case yeh ho, {words}: ",
+    },
+    "special_case": {
+        "en": "What I found counts only for {words}. Is that your case? I did not find the general rule.",
+        "hi": "जो मिला वह केवल इसके लिए है: {words}। क्या आपका मामला यही है? सामान्य नियम नहीं मिला।",
+        "hinglish": "Jo mila woh sirf iske liye hai: {words}. Kya aapka case yahi hai? General niyam nahi mila.",
+    },
+    "other_case": {
+        "en": "Careful: the rules I found are made for another case than yours. I did not find one for your case.",
+        "hi": "ध्यान दें: जो नियम मिले वे आपके मामले के नहीं, किसी और मामले के हैं। आपके मामले का नियम नहीं मिला।",
+        "hinglish": "Dhyan dein: jo niyam mile woh aapke case ke nahi, kisi aur case ke hain. Aapke case ka niyam nahi mila.",
+    },
+    "not_looked_twice": {
+        "en": "This answer was not double-checked, because the checking step did not work or took too long. Read the page before you use it.",
+        "hi": "इस जवाब की दूसरी जाँच नहीं हो पाई (जाँच रुक गई या बहुत देर लगी)। इस्तेमाल से पहले पन्ना ज़रूर पढ़ें।",
+        "hinglish": "Is jawab ki doosri jaanch nahi ho payi (jaanch ruk gayi ya bahut der lagi). Use karne se pehle page zaroor padhein.",
+    },
     "ask": {
         "en": "It depends on: {detail}. Which one is it?",
         "hi": "यह इस पर निर्भर है: {detail}। आपके मामले में क्या है?",
@@ -282,6 +302,20 @@ SAID = {
         "hinglish": "Page {page} ka niyam sirf {name} me lagu hai.",
     },
 }
+
+
+# What a rule asks for, in front of its own words: "road width Up to 18".
+CONDITION = {
+    "plot": {"en": "plot size", "hi": "प्लॉट का आकार", "hinglish": "plot size"}, "road": {"en": "road width", "hi": "सड़क की चौड़ाई", "hinglish": "road ki chaudai"},
+    "height": {"en": "building height", "hi": "इमारत की ऊँचाई", "hinglish": "building ki height"}, "floors": {"en": "floors", "hi": "मंज़िलें", "hinglish": "manzil"},
+    "use": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "new_or_old": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "scheme": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"},
+}
+
+
+def condition(kind: str, words: str, language: str) -> str:
+    """A condition that the person did not speak of, in few words."""
+    names = CONDITION[kind]
+    return f"{names.get(language, names['en'])} “{words.removeprefix(kind).strip()}”"
 
 
 def say(what: str, language: str, **names: object) -> str:

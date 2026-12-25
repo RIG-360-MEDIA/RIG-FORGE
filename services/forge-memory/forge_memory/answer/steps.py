@@ -351,7 +351,7 @@ class _Run:
         names += [looked_for] if looked_for and looked_for not in names else []
         top = f"\n  table: {_clean(table_top(part.source.body)[:QUOTE])}" if row else ""
         return (f'{_head(number, part.source, names)}{top}\n  words: "{_clean((meant(part.words, part.source.body) if row else part.shown or part.words)[:QUOTE])}"\n  means: {_clean(part.text)}'
-                + (" (hard to read in the scan)" if part.unclear else ""))
+                + (" (hard to read in the scan)" if part.unclear else "") + "".join(f"\n  counts only for: {_clean(words)[:120]}. The person did not say so" for kind, words in part.only_if if kind != "other"))
 
     def _papers(self, call: Mapping[str, Any]) -> str:
         place = self._place(call["place"])

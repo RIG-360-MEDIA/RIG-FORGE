@@ -12,6 +12,7 @@ from rapidfuzz import fuzz
 
 from ..read.numbers import UNCLEAR, numbers
 from ..search.found import Hit
+from .fits import Case, case_of, fit, ranges_in, says_itself
 from .measures import column_units, facts_of, filled_rows, meant, misfit, table_top, units_of
 
 SAME = 90
@@ -47,6 +48,8 @@ class Part:
     undecided: str = ""  # a fact the person did not say and that decides which of several figures counts
     held: bool = False  # held against the later papers, whatever came out
     change_seen: bool = False  # read together with the later papers that change its clause, and it stayed
+    unlooked: bool = False  # the second look was not made: the AI was away or too slow
+    only_if: tuple[tuple[str, str], ...] = ()  # what the rule asks for and the person did not say: kind and words
 
 
 def _plain(text: str) -> str:
@@ -79,6 +82,11 @@ def _figures(text: str) -> set[str]:
     return out | {NUMBER_WORDS[w] for w in re.findall(r"[\w-]+", text.lower()) if w in NUMBER_WORDS}
 
 
+def _joined(text: str) -> str:
+    """"1 000" and "12 50 000" with gaps between the groups, as some papers print them. Read as one figure besides, never instead."""
+    return re.sub(r"(?<=\d)[ \u00a0\u2009](?=(?:\d{2}[ \u00a0\u2009])*\d{3}(?!\d))", "", text)
+
+
 def _found(words: str, body: str) -> tuple[int, int] | None:
     """Where these words stand in the plain text of the page. Small slips are allowed, other figures are not."""
     wanted, there = _plain(words), _plain(body)
@@ -89,7 +97,8 @@ def _found(words: str, body: str) -> tuple[int, int] | None:
     if len(there) < len(wanted):
         return None
     match = fuzz.partial_ratio_alignment(wanted, there, score_cutoff=SAME)
-    if match is None or not _figures(words) <= _figures(there[max(0, match.dest_start - 6):match.dest_end + 6]):
+    near = there[max(0, match.dest_start - 6):match.dest_end + 6] if match else ""
+    if match is None or not (_figures(words) <= _figures(near) or _figures(_joined(words)) <= _figures(_joined(near))):
         return None
     return match.dest_start, match.dest_end
 
@@ -224,12 +233,14 @@ def _other_place(text: str, source: Hit, sources: Sequence[Hit]) -> str:
                  and own not in text.lower()), "")
 
 
+DECIDES = {"plot": "plot size", "road": "road width", "height": "height of the building"}
 dropped_log = logging.getLogger("forge.answer.dropped")  # only turned on for practice questions
 
 
-def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) -> tuple[list[Part], list[str]]:
-    """The parts that hold, and for the others what is wrong with them."""
+def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, case: Case | None = None) -> tuple[list[Part], list[str]]:
+    """The parts that hold, and for the others what is wrong with them. case: what the person said about the building, when more is known than these words."""
     good, wrong, facts = [], [], facts_of(question)
+    case = case or case_of(question)
     for part in raw:
         text, words, number = part["text"].strip(), part["words"].strip(), part["source"]
         if not text:
@@ -249,6 +260,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             wrong.append(f'"{text[:80]}": {problem}.')
             continue
         said, proof = _figures(POINTER.sub(" ", text)), _figures(words)
+        proof |= _figures(_joined(words)) if _joined(words) != words else set()
         backed = proof | _figures(meant(words, source.body)) | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
         missing = sorted(said - backed)
         if missing and source.kind == "sum":  # the model told the sum in its own words and got a figure wrong: the line that the code made is right
@@ -261,7 +273,15 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
         if said and proof and not said & proof:  # a figure from the question alone proves nothing
             wrong.append(f'"{text[:80]}": none of its figures is in the words you copied.')
             continue
-        good.append(Part(text, words, source, UNCLEAR.strip() in words or _unclear_nearby(words, source.body), shown=whole(words, source.body)))
+        shown = whole(words, source.body)
+        proof = _row(words, source.body) if "|" in words else shown
+        fits = fit(proof, source, case, sorted(said - _figures(question)))
+        itself = says_itself(text, fits, proof, source, case) if fits.against else ""
+        if fits.against and not itself:
+            wrong.append(f'"{text[:80]}": {fits.against}. Take the rule that fits this person, or say that there is none.')
+            continue
+        good.append(Part(text, words, source, UNCLEAR.strip() in words or _unclear_nearby(words, source.body), shown=shown, undecided=DECIDES.get(fits.decides, "") if not ranges_in(text) else "",
+                         only_if=fits.unsure + ((("other", fits.against),) if itself == "other" else ())))
     if wrong:
         dropped_log.debug("CODE question=%r %s words=%r", question, " ## ".join(wrong), [part["words"][:200] for part in raw])
     return good, wrong

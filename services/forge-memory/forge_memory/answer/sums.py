@@ -16,6 +16,7 @@ from typing import Any
 from ..read.numbers import UNCLEAR
 from ..search.found import Hit
 from .check import _figures, _row, _unclear_nearby, from_body, pieces, quoted, whole
+from .fits import case_of, fit
 from .measures import column_units, facts_of, misfit, table_top, titles_of, units_of
 
 Dims = tuple[tuple[str, int], ...]
@@ -167,6 +168,9 @@ def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: 
             raise CannotSum(f'{name}: the words "{given["words"][:80]}" do not stand in source {number}. Copy them exactly')
         if misfit(given["words"], table_top(page.body), facts_of(said)):
             raise CannotSum(f"{name}: this row of the table is for another plot size, road or height than the person has")
+        other = fit(_row(given["words"], page.body) if "|" in given["words"] else whole(given["words"], page.body), page, case_of(said), [text]).against
+        if other:
+            raise CannotSum(f"{name}: {other}")
         if UNCLEAR.strip() in given["words"] or _unclear_nearby(given["words"], page.body):
             raise CannotSum(f"{name}: this figure is hard to read in the scan, so no sum is made with it")
     if unit == "date":

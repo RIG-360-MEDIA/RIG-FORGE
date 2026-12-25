@@ -70,9 +70,10 @@ def test_a_second_look_drops_what_the_page_does_not_prove():
 
 def test_a_second_look_can_only_drop_and_never_blocks():
     both = [*gate("At least 3 m.", "front setback shall not be less than 3 m", 1)[0]]
-    assert proven(Look(NoAnswer("away")), both, "q") == both
+    away = proven(Look(NoAnswer("away")), both, "q")
+    assert [part.text for part in away] == [part.text for part in both] and all(part.unlooked for part in away), "it stays, and says that nobody looked twice"
     assert proven(Look(True, True, False), both, "q") == both  # more answers than parts: nothing is added
-    assert proven(Look(), both, "q") == both
+    assert [part.unlooked for part in proven(Look(), both, "q")] == [True], "a look that was not made is never taken for one"
 
 
 def test_the_second_look_sees_the_headings_of_a_table():

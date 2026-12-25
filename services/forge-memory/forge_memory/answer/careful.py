@@ -86,7 +86,7 @@ def struck(part: Part, later: Sequence[Hit], language: str) -> Part | None:
             if (kind, _number(found[2])) in mine and not (kind == "rule" and ONLY_A_PIECE.search(before)) and not (kind == "table" and re.search(r"\b(?:rows?|notes?|items?|entry|words?|serial|columns?)\b|[\"“”]", before, re.I)):
                 what = f"{found[1].capitalize()} {found[2].strip()}"
                 return replace(part, text=say("struck", language, named=what, day=str(hit.dated or "?")), words=found[0], source=hit, shown="", only_for="", case_left="",
-                               undecided="", unclear=False, held=True, change_seen=True)
+                               undecided="", only_if=(), unclear=False, held=True, change_seen=True)
     return None
 
 

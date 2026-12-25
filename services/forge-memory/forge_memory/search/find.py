@@ -17,6 +17,7 @@ from ..index.words import sparse_question
 from ..read.leads import last_lines
 from ..read.numbers import UNCLEAR, numbers
 from .found import Ask, Draft, Found, Hit
+from .schemes import SCHEMES
 
 USABLE = ("latest", "change")
 POOL = 60  # entries each single search may bring
@@ -97,28 +98,16 @@ def _any(key: str, values: Sequence[object]) -> m.FieldCondition:
     return m.FieldCondition(key=key, match=m.MatchAny(any=list(values)))
 
 
-# A paper with one of these in its title is made for one kind of project. Each stands for the words by which a question asks for it.
-SCHEMES: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = tuple((re.compile(title, re.I), re.compile(asked, re.I)) for title, asked in (
-    (r"transit.oriented|\btod\b", r"transit|\btod\b|metro|station|corridor|influence zone"),
-    (r"affordable|slum|\bews\b|economically weaker|pradhan mantri|\bpmay\b", r"affordable|slum|\bews\b|\blig\b|weaker|low.income|pradhan mantri|\bpmay\b|awas"),
-    (r"township", r"township"),
-    (r"cinema|multiplex", r"cinema|multiplex|theat(?:re|er)|film"),
-    (r"farm.?house", r"farm"),
-    (r"touris[mt]|resort|home.?stay", r"touris[mt]|resort|hotel|home.?stay|camp"),
-    (r"information technology|\bi\.?t\.? (?:park|policy|sector)|electronics|data cent(?:re|er)", r"\bIT\b|information technology|software|electronics|data cent(?:re|er)"),
-    (r"compounding|regulari[sz]ation|unauthori[sz]ed|deviations?", r"compound|regulari[sz]|unauthori[sz]ed|illegal|deviat|without (?:permission|approval|sanction)|violat"),
-    (r"high.?rise|multi.?stor", r"high.?rise|multi.?stor|tower|apartment|\b(?:1[5-9]|[2-9]\d|\d{3}) ?m(?:et(?:er|re)s?)?\b|height"),
-    (r"land pooling|town planning scheme", r"pooling|scheme"),
-    (r"telecom|mobile tower|communication tower", r"telecom|mobile|tower|antenna"),
-    (r"advertis|hoarding|signage", r"advertis|hoarding|sign"),
-))
+# A paper with one of these in its title is made for one kind of project. High-rise papers stand here only: whether such a rule fits is worked out from the height.
+KINDS = (*SCHEMES, ("high-rise buildings", re.compile(r"high.?rise|multi.?stor", re.I),
+                    re.compile(r"high.?rise|multi.?stor|tower|apartment|\b(?:1[5-9]|[2-9]\d|\d{3}) ?m(?:et(?:er|re)s?)?\b|height", re.I)))
 LEFT_IN = 2  # so many of them stay among the first passages all the same: the title may say less than the paper holds
 
 
 def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
     """The rules for everybody stand before those of a scheme that the question does not speak of. Nothing is thrown away."""
     def of_a_scheme(hit: Hit) -> bool:
-        kinds = [words for title, words in SCHEMES if title.search(hit.paper)]
+        kinds = [words for _, title, words in KINDS if title.search(hit.paper)]
         return bool(kinds) and not any(words.search(asked) for words in kinds)
 
     schemes = [hit for hit in pool if of_a_scheme(hit)]

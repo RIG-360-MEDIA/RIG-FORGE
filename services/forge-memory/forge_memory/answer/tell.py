@@ -7,10 +7,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from ..search.found import Draft, Hit
-from .check import Part, limits_left_out, misprinted
+from .check import Part, _figures, limits_left_out, misprinted
+from .fits import HIGH, LOW
 from .measures import facts_of
 from .place import Place
-from .words import calculated, say
+from .uses import for_uses, uses_in
+from .words import calculated, condition, say
 
 WARNING = "; warning: "  # how the library marks a note on a paper (law/0018)
 OFFICE_STATES = {"older copy": "older_copy", "draft": "office_draft"}
@@ -26,6 +28,10 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     lines += [say("special" if alone else "special_too", language, page=part.source.page, words=part.only_for.rstrip(". ")) for part in parts if part.only_for]
     lines += [say("limit", language, page=part.source.page, words=limit) for part in parts for limit in limits_left_out(part, told)]
     lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
+    if any(part.unlooked for part in parts):
+        lines.insert(0, say("not_looked_twice", language))
+    if for_another(parts)[0] == "other":
+        lines.insert(0, say("other_case", language))
     if parts and all(part.case_left for part in parts):
         lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
     later: dict[str, dict[str, set[int]]] = {"changed_by": {}, "changed_seen": {}}
@@ -84,9 +90,39 @@ def _carried(question: str, full: str) -> str:
     return ", ".join(f"{value:g} {'sq m' if what == 'plot' else 'm'} ({what})" for what, value in new.items())
 
 
+def _named_there(text: str, kind: str, words: str) -> bool:
+    """Does the point itself speak of this condition?"""
+    if kind in ("plot", "road", "height", "floors"):
+        figures = _figures(words)
+        return figures <= _figures(text) if figures else bool(HIGH.search(text) or LOW.search(text))
+    rule, out = for_uses(words)
+    return " ".join(words.lower().split()) in " ".join(text.lower().split()) or kind == "use" and bool((rule | out) & uses_in(text))
+
+
+def with_cases(parts: Sequence[Part], language: str) -> list[Part]:
+    """A figure that counts under a condition the person did not speak of never stands there bare: the condition stands in front of it."""
+    out = []
+    for part in parts:
+        open_ = [(kind, words) for kind, words in part.only_if if kind != "other" and not _named_there(part.text, kind, words)]
+        front = say("only_if", language, words=", ".join(dict.fromkeys(condition(kind, words, language) for kind, words in open_))) if open_ else ""
+        out.append(replace(part, text=front + part.text) if front and not part.text.startswith(front) else part)
+    return out
+
+
+def for_another(parts: Sequence[Part]) -> tuple[str, str]:
+    """Nothing here is the rule for this person: "special" with the name of the special case that code has seen, "other" when every point says itself that it is for somebody else."""
+    law = [part for part in parts if part.source.origin == "law"]
+    if not law or len(law) < len(parts):
+        return "", ""
+    schemes = [next((words for kind, words in part.only_if if kind == "scheme"), "") for part in law]
+    if all(schemes):
+        return "special", ", ".join(dict.fromkeys(schemes))
+    return ("other", "") if all(any(kind == "other" for kind, _ in part.only_if) for part in law) else ("", "")
+
+
 def _grouped(parts: Sequence[Part], language: str) -> str:
     """One text. As soon as something does not come from the official papers, every group says where it comes from."""
-    parts = [replace(part, text=calculated(part.text, language)) if part.source.origin == "sum" else part for part in _with_places(parts)]
+    parts = [replace(part, text=calculated(part.text, language)) if part.source.origin == "sum" else part for part in _with_places(with_cases(parts, language))]
     groups = {origin: [part.text for part in parts if part.source.origin == origin] for origin in ("law", "project", "office", "sum")}
     if not groups["project"] and not groups["office"]:
         return "\n".join(dict.fromkeys(part.text for part in parts))

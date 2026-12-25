@@ -48,7 +48,7 @@ class StandModel:
             return self.understood
         if "looks" in form["properties"]:  # the second look at every point
             self.seen.pop()
-            return {"looks": [{"says": "", "holds": one} for one in self.holds]}
+            return {"looks": [{"says": "", "holds": one} for one in self.holds or [True] * question.count("\nPoint: ")]}
         given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(given, Exception):
             raise given

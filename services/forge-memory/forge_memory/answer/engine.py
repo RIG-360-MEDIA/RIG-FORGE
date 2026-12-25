@@ -17,12 +17,13 @@ from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
 from .cases import classes_of, really_differ
 from .check import Part, check
+from .fits import case_of
 from .measures import facts_of, plot_from_sides
 from .place import Place
 from .proof import proven
 from .reply import Reply, Turn
 from .sources import ANSWER, ANSWER_FORM, OFFICE_SOURCES, all_sources
-from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about
+from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, for_another
 from .understand import SEVERAL, understand
 from .where import Where
 from .words import say
@@ -170,6 +171,10 @@ class Answerer:
         if open_fact := self._undecided(asked, parts) if not once else "":
             cases = self._cases(asked, open_fact, language, used) or parts
             return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases, open_fact, warnings, note, seconds=seconds, place=place), used
+        special = for_another(parts) if not once else ("", "")
+        if special[0] == "special":  # code has seen in the title that all of it is made for one kind of project
+            text = "\n\n".join([say("special_case", language, words=special[1]), _grouped(parts, language)])
+            return Reply("ask", language, text, parts, special[1], warnings, note, seconds=seconds, place=place), used
         if verdict == "depends" and really_differ(parts) and not OF_PAPERS.search(detail):
             return Reply("ask", language, say("ask", language, detail=detail.rstrip(" .।")), parts, detail, warnings, note, seconds=seconds, place=place), used
         left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
@@ -334,7 +339,8 @@ class Answerer:
         lines += [say("part_down", language)] if work.model_away and work.open else []
         need = say(f"need_{work.ask}", language) if work.ask else ""  # what is proven is shown together with what is still needed
         points = _grouped(work.parts, language)
-        text = "\n\n".join(t for t in (_short(work.short, points), points, _still_open(work.open, language), need) if t)
+        bare = any(kind != "other" for part in work.parts for kind, _ in part.only_if)  # a short reply would say the figure without its condition
+        text = "\n\n".join(t for t in ("" if bare else _short(work.short, points), points, _still_open(work.open, language), need) if t)
         return Reply("ask" if need else "answered", language, text, work.parts, DETAILS[work.ask] if need else "", list(dict.fromkeys(lines)),
                      say("note", language), seconds=seconds, place=asked.place, open=work.open, looked=work.trail)
 
@@ -385,14 +391,15 @@ class Answerer:
     def _read_once(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str], *, repair: bool) -> tuple[str, list[Part], str, list[int]]:
         """One reading, checked. The last value: the passages that the model spoke of, by their place in the list."""
         sources = all_sources(hits, facts_of(said), " ".join([question, *also]))
+        case = case_of(said, " ".join([question, *also]))
         asked = f"====\n{sources}\n====\nLanguage of the answer: {TONGUE[language]}\nQuestion: {question}"
         system = ANSWER + OFFICE_SOURCES if any(hit.origin != "law" for hit in hits) else ANSWER
         raw = self.model.ask(system, asked, ANSWER_FORM)
-        parts, wrong = check(raw["parts"], hits, said)
+        parts, wrong = check(raw["parts"], hits, said, case)
         if wrong and not parts and repair:
             again = self.model.ask(system, f"{asked}\n\nYour last answer was refused:\n" + "\n".join(wrong[:4]), ANSWER_FORM)
-            raw, (parts, wrong) = again, check(again["parts"], hits, said)
+            raw, (parts, wrong) = again, check(again["parts"], hits, said, case)
         named = [n - 1 for n in (*(part["source"] for part in raw["parts"]), *map(int, re.findall(r"\[(\d{1,2})\]", raw.get("where", "")))) if 0 < n <= len(hits)]
         if raw["verdict"] == "not_there":
             return raw["verdict"], [], raw["detail"], named
-        return raw["verdict"], proven(self.model, parts, question) if self.second_look else parts, raw["detail"], named
+        return raw["verdict"], proven(self.model, parts, question, case) if self.second_look else parts, raw["detail"], named

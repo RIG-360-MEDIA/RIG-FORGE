@@ -14,7 +14,7 @@ UNIT_WORDS: list[tuple[str, str]] = [  # the longer names first
     ("sqm", r"sq\.?\s*m(?:t|tr|eter|etre)?s?\b\.?|sqm\b|square\s*met(?:re|er)s?\b|m2\b|m²|वर्ग\s*मी(?:टर|0|\.)?|व\.?\s*मी\.?|varg\s*met(?:er|re)"),
     ("sqft", r"sq\.?\s*f(?:ee)?t\b\.?|sft\b|square\s*f(?:ee|oo)t\b|वर्ग\s*फ(?:ी|ु|़ी|़ु)ट"),
     ("gaj", r"gaj\b|gaz\b|sq\.?\s*y(?:ar)?ds?\b\.?|square\s*yards?\b|वर्ग\s*गज|गज"),
-    ("bigha", r"bighas?\b|बीघा"), ("katha", r"k(?:atha|attha)s?\b|कट्ठा"),
+    ("bigha", r"bighas?\b|beeghas?\b|बीघा"), ("katha", r"k(?:atha|attha)s?\b|cott?ahs?\b|कट्ठा|कठ्ठा"), ("marla", r"marlas?\b|मरला"), ("kanal", r"kanals?\b|कनाल"),
     ("percent", r"%|per\s?cent\b|प्रतिशत"), ("hectare", r"hectares?\b|ha\b|हेक्टेयर"), ("acre", r"acres?\b|एकड़"),
     ("mm", r"mm\b|millimet(?:re|er)s?\b"), ("cm", r"cms?\b|centimet(?:re|er)s?\b|से\.?\s*मी\.?"),
     ("month", r"months?\b|माह|महीन[ेा]|mahin[ea]\b"), ("day", r"days?\b|दिन|din\b"), ("year", r"years?\b|yrs?\b|वर्ष|साल|saal\b"),
@@ -32,6 +32,7 @@ SUBJECT = {"plot": re.compile(r"plot|site|भूख|प्लॉट", re.I), "ro
            "height": re.compile(r"height|high|tall|oonch|unch|ऊँचा|ऊंचा|ऊँची|ऊंची", re.I)}
 _BUILT = re.compile(r"built|floor|cover|carpet|construct|निर्मित|तल", re.I)
 _AREA = re.compile(r"\barea\b|क्षेत्रफल", re.I)
+COUNTRY_UNITS = ("bigha", "katha", "marla", "kanal")  # not the same size everywhere (regions.py)
 COMMON = {"plot", "area", "building", "buildings", "above", "than", "more", "less", "what", "minimum", "maximum", "required", "allowed", "with", "from", "that",
           "this", "shall", "much", "many"}
 _LIMIT_COLUMN = re.compile(r"max|permis|allow|अधिकतम", re.I)
@@ -103,7 +104,7 @@ def facts_of(said: str) -> dict[str, float]:
         size = value * (SQUARE.get(unit) or METRES.get(unit) or 0)
         if not size:
             continue
-        before, after = text[max(0, start - 22):start], text[end:end + 24]
+        before, after = text[max(0, start - 30):start], text[end:end + 36]
         near = {name: min([len(before) - m.end() for m in words.finditer(before)] + [m.start() for m in words.finditer(after)], default=99)
                 for name, words in SUBJECT.items()}
         if unit in SQUARE:
@@ -174,8 +175,26 @@ def meant(row: str, body: str) -> str:
 TINY = 100  # no height and no open space of a building is below 100 mm: where a heading says so, metres are meant
 
 
+_ANY_UNIT = re.compile("|".join(f"(?P<{name}>{words})" for name, words in UNIT_WORDS), re.I)
+
+
+def _units_named(title: str) -> list[str]:
+    """The units a heading names, in their order: "Area (sq m) Width (m) Height (m)". "above 500 sq m" is a measure, not the unit of the column."""
+    plain, found, at = title.translate(PLAIN), [], 0
+    while at < len(plain):
+        match = _ANY_UNIT.match(plain, at) if at == 0 or not re.match(r"[\w.]", plain[at - 1]) else None
+        if match is None or not match[0]:
+            at += 1
+            continue
+        if not re.search(r"\d[\s)-]*$", plain[:at]):
+            found.append(str(match.lastgroup))
+        at = match.end()
+    return found
+
+
 def column_units(row: str, top: str) -> dict[str, set[str]]:
-    """The units that the column headings give to the figures of a row."""
+    """The units that the column headings give to the figures of a row.
+    When several columns were pressed into one cell, its figures take the units of the heading in turn; where they can not be told apart, every one of them may be meant."""
     out: dict[str, set[str]] = {}
     for cell, title in zip(_cells(row), _columns(top), strict=False):
         rate = _PER_AREA.search(title) if _MONEY_IN.search(title) else None
@@ -184,9 +203,10 @@ def column_units(row: str, top: str) -> dict[str, set[str]]:
                 if not own:
                     out.setdefault(f"{value:g}", set()).update({"rs", "rs per sqm" if rate.group(1) else "rs per sqft"})
             continue
-        units = {name for name, words in _UNIT for m in [re.search(r"(?<![\w.])" + words.pattern.removeprefix(r"\s*[-)]?\s*"), title, re.I)] if m}
-        units = units & set(SQUARE) or units & {"percent"} or units
-        for _, _, value, own in _measures(cell):
+        named, figures = _units_named(title), _measures(cell)
+        in_turn = len(set(named)) > 1 and len(figures) > 1 and len(figures) % len(named) == 0
+        for n, (_, _, value, own) in enumerate(figures):
+            units = {named[n % len(named)]} if in_turn else set(named)
             if not own and units:
                 out.setdefault(f"{value:g}", set()).update(units | ({"m"} if units == {"mm"} and value < TINY else set()))
             elif own == "m" and _AREA.search(title):  # papers often print "5.0m" under "floor area" and mean square metres
@@ -199,6 +219,11 @@ def titles_of(figure: str, row: str, top: str) -> list[str]:
     return [title for cell, title in zip(_cells(row), _columns(top), strict=False) if figure in {f"{value:g}" for _, _, value, _ in _measures(cell)}]
 
 
+def chosen_by(figure_titles: Sequence[str], row: str, top: str) -> list[str]:
+    """The headings that belong to a figure: its own column's, and those of the columns by which the row is chosen ("Height of the building including TDR floor")."""
+    return [*figure_titles, *(title for cell, title in zip(_cells(row)[:4], _columns(top), strict=False) if parse_range(cell) and title not in figure_titles)]
+
+
 def _row_facts(row: str, top: str, facts: Mapping[str, float]) -> list[bool]:
     """For every range in the row that speaks of something the person told us: does it hold?"""
     out = []
@@ -207,6 +232,8 @@ def _row_facts(row: str, top: str, facts: Mapping[str, float]) -> list[bool]:
         what = next((name for name, words in SUBJECT.items() if words.search(title)), "")
         if held is None or what not in facts or (_LIMIT_COLUMN.search(title)) or (what == "plot" and re.search(r"width|depth|frontage|चौड़ाई", title, re.I)):
             continue
+        if {unit for *_, unit in _measures(f"{cell} 1 {title}") if unit} & set(COUNTRY_UNITS) or set(_units_named(title)) & set(COUNTRY_UNITS) and what == "plot":
+            continue  # "2.5 katha" can not be held against square metres
         units = {unit for *_, unit in _measures(cell) if unit} or set().union(*column_units(row, top).values()) & (set(SQUARE) if what == "plot" else set(METRES))
         factor = (SQUARE if what == "plot" else METRES).get(next(iter(units), ""), 1.0) if len(units) < 2 else 1.0
         out.append(held[0] * factor - 0.01 <= facts[what] <= held[1] * factor + 0.01)
