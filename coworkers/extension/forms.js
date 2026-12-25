@@ -6,6 +6,7 @@
 import { newLines } from './excerpt.js'
 import { takes } from './fits.js'
 import * as guard from './guard.js'
+import { ID_WORDS } from './secret.js'
 
 const MAX_TEXT = 20_000
 const MAX_FIELDS = 300
@@ -17,7 +18,7 @@ const stop = (why) => Object.assign(new Error(why), { notDone: true })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Runs inside the page, in a world its scripts cannot change. */
-function readPage(maxFields, maxText) {
+function readPage(maxFields, maxText, idWords) {
   const shown = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0' && r.right > 0 && r.bottom + scrollY > 0 }
   const clean = (t) => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
   const pathOf = (e) => { const p = []; for (let x = e; x && x !== document.documentElement; x = x.parentElement) p.unshift(`${CSS.escape(x.tagName.toLowerCase())}:nth-child(${[...x.parentElement.children].indexOf(x) + 1})`); return `html>${p.join('>')}` }
@@ -28,7 +29,9 @@ function readPage(maxFields, maxText) {
     const group = e.type === 'radio' ? clean(e.closest('fieldset')?.querySelector('legend')?.innerText) || clean(e.name) : ''
     return group && group !== own ? `${group}: ${own}` : own
   }
-  const secret = (e) => e.type === 'password' || /one-time-code|current-password|new-password|^cc-|\bcc-/.test(e.autocomplete ?? '') || /\b(otp|cvv|cvc|m?pin(?!\s*code)|pass\s?code|pass\s?word|card (number|no)|aadhaar|aadhar|pan (no|number))\b/i.test(labelOf(e).replace(/[_-]/g, ' '))
+  // The one list, which already watches this page from its first moment (page-code.js).
+  // Beside the words "PIN code" a field called just "pin" is a postal code.
+  const secret = (e) => { const f = globalThis.forge, l = labelOf(e); return f.says(e, l, [e.name, e.id].filter((x) => !(f.isPostal(l) && /^pin$/i.test(x ?? '')))) || new RegExp(idWords, 'i').test(l.replace(/[_-]/g, ' ')) }
   const valueOf = (e) => (e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'yes' : 'no') : e.tagName === 'SELECT' ? (e.multiple ? [...e.selectedOptions].map((o) => o.text.trim()).join(', ') : e.value === '' && e.selectedIndex <= 0 ? '' : clean(e.selectedOptions[0]?.text)) : e.value)
   const isButton = (e) => e.tagName === 'BUTTON' || ['submit', 'button', 'image'].includes(e.type) || e.getAttribute('role') === 'button'
   const all = [...document.querySelectorAll('input,textarea,select,button,[role=button],[contenteditable=true],[contenteditable=""]')]
@@ -45,7 +48,7 @@ function readPage(maxFields, maxText) {
   const robot = !!document.querySelector('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,.cf-turnstile')
   return { address: location.href, title: document.title.slice(0, 200), text: (document.body?.innerText ?? '').slice(0, maxText), fields: fields.slice(0, maxFields), buttons: buttons.slice(0, 100), hidden, robot, tooMany: fields.length > maxFields }
 }
-const read = (tab) => guard.lookAt(tab, `(${readPage.toString()})(${MAX_FIELDS},${MAX_TEXT})`)
+const read = (tab) => guard.lookAt(tab, `(${readPage.toString()})(${MAX_FIELDS},${MAX_TEXT},${JSON.stringify(ID_WORDS)})`)
 
 /** The page as it was shown: its fields, choices and buttons. Values a site sets anew each time are left out. */
 async function checkOf(p) {

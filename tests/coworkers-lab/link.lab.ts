@@ -203,6 +203,13 @@ test('connecting with the code from Forge, in the add-on window', { skip, timeou
   assert.equal(Buffer.from(row!.k, 'base64').length, 91)
 })
 
+test('fields only the person may fill are the same in every part: no value read, none filled in', { skip, timeout: 60_000 }, async () => {
+  const j = await job()
+  const k = await j.look('secrets')
+  assert.deepEqual(k.fields.map((f) => [f.label, f.secret]), [['Verification code', true], ['पासवर्ड', true], ['CSC', true], ['One time key', true], ['Aadhaar number', true], ['PAN number', true], ['PIN code', false], ['Town', false]])
+  assert.ok(!JSON.stringify(k).includes('482913'))
+})
+
 test('a form with every kind of field: seen, approved, filled, sent once, answer read', { skip, timeout: 120_000 }, async () => {
   const j = await job()
   const k = await j.look('permit')
@@ -268,6 +275,9 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
   await page.getByLabel('Client name').fill('Meera Joshi')
   await page.getByLabel('Password').fill('Lotus99')
   await page.getByLabel('One-time code').fill('482913')
+  await page.getByLabel('Verification code').fill('771204')
+  await page.getByLabel('पासवर्ड').fill('Kamal55')
+  await page.getByLabel('PIN code').fill('560001')
   await page.getByLabel('City').focus()
   await page.keyboard.press('P')
   await page.getByLabel('Urgent').check()
@@ -286,9 +296,9 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
   await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click())
   await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''))
   const [row] = await t.q<{ place: string; steps: Array<{ how: string; what: string; where: string }> }>(`SELECT * FROM "CoworkerShown"`)
-  assert.deepEqual(row!.steps.map((s) => [s.how, s.what]), [['open', ''], ['fill', 'Client name'], ['choose', 'City'], ['tick', 'Urgent'], ['fill', 'Notes'], ['press', 'Add line'], ['press', 'Next page'], ['open', ''], ['press', 'Issue drawings']])
+  assert.deepEqual(row!.steps.map((s) => [s.how, s.what]), [['open', ''], ['fill', 'Client name'], ['fill', 'PIN code'], ['choose', 'City'], ['tick', 'Urgent'], ['fill', 'Notes'], ['press', 'Add line'], ['press', 'Next page'], ['open', ''], ['press', 'Issue drawings']])
   const all = JSON.stringify(row)
-  for (const w of ['Meera', 'Lotus99', '482913', 'Pune', 'Secret remark', 'client=', 'Hacked', 'not watched']) assert.ok(!all.includes(w), `${w} was sent`)
+  for (const w of ['Meera', 'Lotus99', '482913', '771204', 'Kamal55', 'Verification', 'पासवर्ड', '560001', 'Pune', 'Secret remark', 'client=', 'Hacked', 'not watched']) assert.ok(!all.includes(w), `${w} was sent`)
   // Ended: nothing is noted any more, and nothing is left on this computer.
   await page.getByRole('button', { name: 'Issue drawings' }).click()
   assert.equal(await popup.evaluate(() => (globalThis as unknown as { chrome: { storage: { session: { get: (k: string) => Promise<object> } } } }).chrome.storage.session.get('watch').then((x) => JSON.stringify(x))), '{}')

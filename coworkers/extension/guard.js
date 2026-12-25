@@ -644,10 +644,13 @@ async function clickOnce(tabId, selector) {
   const tell = (f, code) => inFrame(f, code).catch(() => null)
   await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.missed = f.heard = false; f.expect = { el: ${f.id === mine ? 'f.aim' : 'null'} } })()`)))
   let told = []
+  const t = need(tabId)
+  t.ours = true
   try {
     for (const type of ['mousePressed', 'mouseReleased']) await send(tabId, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
     await pause(30)
   } finally {
+    t.ours = false
     told = await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.expect = null; return { missed: f.missed, heard: f.heard } })()`)))
   }
   if (!told.some((t) => t?.missed)) return 'pressed'
@@ -705,7 +708,8 @@ async function onDialog(at, { type, message }) {
 /** A real press or key of the person in a coworker's tab: they have the wheel at once, until they say they are done. */
 async function onHand(tabId) {
   const t = tabs.get(tabId)
-  if (!t?.lasting || t.byHand || t.state === 'hands' || t.state === 'locked') return
+  // A part of the page that came under our own press takes it for the person's.
+  if (!t?.lasting || t.ours || t.byHand || t.state === 'hands' || t.state === 'locked') return
   t.byHand = true
   // Text nobody approved stays shut in. Otherwise the person may use the page as their own.
   if (t.state === 'free') { t.state = 'hands'; await rules({ removeRuleIds: ids.all(tabId), addRules: [handsRule(tabId)] }) }
