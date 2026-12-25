@@ -9,10 +9,15 @@ import { field, type Scene, type Stage } from './walker'
 const open = async (s: Stage, name: string, page = s.page): Promise<void> => {
   await s.open(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('group', { name: 'Which settings' }).getByRole('button', { name, exact: true }).click()
+  await page.getByRole('group', { name: /^(?:Which settings|For admins)$/ }).getByRole('button', { name, exact: true }).click()
 }
 const lines = (page: Page): Promise<number> => page.locator('summary').filter({ hasText: 'Why?' }).count()
 const sums = (round: number): Array<[string, unknown]> => Array.from({ length: 6 }, (_, i) => ['math.sum', { sums: [`${round * 6 + i} * 7`] }])
+
+const CARE = 'Stop, keep, help'
+/** A big press asks once more, right where it stands. */
+const surely = async (s: Stage, name: string, yes: string): Promise<void> => { await s.button(name).click(); await s.button(yes, s.page.getByRole('group', { name, exact: true })).click() }
+const stopOne = async (s: Stage, coworker: string): Promise<void> => { await field(s.page, 'What').selectOption({ label: 'One coworker' }); await field(s.page, 'Which').selectOption({ label: coworker }); await surely(s, 'Stop it', 'Stop it now') }
 
 export const SETTINGS: Scene = {
   id: 'K', title: 'Settings', who: 'boss', needs: 'Settings.tsx',
@@ -106,13 +111,12 @@ export const SETTINGS: Scene = {
       await s.page.getByText(/entries fit together\. Nothing was changed or taken out\./).waitFor()
     } },
     { n: 'K10', needs: 'Fill.tsx', way: 'Settings, "Record", as an admin', act: 'Press "What fills the model"', must: 'How much room rules, tools, notes, talk and results take', fresh: true, go: async (s) => { await open(s, 'Record'); await s.button('What fills the model').click(); const p = s.part('What fills the model'); for (const w of ['Rules', 'Tools', 'What is remembered', 'The talk', 'Results']) await p.getByText(w, { exact: false }).first().waitFor() } },
-    { n: 'K11', way: 'Settings, "Stop"', act: 'Press "Stop all my jobs" and say yes', must: 'All my jobs are stopped', fresh: true, go: async (s) => {
+    { n: 'K11', way: 'Settings, "Stop, keep, help"', act: 'Press "Stop all my jobs" and say yes', must: 'All my jobs are stopped', fresh: true, go: async (s) => {
       await s.begin('Wait at Kauri Three')
       await s.until('it runs', async () => (await s.job('Kauri Three')).status === 'working')
-      await open(s, 'Stop')
-      s.sure()
-      await s.button('Stop all my jobs').click()
-      await s.page.getByText('1 job was stopped.').waitFor()
+      await open(s, CARE)
+      await surely(s, 'Stop all my jobs', 'Stop them')
+      await s.page.getByText(/^It is stopped\. 1 job was ended\.$/).waitFor()
       assert.equal((await s.job('Kauri Three')).status, 'stopped')
     } },
     { n: 'K12', way: 'Settings, "Rules", on a new device', act: 'Press "Add this device first"', must: 'After the fingerprint a rule can be made', fresh: true, go: async (s) => { await open(s, 'Rules'); await s.button('Add this device first').click(); await s.button('Use this rule').waitFor() } },
@@ -137,43 +141,43 @@ export const SETTINGS: Scene = {
       assert.equal((await s.q(`SELECT 1 AS x FROM "ChatMessage" WHERE "senderId" = $1 AND "content" = 'The Kauri gate is open.'`, s.id('asha'))).length, 1)
     } },
     { n: 'K15', way: 'Settings, "Rules"', act: 'Press "End this rule"', must: 'The rule is gone', fresh: true, go: async (s) => { await open(s, 'Rules'); await s.button('End this rule').click(); await s.page.getByText('Boss must say yes').waitFor({ state: 'detached' }) } },
-    { n: 'K16', way: 'Settings, "Stop", as an admin', act: 'Choose one coworker, press "Stop it"', must: 'Everyone sees that it is stopped', fresh: true, go: async (s) => {
-      await open(s, 'Stop')
-      await s.page.getByLabel('Or stop only one').selectOption({ label: 'Research' })
-      await s.button('Stop it').click()
+    { n: 'K16', way: 'Settings, "Stop, keep, help", as an admin', act: 'Choose one coworker, press "Stop it" and say yes', must: 'Everyone sees that it is stopped', fresh: true, go: async (s) => {
+      await open(s, CARE)
+      await stopOne(s, 'Research')
+      await s.page.getByRole('list', { name: 'Stopped now' }).getByText('Research').waitFor()
       const asha = await s.as('asha')
       await s.open(asha)
       await asha.getByText('Stopped for now: Research.').waitFor()
     } },
-    { n: 'K17', way: 'Settings, "Stop", as an admin', act: 'Press "Stop all coworkers" and say yes', must: 'Nothing runs for anyone, and each page says who did it', fresh: true, go: async (s) => {
-      await open(s, 'Stop')
-      s.sure()
-      await s.button('Stop all coworkers').click()
+    { n: 'K17', way: 'Settings, "Stop, keep, help", as an admin', act: 'Press "Stop all coworkers" and say yes', must: 'Nothing runs for anyone, and each page says who did it', fresh: true, go: async (s) => {
+      await open(s, CARE)
+      await surely(s, 'Stop all coworkers', 'Stop everything')
+      await s.until('two things are stopped', async () => (await s.button('Let it work again').count()) === 2)
       const asha = await s.as('asha')
       await s.open(asha)
       await asha.getByText('All coworkers are stopped.').waitFor()
     } },
-    { n: 'K18', way: 'Settings, "Stop", as an admin', act: 'Press "Let them work again" at each', must: 'After the fingerprint they work again', fresh: true, go: async (s) => {
-      await open(s, 'Stop')
-      for (let left = 2; left > 0; left--) { await s.until(`${left} are stopped`, async () => (await s.button('Let them work again').count()) === left); await s.button('Let them work again').first().click() }
-      await s.until('nothing is stopped', async () => (await s.button('Let them work again').count()) === 0)
+    { n: 'K18', way: 'Settings, "Stop, keep, help", as an admin', act: 'Press "Let it work again" at each', must: 'After the fingerprint they work again', fresh: true, go: async (s) => {
+      await open(s, CARE)
+      for (let left = 2; left > 0; left--) { await s.until(`${left} are stopped`, async () => (await s.button('Let it work again').count()) === left); await s.button('Let it work again').first().click() }
+      await s.until('nothing is stopped', async () => (await s.button('Let it work again').count()) === 0)
+      await s.page.getByText('It works again. Jobs that were ended stay ended.').waitFor()
     } },
     { n: 'K19', way: 'Settings, as somebody who is no admin', act: 'Look at what is there', must: 'No tools, no rules, no switch for the whole company', fresh: true, go: async (s) => {
       const asha = await s.as('asha')
-      await open(s, 'Stop', asha)
+      await open(s, CARE, asha)
       await asha.getByRole('button', { name: 'Stop all my jobs' }).waitFor()
       for (const name of ['Tools', 'Rules', 'Stop all coworkers']) assert.equal(await asha.getByRole('button', { name, exact: true }).count(), 0, name)
     } },
-    { n: 'K20', way: 'Settings, "Stop", on a device that is not known', act: 'Press "Add this device to lift it"', must: 'After the fingerprint the stop can be lifted', fresh: true, go: async (s) => {
-      await open(s, 'Stop')
-      await s.page.getByLabel('Or stop only one').selectOption({ label: 'Files' })
-      await s.button('Stop it').click()
-      await s.button('Let them work again').waitFor()
+    { n: 'K20', way: 'Settings, "Stop, keep, help", on a device that is not known', act: 'Press "Let it work again"', must: 'The device is added on the way, and after the fingerprint the stop is lifted', fresh: true, go: async (s) => {
+      await open(s, CARE)
+      await stopOne(s, 'Files')
+      await s.button('Let it work again').waitFor()
       await s.q(`DELETE FROM "CoworkerPasskey" WHERE "organizationId" = $1 AND "userId" = $2`, s.firm, s.me)
-      await open(s, 'Stop')
-      await s.button('Add this device to lift it').click()
-      await s.button('Let them work again').click()
-      await s.until('nothing is stopped', async () => (await s.button('Let them work again').count()) === 0)
+      await open(s, CARE)
+      await s.button('Let it work again').click()
+      await s.until('nothing is stopped', async () => (await s.button('Let it work again').count()) === 0)
+      await s.page.getByText('It works again. Jobs that were ended stay ended.').waitFor()
     } },
   ],
 }
