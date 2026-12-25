@@ -112,23 +112,32 @@ def _placed(doc: object) -> tuple[Counter, int, bool]:
     return counts, unnamed, left
 
 
+def _title_fields(layout: object) -> dict:
+    """What the attributes of the title blocks placed here say. Titles typed as loose text are not guessed at: nothing ties a text to its box."""
+    fields = {}
+    for insert in layout.query("INSERT"):
+        for attribute in insert.attribs:
+            tag, value = attribute.dxf.tag, attribute.dxf.text.strip()
+            for field, pattern in TITLE_TAGS.items():
+                if value and pattern.search(tag) and field not in fields:
+                    fields[field] = value[:200]
+    return fields
+
+
 def _sheets(doc: object) -> list[dict]:
     sheets = []
     for layout in doc.layouts:
         if layout.name == "Model" or not len(layout):
             continue
-        sheet = {"layout": layout.name}
-        for insert in layout.query("INSERT"):
-            for attribute in insert.attribs:
-                tag, value = attribute.dxf.tag, attribute.dxf.text.strip()
-                for field, pattern in TITLE_TAGS.items():
-                    if value and pattern.search(tag) and field not in sheet:
-                        sheet[field] = value[:200]
+        sheet = {"layout": layout.name, **_title_fields(layout)}
         if "scale" not in sheet:
             words = " ".join(entity.dxf.get("text", "") for entity in layout.query("TEXT")) + " " + " ".join(entity.text for entity in layout.query("MTEXT"))
             if found := SCALE_TEXT.search(words):
                 sheet["scale"] = found[1]
         sheets.append(sheet)
+    if not any("title" in sheet or "number" in sheet for sheet in sheets):  # many offices place the title block beside the plan itself
+        if fields := _title_fields(doc.modelspace()):
+            sheets.insert(0, {"layout": "Model", **fields})
     return sheets[:200]
 
 

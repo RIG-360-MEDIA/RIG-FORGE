@@ -68,3 +68,11 @@ def test_a_word_inside_another_is_no_match() -> None:
 def test_a_file_that_is_no_drawing_says_so() -> None:
     with pytest.raises(NotReadable):
         look("dxf", b"nothing at all")
+
+
+def test_a_title_block_beside_the_plan_is_found() -> None:
+    doc = ezdxf.new("R2018")
+    title = doc.blocks.new("TB")
+    title.add_attdef("TITLENAME", (0, 0))
+    doc.modelspace().add_blockref("TB", (0, 0)).add_auto_attribs({"TITLENAME": "Roof plan"})
+    assert facts(doc)["sheets"] == [{"layout": "Model", "title": "Roof plan"}]
