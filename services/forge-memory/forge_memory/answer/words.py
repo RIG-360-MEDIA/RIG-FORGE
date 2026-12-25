@@ -306,6 +306,7 @@ SAID = {
 
 # What a rule asks for, in front of its own words: "road width Up to 18".
 CONDITION = {
+    "special": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "measure": {"en": "with", "hi": "जब", "hinglish": "jab"},
     "plot": {"en": "plot size", "hi": "प्लॉट का आकार", "hinglish": "plot size"}, "road": {"en": "road width", "hi": "सड़क की चौड़ाई", "hinglish": "road ki chaudai"},
     "height": {"en": "building height", "hi": "इमारत की ऊँचाई", "hinglish": "building ki height"}, "floors": {"en": "floors", "hi": "मंज़िलें", "hinglish": "manzil"},
     "use": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "new_or_old": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"}, "scheme": {"en": "for", "hi": "किसके लिए", "hinglish": "kiske liye"},

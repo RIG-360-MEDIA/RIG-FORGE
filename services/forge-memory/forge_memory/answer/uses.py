@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import re
+from unicodedata import normalize
 
 # name: (the wider groups it belongs to, the words for it)
 USES: dict[str, tuple[tuple[str, ...], str]] = {
     "residential": ((), r"residential|residences?|dwellings?|resident(?=ial)|housing|awasiya|रिहायशी|आवासीय|निवास|आवास"),
-    "house": (("residential",), r"houses?|bungalows?|villas?|homes?|cottages?(?! indus)|single[- ]family|independent (?:floors?|house)|duplex(?:es)?|makaan|makan|ghar|kothi|मकान|घर|कोठी|एकल परिवार"),
+    "house": (("residential",), r"houses?|single (?:dwellings?|residential buildings?)|bungalows?|villas?|homes?|cottages?(?! indus)|single[- ]family|independent (?:floors?|house)|duplex(?:es)?|makaan|makan|ghar|kothi|मकान|घर|कोठी|एकल परिवार|एकल आवास\w*|एकल आवासीय"),
     "row house": (("house",), r"row[- ]?(?:type )?hous(?:es|ing|e)|semi[- ]?detached|terraced? hous(?:es|e)|रो हाउस"),
     "group housing": (("residential",), r"group[- ]hous(?:ing|es)|apartments?(?: blocks?)?|flats?(?! (?:roof|slab|terrace|rate|land|site|ground))|फ्लैट\w*|फ़्लैट\w*|multi[- ]?family|cooperative housing|condominiums?|housing societ(?:y|ies)|ग्रुप हाउसिंग|समूह आवास|बहु\s?परिवार|अपार्टमेंट"),
     "farm house": (("residential",), r"farm[- ]?hous(?:es|e)|फार्म हाउस|फ़ार्म हाउस"),
     "hostel": (("residential", "institutional"), r"hostels?|dormitor(?:y|ies)|dharamsh?alas?|old[- ]age homes?|orphanages?|छात्रावास|धर्मशाला"),
     "hotel": (("commercial", "residential"), r"hotels?|motels?|lodg(?:e|es|ing houses?)|guest[- ]?houses?|resorts?|home[- ]?stays?|होटल|गेस्ट हाउस|लॉज"),
     "commercial": ((), r"commercial|business|trade|वाणिज्यिक|व्यावसायिक|व्यवसायिक|वाणिज्य"),
-    "mercantile": (("commercial",), r"mercantile|retail|markets?|malls?|shopping (?:complex(?:es)?|centres?|centers?|malls?)|departmental stores?|showrooms?|बाजार|बाज़ार|मॉल"),
+    "mercantile": (("commercial",), r"mercantile|retail|markets?|malls?|shopping[- ](?:complex(?:es)?|centres?|centers?|malls?)|departmental stores?|showrooms?|बाजार|बाज़ार|मॉल"),
     "shop": (("mercantile",), r"shops?|dukaa?n|दुकान(?:ें|ों)?"),
     "office": (("commercial",), r"(?<!our )(?<!the )offices?(?! files?| of | order| hours| memo)|corporate|banks?|कार्यालय(?! आदेश)|दफ़्तर|दफ्तर"),
     "restaurant": (("commercial", "assembly"), r"restaurants?|cafes?|eating (?:houses?|places?)|canteens?|food courts?|रेस्तराँ|रेस्टोरेंट|भोजनालय"),
@@ -34,7 +35,7 @@ USES: dict[str, tuple[tuple[str, ...], str]] = {
     "industrial": ((), r"industr(?:y|ies|ial)|manufacturing|औद्योगिक|उद्योग"),
     "factory": (("industrial",), r"factor(?:y|ies)|workshops?|sheds? for (?:manufactur|industr)\w*|कारख़?ाना|कारखाने|फैक्ट्री|फ़ैक्टरी"),
     "it building": (("industrial", "commercial"), r"it (?:parks?|buildings?|units?|compan(?:y|ies))|information technology|software (?:parks?|units?)|data cent(?:re|er)s?|आईटी"),
-    "storage": (("industrial", "commercial"), r"storage(?! tanks?| of water| capacity)|warehous(?:es|ing|e)|godowns?|cold stor(?:e|es|ages?)|logistics?(?: parks?)?|गोदाम|भंडारण|भण्डारण|वेयरहाउस"),
+    "storage": (("industrial", "commercial"), r"storage(?! tanks?| of water| capacity)|warehous(?:es|ing|e)|godowns?|cold stor(?:e|es|ages?)|logistics?(?: parks?)?|गोदाम|(?:भंडारण|भण्डारण) (?:गृह|भवन)|वेयरहाउस"),
     "hazardous": (("industrial",), r"hazardous|explosives?|ख़?तरनाक|परिसंकटमय"),
     "mixed use": ((), r"mixed(?:[- ](?:land)?[- ]?use|[- ]occupanc(?:y|ies))|मिश्रित"),
 }
@@ -47,7 +48,7 @@ HINDI_ZONE = {"आवासीय": "residential", "वाणिज्यिक"
 
 def uses_in(text: str) -> frozenset[str]:
     """The uses that a text names. The name of a zone is no use: a shop may stand in a residential zone."""
-    plain = ZONE.sub(" ; ", text)
+    plain = re.sub(r"\bresidential\s+(?=(?:houses?|flats?|apartments?|hostels?|hotels?|bungalows?)\b)", "", ZONE.sub(" ; ", normalize("NFC", text)), flags=re.I)
     found = {name for name, words in _WORDS.items() if words.search(plain)}
     found -= {"house"} if {"farm house", "row house"} & found and not re.search(r"(?<!farm )(?<!farm-)(?<!row )(?<!row-)\bhouses?\b|\bhomes?\b|makaa?n|ghar|मकान", plain, re.I) else set()
     found -= {"house"} if re.search(r"guest[- ]?house|nursing home|old[- ]age home|marriage home|maternity home|eating house", plain, re.I) and not re.search(

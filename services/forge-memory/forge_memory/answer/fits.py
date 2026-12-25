@@ -7,11 +7,13 @@ another case (the rule can not carry the answer), a case the person did not spea
 from __future__ import annotations
 
 import re
+from unicodedata import normalize
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ..search.found import Hit
 from ..search.schemes import of_a_scheme
+from .digits import NUMBER_WORDS
 from .measures import COUNTRY_UNITS, METRES, SQUARE, SUBJECT, _LIMIT_COLUMN, _cells, _columns, _measures, chosen_by, facts_of, filled_rows, meant, parse_range, table_top, titles_of
 from .uses import for_uses, suits, uses_in, without_wider, zones_in
 
@@ -20,13 +22,17 @@ STOREY = 3.0  # a floor is never lower than this, all in all
 _UNIT = (r"sq\.?\s*m(?:t|tr|eter|etre)?s?\.?|sqm|square\s*met(?:re|er)s?|m2|m²|sq\.?\s*(?:yards?|yds?)|square\s*yards?|sq\.?\s*f(?:ee)?t\.?|hectares?|ha|acres?|met(?:re|er)s?|mtrs?\.?|mts?\.?|m\.?|f(?:ee)?t\.?|"
          r"वर्ग\s*मी(?:टर|0|\.)?|व\.?\s*मी\.?|मी(?:टर|0|\.)?|storeys?|stories|floors?|मंज़?िल\w*")
 _N = rf"(\d[\d,]*(?:\.\d+)?)\s*(?:{_UNIT})?"
-_OVER = r"(?:above|over|exceed(?:s|ing)?|more\s+than|greater\s+than|beyond|larger\s+than|bigger\s+than|higher\s+than|wider\s+than)"
+_OVER = r"(?:(?:of\s+)?not\s+(?:less|smaller|narrower|lower)\s+than|above|over|exceed(?:s|ing)?|more\s+than|greater\s+than|beyond|larger\s+than|bigger\s+than|higher\s+than|wider\s+than)"
 _UNDER = r"(?:up\s?to|below|under|less\s+than|not\s+(?:exceeding|more\s+than|above)|within|smaller\s+than|lower\s+than|narrower\s+than)"
 RANGE = re.compile(
-    rf"(?:between\s+{_N}\s+(?:and|to|-)\s+{_N}|{_OVER}\s+{_N}(?:\s*(?:and|but|,)?\s*(?:{_UNDER})\s+{_N})?|{_UNDER}\s+{_N}|{_N}\s*(?:to|-|–)\s*{_N}|{_N}\s*(?:and|or)\s+(above|more|over|below|less)"
+    rf"(?:between\s+{_N}\s+(?:and|to|-)\s+{_N}|{_OVER}\s+{_N}(?:\s*(?:and|but|,)?\s*(?:{_UNDER})\s+{_N})?|{_UNDER}\s+{_N}|{_N}\s*(?:(?:up\s*)?to|-|–|से)\s*{_N}|{_N}\s*(?:and|or)\s+(above|more|over|below|less)"
     rf"|{_N}\s*(से\s*(?:अधिक|ऊपर|ज़्यादा|ज्यादा)|तक|से\s*कम))", re.I)
 # A measure is a condition only in such phrases. "The height shall not exceed 15 m" is the rule itself, no condition.
 _WHO = {"plot": r"plots?|sites?|भूखण्ड\w*|भूखंड\w*|प्लॉट\w*", "road": r"roads?|streets?|means of access|सड़क\w*|सड़क\w*|मार्ग\w*", "height": r"buildings?|height|भवन\w*|ऊँचाई|ऊंचाई"}
+# In Hindi the measure comes first and the thing after it: "15 मीटर से अधिक ऊँचे भवनों में".
+_AFTER = {"plot": re.compile(r"\s*(?:क्षेत्रफल\s*)?(?:के|वाले|वाली)?\s*(?:\S+\s+)?(?:भूखण्ड|भूखंड|प्लॉट)"), "road": re.compile(r"\s*(?:चौड़\S*|चौड़\S*)?\s*(?:के|वाले|वाली|की)?\s*(?:सड़क|सड़क|मार्ग)"),
+          "height": re.compile(r"\s*(?:(?:ऊँचे|ऊंचे|ऊँची|ऊंची)\s|(?:ऊँचाई|ऊंचाई)\s+(?:के|वाले|वाली)|(?:के|वाले|वाली)\s+(?:\S+\s+)?(?:भवन|इमारत))")}
+_GROUND = re.compile(r"\bground\s*(?:\+|plus)\s*(\w+)\s*(?:(?:upper\s+)?(?:floors?|stor(?:e?ys?|ies)))?", re.I)
 _LEAD = {"plot": r"(?:for|on|in(?:\s+(?:the\s+)?case\s+of)?|of|where|when|if|having|with)", "road": r"(?:for|on|in(?:\s+(?:the\s+)?case\s+of)?|where|when|if|abutting|facing|along|fronting|having|with|by)",
          "height": r"(?:for|in(?:\s+(?:the\s+)?case\s+of)?|where|when|if|having|with|of)"}
 _DUTY = re.compile(r"\b(?:shall|should|must|may|will|is\s+to|are\s+to|minimum|maximum|required|होग\w*|होनी|होना)\b|न्यूनतम|अधिकतम", re.I)
@@ -70,7 +76,7 @@ class Fit:
 _FLOORS = re.compile(r"\b(?:g(?:round)?|stilt|s|b)\s*\+\s*(\d{1,2})\b|\b(\d{1,2})\s*[- ]?(?:storey(?:ed|s)?|stor(?:y|ies)|floors?|manzil(?:a|en)?)\b|(\d{1,2})\s*मंज़?िल", re.I)
 _OLD = re.compile(r"\bexisting\b|\balready built\b|\bold (?:building|house|home|shop|structure)|\badditions?\b|\balterations?\b|\bextension\b|\brenovat|\bre-?construct|\bpur[aā]n[aei]\b|पुरान|मौजूदा", re.I)
 _NEW = re.compile(r"\bnew (?:building|house|home|construction|shop|school|hospital|factory)|\bnay[aei]\b|\bto (?:build|construct)\b|नया|नई|नये", re.I)
-FOR_OLD = re.compile(r"\b(?:existing|old)\s+(?:buildings?|structures?|constructions?)\b|\badditions?\s+(?:and|or|/)\s+alterations?\b|\bre-?construction\b|\bmodifications?\s+(?:to|of|in)\s+existing\b|पुराने भवन|विद्यमान भवन", re.I)
+FOR_OLD = re.compile(r"\b(?:existing|old)\s+(?:buildings?|structures?|constructions?)\b|\badditions?\s+(?:and|or|/)\s+alterations?\b|\bre-?construction\b|\bmodifications?\s+(?:to|of|in)\s+existing\b|पुराने भवन|विद्यमान भवन|पूर्व (?:में )?(?:से )?निर्मित", re.I)
 FOR_NEW = re.compile(r"\bnew\s+(?:buildings?|constructions?|structures?)\b|नये भवन|नए भवन|नवीन भवन", re.I)
 HIGH = re.compile(r"\bhigh[- ]?rise\b|\bmulti[- ]?stor(?:e?y|ied|eyed)\w*|बहुमंज़?िल\w*", re.I)
 LOW = re.compile(r"\blow[- ]?rise\b|\bnon[- ]high[- ]?rise\b|\b(?:other than|except) high[- ]?rise\b", re.I)
@@ -79,10 +85,15 @@ TALL = re.compile(r"\btowers?\b|\bskyscraper|\bhigh[- ]?rise|\bmulti[- ]?stor", 
 
 def case_of(said: str, more: str = "") -> Case:
     """said: the person's own words, for the measures. more: the question in the words of the rules; only names of uses and zones are taken from there."""
+    said, more = normalize("NFC", said), normalize("NFC", more)
     both = f"{said} . {more}"
-    floors = [int(m[1]) + 1 if m[1] else int(m[2] or m[3]) for m in _FLOORS.finditer(said)]
+    floors = [int(m[1]) + 1 if m[1] else int(m[2] or m[3]) for m in _FLOORS.finditer(re.sub(r"(\S+)(?=\s+(?:मंज़?िल|manzil))", lambda m: _count(m[1]), said))]
     old = True if _OLD.search(both) else False if _NEW.search(both) else None
     return Case(facts_of(said), without_wider(uses_in(both)), zones_in(both), float(max(floors)) if floors else None, old, both)
+
+
+def _count(word: str) -> str:
+    return NUMBER_WORDS.get(word.lower(), word)
 
 
 def _number(text: str) -> float:
@@ -116,7 +127,12 @@ def _in_own_unit(what: str, text: str) -> float | None:
 def ranges_in(text: str) -> list[Range]:
     """The measures on which a sentence or a heading makes a rule depend: "for plots above 500 sq m", "on roads up to 9 m wide", "buildings of more than 15 m in height"."""
     found = []
+    text = normalize("NFC", text)
+    text = _GROUND.sub(lambda m: f"{int(_count(m[1])) + 1} floors" if _count(m[1]).isdigit() else m[0], text)
+    text = re.sub(r"(\S+)(?=\s+मंज़?िल)", lambda m: _count(m[1]), text)
     for match in RANGE.finditer(text):
+        if re.match(r"(?:of\s+)?not\s+(?:less|smaller|narrower|lower)", match[0], re.I):
+            continue  # "allowed on roads of not less than 12 m" is what is asked of the person, and the answer for everybody
         before = re.split(r"[;.](?!\d)|\n", text[:match.start()])[-1][-90:]
         after = re.split(r"[;.,](?!\d)|\n", text[match.end():])[0][:30]
         floors = re.search(r"stor(?:e?y|ies)|floors?|मंज़?िल", match[0], re.I)
@@ -125,6 +141,11 @@ def ranges_in(text: str) -> list[Range]:
             lead = [m for m in re.finditer(rf"\b{_LEAD[what]}\s+(?:[^\s;,|]+\s+){{0,4}}?(?:{who})\b|(?:{_WHO[what]})(?=\s+(?:area|size)?\s*$)", before, re.I)]
             if lead and not _DUTY.search(before[lead[-1].end():]) and (near is None or lead[-1].end() > near[0]):
                 near = lead[-1].end(), what
+        if near is None and floors and re.search(r"\b(?:buildings?|blocks?|houses?|hotels?)\s+(?:(?:of|having|with|exceeding|comprising|which have|that have)\s*)?(?:\S+\s+)?$", before, re.I):
+            near = 0, "height"
+        if near is None and re.search(r"[\u0900-\u097f]", match[0]):
+            near = next(((0, what) for what, words in _AFTER.items() if words.match(text[match.end():match.end() + 40])), None)
+            after = f"{after} ऊँचाई" if near and near[1] == "height" else after
         if near is None:
             continue
         what = "floors" if floors else "plot" if near[1] != "road" and _in_own_unit("plot", match[0]) else near[1]
@@ -143,14 +164,26 @@ def _values(case: Case) -> dict[str, float]:
     return {**case.measures, **({"floors": case.floors} if case.floors else {})}
 
 
-def _against_ranges(ranges: Sequence[Range], case: Case) -> tuple[str, list[tuple[str, str]], str]:
+def _loose(text: str) -> list[Range]:
+    """Ranges in a list that do not name their thing again: "up to 13 m high it is optional, from 13 to 30 m one lift"."""
+    out = []
+    for match in RANGE.finditer(normalize("NFC", text)):
+        before = re.split(r"[;,](?!\d)", text[:match.start()])[-1][-40:]
+        if _DUTY.search(before) or re.search(r"height|high|width|wide|ऊँचाई|ऊंचाई|चौड़ाई", before, re.I) or not any(unit in METRES for *_, unit in _measures(match[0])):
+            continue
+        low, high = _bounds(match)
+        out += [Range("", low, high, match[0])] if low < high else []
+    return out
+
+
+def _against_ranges(ranges: Sequence[Range], case: Case, text: str = "") -> tuple[str, list[tuple[str, str]], str]:
     """One rule may name several ranges of one thing: only when none of them holds it is a rule for somebody else."""
     values, unsure = _values(case), []
     for what in dict.fromkeys(one.what for one in ranges):
         mine = [one for one in ranges if one.what == what]
         if what not in values:
             unsure += [(what, f"{what} {one.words}") for one in mine] if len(mine) == 1 else []
-        elif not any(one.holds(values[what]) for one in mine):
+        elif not any(one.holds(values[what]) for one in (*mine, *(_loose(text) if what in ("road", "height") else ()))):
             return f"this rule is for {what} {mine[0].words}, the person has {values[what]:g}", [], what
     return "", unsure, ""
 
@@ -187,7 +220,7 @@ def _column_fit(row: str, top: str, figures: Sequence[str], case: Case) -> tuple
     named = {title: for_uses(title) for title in columns}
     if all(any(named[title]) for title in titles) and case.uses:
         suited = [suits(case.uses, *named[title]) for title in titles]
-        if all(one == "no" for one in suited) and any(any(named[title]) and suits(case.uses, *named[title]) == "yes" for title in columns):
+        if all(one == "no" for one in suited):
             return f'this figure stands in the column "{titles[0][:60]}", which is for another use than {_said(case.uses)}', []
     return "", []
 
@@ -196,6 +229,12 @@ def _said(uses: frozenset[str]) -> str:
     return " or ".join(sorted(uses))
 
 
+ANY_BUILDING = re.compile(r"\b(?:irrespective|regardless) of (?:the |its )?(?:use|type|occupancy)|\b(?:all|every|any)\s+(?:types? of |kinds? of |classes of )?(?:buildings?|occupanc(?:y|ies)|uses|constructions?|plots)\b"
+                          r"(?!\s+(?:other|except|used|of|for|having|with|above|below|exceed|more|less|in|on|height|intended|meant|where|which|that))|सभी (?:प्रकार के )?भवन|समस्त भवन", re.I)
+_HINDI_FOR = re.compile(r"((?:[^\s,;|()।]+\s+){1,5})(?:में|पर|हेतु|के लिए|के परिसर|की|के|का|को)(?=\s)")
+_SUBJECT = re.compile(r"(?:^|(?<=[.;:]\s))[^.;:|]*?(?=\s(?:shall|must|should|may|will|is|are|needs?|requires?)\b)", re.I)
+# "For jails and sub-stations, ...": a kind of building that is in no list of ours still is a condition.
+_FRONT = re.compile(r"^\s*(?:[\d.]+|\(\w{1,4}\))?\s*(?:for|in\s+(?:the\s+)?case\s+of|in\s+respect\s+of|in)\s+((?!th(?:e|is|ese)\s+(?:purpose|above|table)|calculat|comput|each|every|all|any|such|both|other|addition|general|no case)[^,;|]{4,90}),", re.I)
 EXCEPTED = re.compile(r"\b(?:except(?:ing)?|other than|excluding|provided that)\b(?=[^.;]*\d)[^.;]*", re.I)
 HEADS = 3  # so many headings above a rule are read: one further up is now and then left over from an earlier chapter
 
@@ -216,8 +255,11 @@ def _row_ranges(row: str, top: str, body: str, figures: Sequence[str], case: Cas
     if any(unit in COUNTRY_UNITS for *_, unit in _measures(" ".join(titles))):
         return [], ""
     for n, (cell, title) in enumerate(zip(cells[:4], titles, strict=False)):
-        what = next((name for name, words in SUBJECT.items() if words.search(title)), "")
-        if not what or what in values or _LIMIT_COLUMN.search(title) or parse_range(cell) is None or set(figures) & {f"{value:g}" for _, _, value, _ in _measures(cell)}:
+        what, held = next((name for name, words in SUBJECT.items() if words.search(title)), ""), parse_range(cell)
+        if what in values or held is None or re.search(r"\d\D*[x×]\s*\d", cell, re.I) or _LIMIT_COLUMN.search(title) and n or not any(set(figures) & {f"{value:g}" for _, _, value, _ in _measures(one)} for one in cells[n + 1:]):
+            continue
+        if not what:  # "carpet area of the flat: 60 to 120 sqm": no measure that we read from questions, so any figure of the person that lies in it will do
+            unsure += [] if any(held[0] <= value <= held[1] for _, _, value, _ in _measures(case.words)) else [("measure", f"{title} {cell}")]
             continue
         unsure.append((what, f"{what} {cell}"))
         at = [m for m, one in enumerate(cells) if m != n and set(figures) & {f"{value:g}" for _, _, value, _ in _measures(one)}]
@@ -233,12 +275,25 @@ def _use_of(words: str, source: Hit) -> tuple[frozenset[str], frozenset[str], st
     near = [cell for row in rows for cell in _cells(row) if len(cell) <= 90 and not re.fullmatch(r"[\W\d]*", cell)]
     if not rows:  # "1.2 m, except for houses, where it is 1 m": the exception has a figure of its own, so the sentence speaks of both
         plain = EXCEPTED.sub(" ", words)
-        near = [m[1] for m in re.finditer(r"\b(?=((?:for|in\s+(?:the\s+)?case\s+of|in\s+respect\s+of|every|each)\s+[^,;.|()]{3,60}))", plain, re.I)]
+        near = [m[1] for m in re.finditer(PHRASE, plain, re.I)]
+        near += [front[1]] if (front := _FRONT.match(plain)) else []
+        near += [m[0][-120:] for m in _SUBJECT.finditer(plain)] + [m[1] for m in _HINDI_FOR.finditer(plain)]
+    if ANY_BUILDING.search(words) and not for_uses(" ; ".join(near))[0]:
+        return frozenset(), frozenset(), ""
     for text in (" ; ".join(near), _last(source.lead)[-200:], *reversed(_heads(source))):
         rule, out = for_uses(text)
         if rule or out:
             return rule, out, " ".join(text.split())[:90]
+        if ANY_BUILDING.search(text):
+            break
     return frozenset(), frozenset(), ""
+
+
+PHRASE = r"\b(?=((?:for|in\s+(?:the\s+)?case\s+of|in\s+respect\s+of|every|each)\s+[^,;.|()]{3,60}))"
+
+
+def _plain_words(text: str) -> set[str]:
+    return {word.rstrip("s") for word in re.findall(r"[^\W\d_]{4,}", text.lower())} - {"building", "case", "other", "than", "plot", "with"}
 
 
 def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit:
@@ -256,7 +311,7 @@ def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit
         unsure, decides = _row_ranges(meant(row, source.body), top, source.body, figures, case)
     told, heads = words if not row else "", "\n".join(_heads(source))
     for text in (told, _last(source.lead), heads):
-        against, open_, kind = _against_ranges(ranges_in(text), case)
+        against, open_, kind = _against_ranges(ranges_in(text), case, text)
         if against:
             return Fit(against, kind)
         unsure += open_
@@ -264,6 +319,8 @@ def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit
         if against:
             return Fit(against, "height")
         unsure += open_
+        if ANY_BUILDING.search(text):
+            break  # what stands above "for all buildings" belongs to other rules
     rule, out, said_in = _use_of(words, source)
     if rule or out:
         how = suits(case.uses, rule, out)
@@ -280,7 +337,10 @@ def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit
         unsure.append(("new_or_old", FOR_OLD.search(near)[0]))
     full = meant(row, source.body) if row else ""
     titles = chosen_by([title for figure in figures for title in titles_of(figure, full, top)], full, top) if row and top else []
-    scheme = of_a_scheme(source, f"{_last(source.lead)}\n{heads}", case.words, " ".join(titles))
+    scheme = of_a_scheme(source, f"{_last(source.lead)}\n{heads}", case.words, f"{' '.join(titles)} {' ; '.join(m[1] for m in re.finditer(PHRASE, told, re.I))}")
+    front = _FRONT.match(told)
+    if front and not unsure and not rule and len(_plain_words(front[1]) & _plain_words(case.words)) == 0:
+        unsure.append(("special", front[1].strip()))
     unsure += [("scheme", scheme)] if scheme else []
     return Fit(decides=decides, unsure=tuple(dict.fromkeys(unsure)))
 

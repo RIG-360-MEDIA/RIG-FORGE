@@ -28,7 +28,7 @@ _MONEY_IN = re.compile(r"\brs\b|₹|\binr\b|rupees|रु|\bfees?\b|\bcharges?\b
 _PER_AREA = re.compile(r"\s*(?:/-)?\s*(?:rs\.?|rupees|rupa?ye|रुपये|रु\.?)?\s*(?:(?:for\s+)?(?:each|every)|per|/|प्रति|har)\s*(?:(sq\.?\s*m|square\s*met|वर्ग\s*मी)|sq\.?\s*f|square\s*f|वर्ग\s*फ)", re.I)
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048}
 SQUARE = {"sqm": 1.0, "sqft": 0.09290304, "gaj": 0.83612736, "acre": 4046.8564224, "hectare": 10000.0}
-SUBJECT = {"plot": re.compile(r"plot|site|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|means of access|sadak|rasta|सड़क|सड़क|मार्ग|रास्त", re.I),
+SUBJECT = {"plot": re.compile(r"plot|site|of land|zame+n|jame+n|ज़मीन|जमीन|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|means of access|sadak|rasta|सड़क|सड़क|मार्ग|रास्त", re.I),
            "height": re.compile(r"height|high|tall|oonch|unch|ऊँचा|ऊंचा|ऊँची|ऊंची", re.I)}
 _BUILT = re.compile(r"built|floor|cover|carpet|construct|निर्मित|तल", re.I)
 _AREA = re.compile(r"\barea\b|क्षेत्रफल", re.I)
