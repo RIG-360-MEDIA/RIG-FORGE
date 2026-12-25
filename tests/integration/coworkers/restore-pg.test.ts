@@ -265,6 +265,18 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal(await w.count('CoworkerRecord', 'firm-a'), from)
   })
 
+  test('a renewal key of Autodesk works once, so after an older copy each person signs in again', async () => {
+    const put = (user: string, status: string, more: Record<string, unknown> = {}) => w.put('CoworkerAutodeskSignIn', { organizationId: 'firm-a', userId: user, status, why: null, stateHash: `s-${user}`, verifier: null, code: null, access: null, refresh: null, busyUntil: null, keyEndsAt: null, ...more })
+    await put('asha', 'in', { access: 'v1:old', refresh: 'v1:used' }); await put('ravi', 'open', { verifier: 'v1:x' }); await put('meera', 'back', { verifier: 'v1:x', code: 'v1:y' }); await put('boss', 'over', { why: 'refused' })
+    await house.start()
+    const putBack = await w.copy()
+    w.clock.ms += 31_000; await house.beat()
+    await putBack()
+    w.clock.ms += 31_000; await house.beat()
+    assert.deepEqual(await w.q(`SELECT "userId","status","why" FROM "CoworkerAutodeskSignIn" ORDER BY "userId"`), [{ userId: 'asha', status: 'over', why: 'connect-again' }, { userId: 'boss', status: 'over', why: 'refused' }, { userId: 'meera', status: 'over', why: 'too-late' }, { userId: 'ravi', status: 'over', why: 'too-late' }])
+    assert.equal(await w.count('CoworkerAutodeskSignIn', 'firm-a', `"access" IS NOT NULL OR "refresh" IS NOT NULL OR "code" IS NOT NULL OR "verifier" IS NOT NULL`), 0, 'no old key is left')
+  })
+
   test('two workers at once put it right once', async () => {
     const open = await w.job(asha, 0, { status: 'waiting', answer: null })
     for (let i = 0; i < 6; i++) await action(open, 'waiting', 'S', { id: `two-${i}`, requestKey: `k${i}` })

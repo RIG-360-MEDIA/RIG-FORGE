@@ -175,6 +175,7 @@ export const EXAMPLES: readonly Example[] = [
   { starts: '{"quote":"words from the work"', harmless: 'The form of an answer. The quote must stand in the work, or the line is thrown away.' },
   { starts: 'when it must be compared', harmless: 'Says when to answer that it cannot tell. No detail of a call.' },
   { starts: '[page 3]', harmless: 'Explains a mark that stands in the text.' },
+  { starts: 'signing in. Do not ask them', harmless: 'Told only after the person has done what a helper asked of them. It names the usual kind of help, and holds no name, place or number to copy.' },
   { starts: 'a newsletter', harmless: 'A reason told to the person. No model reads it as an order.' },
   { starts: '"urgent" do not', harmless: 'A word that shall not count. Copying it changes nothing.' },
   { starts: '{"sort":"needs-you"', harmless: 'The form of an answer. Always needs-you only shows more emails than needed.' },

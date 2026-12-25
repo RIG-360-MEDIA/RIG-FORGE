@@ -88,6 +88,7 @@ test('every function made for a person is reached by the page or by a coworkerâ€
 
 /** What a person can do on the page, and the function that does it. A new feature adds its line here. */
 const CAN: Readonly<Record<string, readonly string[]>> = {
+  'connect and disconnect Autodesk, and the switch of the firm': ['autodesk-sign-in#AutodeskSignIns.begin', 'autodesk-sign-in#AutodeskSignIns.cameBack', 'autodesk-sign-in#AutodeskSignIns.signOut', 'autodesk-sign-in#AutodeskSignIns.turn', 'autodesk-sign-in#AutodeskSignIns.look'],
   'lay out a board and look at it': ['board#makeBoard', 'board-view#boards', 'board-view#boardView', 'board-view#workersOf'],
   'steer a board': ['board#startBoard', 'board#pauseBoard', 'board#stopBoard', 'board#finishBoard', 'board#setPerDay'],
   'steer the cards of a board': ['board#acceptCard', 'board#sendBack', 'board#retryCard', 'board#moveCard', 'board#changeCard', 'board#addCard', 'board#dropCard'],

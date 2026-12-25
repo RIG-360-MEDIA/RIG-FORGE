@@ -28,7 +28,7 @@ test('a letter carries its text only when it goes down; with Ctrl it is an order
   assert.equal((keyEvent(key('F5', 'F5', 116), 'down') as { text?: string }).text, undefined)
 })
 test('a paste and a keyboard that puts words together go another way', () => {
-  for (const k of [key('v', 'KeyV', 86, { ctrlKey: true }), key('V', 'KeyV', 86, { metaKey: true }), key('Process', '', 229), key('Unidentified', '', 0), key('Dead', '', 0)]) assert.equal(keyEvent(k, 'down'), null, k.key)
+  for (const k of [key('v', 'KeyV', 86, { ctrlKey: true }), key('V', 'KeyV', 86, { metaKey: true }), key('Process', '', 229), key('a', 'KeyA', 229), key('Unidentified', '', 0), key('Dead', '', 0)]) assert.equal(keyEvent(k, 'down'), null, k.key)
 })
 test('the server takes everything the page can send', () => {
   const all = [placeOn({ left: 0, top: 0, width: 1, height: 1 }, { clientX: 5, clientY: 5 })].map((p): HandsEvent => ({ kind: 'mouse', type: 'wheel', ...p, dx: -5000, dy: 5000, modifiers: 15 }))
@@ -45,6 +45,10 @@ test('one request at a time, in order; of a row of moves only the last goes', as
   free()
   await line.done()
   assert.deepEqual(sent, [[text('a')], [move(2), text('b'), move(4)]])
+  const press: HandsEvent = { kind: 'mouse', type: 'down', x: 3, y: 1, button: 'left', clicks: 1, modifiers: 0 } as HandsEvent
+  line.add(press, move(5))
+  await line.done()
+  assert.deepEqual(sent.slice(2).flat(), [press, move(5)], 'a press is never replaced by the move after it')
 })
 test('what could not be sent is dropped and never sent later; the next goes again', async () => {
   const sent: HandsEvent[][] = []

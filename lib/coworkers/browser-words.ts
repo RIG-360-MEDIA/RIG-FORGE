@@ -36,6 +36,7 @@ export const SITE_NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^more-than-one/, 'This button sends several things at once, and one yes cannot cover them. Ask the person with person__help to press it.'],
   [/^nothing-was-sent/, 'Nothing went out this time. Look at the page: something may still be missing on it, or the site did not allow it.'],
   [/^use-attach/, 'Use site__attach for a file field.'],
+  [/^(?:does-not-fit|this value does not fit this field)/, 'Nothing was filled in. Write the value the way the field takes it. If a date can be read in two ways, look again which day is meant, or ask the person.'],
   [/^no-such-choice/, 'Use one of the choices exactly as it is written there.'],
   [/^own-browser-not-set-up/, 'Forge has no browser of its own here. Open the page with browser "person".'],
   [/^own-browser-used-too-much/, 'This browser has loaded more than it may. Open only what you need, and say what you could not see.'],

@@ -100,7 +100,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
           const where = whereOf(a.page)
           const { value: r, personal } = await p.hands.ask(ctx, where, 'site.type', { page: inside(a.page), values: a.values, most: see.room(ctx) }, typedShape)
           const notes = [
-            r.wrong.length > 0 ? 'The page changed or refused some values. See "wrong".' : null,
+            r.wrong.length > 0 ? 'Not every value stands there as you gave it: see "wrong". The rest is filled in, so give only these again.' : null,
             r.sendsWhileTyping ? ours('The page tried to save while you typed. That was stopped.') : null,
             r.list ? `The site may wait for "${r.list.name}" (${r.list.n}) to fill the next list. Then use site__send with it: the person is asked. Or open the page afresh and use site__choose first.` : null,
             r.changed ? 'The page changed after typing: use the new numbers.' : null,
