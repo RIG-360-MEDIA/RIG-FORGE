@@ -68,3 +68,14 @@ def test_a_line_made_out_of_silence_is_not_kept() -> None:
     assert is_sure(S(no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=1.4))
     assert not is_sure(S(no_speech_prob=0.9, avg_logprob=-0.3, compression_ratio=1.4))
     assert not is_sure(S(no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=5.0))
+
+
+def test_why_a_film_has_no_words_and_how_far_two_listenings_agree(tmp_path) -> None:
+    from forge_memory.office.listen import reasons, words_agree
+
+    (tmp_path / "not-taken.jsonl").write_text('{"hash": "a", "what": "NoAudio"}\n{"hash": "b", "what": "too large"}\n', "utf8")
+    facts = tmp_path / "facts.jsonl"
+    facts.write_text('{"hash": "c", "what": "nothing heard"}\n{"hash": "d", "what": "heard"}\n', "utf8")
+    found = reasons(tmp_path, facts)
+    assert set(found) == {"a", "b", "c"} and "no sound track" in found["a"] and "over 1 GB" in found["b"]
+    assert words_agree("Heard by AI, not checked by a person:\n[0:00:01] Cast the slab today.", "cast the slab to day") == (3, 5)

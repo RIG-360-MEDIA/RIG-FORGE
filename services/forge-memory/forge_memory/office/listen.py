@@ -9,9 +9,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from ..config import Settings
@@ -45,6 +47,59 @@ def keep(source, folder: Path) -> tuple[int, int]:
 
 def card(script: str, *words: str) -> bool:
     return subprocess.run(["bash", script, *words], capture_output=True, timeout=60).returncode == 0
+
+
+WHY = {"NoAudio": "the file has no sound track", "NoSound": "no sound could be taken out of the file",
+       "too large": "the film is over 1 GB and the drive gives it only whole", "changed since it was listed": "the file changed since it was listed",
+       "nothing heard": "it was listened to and no speech was heard", "no speech heard": "it was listened to and no speech was heard"}
+
+
+def reasons(folder: Path, facts: Path) -> dict[str, str]:
+    """For each film that has no words from its sound: why. A later line of the same file wins."""
+    found = {}
+    for file in (folder / "not-taken.jsonl", facts):
+        for line in file.read_text("utf8").splitlines() if file.exists() else []:
+            one = json.loads(line)
+            if one["what"] == "heard":
+                found.pop(one["hash"], None)
+            else:
+                found[one["hash"]] = WHY.get(one["what"], "listening to it failed")
+    return found
+
+
+def mark(database: str, found: dict[str, str]) -> int:
+    """Said on the file itself, so that nobody takes it for a film whose words are searched."""
+    with login(Settings.from_env(), database, "worker", autocommit=True) as worker:
+        for file_hash, why in found.items():
+            kind = worker.execute("SELECT format_id FROM original WHERE hash = %s", (file_hash,)).fetchone()
+            if kind:
+                worker.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, kind[0], "partial", f"not heard: {why}"))
+    return len(found)
+
+
+def words_agree(first: str, second: str) -> tuple[int, int]:
+    """(words that stand in both, in the same order; words of the longer one)."""
+    a, b = (re.findall(r"\w+", re.sub(r"\[[0-9:]+\]|^Heard by AI.*$", " ", text, flags=re.M).lower()) for text in (first, second))
+    return sum(block.size for block in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()), max(len(a), len(b))
+
+
+def again(args: argparse.Namespace) -> int:
+    """The same tracks written down a second time with other settings, compared word by word. Only numbers are told."""
+    listen = heard_by(args.model, device=args.device, compute="int8" if args.device == "cpu" else "int8_float16",
+                      beam_size=8, multilingual=False)
+    same = all_words = files = 0
+    with login(Settings.from_env(), args.database, "worker", autocommit=True) as worker:
+        for track in sorted(args.sounds.glob("*.ogg")):
+            first = "\n".join(row[0] for row in worker.execute(
+                "SELECT c.body FROM reading r JOIN piece c ON c.reading_id = r.id WHERE r.live AND r.reader = 'office-speech' AND c.kind <> 'name' "
+                "AND r.hash = %s ORDER BY c.seq", (track.stem,)).fetchall())
+            sentences, _ = listen(track.read_bytes())
+            found = words_agree(first, " ".join(text for _, text in sentences))
+            same, all_words, files = same + found[0], all_words + found[1], files + 1
+            print(f"file {files}: {found[0]} of {found[1]} words the same", flush=True)
+            track.unlink()
+    print(f"{files} files, {all_words} words: {100 * same / max(1, all_words):.0f}% agree")
+    return 0
 
 
 def run(args: argparse.Namespace) -> int:
@@ -127,12 +182,13 @@ def run(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="forge-listen", description="Write down what is said in films and recordings.")
-    parser.add_argument("step", choices=("keep", "run"))
+    parser.add_argument("step", choices=("keep", "run", "mark", "again"))
     parser.add_argument("database", nargs="?")
     parser.add_argument("--sounds", type=Path, required=True)
     parser.add_argument("--done", type=Path)
     parser.add_argument("--facts", type=Path, help="run: one line for each file: length, language, how many lines; no words")
     parser.add_argument("--model")
+    parser.add_argument("--device", default="cuda", help="again: cuda or cpu")
     parser.add_argument("--card", help="run: the path of card.sh")
     parser.add_argument("--card-mb", type=int, default=4600)
     parser.add_argument("--lane", default="media")
@@ -143,6 +199,11 @@ def main(argv: list[str] | None = None) -> int:
         kept, failed = keep(sys.stdin.buffer, args.sounds)
         print(f"kept {kept}, not taken {failed}")
         return 0
+    if args.step == "mark":
+        print(f"files with a reason stored: {mark(args.database, reasons(args.sounds, args.facts))}")
+        return 0
+    if args.step == "again":
+        return again(args)
     return run(args)
 
 

@@ -25,6 +25,10 @@ class NoSound(RuntimeError):
     """There is no sound track, or it can not be taken out."""
 
 
+class NoAudio(NoSound):
+    """The file has pictures only."""
+
+
 def take_sound(data: bytes, seconds: int = 1800) -> bytes:
     """The sound track as Opus, one channel, 16 kHz. About 11 MB for an hour."""
     program = os.environ.get("FORGE_FFMPEG", "ffmpeg")
@@ -36,6 +40,8 @@ def take_sound(data: bytes, seconds: int = 1800) -> bytes:
             subprocess.run([program, "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", str(source), "-vn", "-ac", "1", "-ar", "16000",
                             "-t", str(MOST_SOUND), "-c:a", "libopus", "-b:a", "24k", str(target)], capture_output=True, timeout=seconds, check=True)
         except (OSError, subprocess.SubprocessError) as problem:
+            if b"does not contain any stream" in (getattr(problem, "stderr", None) or b""):
+                raise NoAudio("no sound track") from None
             raise NoSound(type(problem).__name__) from None
         if not target.exists() or target.stat().st_size < 200:
             raise NoSound("nothing came out")
@@ -61,7 +67,7 @@ def whisper(model_folder: str, device: str = "cuda", compute: str = "float16") -
     return listen
 
 
-def heard_by(model_folder: str, device: str = "cuda", compute: str = "int8_float16") -> Callable[[bytes], tuple[list[Sentence], dict]]:
+def heard_by(model_folder: str, device: str = "cuda", compute: str = "int8_float16", **how: object) -> Callable[[bytes], tuple[list[Sentence], dict]]:
     """Like `whisper`, and also says what is needed to judge the result without reading it: length, language, what was thrown away."""
     if not Path(model_folder, "model.bin").is_file():
         raise FileNotFoundError("the speech model folder holds no model.bin; a model must be put there first")
@@ -72,8 +78,8 @@ def heard_by(model_folder: str, device: str = "cuda", compute: str = "int8_float
     def listen(sound: bytes) -> tuple[list[Sentence], dict]:
         import io
 
-        ask = {"vad_filter": True, "condition_on_previous_text": False}
-        segments, info = model.transcribe(io.BytesIO(sound), multilingual=True, **ask)
+        ask = {"vad_filter": True, "condition_on_previous_text": False, **{k: v for k, v in how.items() if k != "multilingual"}}
+        segments, info = model.transcribe(io.BytesIO(sound), multilingual=how.get("multilingual", True), **ask)
         if info.language == "ur":  # the offices are in India: Hindi as spoken there, not to be written in the Urdu script
             segments, info = model.transcribe(io.BytesIO(sound), language="hi", **ask)
         kept, dropped, repeated, words, last = [], 0, 0, 0, ""
