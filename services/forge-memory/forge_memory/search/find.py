@@ -21,6 +21,7 @@ from .found import Ask, Draft, Found, Hit
 from .schemes import SCHEMES
 
 USABLE = ("latest", "change")
+UNSORTED = ("not_sure",)
 POOL = 60  # entries each single search may bring
 OPEN_AT_MOST = 80
 LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|namely|the following)|निम्न\w*|इस प्रकार|नीचे)[\s\-–—|.:]*$", re.I)
@@ -135,12 +136,12 @@ def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
     return [*general[:seats], *schemes[:LEFT_IN], *general[seats:], *schemes[LEFT_IN:]]
 
 
-def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None) -> m.Filter:
+def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None, standing: Sequence[str] = USABLE) -> m.Filter:
     """only: rules of this one place. strict: nothing that counts only in a town inside the asked place."""
     inside = [] if strict else [m.FieldCondition(key="places", match=m.MatchValue(value=place))]
     here = m.Filter(should=[_any("place", [only])] if only is not None else [_any("place", path), *inside], must_not=[_any("not_in", path)])
     if day == today:
-        return m.Filter(must=[here, _any("standing", USABLE)])
+        return m.Filter(must=[here, _any("standing", standing)])
     number = int(day.strftime("%Y%m%d"))
     started = m.Filter(should=[m.IsEmptyCondition(is_empty=m.PayloadField(key="from")), m.FieldCondition(key="from", range=m.Range(lte=number))])
     not_over = m.Filter(should=[m.IsEmptyCondition(is_empty=m.PayloadField(key="to")), m.FieldCondition(key="to", range=m.Range(gt=number))])
@@ -177,6 +178,16 @@ class Finder:
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
         rank = {piece: n for n, piece in enumerate(ids)}
         return Found(self.with_changes(seal, self._with_next(seal, chosen, ask, day), ask, day, rank), self._drafts(seal, ask.place))
+
+    def unsorted(self, seal: str, ask: Ask) -> list[Hit]:
+        """Passages of papers that nobody could sort for sure. No answer is made from them; that they are there may be said."""
+        today = date.today()
+        if ask.place is None or ask.day and date.fromisoformat(ask.day) != today:
+            return []
+        path = self.con.execute("SELECT place_path(%s)", (ask.place,)).fetchone()[0]
+        ids = self._search(ask.question, filter_for(path, ask.place, today, today, strict=ask.strict, standing=UNSORTED))[:ask.how_many]
+        opened = self.open(seal, ids, ask, today, codes=UNSORTED) if ids else {}
+        return once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])
 
     def _with_next(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
         """A passage that ends with "as under:" brings the one below it, right behind it."""
@@ -217,13 +228,13 @@ class Finder:
                                                with_payload=["piece"]).points
         return list(dict.fromkeys(int(point.payload["piece"]) for point in found if point.payload))
 
-    def open(self, seal: str, ids: Sequence[int], ask: Ask, day: date) -> dict[int, Hit]:
+    def open(self, seal: str, ids: Sequence[int], ask: Ask, day: date, codes: Sequence[str] = USABLE) -> dict[int, Hit]:
         rows = self.con.execute(
             "SELECT id, hash, page, spots, paper, dated, coalesce(heading, ''), clause, kind, body, how, code, words, only_in, by_person, "
             "place_id, coalesce(of_place, ''), not_in "
             "FROM open_rules(%s, %s, %s, %s)", (seal, list(ids), ask.place, day)).fetchall()
         hits = [Hit(*row[:15], place=row[15], of_place=row[16], not_in=row[17]) for row in rows]
-        kept = {hit.piece: hit for hit in hits if hit.code in USABLE and not (ask.strict and hit.only_in)}
+        kept = {hit.piece: hit for hit in hits if hit.code in codes and not (ask.strict and hit.only_in)}
         every = [piece for piece, hit in kept.items() if hit.kind == "table"]
         for piece, body in self.con.execute("SELECT piece_id, body FROM filled_tables(%s, %s)", (seal, every)) if every else ():
             kept[piece] = replace(kept[piece], body=body)

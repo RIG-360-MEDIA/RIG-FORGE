@@ -30,7 +30,7 @@ from .measures import plot_from_sides
 from .place import Place
 from .quick_sum import quick_sums
 from .regions import land_said
-from .reading import TONGUE, Reader
+from .reading import CLOSE, TONGUE, Reader, speak_of_it
 from .reply import Reply, Turn
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .side import side_by_side
@@ -73,14 +73,15 @@ class Answerer:
                  agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
                  said_places: Callable[[str], Sequence[str]] | None = None,
                  extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None,
-                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None, tested: Iterable[str] | None = None, at_once: int = 1) -> None:
-        """tested: the states whose answers have passed an exam. None: nobody keeps a list. at_once: talks with our model side by side for one question."""
+                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None, tested: Iterable[str] | None = None, at_once: int = 1,
+                 unsettled: Callable[[str, Sequence[str], int], Sequence[str]] | None = None) -> None:
+        """tested: the states whose answers have passed an exam. None: nobody keeps a list. at_once: talks with our model side by side for one question. unsettled: what is not settled about these papers of a place."""
         self.where = Where(known_place, near_place, said_places, agent is not None)
         self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
         self.reader = Reader(model, second_look=second_look)
         self.companions = Companions(along, model, self._finding)  # what belongs to a rule and stands somewhere else
         self.tested = None if tested is None else frozenset(name.lower() for name in tested)
-        self.at_once = at_once
+        self.at_once, self.unsettled = at_once, unsettled
         self.papers = papers  # what we hold for a place
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
@@ -92,7 +93,32 @@ class Answerer:
         and left out: on fresh questions the right one was among them only 7 of 10 times."""
         pages = diary.begin()
         reply = self._which_town(self._answer(seal, question, here, day, before, tell, show), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
-        return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings])
+        return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings, *self._open_points(seal, reply)])
+
+    def _open_points(self, seal: str, reply: Reply) -> list[str]:
+        """Under an answer: what is not settled about its papers. Under "not found": which rules of the place are known to be missing."""
+        files = list(dict.fromkeys(page.file for part in reply.parts for page in (part.based_on or (part.source,)) if page.origin == "law"))
+        if self.unsettled is None or reply.place is None or not files and reply.status != "not_found":
+            return []
+        try:
+            with self._finding:
+                return [say("open_point", reply.language, means=means) for means in self.unsettled(seal, files, reply.place.id)]
+        except Exception:
+            log.exception("the open points could not be read")
+            return []
+
+    def _unsorted(self, asked: Asked, ask: Ask | None) -> list[str]:
+        """Papers that speak of the very thing and that nobody could sort for sure are named, never used."""
+        if ask is None or not hasattr(self.finder, "unsorted"):
+            return []
+        try:
+            with self._finding:
+                found = self.finder.unsorted(asked.seal, replace(ask, question=asked.also[0] if asked.also else ask.question, how_many=CLOSE))
+        except Exception:
+            log.exception("the papers that are not sorted could not be searched")
+            return []
+        speaking = [found[n] for n in speak_of_it(" ".join([asked.full, *asked.also]), found)]
+        return list(dict.fromkeys(say("unsorted", asked.language, paper=hit.paper, page=hit.page) for hit in speaking))
 
     def _not_tested(self, reply: Reply) -> list[str]:
         """The states of the rules in this answer that have no exam of their own behind them."""
@@ -171,7 +197,7 @@ class Answerer:
         files, away = self._files(full, asked.also)
         warnings = warnings + ([say("office_away", language)] if away else [])
         seconds = {**seconds, "found": round(time.monotonic() - started, 1)}
-        drafts = [say("draft", language, paper=_name(d)) for d in found.drafts[:2]]
+        drafts = [say("draft", language, paper=_name(d)) for d in found.drafts[:2]] + (self._unsorted(asked, ask) if not once else [])
         try:
             verdict, parts, detail, used = self.reader.read(full, asked.said, language, [*found.hits, *files], asked.also, closer=not once, repair=not once)
             if not parts and found.hits and ask and not once:

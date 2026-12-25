@@ -201,6 +201,16 @@ SAID = {
         "hi": "ख़ुद {name} का कोई काग़ज़ हमारे पास नहीं है।",
         "hinglish": "Khud {name} ka koi paper hamare paas nahi hai.",
     },
+    "open_point": {
+        "en": "Not settled about these rules: {means}",
+        "hi": "इन नियमों के बारे में एक बात अभी तय नहीं है (अंग्रेज़ी में): {means}",
+        "hinglish": "In rules ke baare mein ek baat abhi tay nahi hai (English mein): {means}",
+    },
+    "unsorted": {
+        "en": "Also found, but not sorted for sure and not used for the answer: {paper}, page {page}.",
+        "hi": "यह भी मिला, पर इसका दर्जा पक्का नहीं है, इसलिए जवाब में नहीं लिया गया: {paper}, पन्ना {page}।",
+        "hinglish": "Yeh bhi mila, par iska darja pakka nahi hai, isliye jawab mein nahi liya gaya: {paper}, page {page}.",
+    },
     "not_tested": {
         "en": "Answers for {state} have not been tested yet. Read the page yourself before you rely on this.",
         "hi": "{state} के जवाब अभी परखे नहीं गए हैं। इस पर भरोसा करने से पहले पन्ना ख़ुद पढ़ लें।",

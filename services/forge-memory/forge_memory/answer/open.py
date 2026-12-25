@@ -19,6 +19,7 @@ from ..search.find import Finder, Sorter
 from ..search.office import OfficeFinder, Person
 from ..search.pictures import BUILD, Eyes, PictureFinder
 from ..search.shelf import Shelf
+from ..search.unsettled import open_points
 from .agent import Agent, Limits
 from .engine import Answerer, OfficeLook, Place, Reply
 from .cuts import check_names
@@ -78,7 +79,8 @@ class Desk:
         shelf = Shelf(self.finder)
         gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
-                        said_places=self.places.said_in, extent=shelf.extent, at_once=SIDE_BY_SIDE, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested)
+                        said_places=self.places.said_in, extent=shelf.extent, at_once=SIDE_BY_SIDE, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested,
+                        unsettled=partial(open_points, self.finder))
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)
