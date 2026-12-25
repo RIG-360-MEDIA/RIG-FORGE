@@ -86,6 +86,6 @@ def test_a_torn_table_whose_first_part_was_not_looked_at_is_not_checked():
 
 @pytest.mark.parametrize("words", [ROW, HIDDEN_ROW])
 def test_no_sum_is_made_with_a_figure_from_such_a_table(words):
-    call = {"formula": "a * 2", "inputs": [{"name": "a", "value": "3.0", "unit": "m", "source": 1, "words": words}], "unit": "m", "what": "both gaps"}
+    call = {"kind": "sum", "formula": "a * 2", "inputs": [{"name": "a", "value": "3.0", "unit": "m", "source": 1, "words": words}], "unit": "m", "what": "both gaps"}
     with pytest.raises(CannotSum):
         calculate(call, {1: table("differs")}.get, QUESTION)
