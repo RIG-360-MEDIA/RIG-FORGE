@@ -194,7 +194,8 @@ def prepare(job: list, connector: str, read: ThreadPoolExecutor | None = None) -
             data = answer.read(most + 1)
         if len(data) > most:
             return {**head, "how": "failed", "why": "too large"}, []
-        if hashlib.sha256(data).hexdigest() != file_hash:
+        # a film that was never opened is known by a mark of its name, size and date, not of what is in it: its size is what can be checked
+        if not (len(data) == size if pages == "sound" else hashlib.sha256(data).hexdigest() == file_hash):
             return {**head, "how": "failed", "why": "changed since it was listed"}, []
         if pages == "sound":
             from forge_memory.office.speech import take_sound  # beside the drive the package stands next to this file
