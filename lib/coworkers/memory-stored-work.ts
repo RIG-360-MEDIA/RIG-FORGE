@@ -6,7 +6,8 @@
  */
 import type { Query } from './db'
 import type { Marks } from './memory-stored'
-import { REGISTERS_WITH_HISTORY, wipeRegisters } from './register-forget'
+import { wipeRegisters } from './register-forget'
+import { REGISTERS_WITH_HISTORY } from './register-history'
 import { same, wipeAny, wipeText, type Sum, type Trace } from './memory-trace'
 
 type Who = { orgId: string; userId: string }
