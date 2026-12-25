@@ -25,6 +25,8 @@ export const API = 'developer.api.autodesk.com'
 export const S3 = 'wip-dm-prod.s3.amazonaws.com'
 export const HUB = 'b.11111111-aaaa-4aaa-8aaa-111111111111'
 export const P1 = { hub: HUB, id: 'b.22222222-bbbb-4bbb-8bbb-222222222222', name: 'River House' }
+/** The company the projects belong to. */
+export const FIRM = 'Studio One'
 export const OLD = { hub: HUB, id: 'b.33333333-cccc-4ccc-8ccc-333333333333', name: 'Old Mill' }
 export const TOP = 'urn:adsk.wipprod:fs.folder:co.top'
 export const PLAN = { id: 'urn:adsk.wipprod:dm.lineage:plan', name: 'A-101 Plan.pdf' }
@@ -49,12 +51,14 @@ export class PretendAutodesk {
   issues: Array<Record<string, unknown>> = []
   comments: Array<{ id: string; body: string; createdAt: string; createdBy: string }> = []
   posted = 0
+  /** What Autodesk says about who signed in, when it is not simply their own address. */
+  email: unknown = undefined
   fileHost = S3
   pageSize = 200
   constructor(private readonly now: () => number) { this.reset() }
 
   reset(): void {
-    this.trouble = []; this.comments = []; this.posted = 0; this.fileHost = S3; this.pageSize = 200
+    this.trouble = []; this.email = undefined; this.comments = []; this.posted = 0; this.fileHost = S3; this.pageSize = 200
     this.hubs = [{ id: HUB, name: 'Studio One', region: 'EMEA' }]
     this.projects = [{ ...P1, type: 'ACC' }, { ...OLD, type: 'BIM360' }]
     this.entries = [
@@ -69,6 +73,8 @@ export class PretendAutodesk {
     const p = new URL(address).searchParams
     assert.equal(new URL(address).origin + new URL(address).pathname, `https://${API}/authentication/v2/authorize`)
     assert.equal(p.get('client_id'), APP.clientId)
+    // With openid a nonce must be there: https://aps.autodesk.com/en/docs/oauth/v2/reference/http/authorize-GET/
+    if (p.get('scope')!.split(' ').includes('openid')) assert.ok(p.get('nonce'), 'nonce is missing')
     const code = `code-${randomUUID()}`
     this.codes.set(code, { challenge: p.get('code_challenge')!, redirect: p.get('redirect_uri')!, scope: p.get('scope')!, user })
     return { state: p.get('state')!, code, error: null, description: null }
@@ -111,6 +117,8 @@ export class PretendAutodesk {
     if (s.path === '/authentication/v2/revoke') return this.revoke(s)
     const g = this.grants.get((s.headers.authorization ?? '').replace('Bearer ', ''))
     if (!g || g.dead) return answer(401, { developerMessage: 'The token has expired or is invalid' })
+    // openid is a must, and the address comes only with `email`: https://aps.autodesk.com/en/docs/profile/v2/developers_guide/custom_scopes/
+    if (s.path === '/userinfo') return g.scope.includes('openid') ? answer(200, { sub: `id-${g.user}`, ...(g.scope.split(' ').includes('email') ? { email: this.email ?? `${g.user}@studio.example`, email_verified: true } : {}) }) : answer(403, { errorCode: 'invalid_scope' })
     const u = new URL(s.address)
     const path = decodeURIComponent(u.pathname)
     const write = s.method !== 'GET'
@@ -128,6 +136,8 @@ export class PretendAutodesk {
   }
   private data(path: string, q: URLSearchParams, s: Seen): OutboundResponse {
     if (path === '/project/v1/hubs') return answer(200, { data: this.hubs.map((h) => ({ type: 'hubs', id: h.id, attributes: { name: h.name, region: h.region } })) })
+    const hub = this.hubs.find((h) => path === `/project/v1/hubs/${h.id}`)
+    if (hub) return answer(200, { data: { type: 'hubs', id: hub.id, attributes: { name: hub.name, region: hub.region } } })
     if (path === `/project/v1/hubs/${HUB}/projects`) return this.paged(this.projects.filter((p) => !q.get('filter[id]') || p.id === q.get('filter[id]')).map((p) => ({ type: 'projects', id: p.id, attributes: { name: p.name, extension: { data: { projectType: p.type } } } })), q)
     if (path === `/project/v1/hubs/${HUB}/projects/${P1.id}/topFolders`) return answer(200, { data: [{ type: 'folders', id: TOP, attributes: { name: 'Project Files', displayName: 'Project Files', objectCount: this.entries.length } }] })
     if (path === `/data/v1/projects/${P1.id}/folders/${TOP}/contents`) return this.paged(this.entries.map((e) => (e.folder ? { type: 'folders', id: e.id, attributes: { name: e.name, displayName: e.name, objectCount: 3 } } : { type: 'items', id: e.id, attributes: { displayName: e.name }, relationships: { tip: { data: { type: 'versions', id: `${e.id}?version=${e.versions!.at(-1)!.number}` } } } })), q,

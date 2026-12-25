@@ -35,8 +35,8 @@ export default function UsedMemory({ job }: { job: Job }) {
             {given.map((n) => <li key={`g-${n.id}-${n.why}`} className="break-words"><span className="font-medium"><Plain text={n.topic} /></span>: <Plain text={n.text} /><span className={`block ${SOFT}`}>{WHY[n.why]}</span></li>)}
             {learned.map((n) => (
               <li key={`l-${n.id}`} className="break-words">
-                <span className={`block ${SOFT}`}>{n.status === 'proposed' ? 'Would like to remember' : 'Remembers from now on'}</span><span className="font-medium"><Plain text={n.topic} /></span>: <Plain text={n.text} />
-                <span className="flex gap-4 text-[13px]">{n.status === 'proposed' && <Small off={busy} label={`Keep: ${n.topic}`} onClick={() => void act(() => api('notes/answer', { id: n.id, yes: true, seen: n.text }))}>Keep it</Small>}<Small off={busy} label={`Forget: ${n.topic}`} onClick={() => void act(() => api('notes/remove', { id: n.id }))}>Forget it</Small></span>
+                <span className={`block ${SOFT}`}>{n.toShare ? `Only you see this. Share it with ${n.scope === 'firm' ? 'the company' : 'the project'}?` : n.status === 'proposed' ? (n.scope === 'me' ? 'Would like to remember' : 'Waits for a yes') : 'Remembers from now on'}</span><span className="font-medium"><Plain text={n.topic} /></span>: <Plain text={n.text} />
+                <span className="flex gap-4 text-[13px]">{n.status === 'proposed' && <Small off={busy} label={`${n.toShare ? 'Share' : 'Keep'}: ${n.topic}`} onClick={() => void act(() => api('notes/answer', { id: n.id, yes: true, seen: n.text }))}>{n.toShare ? 'Share it' : 'Keep it'}</Small>}<Small off={busy} label={`Forget: ${n.topic}`} onClick={() => void act(() => api('notes/remove', { id: n.id }))}>Forget it</Small></span>
               </li>
             ))}
           </ul>

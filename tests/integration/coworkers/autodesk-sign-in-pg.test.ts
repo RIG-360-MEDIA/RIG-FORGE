@@ -42,7 +42,7 @@ test('the number and the secret come together or not at all', () => {
 test('the whole way, with the smallest rights and a code challenge', { skip }, async () => {
   const address = await begin()
   const p = new URL(address).searchParams
-  assert.deepEqual([p.get('scope'), p.get('response_type'), p.get('code_challenge_method'), p.get('redirect_uri')], ['data:read', 'code', 'S256', `${FORGE}/api/coworkers/autodesk/signed-in`])
+  assert.deepEqual([p.get('scope'), p.get('response_type'), p.get('code_challenge_method'), p.get('redirect_uri')], ['openid email data:read', 'code', 'S256', `${FORGE}/api/coworkers/autodesk/signed-in`])
   assert.ok((p.get('state') ?? '').length >= 40 && (p.get('code_challenge') ?? '').length === 43)
   assert.equal((await w.page.look(asha)).state, 'none')
   must(await w.page.cameBack(asha, w.far.approve(address, 'asha')))
@@ -52,7 +52,7 @@ test('the whole way, with the smallest rights and a code challenge', { skip }, a
   assert.deepEqual([v.state, v.comments], ['signed-in', false])
   assert.deepEqual(w.far.asked.map((a) => a.grant_type), ['authorization_code'])
   assert.equal((await w.held.keyFor(asha)).comments, false)
-  assert.equal(new URL(await begin(ravi, true)).searchParams.get('scope'), 'data:read data:write')
+  assert.equal(new URL(await begin(ravi, true)).searchParams.get('scope'), 'openid email data:read data:write')
 })
 
 test('keys and codes lie locked, and stand in no record, view or address', { skip }, async () => {

@@ -20,22 +20,25 @@ export default function NoteRow({ note: n, project, only, busy, act, onEdit }: N
   const [forget, setForget] = useState(false)
   const [past, setPast] = useState<Array<Sent<NoteVersion>> | null>(null)
   const [last, setLast] = useState('')
+  const [then, setThen] = useState<string | null>(null)
   const change = (body: Record<string, unknown>) => void act(() => api('notes/change', { id: n.id, ...body }))
   const answer = (yes: boolean) => void act(() => api('notes/answer', { id: n.id, yes, seen: n.text, before: n.before }))
   if (n.status === 'proposed') {
     return (
       <li className={cn(css.card, css.wide, 'my-2')}>
-        <p className="pb-1 text-[13px] text-[color:var(--soft)]">{n.writtenBy === 'learned' ? 'Learned from a talk. Keep it?' : n.writtenBy === 'person' ? `${n.by} suggests this` : 'A coworker suggests this'}{n.fromOutside && '. It had read text from a website, file or email, so check it'}</p>
+        <p className="pb-1 text-[13px] text-[color:var(--soft)]">{n.toShare ? `Only you see this. Share it with ${n.scope === 'firm' ? 'the company' : 'the project'}?` : n.writtenBy === 'learned' ? (n.mine ? 'Learned from a talk. Keep it?' : `Learned from a talk with ${n.by}, who shared it`) : n.writtenBy === 'person' ? `${n.by} suggests this` : 'A coworker suggests this'}{n.fromOutside && '. It had read text from a website, file or email, so check it'}</p>
         <h3 className="font-semibold"><Plain text={n.topic} /></h3>
         {n.before !== null && <p className="mt-1 text-sm text-[color:var(--soft)]">Now it says: <Plain text={n.before} /></p>}
         <p className="mt-1 whitespace-pre-wrap break-words">{n.before !== null && <span className="text-sm text-[color:var(--soft)]">New: </span>}<Plain text={n.text} /></p>
         {n.quote && <p className={`mt-1 ${SOFT}`}>You said: &quot;<Plain text={n.quote} />&quot;</p>}
         {n.canChange ? <span className="mt-3 flex gap-2"><button type="button" className={cn(css.pill, css.solid)} disabled={busy} onClick={() => answer(true)}>Keep it</button><button type="button" className={css.pill} disabled={busy} onClick={() => answer(false)}>No, thanks</button></span>
-          : <p className="mt-2 text-[13px] text-[color:var(--soft)]">{n.scope === 'firm' ? 'An admin decides.' : 'The project lead decides.'}</p>}
+          : <>
+            <p className="mt-2 text-[13px] text-[color:var(--soft)]">{`${n.toShare ? 'Then ' : ''}${n.scope === 'firm' ? 'an admin decides.' : 'the project lead decides.'}`.replace(/^a|^t/, (l) => l.toUpperCase())}</p>
+            {n.mine && <span className="mt-3 flex gap-2">{n.toShare && <button type="button" className={cn(css.pill, css.solid)} disabled={busy} onClick={() => answer(true)}>Share it</button>}<button type="button" className={css.pill} disabled={busy} onClick={() => answer(false)}>{n.toShare ? 'No, thanks' : 'Take it back'}</button></span>}
+          </>}
       </li>
     )
   }
-  const [then, setThen] = useState<string | null>(null)
   const showDay = async (day: string) => { if (!day) return setThen(null); const r = await api<{ version: Sent<NoteVersion> | null }>('notes/look', { id: n.id, what: 'day', day }).catch(() => null); setThen(r?.version?.text ?? 'Nothing is known for that day.') }
   const showPast = async () => { if (past) return setPast(null); const r = await api<{ versions: Array<Sent<NoteVersion>> }>('notes/look', { id: n.id, what: 'history' }).catch(() => null); setPast(r?.versions ?? []) }
   return (

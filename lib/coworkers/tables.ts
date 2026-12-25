@@ -102,7 +102,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerWeekRound: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerBoard: { person: 'gone', talk: 'none', files: 'rows' },
   // What coworkers know.
-  CoworkerNote: { person: 'step', talk: 'stays', files: 'rows', only: `"scope" <> 'me'` },
+  CoworkerNote: { person: 'step', talk: 'stays', files: 'rows', only: `"scope" <> 'me' AND ("status" <> 'proposed' OR "passedOn")`, hides: ['quote'] },
   CoworkerSaidNo: { person: 'mine', talk: 'none', files: PRIVATE },
   CoworkerHabit: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerMemoryAsk: { person: 'gone', talk: 'none', files: PRIVATE },

@@ -50,8 +50,8 @@ export class FirmDeleter {
   private async signedOut(l: Going): Promise<boolean> {
     return this.cfg.db.tx(async (q) => {
       if (!l.place.signedOut) {
-        for (const p of await q<{ id: string }>(`SELECT DISTINCT "pluginId" AS "id" FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "status" <> 'over'`, l.organizationId)) await endSignIns(q, l.organizationId, p.id, this.now())
         await endAutodesk(q, l.organizationId, null, 'signed-out', this.now())
+        for (const p of await q<{ id: string }>(`SELECT DISTINCT "pluginId" AS "id" FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "status" <> 'over'`, l.organizationId)) await endSignIns(q, l.organizationId, p.id, this.now())
         await q(`UPDATE "CoworkerLeaving" SET "place" = "place" || '{"signedOut":true}' WHERE "id" = $1`, l.id)
       }
       const open = await q(`SELECT 1 AS x FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "status" = 'ending' UNION ALL SELECT 1 FROM "CoworkerAutodeskSignIn" WHERE "organizationId" = $1 AND "status" = 'ending' LIMIT 1`, l.organizationId)

@@ -47,7 +47,7 @@ const found = (live: Awaited<ReturnType<Notes['search']>>, ended: Awaited<Return
 function kept(r: NoteResult | { ok: false; why: string; free?: number }): ToolOutcome {
   if (!r.ok && 'near' in r && r.near) return mine({ remembered: false, like: r.near, note: 'There is one like it, so nothing was saved. Save again with "replaces" and its id and topic, or with "other": true if yours is about something else.' })
   if (!r.ok) throw new NotDoneError('free' in r && r.free ? `${r.why}: make it ${r.free} letters shorter` : r.why)
-  return mine(r.status === 'kept' ? { remembered: true } : { remembered: false, note: 'Written down for a person to accept. It is not used until then.' })
+  return mine(r.status === 'kept' ? { remembered: true } : { remembered: false, note: 'Written down. Only this person sees it until they say yes, and it is not used until then.' })
 }
 
 /** Id and task together, so that a mixed-up id is noticed. */
@@ -162,7 +162,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
         search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T, until: maybe(T) }), note: maybe(T) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words), await o.notes.searchEnded(c, ['firm'], a.words)) }),
         propose: defineAction({
           returns: all({ remembered: YES }),
-          risk: 'D', describe: 'Suggest something the whole firm should know. An admin must accept it before any coworker uses it. Say where it comes from.',
+          risk: 'D', describe: 'Suggest something the whole firm should know. The person sees it first and passes it on; an admin must accept it before any coworker uses it. Say where it comes from.',
           args: z.strictObject({ topic, text, source: z.string().min(1).max(500).describe('The file, page or person it comes from') }), summary: (a) => `Suggest for company knowledge: ${a.topic}`,
           run: async (a, c) => kept(await o.notes.fromCoworker(c, { scope: 'firm', projectId: null, ...a })),
         }),

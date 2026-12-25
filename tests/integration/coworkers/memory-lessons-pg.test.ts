@@ -59,6 +59,8 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   assert.deepEqual(all.map((l) => l.topic), ['Letter ending', 'Offer length', 'Offer validity', 'Site photos'])
   assert.equal((await notes.answer(asha, all[0]!.id, true, all[0]!.text)).ok, true)
   assert.equal((await notes.answer(asha, all[1]!.id, true, all[1]!.text)).ok, true)
+  assert.equal((await notes.answer(boss, all[2]!.id, true, all[2]!.text)).ok, false, 'she has not shared it yet')
+  assert.deepEqual(await notes.answer(asha, all[2]!.id, true, all[2]!.text), { ok: true, id: all[2]!.id, status: 'proposed' })
   assert.equal((await notes.answer(asha, all[2]!.id, true, all[2]!.text)).ok, false, 'company knowledge is for an admin')
   assert.equal((await notes.answer(boss, all[2]!.id, true, all[2]!.text)).ok, true)
   assert.equal((await notes.list(asha)).find((n) => n.id === all[1]!.id)!.always, false, '"always" in a file makes no rule')

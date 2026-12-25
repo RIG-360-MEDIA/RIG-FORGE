@@ -37,12 +37,13 @@ const WHY: Readonly<Record<AutodeskWhy, string>> = {
 export const autodeskWords = (why: string): string => (Object.hasOwn(WHY, why) ? WHY[why as AutodeskWhy] : WHY['cut-off'])
 
 export interface AutodeskRow {
-  id: string; organizationId: string; userId: string; status: 'open' | 'back' | 'in' | 'ending' | 'over'; why: AutodeskWhy | null; said: string | null; comments: boolean; redirectUri: string
+  id: string; organizationId: string; userId: string; status: 'open' | 'back' | 'in' | 'ending' | 'over'; why: AutodeskWhy | null; said: string | null; comments: boolean; account: string | null; redirectUri: string
   verifier: string | null; code: string | null; access: string | null; refresh: string | null; keyEndsAt: Date | null; turn: number; tries: number; busyUntil: Date | null; changedAt: Date
 }
 export interface AutodeskView {
   /** The owner has registered Forge at Autodesk. */ setUp: boolean; on: boolean; admin: boolean
   state: 'none' | 'finishing' | 'signed-in' | 'failed'; words: string; said: string | null; comments: boolean; since: Date | null
+  /** Whose account at Autodesk this is. Null: not connected, or Autodesk did not say. */ account: string | null
 }
 export type AutodeskFailure = 'autodesk-not-set-up' | 'autodesk-off' | 'not-allowed' | 'not-found' | 'bad-tool' | 'no-lock' | `autodesk-${AutodeskWhy}`
 export type AutodeskResult = { ok: true; address?: string } | { ok: false; why: AutodeskFailure }
@@ -58,12 +59,22 @@ export function unseal(o: Owner, locked: string | null): string | null {
 }
 
 /**
+ * Holds every sign-in of one person, or of the firm, until this transaction ends. Without it the worker could turn "back" into
+ * "in" between two looks here, and the sign-in would be missed by both. Always the same order, and always the first thing a
+ * transaction holds (before jobs and before the record), so two that wait for each other cannot come about.
+ */
+export async function lockAutodesk(q: Query, orgId: string, userId: string | null): Promise<void> {
+  await q(`SELECT "id" FROM "CoworkerAutodeskSignIn" WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2) ORDER BY "no" FOR UPDATE`, orgId, userId)
+}
+
+/**
  * Over at once, for one person or for the whole firm: from here on nobody gets the key. Where there is one, the worker still
  * tells Autodesk and then throws it away.
  */
 export async function endAutodesk(q: Query, orgId: string, userId: string | null, why: 'signed-out' | 'begun-again', now: Date): Promise<number> {
+  await lockAutodesk(q, orgId, userId)
   const mine = `"organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2)`
-  const held = await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'ending', "why" = $3, "said" = NULL, "tries" = 0, "busyUntil" = NULL, "changedAt" = $4::timestamptz WHERE ${mine} AND "status" = 'in' RETURNING "id"`, orgId, userId, why, now.toISOString())
+  const held = await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'ending', "why" = $3, "said" = NULL, "account" = NULL, "tries" = 0, "busyUntil" = NULL, "changedAt" = $4::timestamptz WHERE ${mine} AND "status" = 'in' RETURNING "id"`, orgId, userId, why, now.toISOString())
   const begun = await q<{ status: string }>(`DELETE FROM "CoworkerAutodeskSignIn" WHERE ${mine} AND "status" IN ('open','back','over') RETURNING "status"`, orgId, userId)
   return held.length + begun.filter((r) => r.status !== 'over').length
 }
@@ -79,7 +90,10 @@ export class AutodeskSignIns {
   /** `clientId`: Forge's number at Autodesk, null while the owner has not registered Forge there. */
   constructor(private readonly cfg: { db: CoworkerDb; clientId: string | null; now?: () => number }) { this.now = () => new Date((cfg.now ?? Date.now)()) }
 
-  /** Smallest rights: reading. Writing only for a person who wants their coworkers to comment on issues. */
+  /**
+   * Smallest rights: reading. Writing only for a person who wants their coworkers to comment on issues. `openid email` gives the
+   * account's address and nothing else of the profile: https://aps.autodesk.com/en/docs/profile/v2/developers_guide/custom_scopes/
+   */
   begin(who: Person, a: { comments: boolean }, origin: string): Promise<AutodeskResult> {
     return this.cfg.db.tx(async (q): Promise<AutodeskResult> => {
       if (this.cfg.clientId === null) return { ok: false, why: 'autodesk-not-set-up' }
@@ -91,10 +105,13 @@ export class AutodeskSignIns {
       const locked = seal(owner, verifier)
       if (!locked) return { ok: false, why: 'no-lock' }
       // Whoever is connected stays so until the new sign-in is good. Old ones say nothing any more.
+      await lockAutodesk(q, who.orgId, who.userId)
       await q(`DELETE FROM "CoworkerAutodeskSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" IN ('open','back','over')`, who.orgId, who.userId)
       await q(`INSERT INTO "CoworkerAutodeskSignIn" ("id","organizationId","userId","comments","redirectUri","stateHash","verifier","createdAt","changedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8::timestamptz,$8::timestamptz)`, randomUUID(), who.orgId, who.userId, a.comments, `${own}${AUTODESK_RETURN}`, stateHash(state), locked, now)
       const u = new URL(`${AUTODESK}/authentication/v2/authorize`)
-      const ask = { response_type: 'code', client_id: this.cfg.clientId, redirect_uri: `${own}${AUTODESK_RETURN}`, scope: a.comments ? 'data:read data:write' : 'data:read', state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' }
+      const ask = { response_type: 'code', client_id: this.cfg.clientId, redirect_uri: `${own}${AUTODESK_RETURN}`, scope: `openid email data:read${a.comments ? ' data:write' : ''}`, state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+        // Always asks who it is: on a shared PC somebody else may still be signed in at Autodesk. The nonce is asked for with openid.
+        prompt: 'login', nonce: randomBytes(16).toString('base64url') }
       for (const [k, v] of Object.entries(ask)) u.searchParams.set(k, v)
       return { ok: true, address: u.href }
     })
@@ -146,23 +163,29 @@ export class AutodeskSignIns {
   }
 }
 
+/** The address of an account as Autodesk says it. It is outside text, so whatever is no plain address counts as not said. */
+export function plainAccount(raw: unknown): string | null {
+  const a = typeof raw === 'string' ? raw.trim() : ''
+  return a.length <= 200 && /^[\p{L}\p{N}._%+'-]{1,100}@(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]{2,}$/u.test(a) ? a : null
+}
+
 /** Autodesk's own words when it says no: for the person only, short and without hidden letters. */
 export const plainSaid = (error: string, more: string | null | undefined): string => cutText(noHidden([error, more ?? ''].filter(Boolean).join(': ')), 290)
 
 export async function endAutodeskRow(q: Query, s: AutodeskRow, why: AutodeskWhy, said: string | null, now: Date): Promise<void> {
   if (why === 'signed-out' || why === 'begun-again') { await q(`DELETE FROM "CoworkerAutodeskSignIn" WHERE "id" = $1 AND "status" = $2`, s.id, s.status); return }
-  await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'over', "why" = $2, "said" = $3, "stateHash" = NULL, "verifier" = NULL, "code" = NULL, "refresh" = NULL, "access" = NULL, "busyUntil" = NULL, "changedAt" = $4::timestamptz WHERE "id" = $1 AND "status" = $5`, s.id, why, said, now.toISOString(), s.status)
+  await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'over', "why" = $2, "said" = $3, "account" = NULL, "stateHash" = NULL, "verifier" = NULL, "code" = NULL, "refresh" = NULL, "access" = NULL, "busyUntil" = NULL, "changedAt" = $4::timestamptz WHERE "id" = $1 AND "status" = $5`, s.id, why, said, now.toISOString(), s.status)
 }
 
 /** The newest that says something: one that failed is told, but whoever is still connected by an older one is told that first. */
-function stateOf(rows: readonly AutodeskRow[], now: number): Pick<AutodeskView, 'state' | 'words' | 'said' | 'comments' | 'since'> {
+function stateOf(rows: readonly AutodeskRow[], now: number): Pick<AutodeskView, 'state' | 'words' | 'said' | 'comments' | 'since' | 'account'> {
   const [r, held] = [rows[0], rows.find((x) => x.status === 'in')]
-  const failed = (why: AutodeskWhy, said: string | null = null) => ({ state: 'failed' as const, words: WHY[why], said, comments: false, since: null })
-  if (r?.status === 'back') return { state: 'finishing', words: 'Almost done.', said: null, comments: r.comments, since: null }
+  const failed = (why: AutodeskWhy, said: string | null = null) => ({ state: 'failed' as const, words: WHY[why], said, comments: false, since: null, account: null })
+  if (r?.status === 'back') return { state: 'finishing', words: 'Almost done.', said: null, comments: r.comments, since: null, account: null }
   if (held?.keyEndsAt) {
     if (now > held.keyEndsAt.getTime() - KEY_MS + UNUSED_MS) return failed('connect-again')
     const note = r && r !== held && r.status === 'over' ? ` The new sign-in did not work: ${WHY[r.why ?? 'cut-off']}` : ''
-    return { state: 'signed-in', words: `Connected.${note}`, said: null, comments: held.comments, since: held.changedAt }
+    return { state: 'signed-in', words: `Connected.${note}`, said: null, comments: held.comments, since: held.changedAt, account: held.account }
   }
-  return r?.status === 'over' ? failed(r.why ?? 'cut-off', r.said) : { state: 'none', words: 'Not connected.', said: null, comments: false, since: null }
+  return r?.status === 'over' ? failed(r.why ?? 'cut-off', r.said) : { state: 'none', words: 'Not connected.', said: null, comments: false, since: null, account: null }
 }

@@ -64,11 +64,11 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
        (SELECT count(*)::int FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."seniorUserId" = $2 AND j."userId" <> $2 AND a.${OPEN_CARD}) AS "others",
        (SELECT count(*)::int FROM "CoworkerRule" WHERE "organizationId" = $1 AND "kind" = 'senior' AND "seniorUserId" = $2 AND "revokedAt" IS NULL) AS "senior",
        (SELECT count(*)::int FROM "CoworkerPasskey" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL) AS "devices",
-       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old') AS "notes",
+       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND ("scope" = 'me' OR ("status" = 'proposed' AND NOT "passedOn")) AND "status" <> 'old') AS "notes",
        (SELECT count(*)::int FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL) AS "mates",
        (SELECT count(*)::int FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL) AS "keptJobs",
        (SELECT count(*)::int FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NOT NULL) AS "files",
-       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old') AS "shared",
+       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old' AND ("status" <> 'proposed' OR "passedOn")) AS "shared",
        (SELECT count(*)::int FROM "CoworkerMailStart" WHERE "organizationId" = $1 AND "userId" = $2) AS "mails",
        (SELECT count(*)::int FROM "CoworkerReminderDate" WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" IS NOT NULL) + (SELECT count(*)::int FROM "CoworkerAgain" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'open') AS "reminders",
        (SELECT count(*)::int FROM "CoworkerBoard" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" NOT IN ('done','stopped')) AS "boards"`, orgId, userId, FINISHED)
@@ -146,6 +146,8 @@ async function mayTakeOut(q: Query, who: Person, userId: string): Promise<LeaveF
 /** The urgent part. Also used again after a restore, when nobody is there to press. Jobs are locked before what hangs on them. */
 export async function cutOff(q: Query, orgId: string, userId: string, o: { by: string; senior: string | null; handTo: Readonly<Record<string, string>>; now: Date }): Promise<void> {
   const [mine, at] = [[orgId, userId] as const, o.now.toISOString()]
+  // Before jobs and record: the worker that is just fetching a key holds these first too (lockAutodesk).
+  const autodesk = await endAutodesk(q, orgId, userId, 'signed-out', o.now)
   // Even while their Forge account is still open, nothing of theirs can start again. An admin can lift this, if they come back.
   await q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ($1,'person',$2,$3,$4::timestamptz) ON CONFLICT DO NOTHING`, orgId, userId, o.by, at)
 
@@ -169,7 +171,6 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
 
   const callers = await q<{ id: string }>(`UPDATE "CoworkerCaller" SET "status" = 'ended', "secret" = 'v1:gone', "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' RETURNING "id"`, ...mine, at)
   await q(`UPDATE "CoworkerCall" SET "state" = 'dropped', "why" = 'ended' WHERE "organizationId" = $1 AND "userId" = $2 AND "state" IN ('waits','held')`, ...mine)
-  const autodesk = await endAutodesk(q, orgId, userId, 'signed-out', o.now)
   const services = await q<{ id: string }>(`SELECT DISTINCT s."pluginId" AS "id" FROM "CoworkerSignIn" s WHERE s."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in')`, ...mine)
   for (const s of services) {
     await endSignIns(q, orgId, s.id, o.now)

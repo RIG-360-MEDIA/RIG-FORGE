@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
 import { fileAddress } from '../../../lib/coworkers/autodesk'
-import { API, asha, autodeskWorld, boss, HUB, ISSUE, must, OLD, P1, PLAN, ravi, S3, TOP, zoya, type AutodeskWorld } from './autodesk-world'
+import { API, asha, autodeskWorld, boss, FIRM, HUB, ISSUE, must, OLD, P1, PLAN, ravi, S3, TOP, zoya, type AutodeskWorld } from './autodesk-world'
 import { answer, type Seen } from './connect-world'
 import { skip } from './harness'
 
@@ -16,7 +16,8 @@ type Got = Awaited<ReturnType<Awaited<ReturnType<AutodeskWorld['job']>>['act']>>
 const done = <T = Record<string, never>>(g: Got): T => { assert.equal(g.status, 'done', JSON.stringify(g)); return (g as { result: T }).result }
 const failed = (g: Got, why: string | RegExp): void => { assert.equal(g.status, 'failed', JSON.stringify(g)); if (typeof why === 'string') assert.equal((g as { why: string }).why, why); else assert.match((g as { why: string }).why, why) }
 const LOOK = { project: P1, folder: TOP, words: null, from: 0 }
-const SAY = { project: P1, issue: ISSUE, text: 'Please make it 120 cm.' }
+const HERE = { ...P1, account: FIRM }
+const SAY = { project: HERE, issue: ISSUE, text: 'Please make it 120 cm.' }
 /** One yes, and what became of it. */
 const agreed = async (act: () => Promise<Got>, who = asha): Promise<Got> => {
   const g = await act()
@@ -170,7 +171,7 @@ test('no yes, no comment; one yes, one comment, in exactly those words', { skip 
   assert.equal((await w.gate.executeApproved('firm-a', id)).status, 'waiting')
   assert.equal(w.far.posted, 0)
   const [card] = await w.q<{ summary: string; args: unknown }>(`SELECT "summary","args" FROM "CoworkerAction" WHERE "id" = $1`, id)
-  assert.equal(card!.summary, `Comment on issue 12 "${ISSUE.title}" in ${P1.name} (Autodesk)`)
+  assert.equal(card!.summary, `Comment on issue 12 "${ISSUE.title}" in ${P1.name} of ${FIRM} (Autodesk)`)
   assert.deepEqual(card!.args, SAY)
   assert.ok((await w.yes(asha, [id])).ok)
   const all = await Promise.all([w.gate.executeApproved('firm-a', id), w.gate.executeApproved('firm-a', id), w.gate.executeApproved('firm-a', id)])
@@ -189,8 +190,8 @@ test('a comment only for who allowed it, on the very issue of the card, and neve
   const j = await w.job()
   failed(await j.act('comment', { ...SAY, issue: { ...ISSUE, title: 'Another one' } }), 'name-does-not-match')
   failed(await j.act('comment', { ...SAY, issue: { ...ISSUE, number: 13 } }), 'name-does-not-match')
-  failed(await j.act('comment', { ...SAY, project: { ...P1, name: 'Hill House' } }), 'name-does-not-match')
-  failed(await j.act('comment', { ...SAY, project: OLD }), 'autodesk-old-project')
+  failed(await j.act('comment', { ...SAY, project: { ...HERE, name: 'Hill House' } }), 'name-does-not-match')
+  failed(await j.act('comment', { ...SAY, project: { ...OLD, account: FIRM } }), 'autodesk-old-project')
   w.far.issues[0]!.permittedActions = []
   failed(await j.act('comment', { ...SAY, text: 'Hello.' }), 'autodesk-not-allowed')
   w.far.issues[0]!.permittedActions = ['add_comment']

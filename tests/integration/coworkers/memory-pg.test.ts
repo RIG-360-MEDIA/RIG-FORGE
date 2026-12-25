@@ -107,6 +107,8 @@ test('what a coworker writes after reading outside text, or for the whole firm, 
   assert.equal((await n.list(asha)).some((x) => x.topic === 'Planted'), false)
   const firm = await n.fromCoworker(clean, { scope: 'firm', projectId: null, topic: 'Fire doors', text: 'We use 1-hour doors', source: 'a web page' })
   assert.equal(firm.ok && firm.status, 'proposed')
+  assert.equal((await n.list(boss)).some((x) => x.status === 'proposed'), false, 'first only the person it was written for')
+  assert.deepEqual(await n.answer(asha, firm.ok ? firm.id : '', true, 'We use 1-hour doors', 'We use 2-hour doors on stairs'), { ok: true, id: firm.ok ? firm.id : '', status: 'proposed' })
   const asked = (await n.list(boss)).find((x) => x.status === 'proposed')!
   assert.equal(asked.before, 'We use 2-hour doors on stairs', 'the admin sees what it would replace')
   assert.equal((await n.answer(asha, asked.id, true, asked.text)).ok, false)
@@ -283,9 +285,58 @@ test('through the gate: remembering needs no yes, a repeating job does, and a co
   const act = (tool: string, action: string, args: unknown) => gate.request({ ticket: issueTicket({ ...j, coworkerId: 'w01' }, 'gate', keys, now), tool, action, args, requestKey: randomUUID() })
   assert.equal((await act('memory', 'save', { about: 'person', topic: 'Tea', text: 'Meetings after 11' })).status, 'done')
   assert.match(JSON.stringify(await act('memory', 'recall', { words: 'meetings' })), /after 11/)
-  assert.match(JSON.stringify(await act('memory', 'save', { about: 'project', topic: 'Floor', text: 'Kota stone' })), /for a person to accept/)
+  assert.match(JSON.stringify(await act('memory', 'save', { about: 'project', topic: 'Floor', text: 'Kota stone' })), /until they say yes/)
   assert.equal((await act('memory', 'save', { about: 'person', topic: 'x', text: 'pin 1234' })).status, 'failed')
   assert.equal((await act('schedules', 'create', { goal: 'report', rule: daily, needsComputer: false })).status, 'waiting')
   assert.equal((await act('knowledge', 'accept', {})).status, 'refused')
   assert.equal((await schedules().list(asha)).length, 0)
+})
+
+test('what only waits is seen by its own person, until they share it with who decides', { skip }, async () => {
+  const views = async (who: { orgId: string; userId: string }, id: string) => (await notes().list(who)).find((n) => n.id === id)
+  const recorded = async (word: string) => (await t.q(`SELECT 1 AS x FROM "CoworkerRecord" WHERE "summary"::text LIKE '%' || $1 || '%'`, word)).length
+  for (const [who, id] of [['asha', 'm-share-a'], ['mira', 'm-share-m']] as const) {
+    if (who === 'mira') await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ('mira','firm-a','Mira','mira@memory.test','x','EMPLOYEE',false,now())`)
+    await t.q(`INSERT INTO "ProjectMember" ("id","organizationId","userId","projectId") VALUES ($1,'firm-a',$2,'hill')`, id, who)
+  }
+  const mira = P('firm-a', 'mira')
+  // Learned from a private talk about the project that ravi leads, with her exact words.
+  const talk = await jobFor(asha, { projectId: 'hill' })
+  const got = await notes().learned(talk, { topic: 'Kumar stairs', text: 'Mr Kumar changes his mind about the stairs every week.', quote: 'honestly Kumar changes his mind every week, what a pain', saidAt: new Date(now), pasted: false, corrects: false, projectId: 'hill', most: 50 })
+  assert.equal(got, 'asked')
+  // Suggested for the firm by a coworker that had read an email.
+  const mail = await jobFor(asha, { outside: true })
+  const put = await notes().fromCoworker(mail, { scope: 'firm', projectId: null, topic: 'Bank of Zenith', text: 'Zenith asks for two signatures.', source: 'an email' })
+  assert.ok(put.ok)
+  const own = (await notes().list(asha)).filter((n) => ['Kumar stairs', 'Bank of Zenith'].includes(n.topic))
+  assert.deepEqual(own.map((n) => [n.status, n.toShare, n.mine, n.canChange]), [['proposed', true, true, false], ['proposed', true, true, false]])
+  assert.match(own.find((n) => n.topic === 'Kumar stairs')!.quote!, /what a pain/)
+  for (const n of own) for (const who of [mira, ravi, boss]) {
+    assert.equal(await views(who, n.id), undefined, `${who.userId} sees ${n.topic}`)
+    assert.equal((await notes().answer(who, n.id, true, n.text)).ok, false)
+    assert.deepEqual(await notes().history(who, n.id), [])
+    assert.equal(await notes().places(who, n.id), null)
+  }
+  assert.deepEqual([await recorded('Kumar'), await recorded('Zenith')], [0, 0])
+  // She shares the first: now who leads the project sees it, without her exact words; the other members still do not.
+  const stairs = own.find((n) => n.topic === 'Kumar stairs')!
+  assert.deepEqual(await notes().answer(asha, stairs.id, true, stairs.text), { ok: true, id: stairs.id, status: 'proposed' })
+  assert.equal((await notes().answer(asha, stairs.id, true, stairs.text)).ok, false, 'her yes is no decision for the project')
+  assert.equal(await views(mira, stairs.id), undefined)
+  const seen = await views(ravi, stairs.id)
+  assert.deepEqual([seen?.canChange, seen?.toShare, seen?.mine, seen?.quote], [true, false, false, null])
+  assert.equal(await recorded('Kumar'), 1)
+  assert.ok((await notes().answer(ravi, stairs.id, true, stairs.text)).ok)
+  assert.deepEqual([(await views(mira, stairs.id))?.status, (await views(mira, stairs.id))?.quote], ['kept', null])
+  assert.ok((await notes().history(mira, stairs.id)).every((v) => v.quote === null))
+  assert.ok((await notes().history(asha, stairs.id)).some((v) => v.quote !== null))
+  // The other one she throws away. Nobody ever knew of it.
+  const zenith = own.find((n) => n.topic === 'Bank of Zenith')!
+  assert.deepEqual(await notes().forget(asha, zenith.id), { ok: true })
+  assert.equal(await recorded('Zenith'), 0)
+  // What a person suggests by hand goes straight to who decides.
+  const typed = await notes().suggest(asha, { scope: 'firm', projectId: null, topic: 'Paper size', text: 'Site drawings go out on A2.' })
+  assert.ok(typed.ok && (await views(boss, typed.id))?.status === 'proposed')
+  await t.q(`DELETE FROM "CoworkerNote" WHERE "topic" IN ('Kumar stairs','Paper size')`)
+  await t.q(`DELETE FROM "ProjectMember" WHERE "id" IN ('m-share-a','m-share-m')`)
 })

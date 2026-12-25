@@ -11,7 +11,7 @@ import { hashOf, type How } from './register-plan'
 import { keepOld, putRows, touched, writeOver, type Done } from './register-put'
 import { changesOf, namesIn, rowsOf, type Names } from './register-read'
 import { sheetOf } from './register-sheet'
-import { acceptRegister, deleteRegister, findRegister, makeRegister, registerLink, registersOf, whose, type By, type NewRegister, type Register, type RegisterLine } from './register-store'
+import { acceptRegister, deleteRegister, findRegister, makeRegister, needsSenior, registerLink, registersOf, whose, type By, type NewRegister, type Register, type RegisterLine } from './register-store'
 import { readCell, shown, type Cell, type Column } from './register-values'
 import { isAdmin } from './staff'
 import { NoColumn } from './table-work'
@@ -25,7 +25,10 @@ const SAY: Readonly<Record<Exclude<PageWhy, 'not-possible'>, string>> = {
   'changed-meanwhile': 'Somebody changed this row in the meantime. Look at it again.', 'needs-senior': 'In your firm a senior has to agree to changes in shared registers. Ask a coworker to make the change: then it goes to them.',
   'not-found': 'This is not there any more.', 'not-allowed': 'Only who made it, who leads the project or an admin can do this.', 'on-hold': 'It is being kept on purpose and cannot be deleted now.',
 }
-const no = (why: Exclude<PageWhy, 'not-possible'>): { ok: false; why: PageWhy; say: string } => ({ ok: false, why, say: SAY[why] })
+/** A coworker cannot delete one, so here they are not sent to one. */
+const SENIOR_DELETES = 'In your firm a senior has to agree to changes in shared registers, so you cannot delete this alone. Ask the senior to delete it, or an admin to end that rule.'
+const no = (why: Exclude<PageWhy, 'not-possible'>, say = SAY[why]): { ok: false; why: PageWhy; say: string } => ({ ok: false, why, say })
+const notDeleted = (why: Exclude<PageWhy, 'not-possible'>) => no(why, why === 'needs-senior' ? SENIOR_DELETES : undefined)
 
 export interface RegisterView { id: string; name: string; whose: string; scope: Register['scope']; projectId: string | null; columns: Column[]; open: number; closed: number; changedAt: Date; waits: boolean; mayDelete: boolean; mayAgree: boolean; link: string }
 export interface RowView { id: string; no: number; cells: Cell[]; state: 'open' | 'closed'; ver: number; putInBy: string; putInAt: Date; source: string | null; changedBy: string | null; changedAt: Date | null; changedSource: string | null }
@@ -118,7 +121,7 @@ export class RegisterPage {
       // A hold that is being set just now counts too.
       await holdsFast(q, who.orgId)
       const r = await findRegister(q, who, id, { change: true })
-      if (await needsSenior(q, who, r, this.now())) return no('needs-senior')
+      if (await needsSenior(q, who, r, this.now())) return notDeleted('needs-senior')
       const did = await deleteRow(q, who, r, a, this.now())
       return did === 'done' ? { ok: true, value: null } : no(did)
     })
@@ -131,7 +134,7 @@ export class RegisterPage {
 
   /** For good, with every row and its old values. The page asks "Are you sure?" before it calls this. */
   delete(who: Person, id: string): Promise<PageAnswer<null>> {
-    return this.work(async (q) => { const did = await deleteRegister(q, who, id, this.now()); return did === 'done' ? { ok: true, value: null } : no(did) })
+    return this.work(async (q) => { const did = await deleteRegister(q, who, id, this.now()); return did === 'done' ? { ok: true, value: null } : notDeleted(did) })
   }
 
   download(who: Person, id: string, state: RowsAsk['state'] = 'all'): Promise<PageAnswer<{ name: string; bytes: Buffer }>> {
@@ -152,11 +155,4 @@ const byHand = (who: Person): By => ({ userId: who.userId, coworkerId: null, job
 function holding(columns: readonly Column[], rows: readonly LiveRow[], words: string): LiveRow[] {
   const want = words.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 10)
   return want.length === 0 ? [...rows] : rows.filter((r) => { const all = columns.map((c, k) => String(shown(c.kind, r.cells[k] ?? null) ?? '')).join(' ').normalize('NFKC').toLowerCase(); return want.every((w) => all.includes(w)) })
-}
-/** Where a senior must agree to what a coworker writes into a shared register, writing it by hand is no way round that. */
-async function needsSenior(q: Query, who: Person, r: Register, now: Date): Promise<boolean> {
-  if (r.scope === 'me') return false
-  return (await q(
-    `SELECT 1 AS x FROM "CoworkerRule" WHERE "organizationId" = $1 AND "kind" = 'senior' AND "tool" = 'registers' AND "action" = 'putshared' AND ("userId" IS NULL OR "userId" = $2) AND "seniorUserId" IS DISTINCT FROM $2
-       AND "revokedAt" IS NULL AND ("expiresAt" IS NULL OR "expiresAt" > $3::timestamptz) LIMIT 1`, who.orgId, who.userId, now.toISOString())).length > 0
 }

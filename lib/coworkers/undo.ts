@@ -50,6 +50,20 @@ export const guarded = (tools: ToolRegistry, undo: NonNullable<ToolOutcome['undo
 
 interface Step { id: string; undoes: string | null; jobId: string; requestKey: string; summary: string; status: string; finishedAt: Date | null; wayBack: WayBack | null; coworkerId: string; projectId: string | null }
 
+/**
+ * Who must agree to taking a step back. Where a firm wants a senior's yes for a change, taking that change back is one too,
+ * whatever the way back is called. The step itself comes first (for "put it back": the first change, then its undo), then
+ * a rule on the way back. One card has one senior: the first that is named.
+ */
+export async function seniorOfUndo(q: Query, orgId: string, userId: string, a: { tool: string; action: string; undoes: string }, now: Date): Promise<string | null> {
+  const [r] = await q<{ seniorUserId: string }>(
+    `WITH n AS (SELECT f."tool", f."action", CASE WHEN f."id" = s."id" THEN 2 ELSE 1 END AS "at" FROM "CoworkerAction" s JOIN "CoworkerAction" f ON f."organizationId" = s."organizationId" AND f."id" IN (s."id", s."undoes") WHERE s."organizationId" = $1 AND s."id" = $3
+       UNION ALL SELECT $4::text, $5::text, 3)
+     SELECT r."seniorUserId" FROM n JOIN "CoworkerRule" r ON r."organizationId" = $1 AND r."kind" = 'senior' AND r."tool" = n."tool" AND r."action" = n."action" AND (r."userId" IS NULL OR r."userId" = $2)
+       AND r."revokedAt" IS NULL AND (r."expiresAt" IS NULL OR r."expiresAt" > $6::timestamptz) ORDER BY n."at", r."id" LIMIT 1`, orgId, userId, a.undoes, a.tool, a.action, now.toISOString())
+  return r?.seniorUserId ?? null
+}
+
 /** The person pressed "Undo". Nothing happens yet: the card with the exact change back waits for their yes. `tellSenior`: rings the bell of whoever must agree to it. */
 export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now = new Date(), tellSenior?: (q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string }, now: Date) => Promise<void>): Promise<UndoAsked> {
   return db.tx(async (q): Promise<UndoAsked> => {
@@ -74,19 +88,16 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
     const [last] = await q<{ wayBack: WayBack }>(`SELECT b."wayBack" FROM "CoworkerAction" b JOIN "CoworkerAction" u ON u."organizationId" = b."organizationId" AND u."id" = b."undoes" WHERE b."organizationId" = $1 AND u."undoes" = $2 AND b."status" = 'done' AND b."wayBack" IS NOT NULL ORDER BY b."finishedAt" DESC LIMIT 1`, who.orgId, s.id)
     const { tool, action, args, risk, summary } = last?.wayBack ?? s.wayBack
     const id = randomUUID()
-    // A firm that wants a senior's yes for this kind of change wants it here too.
-    const [senior] = await q<{ seniorUserId: string | null }>(
-      `SELECT "seniorUserId" FROM "CoworkerRule" WHERE "organizationId" = $1 AND "kind" = 'senior' AND "tool" = $2 AND "action" = $3 AND ("userId" IS NULL OR "userId" = $4) AND "revokedAt" IS NULL AND ("expiresAt" IS NULL OR "expiresAt" > $5::timestamptz) ORDER BY "id" LIMIT 1`,
-      who.orgId, tool, action, who.userId, now.toISOString())
+    const senior = await seniorOfUndo(q, who.orgId, who.userId, { tool, action, undoes: s.id }, now)
     const hash = actionHash({ orgId: who.orgId, userId: who.userId, projectId: s.projectId, coworkerId: s.coworkerId, jobId: s.jobId, tool, action, args })
     await q(
       `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","expiresAt","createdAt","undoes","seniorUserId")
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,'waiting','undo',$11::boolean,$12::timestamptz,$13::timestamptz,$14,$15)`,
       id, who.orgId, s.jobId, `undo:${id}`, tool, action, risk, JSON.stringify(args), hash, `Take back "${s.summary.slice(0, 300)}": ${summary}`.slice(0, 2000),
-      risk === 'X' || senior !== undefined, new Date(now.getTime() + CARD_HOURS * 3_600_000).toISOString(), now.toISOString(), s.id, senior?.seniorUserId ?? null,
+      risk === 'X' || senior !== null, new Date(now.getTime() + CARD_HOURS * 3_600_000).toISOString(), now.toISOString(), s.id, senior,
     )
     await appendRecord(q, { orgId: who.orgId, event: 'asked', jobId: s.jobId, actionId: id, actorId: who.userId, summary: `Undo of step ${s.requestKey}: ${summary}`, contentHash: hash }, now)
-    const [root] = senior?.seniorUserId && tellSenior ? await q<{ id: string; coworkerId: string }>(`${JOB_FAMILY} SELECT r."id", j."coworkerId" FROM root r JOIN "CoworkerJob" j ON j."organizationId" = $1 AND j."id" = r."id"`, who.orgId, s.jobId) : []
+    const [root] = senior !== null && tellSenior ? await q<{ id: string; coworkerId: string }>(`${JOB_FAMILY} SELECT r."id", j."coworkerId" FROM root r JOIN "CoworkerJob" j ON j."organizationId" = $1 AND j."id" = r."id"`, who.orgId, s.jobId) : []
     if (root) await tellSenior!(q, { ...root, organizationId: who.orgId, userId: who.userId }, now)
     return { ok: true, id }
   })

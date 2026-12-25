@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 
 import { applyAgain } from './restore-again'
 import { beatOf, type Book, type FirmPlace, type Place } from './book'
+import { lockAutodesk } from './autodesk-sign-in'
 import { addMessage } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { lockAction, lockJob, setStatus } from './gate'
@@ -115,8 +116,12 @@ export class Restorer {
     await q(`UPDATE "CoworkerCommand" SET "status" = 'unsure', "result" = '{"why":"restored"}'::jsonb, "finishedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('sent','going')`, org, at)
     for (const t of ['CoworkerPairing', 'CoworkerStepUp', 'CoworkerPasskeySetup'] as const) await q(`DELETE FROM "${t}" WHERE "organizationId" = $1`, org)
     await q(`UPDATE "CoworkerSignIn" SET "status" = 'over', "why" = 'sign-in-too-late', "stateHash" = NULL, "address" = NULL, "verifier" = NULL, "code" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('asked','open','back')`, org, at)
+    // Whether it was turned off since the copy stands in no book, so it is off until an admin turns it on again.
+    const was = await q(`UPDATE "CoworkerAutodeskFirm" SET "on" = false, "byUserId" = 'restore', "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "on" RETURNING 1 AS x`, org, at)
+    await lockAutodesk(q, org, null)
     // A renewal key of Autodesk works once. The one in this copy was used since, so only the person can sign in again.
-    await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'over', "why" = CASE WHEN "status" = 'in' THEN 'connect-again' ELSE 'too-late' END, "stateHash" = NULL, "verifier" = NULL, "code" = NULL, "access" = NULL, "refresh" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('open','back','in')`, org, at)
+    await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'over', "why" = CASE WHEN "status" = 'in' THEN 'connect-again' ELSE 'too-late' END, "account" = NULL, "stateHash" = NULL, "verifier" = NULL, "code" = NULL, "access" = NULL, "refresh" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('open','back','in')`, org, at)
+    if (was.length > 0) await appendRecord(q, { orgId: org, event: 'autodesk-off', actorId: 'gate', summary: 'Autodesk was turned off: an older copy was put back' }, now)
     // It may have started a job already. The person looks and presses.
     await q(`UPDATE "CoworkerCall" SET "state" = 'held', "why" = 'restored', "tryAt" = NULL WHERE "organizationId" = $1 AND "state" = 'waits'`, org)
     await q(`UPDATE "CoworkerRigAccess" SET "endedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "endedAt" IS NULL`, org, at)
