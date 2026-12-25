@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -18,6 +19,10 @@ MOST_PARTS, MOST_OF_PART = 6, 40  # pieces of one long table, and of an annexure
 NUMBERED = re.compile(r"(?:^|\n)[\s|*\[\"“]*(?:(?:rule|regulation|section|clause|bye-?\s?law|नियम|धारा)\s*[-–:]?\s*)?(\d{1,3}(?:\.\d{1,3}){0,3}\s?-?[A-Z]?)\s?[.):–—-]+\s*(?=[\"“'(]?[A-Zऀ-ॿ(])", re.I)
 
 OF_A_CHANGE = re.compile(r"^[\s\W]*(?:\d{1,3}\W+)?(?:amendment|insertion|substitution|omission|deletion|addition)s?\s+(?:of|in|to)\b", re.I)
+
+
+# A form, or an annexure "[see rule 9]": its numbers are never the rules themselves, even where the rules lost theirs. A whole rulebook printed as "Annexure" is.
+FILLED_IN = re.compile(r"^\W*form\b|^\W*(?:प्ररूप|प्रपत्र)|(?:annexure|appendix|schedule|परिशिष्ट|अनुसूची|अनुलग्नक).{0,25}[\[(]\s*(?:see|vide|refer|under|rules?|regulations?|clause|bye-?\s?law|नियम|देखें|धारा)|^\W*(?:परिशिष्ट|अनुसूची|अनुलग्नक).{0,40}देखि", re.I)
 
 
 @dataclass(frozen=True)
@@ -141,18 +146,22 @@ def _clauses(real: Sequence[Piece], order: Mapping[int, int], strong: dict[Label
     """A rule number counts in the body of the rules. The same number inside an annexure is another thing, and only taken when the body has none."""
     body: dict[Label, list[Piece]] = defaultdict(list)
     inside: dict[Label, list[Piece]] = defaultdict(list)
+    forms: set[int] = set()
     for piece in real:
         if piece.key and piece.kind == "clause":
             number = tidy("clause", piece.key)
             if re.match(r"\d", number):
-                in_part = any(titles_in(step, PAPERS) for step in piece.heading.split(" > ")) or OF_A_CHANGE.match(piece.heading.split(" > ")[-1] or piece.body[:80])
+                steps = piece.heading.split(" > ")
+                filled = any(FILLED_IN.search(step) for step in steps)
+                in_part = filled or any(titles_in(step, PAPERS) for step in steps) or OF_A_CHANGE.match(piece.heading.split(" > ")[-1] or piece.body[:80])
                 (inside if in_part else body)[Label("clause", number)].append(piece)
+                forms |= {piece.id} if filled else set()
         own = re.match(r"\d+", tidy("clause", piece.key)) if piece.key else None
         if piece.kind == "clause":
             for hit in list(NUMBERED.finditer(piece.body))[:40]:
                 if piece.key and not (own and int(own[0]) < int(re.match(r"\d+", hit[1])[0]) <= int(own[0]) + 15):
                     continue  # numbers of a list inside a rule; the rules that follow in the same passage go up
-                weak[Label("clause", tidy("clause", hit[1]))].append(Place((piece.id,), piece.seq, piece.page))
+                weak[Label("clause", tidy("clause", hit[1]))].append(Place((piece.id,), piece.seq, piece.page, bool(FILLED_IN.search(piece.heading))))
     lists = {p.id for p in real[:len(real) // 4 + 3] if rows_of(p.body)}
     titles = numbers_of(p.body for p in real if p.id in lists)
     for piece in real if titles else ():
@@ -161,26 +170,44 @@ def _clauses(real: Sequence[Piece], order: Mapping[int, int], strong: dict[Label
             if label not in body:
                 weak[label].insert(0, Place((piece.id,), piece.seq, piece.page))
                 inside.pop(label, None)
-    first = {int(label.number): min(p.seq for p in some) for label, some in body.items() if label.number.isdigit()}
-    _doubt_out_of_turn(weak, first)
+    chain = _in_order([(p.seq, int(label.number)) for label, some in body.items() if label.number.isdigit() for p in some])
+    _doubt_out_of_turn(weak, chain)
     for label, place in _between(body, real, order):
         if label not in inside:
             weak.setdefault(label, []).append(place)
     for label, some in {**inside, **body}.items():
-        strong[label] += [Place(tuple(p.id for p in run[:MOST_OF_PART]), run[0].seq, run[0].page, label not in body and bool(body) and "." not in label.number) for run in _runs(some, order, 4)]
-    _doubt_out_of_turn(strong, first)
+        strong[label] += [Place(tuple(p.id for p in run[:MOST_OF_PART]), run[0].seq, run[0].page, run[0].id in forms or label not in body and bool(body) and "." not in label.number) for run in _runs(some, order, 4)]
+    _doubt_out_of_turn(strong, chain)
 
 
-def _doubt_out_of_turn(weak: dict[Label, list[Place]], known: Mapping[int, int]) -> None:
+def _in_order(some: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The longest row of (place, number) in which both only go up: the real run of the rules. "1. 2. 3." of a list in the middle falls out of it."""
+    ends: list[int] = []  # smallest number at which a row of this length ends
+    at: list[int] = []
+    back: list[int] = []
+    ordered = sorted(set(some), key=lambda pair: (pair[0], -pair[1]))
+    for n, (_, number) in enumerate(ordered):
+        spot = bisect_left(ends, number)
+        back.append(at[spot - 1] if spot else -1)
+        ends[spot:spot + 1] = [number]
+        at[spot:spot + 1] = [n]
+    out, n = [], at[-1] if at else -1
+    while n >= 0:
+        out.append(ordered[n])
+        n = back[n]
+    return out[::-1]
+
+
+def _doubt_out_of_turn(found: dict[Label, list[Place]], chain: Sequence[tuple[int, int]]) -> None:
     """ "6." behind rule 140 is a line of a form, not rule 6."""
-    if len(known) < 5:
+    if len(chain) < 5:
         return
-    for label, places in weak.items():
+    for label, places in found.items():
         if label.kind == "clause" and (hit := re.fullmatch(r"(\d+)[a-z]?", label.number)):  # "6.3" says itself where it belongs
             n = int(hit[1])
             for spot, place in enumerate(places):
-                wrong = sum((number < n) != (seq < place.seq) for number, seq in known.items() if number != n)
-                if wrong > max(3, 0.15 * len(known)):
+                wrong = sum((number < n) != (seq < place.seq) for seq, number in chain if number != n)
+                if wrong > max(2, 0.06 * len(chain)):
                     places[spot] = replace(place, inside=True)
             places.sort(key=lambda place: place.inside)
 

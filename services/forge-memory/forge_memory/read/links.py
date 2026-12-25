@@ -29,7 +29,7 @@ from .ties import Tie, ties_of
 
 ACT = re.compile(r"\b(?:act|ordinance|adhiniyam|sanhita|bill)\b")
 UNNAMED = {"the Act", "another law", "a national standard"}  # nothing says which paper is meant
-NAMED_LAW = re.compile(r"(?:\b(?:of|to|in) (?:the |‘the )?|\|\s*(?:The\s+)?)([A-Z][A-Za-z.]*(?:[\s,&()-]+(?:[A-Z][A-Za-z.]*|and|of|for|the|in|as)){1,14}?[\s-]+(?:Act|Code|Rules|Regulations?|Bye-?\s?[Ll]aws|Ordinance))\b")
+NAMED_LAW = re.compile(r"(?:\b(?:of|to|in) (?:the |‘the )?|\|\s*(?:The\s+)?)([A-Z][A-Za-z.]*(?:[\s,&()-]+(?:[A-Z][A-Za-z.]*|and|of|for|the|in|as)){1,14}?[\s)-]+(?:Act|Code|Rules|Regulations?|Bye-?\s?[Ll]aws|Ordinance))\b")
 EMPTY = {"the", "and", "for", "said", "principal", "amendment", "act", "rules", "regulations", "regulation", "code", "ordinance", "section"}
 MOST_OF_CHANGE = 12
 SAME_THING = 0.35  # so many of the words of a row must stand in the rule
@@ -91,7 +91,7 @@ class Library:
     def earlier(self, card: Card) -> list[Card]:
         """Changes of the same rule before this one, newest first."""
         same = [c for some in self.cards.values() for c in some if c.role == "change" and c.family == card.family and c.place == card.place and c.hash != card.hash]
-        return sorted((c for c in same if c.final and c.day and card.day and c.day <= card.day), key=lambda c: -c.day.toordinal())
+        return sorted((c for c in same if c.final and c.day and card.day and c.day < card.day), key=lambda c: -c.day.toordinal())
 
     def named(self, law: str, card: Card | None) -> list[Card]:
         """The one law with this name. Two laws with one name in two places: only the one of the same place."""

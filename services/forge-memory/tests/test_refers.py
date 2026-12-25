@@ -88,3 +88,17 @@ def test_a_lost_number_between_two_known_ones():
     pieces = [Piece(1, 1, "clause", "38", "", "38. Terminals.", 1), Piece(2, 2, "clause", "38", "", "High rise. Areas set apart.", 1), Piece(3, 3, "clause", "40", "", "40. Parks.", 2), Piece(4, 4, "clause", "60", "", "60. End.", 2)]
     there = anchors_of(pieces)
     assert [p.pieces for p in there.find(Label("clause", "39"))] == [(2,)] and there.find(Label("clause", "50")) == []
+
+
+@pytest.mark.parametrize(("heading", "inside"), [("Form No.-____", True), ("FORM'P'", True), ("ANNEXURE A [see rule 9]", True), ("परिशिष्ट-'क' [नियम 9 देखिये]", True), ("CHAPTER II", False), ("ANNEXURE to the notification", False)])
+def test_a_line_of_a_form_is_never_the_rule_of_that_number(heading, inside):
+    there = anchors_of([piece(1, "The owner applies in writing."), piece(2, "7. NOC from the fire officer: Yes/No", key="7", heading=f"{heading} > 7. NOC")])
+    assert [place.inside for place in there.find(Label("clause", "7"))] == [inside]
+
+
+def test_a_list_in_the_middle_does_not_take_the_place_of_the_rules():
+    """The reader lost the numbers of the first rules; "1. 2. 3." inside a later chapter are uses, not rules 1 to 3."""
+    rules = [piece(n, f"{n}. Rule text.", key=str(n), heading=f"{n}. Rule") for n in range(10, 30)]
+    uses = [piece(40 + n, f"{n}. For some use.", key=str(n), heading=f"CHAPTER IV > {n}. For some use") for n in (1, 2, 3)]
+    there = anchors_of([*rules, *uses, *(piece(20 + n, f"{n}. Rule text.", key=str(n), heading=f"{n}. Rule") for n in range(30, 50))])
+    assert [place.inside for place in there.find(Label("clause", "2"))] == [True] and [place.inside for place in there.find(Label("clause", "12"))] == [False]
