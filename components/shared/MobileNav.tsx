@@ -156,7 +156,7 @@ export default function MobileNav() {
                     ].join(' ')}
                   >
                     {icon}
-                    <span className="text-[11px] font-medium leading-none">{label}</span>
+                    <span className="text-[11px] font-medium leading-tight text-center">{label}</span>
                   </Link>
                 )
               })}

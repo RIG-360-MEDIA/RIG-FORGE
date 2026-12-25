@@ -282,6 +282,17 @@ export default function Topbar() {
                     >
                       ▸ PROFILE
                     </button>
+                    {/* The tab row scrolls out of sight on a narrow column, so these stand here as well. */}
+                    {doorOn && !user.isExternal && DOOR_NAV.map((item) => (
+                      <button
+                        key={item.href}
+                        type="button"
+                        onClick={() => { setUserMenuOpen(false); router.push(item.href) }}
+                        className="topbar-dropdown-item"
+                      >
+                        ▸ {item.label}
+                      </button>
+                    ))}
                     <button
                       type="button"
                       onClick={() => void handleLogout()}

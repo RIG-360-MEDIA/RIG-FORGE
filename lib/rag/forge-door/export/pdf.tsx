@@ -38,7 +38,7 @@ function fonts() {
 const s = StyleSheet.create({
   page: { fontFamily: 'Poppins', fontSize: 10, padding: 48, paddingBottom: 64, lineHeight: 1.5 },
   title: { fontSize: 13, fontWeight: 600, marginBottom: 10 },
-  heading: { fontWeight: 600, marginTop: 8 },
+  heading: { flexDirection: 'row', fontWeight: 600, marginTop: 8 }, // without a row the flex body below gets no height
   row: { flexDirection: 'row', marginTop: 3 },
   box: { width: 10, height: 10, borderWidth: 1, borderColor: '#333', marginRight: 6, marginTop: 2 },
   dot: { width: 12 },

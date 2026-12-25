@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { read, utils } from 'xlsx'
 
 import { STATEMENT, statementXlsx, totalsOf } from '../../../lib/rag/forge-door/export/area'
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const parse = require('pdf-parse/lib/pdf-parse.js') as (file: Buffer, options: object) => Promise<unknown>
 import { answerPdf, linesOf } from '../../../lib/rag/forge-door/export/pdf'
 
 const given = STATEMENT.parse({ plotArea: 200, permittedFar: 1.5, permittedCoverage: 60, groundCovered: 130, floors: [{ name: 'Ground', builtUp: 130, exempt: 10 }, { name: 'First', builtUp: 120 }, { name: 'Second', builtUp: 100 }] })
@@ -27,4 +29,16 @@ test('the file of an answer is a PDF and keeps whole links', async () => {
   assert.deepEqual(lines[2]!.links, [])
   const file = await answerPdf(`${content}\nमीटर में ₹ 100`, 'checklist', 'https://app.test', '1 June 2026')
   assert.equal(file.subarray(0, 5).toString(), '%PDF-')
+})
+
+test('a heading in the PDF stands on a line of its own, above what follows it', async () => {
+  const file = await answerPdf('Before.\n**Sources**\n- Villa notes, page 1', 'answer', 'https://app.test', '1 June 2026')
+  const heights = new Map<string, number>()
+  await parse(file, {
+    pagerender: async (page: { getTextContent: () => Promise<{ items: { str: string; transform: number[] }[] }> }) => {
+      for (const item of (await page.getTextContent()).items) heights.set(item.str.trim(), item.transform[5]!)
+      return ''
+    },
+  })
+  assert.ok(heights.get('Sources')! - heights.get('Villa notes, page 1')! > 10, JSON.stringify([...heights]))
 })
