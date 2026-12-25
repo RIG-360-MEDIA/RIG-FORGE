@@ -65,3 +65,10 @@ tests/suite/.results/
 
 # built from dwgtext.c on the computer that reads
 *.so
+# Exam of the AI coworkers: a run on another machine brings its settings and the hidden set in this file. Never commit it.
+tests/coworkers-lab/exam/stamp.json
+tests/coworkers-lab/walk/stamp.json
+coworkers-exam-results/
+# Playwright output: screenshots can show real people and data
+tests/e2e/artifacts/
+tests/e2e/report/

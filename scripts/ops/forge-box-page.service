@@ -1,0 +1,13 @@
+# On t7: ~/.config/systemd/user/forge-box-page.service (installed by box-page-install.sh)
+[Unit]
+Description=Forge: what this machine says about itself (disk, services, age of the backup)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/forge-ops/scripts/ops/box_page.py t7 --serve 100.72.225.89:55490
+Restart=always
+RestartSec=20
+MemoryMax=100M
+
+[Install]
+WantedBy=default.target

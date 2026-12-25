@@ -29,7 +29,7 @@ import { tryRuleAnswer } from './rules'
 import type { GenerateResult } from '@/lib/llm/generate'
 import { buildSystemPrompt } from './prompts'
 import { toolCallsForStorage } from '@/lib/privacy/tool-call-log'
-import { getOrgId } from '@/lib/tenant-context'
+import { getOrgId, runWithOrg, withoutOrgScope } from '@/lib/tenant-context'
 import { getOrgIdentity } from '@/lib/org-branding'
 import { buildAllToolsAsync } from './ai-sdk-tools'
 import { reserveRateLimit, recordUsage } from './rate-limit'
@@ -61,7 +61,7 @@ straight from it — don't call a tool for something already loaded.
 Call a READ tool only for something NOT in that snapshot: a specific
 teammate (get_member), a project they're not on, a ticket/task filter,
 or a GitHub lookup. Strip honorifics/nicknames before searching a name
-("Rohit sir" → search "Rohit"). One well-chosen call beats three; never
+("Arjun sir" → search "Arjun"). One well-chosen call beats three; never
 chain more than 3. If a lookup is empty, say so — don't invent. Never
 return an empty reply.`
 
@@ -97,7 +97,7 @@ export interface IncomingWaMessage {
 // in the long-running main-app process (a different service from the bridge),
 // so it catches restart-replays and prevents a second AI reply + LLM charge.
 // Best-effort by design: single-instance memory; a multi-instance deploy would
-// need a persisted dedupe key (tracked in SECURITY_TODO.md).
+// need a persisted dedupe key (tracked in docs/archive/SECURITY_TODO.md).
 const recentMsgIds = new Set<string>()
 const MAX_SEEN_IDS = 1000
 
@@ -166,25 +166,45 @@ export async function handleIncomingWhatsapp(
   // normalised at write-time (Profile UI and the seed script both store
   // canonical "+<digits>"). Falls back to `endsWith` only if exact misses,
   // to catch any legacy rows entered before the normaliser shipped.
-  let user = await prisma.user.findFirst({
+  //
+  // A webhook has no signed-in user, so the company is unknown until the sender
+  // is found: look across every company (whatsappNumber is unique across all of
+  // them), then do everything else inside the sender's own company.
+  const select = { id: true, name: true, role: true, organizationId: true, customRole: { select: { isExternal: true } } } as const
+  let user = await withoutOrgScope(() => prisma.user.findFirst({
     where: { isActive: true, whatsappNumber: e164 },
-    select: { id: true, name: true, role: true, organizationId: true, customRole: { select: { isExternal: true } } },
-  })
+    select,
+  }))
   if (!user) {
     // Some pre-seed rows may store the bare digits (no leading "+"). Match that
     // exact form only — a loose `endsWith` could resolve to the WRONG user
     // whose longer number merely ends with these digits.
     const digits = e164.slice(1)
-    user = await prisma.user.findFirst({
+    user = await withoutOrgScope(() => prisma.user.findFirst({
       where: { isActive: true, whatsappNumber: digits },
-      select: { id: true, name: true, role: true, organizationId: true, customRole: { select: { isExternal: true } } },
-    })
+      select,
+    }))
   }
   if (!user) {
     console.log(`[wa-handler] unknown sender ${e164} ("${msg.pushName}") — ignoring`)
     return { processed: false, reason: 'unknown-sender' }
   }
 
+  // Outside clients may not use Forgie on the web (middleware.ts), so not here either.
+  if (user.customRole?.isExternal) return { processed: false, reason: 'external-user' }
+
+  const sender = user
+  return runWithOrg(sender.organizationId, () => replyToSender(msg, sender))
+}
+
+interface WaSender {
+  id: string
+  name: string
+  role: string
+}
+
+/** Everything after the sender is known. Runs inside the sender's company. */
+async function replyToSender(msg: IncomingWaMessage, user: WaSender): Promise<HandleResult> {
   // Step 2 — group gating. Only reply when the user actually addresses
   // Forgie ("forgie" appears anywhere, case-insensitive) — otherwise
   // we'd reply to every group message ever sent.

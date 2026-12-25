@@ -26,7 +26,11 @@ const PUBLIC: Record<string, number[]> = {
   'GET /api/nas/shared': [400],
   'GET /api/socket': [200],
   'POST /api/whatsapp/incoming': [401, 503],
+  // Says that Google is not set up here, before it looks at who asks.
+  'GET /api/auth/google/connect': [401, 503],
 }
+/** Coworkers hide themselves while they are switched off, as in the practice run: 404 to everybody, never data. */
+const refusals = (pattern: string): number[] => (pattern.startsWith('/api/coworkers/') ? [401, 403, 404] : [401, 403])
 
 test('route discovery found the API', () => {
   expect(routes.length).toBeGreaterThan(100)
@@ -38,7 +42,7 @@ test.describe('1. no session', () => {
       const key = `${m} ${r.pattern}`
       test(key, async () => {
         const res = await call(null, m, fill(r.pattern), m === 'GET' || m === 'DELETE' ? undefined : {})
-        const allowed = PUBLIC[key] ?? [401, 403]
+        const allowed = PUBLIC[key] ?? refusals(r.pattern)
         expect(allowed, `${key} answered ${res.status} ${res.error ?? res.text.slice(0, 80)}`).toContain(res.status)
         if (!PUBLIC[key]) expect(res.data ?? null).toBeNull()
       })

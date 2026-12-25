@@ -1,0 +1,49 @@
+name: Way back
+
+# One button: the version people use goes back to the one before it. Actions >
+# Way back > Run workflow. Nothing newer goes live until the hold is lifted
+# (Actions > Release > Run workflow, tick "lift the hold").
+# Database changes stay: they only ever add, and old code ignores what is new.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Go back to this commit (empty = the version live before this one)
+        type: string
+        required: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  back:
+    # Only this step waits for another release, so a way back never waits for the look at the live app.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.back.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Move live back and hold newer versions
+        id: back
+        env:
+          TO: ${{ inputs.sha }}
+        run: node scripts/release/way-back.mjs
+
+  verify:
+    needs: back
+    uses: ./.github/workflows/post-deploy.yml
+    permissions:
+      contents: read
+    with:
+      sha: ${{ needs.back.outputs.sha }}
+    secrets:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}

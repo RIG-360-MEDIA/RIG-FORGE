@@ -138,14 +138,25 @@ export default function ChatApp() {
   useEffect(() => {
     const supabase = getSupabaseClient()
     if (!supabase || !me?.id) return
-    const ch = supabase.channel('presence:online', { config: { presence: { key: me.id } } })
-    ch.on('presence', { event: 'sync' }, () => {
-      setOnlineIds(new Set(Object.keys(ch.presenceState())))
-    })
-    ch.subscribe((status) => {
-      if (status === 'SUBSCRIBED') void ch.track({ at: Date.now() })
-    })
-    return () => { void supabase.removeChannel(ch) }
+    let ch: ReturnType<typeof supabase.channel> | null = null
+    let cancelled = false
+    void (async () => {
+      // The server names the company's own channel, so one firm never sees who is online in another.
+      const r = await api<{ presenceChannel?: string }>('/api/chat/realtime-token').catch(() => null)
+      if (cancelled || !r?.presenceChannel) return
+      const channel = supabase.channel(r.presenceChannel, { config: { presence: { key: me.id } } })
+      ch = channel
+      channel.on('presence', { event: 'sync' }, () => {
+        setOnlineIds(new Set(Object.keys(channel.presenceState())))
+      })
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') void channel.track({ at: Date.now() })
+      })
+    })()
+    return () => {
+      cancelled = true
+      if (ch) void supabase.removeChannel(ch)
+    }
   }, [me?.id])
 
   // Realtime: new messages, message updates (delivered tick), and read receipts.

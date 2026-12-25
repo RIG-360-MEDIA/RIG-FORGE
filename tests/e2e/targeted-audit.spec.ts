@@ -11,10 +11,10 @@ import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const ADMIN_EMAIL    = 'admin@forge.com';
-const ADMIN_PASS     = 'Admin123!';
-const EMP_EMAIL      = 'employee@forge.com';
-const EMP_PASS       = 'Emp12345!';
+const ADMIN_EMAIL    = process.env.E2E_ADMIN_EMAIL ?? '';
+const ADMIN_PASS     = process.env.E2E_ADMIN_PASSWORD ?? '';
+const EMP_EMAIL      = process.env.E2E_EMP1_EMAIL ?? '';
+const EMP_PASS       = process.env.E2E_EMP1_PASSWORD ?? '';
 const BASE           = 'http://localhost:3000';
 const OSINT_ID       = 'cmnm3fiho003tjn1rlvb3cesj';
 const ADMIN_PROJ_ID  = 'test-proj-2-secret';

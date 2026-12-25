@@ -140,10 +140,10 @@ pnpm db:push        # Sync the Prisma schema to the database
 pnpm db:generate    # Generate the Prisma client
 ```
 
-Optionally seed an initial admin (creates `admin@forge.dev` / `Admin1234!`; rotate immediately):
+Optionally seed an initial admin. Choose the login yourself; nothing is built in:
 
 ```bash
-pnpm tsx prisma/seed.ts
+SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='<at least 12 characters>' pnpm tsx prisma/seed.ts
 ```
 
 ### Running Locally
@@ -317,7 +317,7 @@ Three services need to be deployed independently.
 
 Endpoints under `/api/cron/*` are triggered externally by cron-job.org or GitHub Actions. All requests must include the header `x-cron-secret: $CRON_SECRET`.
 
-Additional deployment details are documented in `docs/FORGIE_DEPLOYMENT.md`.
+Additional deployment details are documented in `docs/runbooks/forgie-setup.md`.
 
 ## Security
 

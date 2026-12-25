@@ -195,7 +195,7 @@ async function embedBatch(texts: string[]): Promise<number[][]> {
  * The "-instruct" E5 variants use a different query format, so they are not
  * auto-detected: configure them explicitly. BGE models are left alone on
  * purpose: their optional query prefix made separation WORSE in calibration
- * (see docs/NAS_RAG_REVIEW.md, fix 9).
+ * (see docs/archive/NAS_RAG_REVIEW.md, fix 9).
  *
  * Changing the model or these prefixes changes every vector: re-index both
  * collections and re-calibrate RAG_MIN_SCORE.

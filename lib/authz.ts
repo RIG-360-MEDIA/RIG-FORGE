@@ -8,7 +8,7 @@
  * call, so revocation/demotion takes effect immediately.
  *
  * (A fuller fix — token versioning + refresh tokens — is tracked in
- * SECURITY_TODO.md; this closes the highest-risk write paths without a schema
+ * docs/archive/SECURITY_TODO.md; this closes the highest-risk write paths without a schema
  * change.)
  */
 

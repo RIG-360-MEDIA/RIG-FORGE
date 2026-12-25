@@ -1,0 +1,33 @@
+# The coworkers' worker as a service of one user, on a computer that other programs use too: small, polite, no open ports.
+# ~/coworkers/current is a link to the version in use, ~/coworkers/settings.env holds the settings (only its owner may read it).
+#   systemctl --user enable --now coworkers-worker     start, also after a restart of the computer
+#   systemctl --user stop coworkers-worker             stop; running steps finish first
+#   tail ~/coworkers/log/worker.log
+[Unit]
+Description=RIG Forge: coworkers worker
+After=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+WorkingDirectory=%h/coworkers/current
+EnvironmentFile=%h/coworkers/settings.env
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=1536
+ExecStart=%h/coworkers/node/bin/node --import tsx coworkers/worker/main.ts
+Restart=always
+RestartSec=15
+TimeoutStopSec=90
+MemoryMax=3G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=300
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+UMask=0077
+StandardOutput=append:%h/coworkers/log/worker.log
+StandardError=append:%h/coworkers/log/worker.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Forge Coworkers</title>
+<style>
+  body { width: 300px; margin: 16px; font: 14px/1.4 system-ui, sans-serif; color: #1a1a1a; background: #fff }
+  [hidden] { display: none !important }
+  h1 { font-size: 16px; margin: 0 0 12px } label { display: block; margin: 0 0 10px } input { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 4px; font: inherit; border: 1px solid #999; border-radius: 6px }
+  label.tick { display: flex; gap: 8px; align-items: flex-start } label.tick input { width: auto; margin-top: 3px }
+  select { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 4px; font: inherit; color: inherit; background: inherit; border: 1px solid #999; border-radius: 6px }
+  button { padding: 8px 14px; font: inherit; border: 0; border-radius: 6px; background: #1a1a1a; color: #fff; cursor: pointer } button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #5a9; outline-offset: 1px }
+  @media (prefers-color-scheme: dark) { body { color: #eee; background: #1c1c1c } input { background: #2a2a2a; color: #eee; border-color: #777 } button { background: #eee; color: #111 } }
+</style>
+<h1>Forge Coworkers</h1>
+<form id="join" hidden>
+  <label>Your Forge address <input id="address" required autocomplete="off" placeholder="forge.yourfirm.com"></label>
+  <label>Code from the Coworkers page <input id="code" required autocomplete="off" spellcheck="false"></label>
+  <label>Name for this computer <input id="name" required maxlength="60" value="My computer"></label>
+  <button>Connect</button>
+</form>
+<div id="on" hidden>
+  <p id="where"></p>
+  <p><button id="offer">Let a coworker help on this page</button></p>
+  <form id="for" hidden><label>For which job? <select id="job"></select></label><p>Only this job gets the page.</p><button>Give it the page</button></form>
+  <div id="idle"><p>Show a coworker how you do something. It notes what you press on this tab, and on tabs you open from it, and which boxes you fill, never what you type.</p><label class="tick"><input type="checkbox" id="why"> <span>I also say why while I do it. My voice goes to Forge to become text and is not kept.</span></label><button id="begin">Show how on this tab</button></div>
+  <div id="live" hidden><p id="count" role="status"></p><form id="because"><label>Why did you do the last step? <input id="reason" required maxlength="1000" autocomplete="off"></label><button>Note it</button></form><p></p><button id="finish">Finish</button> <button id="drop">Throw away</button></div>
+  <p><button id="off">Disconnect</button></p>
+</div>
+<p id="said" role="status"></p>
+<script type="module" src="connect.js"></script>
+</html>

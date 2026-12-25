@@ -7,11 +7,12 @@
 | t3 | 20:45 daily | `qdrant-backup.sh`: snapshots of both collections + `aliases.json` to `C:\forge-backups\qdrant` (7 days) | `/mnt/c/forge-backups/qdrant/status.json` |
 | t3 | 21:00 daily | `drift-check.sh`: connector files match the deploy | `~/forge-ops/drift.json` |
 | t3 | 21:20 daily | `offbox-sync.sh`: newest backup copied to t8, SHA-256 checked on t8 (7 days kept there) | `~/forge-ops/offbox-status.json` |
-| t3 | 1st, 21:30 | `qdrant-restore-drill.sh`: restore the local copy into `dev_restore_drill` | `drill.json` |
-| t3 | 15th, 21:30 | `offbox-restore-drill.sh`: restore the **t8** copy into `dev_restore_drill` | `~/forge-ops/offbox-drill.json` |
 | t3 | every 15 min | `box_report.py`: disks, services, brain, ops-script drift; ships all result files to t8 | `~/forge-ops/box.json` |
 | t8 | 22:30 daily | `pg-backup.sh`: `pg_dump` of schema `public` + row counts (14 days) | `~/forge-ops/pg-status.json` |
 | t8 | Sun 23:30 | `pg-restore-drill.sh`: restore into a throwaway local Postgres 18, every table's rows checked | `~/forge-ops/pg-drill.json` |
+| t8 | 2nd of the month, 01:00 | `search-restore-drill.sh`: decrypt and restore every collection of the newest off-box copy into a throwaway Qdrant on t8, count, sample | `~/forge-ops/restore-drill.json` |
+| t7 | always | `box_page.py t7`: one small page on the private network with disks, services and the age of the new library's backup | read by the monitor |
+| laptop | once a day | `laptop-daily.ps1`: free disk of C and D, sent to t8 | `t8:~/forge-ops/from-laptop/box.json` |
 | t8 | every 15 min (:02) | `forge_monitor.py`: all checks, Telegram alerts | `~/forge-ops/monitor-status.json` |
 
 Deploy the ops scripts only from git: `scripts/ops/ops-box-deploy.sh <ref>` (from this

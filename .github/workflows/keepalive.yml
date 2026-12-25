@@ -10,11 +10,11 @@ name: Keep Render services awake
 # instance-hours (~750/month, shared across the account). With two services
 # running 24/7 you will still exhaust the cap mid-month and get suspended.
 # The durable fix is upgrading the bridge to Render Starter ($7/mo) so it
-# never spins down and isn't hour-capped. See docs/FORGIE_DEPLOYMENT.md.
+# never spins down and isn't hour-capped. See docs/runbooks/forgie-setup.md.
 #
 # Note: GitHub disables scheduled workflows after 60 days of repo inactivity,
 # and cron timing can drift under load. cron-job.org is a more reliable free
-# alternative — see docs/FORGIE_DEPLOYMENT.md.
+# alternative — see docs/runbooks/forgie-setup.md.
 
 on:
   schedule:

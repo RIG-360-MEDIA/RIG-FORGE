@@ -2,7 +2,7 @@ name: Forgie crons
 
 # Render's free tier runs no cron internally, so every app/api/cron/* route
 # needs an external trigger. Documented as Option B in
-# docs/FORGIE_DEPLOYMENT.md ("Wire the cron jobs"); SECURITY_TODO.md flagged
+# docs/runbooks/forgie-setup.md ("Wire the cron jobs"); docs/archive/SECURITY_TODO.md flagged
 # that it was never set up ("confirm it's configured, or the jobs silently
 # never fire").
 #

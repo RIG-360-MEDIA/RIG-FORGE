@@ -68,6 +68,11 @@ export interface RouterConfig {
    * then the other assistant members as failover.
    */
   answerOrder: ProviderName[]
+  /**
+   * The only services that may read office files (nas, id_gated text) while
+   * router v2 is off. With v2 on the stricter class policies decide (D-08).
+   */
+  officeProviders: ProviderName[]
   models: Record<ProviderName, string>
   terms: Record<ProviderName, ProviderTerms>
   /** Per data class policy overrides (lib/llm/egress.ts holds the defaults). */
@@ -99,6 +104,7 @@ export const ROUTER_FLAG_NAMES: readonly string[] = [
   'LLM_ROUTER_V2',
   'ASSISTANT_PROVIDER_ORDER',
   'ANSWER_PROVIDER_ORDER',
+  'OFFICE_TEXT_PROVIDERS',
   ...Object.values(MODEL_VARS),
   'LLM_PROVIDER_TERMS',
   'LLM_DATA_CLASS_POLICY',
@@ -257,6 +263,9 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
     throw new RouterConfigError('ANSWER_PROVIDER_ORDER names no known provider')
   }
 
+  const officeProviders = parseOrder(read('OFFICE_TEXT_PROVIDERS') ?? 'local')
+  if (officeProviders.length === 0) throw new RouterConfigError('OFFICE_TEXT_PROVIDERS names no known provider')
+
   const models = {} as Record<ProviderName, string>
   for (const p of PROVIDER_NAMES) {
     const v = read(MODEL_VARS[p])
@@ -280,6 +289,7 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
     routerV2,
     assistantOrder,
     answerOrder,
+    officeProviders,
     models,
     terms: parseTerms(toObject(read('LLM_PROVIDER_TERMS'), 'LLM_PROVIDER_TERMS')),
     classPolicies: parseClassPolicies(toObject(read('LLM_DATA_CLASS_POLICY'), 'LLM_DATA_CLASS_POLICY')),
