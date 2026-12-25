@@ -186,6 +186,21 @@ test('a tool server: only an admin adds it, nothing works until it is read and a
   assert.equal(job!.sawOutsideText, true, 'its answer is other people’s words')
 })
 
+test('a tool this job used and that is gone now is said to be gone; nobody hears of a tool they did not use', { skip }, async () => {
+  const tool = await accepted()
+  const used = await ticketFor(asha)
+  const look = async (j: typeof used): Promise<string | undefined> => ((await j.act('added', 'find', { words: 'price material' })) as { result: { note?: string } }).result.note
+  assert.equal((await used.act('added', 'read', { tool, action: 'get_rate', details: { item: 'sand' } })).status, 'done')
+  assert.equal(await look(used), undefined, 'it is still there')
+  must(await plugins().turn(boss, tool.id, false))
+  assert.match((await look(used))!, /used "Materials" before\. It can no longer be used/)
+  must(await plugins().turn(boss, tool.id, true))
+  assert.equal(await look(used), undefined, 'and here again')
+  must(await plugins().remove(boss, tool.id))
+  assert.match((await look(used))!, /used "Materials" before/)
+  assert.equal(await look(await ticketFor(ravi)), undefined)
+})
+
 test('answers as a stream work the same', { skip }, async () => {
   out.stream = true
   const tool = await accepted()

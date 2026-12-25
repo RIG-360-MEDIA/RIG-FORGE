@@ -19,7 +19,7 @@ test('a plain question takes one call and no check', async () => {
 test('the coworker knows the day: with the task, with a later message, and after a long wait; not again and again', async () => {
   const w = new World((a) => (a.n === 1 ? [['mail.send', { id: 'a' }]] : a.n === 2 ? [['web.read', { id: '1' }]] : 'All fine, thank you.'), undefined, { askedAt: new Date(T0) })
   assert.equal((await w.run()).state, 'waiting')
-  assert.match(w.asks[0]!.all, /Written on Wednesday 23 December 2026, 10:40 \(Indian time\)/)
+  assert.match(w.asks[0]!.all, /Written on Wednesday 23 December 2026, 10:40 \(Indian time\)\. Where neither the person nor their papers name another country, this is about India\.\)/)
   w.now += 2 * 86_400_000
   await w.yes()
   w.now += 60_000

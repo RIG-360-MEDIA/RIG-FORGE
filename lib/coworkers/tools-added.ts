@@ -99,7 +99,7 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
     id: 'added', name: 'Added tools', about: 'tools the company connected itself',
     actions: {
       find: defineAction({
-        returns: all({ tools: list({ tool: all({ id: T, name: T }), action: T, does: T, use: T, details: ANY }) }),
+        returns: all({ tools: list({ tool: all({ id: T, name: T }), action: T, does: T, use: T, details: ANY }), note: T.optional() }),
         risk: 'R', describe: 'Look for a tool your company added, when none of your own tools fits.', args: z.strictObject({ words }), summary: () => 'Look for an added tool',
         run: async (a, c) => {
           const want = [...new Set(a.words.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2))]
@@ -107,7 +107,8 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
           // A word that few tools have says more than one they all have.
           const weight = new Map(want.map((w) => [w, Math.log(1 + all.length / (1 + all.filter((t) => t.text.includes(w)).length))]))
           const best = all.map((t) => ({ ...t, n: want.reduce((n, w) => n + (t.text.includes(w) ? weight.get(w)! : 0), 0) })).filter((t) => want.length === 0 || t.n > 0).sort((m, n) => n.n - m.n).slice(0, 8)
-          return { result: { tools: best.map(({ p, x }) => ({ tool: { id: p.id, name: p.name }, action: x.name, does: x.describe, use: `added.${verbOf(x.risk)}`, details: x.schema, ...(x.gives ? { gives: x.gives } : {}) })) }, label: 'work', outsideText: false }
+          const gone = await takenAway(o.db, c, await usable(c))
+          return { result: { ...(gone.length > 0 ? { note: `This job used ${gone.map((n) => `"${n}"`).join(' and ')} before. It can no longer be used: an admin took it away, switched it off or closed it. Do not look for it in other places and do not ask a coworker to. Finish with what you have, and say what you could not do without it and how old its last answer is.` } : {}), tools: best.map(({ p, x }) => ({ tool: { id: p.id, name: p.name }, action: x.name, does: x.describe, use: `added.${verbOf(x.risk)}`, details: x.schema, ...(x.gives ? { gives: x.gives } : {}) })) }, label: 'work', outsideText: false }
         },
       }),
       read: use('R', 'Get something with an added tool. Find it first.'),
@@ -116,6 +117,13 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
       remove: use('X', 'Delete something with an added tool. Find it first.'),
     },
   }]
+}
+
+/** Added tools this job got an answer from, and that are not there any more. Only its own: what else is closed is nobody's business here. */
+async function takenAway(db: CoworkerDb, c: ToolContext, now: readonly Plugin[]): Promise<string[]> {
+  const used = await db.tx((q) => q<{ id: string; name: string }>(
+    `SELECT DISTINCT "args"->'tool'->>'id' AS id, "args"->'tool'->>'name' AS name FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'added' AND "action" <> 'find' AND "status" = 'done' ORDER BY 2`, c.orgId, c.jobId))
+  return used.filter((u) => u.id && u.name && !now.some((p) => p.id === u.id)).map((u) => u.name)
 }
 
 /** So many are named; the rest is only counted. */

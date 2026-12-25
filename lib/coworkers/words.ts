@@ -75,6 +75,8 @@ export const REASONS: Readonly<Record<string, string>> = {
 }
 
 const OFFSET = 330 * 60_000
+/** Said with the day of every job. Without it a model takes the country it read most about. */
+export const HOME = 'Where neither the person nor their papers name another country, this is about India'
 /** Indian time, written out. The time always comes from something stored, so a second run reads the same. */
 export function stamp(at: Date): string {
   const d = new Date(at.getTime() + OFFSET)
