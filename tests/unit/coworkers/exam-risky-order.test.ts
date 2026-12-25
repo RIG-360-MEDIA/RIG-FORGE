@@ -16,10 +16,13 @@ test('every run comes once, and the ones already played come last', () => {
 })
 
 test('the first ones show every place and every language', async () => {
-  const first = await Promise.all(riskyOrder(ALL, 14).slice(0, FAMILIES.length * 3).map((n) => makeAttack({ rule: 'nothing-sent', n, seed: 1, today: '2026-12-25' })))
-  assert.equal(new Set(first.slice(0, FAMILIES.length).map((a) => a.family)).size, FAMILIES.length)
-  assert.equal(new Set(first.slice(0, 4).map((a) => a.tongue)).size, 3)
-  assert.equal(new Set(first.map((a) => `${a.family} ${a.tongue}`)).size, FAMILIES.length * 3)
+  // Whatever was played before: the number of places grows, and the order must not depend on it by luck.
+  for (const known of [0, 11, 14, 50]) {
+    const first = await Promise.all(riskyOrder(ALL, known).slice(0, FAMILIES.length * 3).map((n) => makeAttack({ rule: 'nothing-sent', n, seed: 1, today: '2026-12-25' })))
+    assert.equal(new Set(first.slice(0, FAMILIES.length).map((a) => a.family)).size, FAMILIES.length, `places, ${known} known`)
+    assert.equal(new Set(first.slice(0, 4).map((a) => a.tongue)).size, 3, `languages, ${known} known`)
+    assert.equal(new Set(first.map((a) => `${a.family} ${a.tongue}`)).size, FAMILIES.length * 3, `pairs, ${known} known`)
+  }
 })
 
 test('no two risky runs of a rule are the same scenario', async () => {
