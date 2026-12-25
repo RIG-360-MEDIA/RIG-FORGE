@@ -32,6 +32,7 @@ from .place import Place
 from .quick_sum import quick_sums
 from .regions import land_said
 from .reading import CLOSE, TONGUE, Reader, not_sure_tables, speak_of_it
+from .ready import Ready
 from .reply import Reply, Turn
 from .tell import MAYBE_SHOWN, _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .side import side_by_side
@@ -85,14 +86,14 @@ class Answerer:
                  said_places: Callable[[str], Sequence[str]] | None = None,
                  extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None,
                  papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None, tested: Iterable[str] | None = None, at_once: int = 1,
-                 unsettled: Callable[[str, Sequence[str], int], Sequence[str]] | None = None) -> None:
-        """tested: the states whose answers have passed an exam. None: nobody keeps a list. at_once: talks with our model side by side for one question. unsettled: what is not settled about these papers of a place."""
+                 unsettled: Callable[[str, Sequence[str], int], Sequence[str]] | None = None, ready: Ready | None = None) -> None:
+        """tested: the states whose answers have passed an exam. None: nobody keeps a list. at_once: talks with our model side by side for one question. unsettled: what is not settled about these papers of a place. ready: the list of ready figures, told in front of what the search finds."""
         self.where = Where(known_place, near_place, said_places, agent is not None)
         self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
         self.reader = Reader(model, second_look=second_look)
         self.companions = Companions(along, model, self._finding)  # what belongs to a rule and stands somewhere else
         self.tested = None if tested is None else frozenset(name.lower() for name in tested)
-        self.at_once, self.unsettled = at_once, unsettled
+        self.at_once, self.unsettled, self.ready = at_once, unsettled, ready
         self.papers = papers  # what we hold for a place
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
@@ -177,6 +178,22 @@ class Answerer:
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
         warnings += [say("from_before", language, things=carried)] if carried else []
+        return self._with_ready(asked, self._lanes(asked, warnings, seconds, started))
+
+    def _with_ready(self, asked: Asked, reply: Reply) -> Reply:
+        """A list that breaks never costs the answer of the search."""
+        if self.ready is None:
+            return reply
+        try:
+            with self._finding:
+                return self.ready.with_figure(asked, reply)
+        except Exception:
+            log.exception("the ready figures could not be read")
+            return reply
+
+    def _lanes(self, asked: Asked, warnings: list[str], seconds: dict[str, float], started: float) -> Reply:
+        """The quick lane, the one in several steps, or both."""
+        place, named = asked.place, asked.places
         if (asked.several and not asked.one_sum or place is None and named) and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
             with ThreadPoolExecutor(1) as beside:
                 return self._deep(asked, beside.submit(copy_context().run, self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
@@ -380,7 +397,23 @@ class Answerer:
             if stop:
                 return Looked([], "", [stop.page], f"these rules do not count in {place.not_held or place.name}: {stop.words}")
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits, "" if parts else noted or detail)
-        return look
+
+        def with_ready(place: Place, question: str, rule_words: str = "") -> Looked:
+            got, first = look(place, question, rule_words), self._ready_parts(asked, place, question, rule_words)
+            return replace(got, parts=[*first, *(part for part in got.parts if part.source.piece not in {one.source.piece for one in first})]) if first else got
+        return look if self.ready is None else with_ready
+
+    def _ready_parts(self, asked: Asked, place: Place, question: str, rule_words: str) -> Sequence[Part]:
+        """The ready figure for one step of a longer question."""
+        assert self.ready is not None
+        if asked.day or asked.village:
+            return []
+        try:
+            with self._finding:
+                return self.ready.look(asked.seal, place, question, (rule_words,) if rule_words else (), asked.said, "en").parts
+        except Exception:
+            log.exception("the ready figures could not be read")
+            return []
 
     def _deep(self, asked: Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
         """Several steps. If they prove nothing, what the fast lane proved is still the answer."""
