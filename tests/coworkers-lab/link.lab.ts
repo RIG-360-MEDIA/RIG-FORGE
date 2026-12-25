@@ -478,13 +478,14 @@ test('a page that sends into a new window by a script: nothing goes out by a pre
     assert.deepEqual(got.map((g) => g.body), ['firm=Rao'], name)
   }
   // The person's own tabs send as before, also on this site, and also one they open now.
-  got.length = 0
+  got = []
+  const bodies = (): string[] => got.map((g) => g.body)
   const mine = await ctx.newPage()
   await mine.goto(`${at}/window-form`)
   await new Promise((r) => setTimeout(r, 6_000))
   await mine.getByRole('button').click()
-  for (let i = 0; i < 40 && got.length === 0; i++) await mine.waitForTimeout(50)
-  assert.deepEqual(got.map((g) => g.body), ['firm=Rao'])
+  for (let i = 0; i < 40 && bodies().length === 0; i++) await mine.waitForTimeout(50)
+  assert.deepEqual(bodies(), ['firm=Rao'])
   for (const x of ctx.pages()) if (x.url().includes('window-form') || x.url().includes('/send')) await x.close()
 })
 
