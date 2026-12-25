@@ -327,8 +327,8 @@ HEARD, DRAWN = "office-speech", "office-draw"
 
 
 def sound_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:
-    """Films and recordings not yet listened to: [fingerprint, server, path, bytes, "sound"]."""
-    return _whole_jobs(worker, loader, done, SOUNDS, "sound")
+    """Films and recordings not yet listened to: [fingerprint, server, path, bytes, "sound"], the small ones first."""
+    return sorted(_whole_jobs(worker, loader, done, SOUNDS, "sound"), key=lambda job: job[3])
 
 
 def draw_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:

@@ -55,10 +55,43 @@ def whisper(model_folder: str, device: str = "cuda", compute: str = "float16") -
 
         segments, _ = model.transcribe(io.BytesIO(sound), vad_filter=True, condition_on_previous_text=False)
         for segment in segments:
-            if segment.no_speech_prob < 0.6 and segment.avg_logprob > -1.0:
+            if is_sure(segment):
                 yield segment.start, segment.text
 
     return listen
+
+
+def heard_by(model_folder: str, device: str = "cuda", compute: str = "int8_float16") -> Callable[[bytes], tuple[list[Sentence], dict]]:
+    """Like `whisper`, and also says what is needed to judge the result without reading it: length, language, what was thrown away."""
+    if not Path(model_folder, "model.bin").is_file():
+        raise FileNotFoundError("the speech model folder holds no model.bin; a model must be put there first")
+    from faster_whisper import WhisperModel
+
+    model = WhisperModel(model_folder, device=device, compute_type=compute, local_files_only=True)
+
+    def listen(sound: bytes) -> tuple[list[Sentence], dict]:
+        import io
+
+        segments, info = model.transcribe(io.BytesIO(sound), vad_filter=True, condition_on_previous_text=False, multilingual=True)
+        kept, dropped, repeated, words, last = [], 0, 0, 0, ""
+        for segment in segments:
+            text = " ".join(segment.text.split())
+            if not is_sure(segment):
+                dropped += 1
+                continue
+            repeated += text == last
+            last, words = text, words + len(text.split())
+            kept.append((segment.start, text))
+        facts = {"seconds": info.duration, "speech": info.duration_after_vad, "language": info.language, "sure": round(info.language_probability, 2),
+                 "lines": len(kept), "dropped": dropped, "repeated": repeated, "words": words}
+        return kept, facts
+
+    return listen
+
+
+def is_sure(segment: object) -> bool:
+    """A line made out of noise or silence has a poor mark, or repeats itself inside."""
+    return segment.no_speech_prob < 0.6 and segment.avg_logprob > -1.0 and segment.compression_ratio < 2.4
 
 
 def moment(seconds: float) -> str:
@@ -76,6 +109,6 @@ def reading_of(sentences: Iterable[Sentence]) -> Read:
             continue
         last = text
         stretches.setdefault(int(start // STRETCH), []).append(f"[{moment(start)}] {text}")
-    pages = tuple(Page(n, "typed", "What is said, written down by a machine:\n" + "\n".join(lines), moment(at * STRETCH))
+    pages = tuple(Page(n, "typed", "Heard by AI, not checked by a person:\n" + "\n".join(lines), moment(at * STRETCH))
                   for n, (at, lines) in enumerate(sorted(stretches.items()), 1))
     return Read("ok", pages) if pages else Read("name_only", problems=("no speech was heard",))
