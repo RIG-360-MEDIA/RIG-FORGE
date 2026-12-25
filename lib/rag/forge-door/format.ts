@@ -5,7 +5,7 @@
  * "<15 m") are only marked, so the person reads exactly what the door said.
  */
 import { fileLink, pageLink, pictureLink } from './pages'
-import { PAGE_ORIGINS, type DoorPicture, type DoorReply, type DoorSource, type PageOrigin } from './reply'
+import { PAGE_ORIGINS, type DoorFacts, type DoorPicture, type DoorReply, type DoorSource, type PageOrigin } from './reply'
 
 export interface FormatOptions {
   /** markdown: the web chat. plain: WhatsApp, which shows markdown signs as they are. */
@@ -15,6 +15,8 @@ export interface FormatOptions {
 }
 
 const SOURCES = '\n\n**Sources**\n'
+/** Heads what the app said. Text after it holds names and titles people typed. */
+export const APP_HEAD = 'In Forge now'
 
 /** Text that reads the same after a markdown reader went over it. */
 function literal(text: string): string {
@@ -92,18 +94,34 @@ function filesOf(reply: DoorReply, plain: boolean, site: string): string {
   }).join('\n')
 }
 
+const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })
+
+function factsOf(all: readonly DoorFacts[], plain: boolean, site: string): string {
+  if (all.length === 0) return ''
+  const blocks = all.map((one) => {
+    const rows = one.rows.map((row) => plain
+      ? `- ${oneLine(row.text)}${site ? `\n${site}${row.link}` : ''}`
+      : `- [${literal(oneLine(row.text))}](${row.link})`)
+    const more = one.total > one.rows.length && one.rows.length > 0 ? `and ${one.total - one.rows.length} more` : ''
+    const at = new Date(one.at)
+    const from = `From Forge ${one.from}${Number.isNaN(at.getTime()) ? '' : `, ${WHEN.format(at)}`}.`
+    return [plain ? oneLine(one.title) : literal(oneLine(one.title)), rows.join('\n'), more, from].filter(Boolean).join(plain ? '\n' : '\n\n')
+  })
+  return [plain ? `${APP_HEAD}:` : `**${APP_HEAD}**`, ...blocks].join('\n\n')
+}
+
 export function formatReply(reply: DoorReply, options: FormatOptions = {}): string {
   const plain = options.style === 'plain'
   const text = (t: string): string => plain ? t : withBreaks(literal(t))
   const site = (options.site ?? '').replace(/\/+$/, '')
   const proofs = proofsOf(reply)
-  const blocks = [text(reply.text), picturesOf(reply, plain, site), filesOf(reply, plain, site), reply.warnings.map((w) => `- ${text(oneLine(w))}`).join('\n'), text(reply.note)]
+  const blocks = [text(reply.text), factsOf(reply.facts, plain, site), picturesOf(reply, plain, site), filesOf(reply, plain, site), reply.warnings.map((w) => `- ${text(oneLine(w))}`).join('\n'), text(reply.note)]
   return blocks.filter((b) => b.trim()).join('\n\n') + (plain ? plainSources(proofs, site) : markdownSources(proofs))
 }
 
 /** An earlier answer as it was said: no list of sources, no marks. For the talk that is sent along. */
 export function plainAnswer(content: string): string {
-  return (content.split(/\n\n(?:\*\*Sources\*\*|Sources:)\n/)[0] ?? '')
+  return (content.split(/\n\n(?:\*\*Sources\*\*|Sources:)\n|\n\n(?:\*\*In Forge now\*\*|In Forge now:)\n/)[0] ?? '')
     .replace(/ {2}\n/g, '\n')
     .replace(/\\([\\`*_~[\]<|&#>+=\-.)])/g, '$1')
     .trim()

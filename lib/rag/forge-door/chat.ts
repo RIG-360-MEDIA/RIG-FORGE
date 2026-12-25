@@ -9,6 +9,7 @@ import type { RagSource } from '@/lib/rag/answer'
 
 import type { Door } from './client'
 import type { DoorAccess } from './config'
+import { grantSecret, makeGrant } from './facts/grant'
 import { formatReply, type FormatOptions } from './format'
 import { readerFor } from './readers'
 import type { DoorReply } from './reply'
@@ -52,9 +53,16 @@ export const NOT_WORKING = 'Something is not working right now, so I could not l
 const OUTCOME: Record<'answered' | 'ask' | 'not_found' | 'pictures', QueryOutcome> = { answered: 'answered', pictures: 'answered', ask: 'clarify', not_found: 'not_found' }
 
 function onlyOfficialPapers(reply: DoorReply): boolean {
-  if (reply.pictures.length > 0 || reply.status === 'pictures') return false
+  if (reply.pictures.length > 0 || reply.facts.length > 0 || reply.status === 'pictures') return false
   const sources = reply.parts.flatMap((p) => p.source.origin === 'sum' ? p.based_on : [p.source, ...p.based_on])
   return sources.length > 0 && sources.every((s) => s.origin === 'law')
+}
+
+/** An empty library, or not the one that is meant, must never answer "not found". A reply of app facts needs none. */
+function libraryTrouble(reply: DoorReply, meant: string | undefined): string | null {
+  if (!reply.library) return meant && reply.facts.length === 0 ? 'it did not say which library it holds' : null
+  if (reply.library.states === 0) return 'its library is empty'
+  return meant && reply.library.name !== meant ? 'it holds another library than the one that is meant' : null
 }
 
 /** Says why the present search answers instead. Never a word of the question. */
@@ -71,9 +79,15 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
   try {
     const plan = planFor(q.question, (await deps.recent(q.conversationId)).slice(1))
     if (!plan) return null
+    const readers = [q.user, ...(q.alsoSeenBy ?? [])]
+    const secret = grantSecret()
+    const grant = secret ? makeGrant(secret, { firm: access.firm, org: q.organizationId, readers: readers.map((r) => r.id) }, now()) : null
     const got = await askAndWait(
       deps.open(access),
-      { readers: [q.user, ...(q.alsoSeenBy ?? [])].map(readerFor), question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}) },
+      {
+        readers: readers.map(readerFor), question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}),
+        ...(grant ? { grant } : {}), ...(plan.app ? { app_only: true } : {}),
+      },
       { ...deps.clock, onSteps: q.onSteps },
     )
     const always = { source: plan.source, provider: 'door' as const, latencyMs: now() - started }
@@ -83,8 +97,12 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
     }
     if (got.kind !== 'done') return goBack(`${got.kind}${got.code ? ` (${got.code})` : ''}`)
     const { reply } = got
+    const wrong = libraryTrouble(reply, access.library)
+    if (wrong) return goBack(wrong)
+    // Asked only for what the app holds: any other kind of answer is left to the chat of the app.
+    if (plan.app && reply.facts.length === 0) return goBack('it has no app fact for this')
     if (!reply.held) return goBack('the library does not hold this state yet')
-    if (reply.status === 'no_model') return goBack('its answer writer is away')
+    if (reply.status === 'no_model') return goBack(plan.app ? 'it has no app fact for this' : 'its answer writer is away')
     return {
       ...always,
       text: formatReply(reply, q.format),

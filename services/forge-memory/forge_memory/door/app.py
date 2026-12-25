@@ -29,6 +29,8 @@ from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from ..search.office import Person
 from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
+from .appfacts import AppFacts
+from .facts import facts_for, picked_for, reply_with
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
 from .waiting import Tell, Told, TooMany, Waiting
@@ -71,6 +73,8 @@ class Question(Strict):
     project: str | None = Field(default=None, max_length=80)
     before: list[Spoken] = Field(default=[], max_length=10)
     day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    grant: str = Field(default="", max_length=4000)  # the app's slip for app facts; handed back as it is
+    app_only: bool = False  # answer only if app facts do
 
 
 class Pickup(Strict):
@@ -133,7 +137,8 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
 
 class Door:
     def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = (), waiting: Waiting | None = None,
-                 eyes: Eyes | None = None) -> None:
+                 eyes: Eyes | None = None, app: AppFacts | None = None) -> None:
+        self.app = app
         self.waiting = waiting or Waiting(desks)
         self.settings, self.plan, self.model = settings, plan, model
         self.originals = [folder.resolve() for folder in originals]
@@ -167,6 +172,12 @@ class Door:
 
     def _answer(self, firm: str, asked: Question, tell: Tell | None = None) -> dict[str, Any]:
         room = self.plan.firms[firm]
+        picked = picked_for(self.app, self.model, asked.question, asked.grant)
+        facts, failed = facts_for(self.app, firm, picked, asked.grant)
+        if (facts or failed) and not picked.papers or failed and asked.app_only:
+            return reply_with(facts, failed)
+        if asked.app_only:  # the chat of the app goes on with it as always
+            return {**reply_with([], False), "status": "no_model"}
         with self.law.desk() as law, self.firms[firm].desk() as own:
             readers = [own.person(reader.names()) for reader in asked.readers]
             project = own.project(readers, asked.project) if asked.project else None
@@ -181,14 +192,18 @@ class Door:
                 reply = Reply("pictures" if pictures or files else "not_found", language, _said(bool(kinds), bool(pictures or files), language), place=here, closest=files,
                               note=say("files_note" if kinds else "pictures_note", language) if pictures or files else "")
                 number = own.save(asked.readers[0].names(), asked.question, reply, "pictures")
-                return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here)}
+                return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here), "facts": facts, "library": self._library(law)}
             answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
             reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell,
                                     before=[Turn(turn.question, turn.answer) for turn in asked.before])
             if pictures and reply.status == "not_found":
                 reply = replace(reply, text=say("pictures_too", reply.language), note=say("pictures_note", reply.language))
             return {**_reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name)), "pictures": [_shown(one) for one in pictures or []],
-                    "held": law.places.holds(reply.place or here)}
+                    "held": law.places.holds(reply.place or here), "facts": facts, "library": self._library(law)}
+
+    def _library(self, law: Desk) -> dict[str, Any]:
+        """Which library answered and how much is in it: the app takes no answer from a wrong or an empty one."""
+        return {"name": self.plan.law, "states": len(law.places.held())}
 
     @staticmethod
     def _pictures(own: FirmDesk, readers: Sequence[Person], question: str, kinds: Sequence[str] = (), files: Sequence[Hit] = ()) -> list[Picture] | None:
@@ -356,7 +371,10 @@ def from_env() -> FastAPI:
     settings, plan = Settings.from_env(), Plan.read(Path(os.environ["FORGE_DOOR_FILE"]))
     folders = [Path(p) for p in os.environ.get("FORGE_ORIGINALS", "").split(":") if p]
     embedder = OneAtATime(OwnEmbedder(os.environ.get("FORGE_SEARCH_MODEL", "e5-large")))
-    return create_app(Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes()))
+    door = Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes())
+    if site := os.environ.get("FORGE_APP_URL"):  # without it the door has no app facts
+        door.app = AppFacts(site, door._key)
+    return create_app(door)
 
 
 def _eyes() -> Eyes | None:

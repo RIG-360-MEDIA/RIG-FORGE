@@ -57,12 +57,33 @@ test('a bylaws question goes to the door and comes back with its page', async ()
   assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], question: QUESTION, before: [] })
 })
 
-test('talk about tasks and requests for an action stay where they are', async () => {
-  for (const question of ['what are my open tasks?', 'hello', 'create a task to check the setback drawing', 'who is working on the lobby']) {
+test('greetings and requests for an action stay where they are', async () => {
+  for (const question of ['hello', 'create a task to check the setback drawing', 'mark my task done']) {
     const door = fakeDoor()
     assert.equal(await askDoor({ ...Q, question }, deps(door)), null)
     assert.equal(door.seen.length, 0, question)
   }
+})
+
+test('a question about what the app holds is taken from the door only with app facts', async () => {
+  const door = fakeDoor()
+  assert.equal(await askDoor({ ...Q, question: 'what are my open tasks?' }, deps(door)), null)
+  assert.equal(door.seen[0]!.body.app_only, true)
+
+  const facts = [{ from: 'tasks', title: '2 open tasks of you.', total: 2, rows: [{ text: 'Fix [it](https://evil.example)', link: '/dashboard/projects/p1' }], at: '2026-06-10T05:00:00.000Z' }]
+  const got = await askDoor({ ...Q, question: 'what are my open tasks?' }, deps(fakeDoor([{ state: 'done', steps: [], reply: reply({ parts: [], text: 'Here.', note: '', facts }) }])))
+  assert.equal(got!.model, 'nas-forge-door') // names of projects: later turns stay on our own model
+  assert.equal(got!.toolCalls[0]!.name, 'forge_app_facts')
+  assert.match(got!.text, /\*\*In Forge now\*\*[\s\S]*2 open tasks[\s\S]*From Forge tasks, 10 June 2026 at 10:30\./)
+  assert.ok(got!.text.includes('\\[it\\]'), 'a link typed into a title stays text')
+
+  // A list of the app never goes back to a model as what was said before.
+  const next = fakeDoor()
+  await askDoor(Q, deps(next, [
+    { role: 'ASSISTANT', content: got!.text, toolCalls: stored(got!.toolCalls) },
+    { role: 'USER', content: 'what are my open tasks?', toolCalls: null },
+  ]))
+  assert.doesNotMatch(JSON.stringify(next.seen[0]!.body.before), /evil|Fix/)
 })
 
 test('a follow-up carries the last turns and the place of the answer before', async () => {
@@ -97,7 +118,7 @@ test('the answer to a question of the door goes to the door, small talk does not
   const asked = (await askDoor(Q, deps(fakeDoor([{ state: 'done', steps: [], reply: reply({ status: 'ask', missing: 'the width of the road', text: 'To answer this I need the width of the road in front.', parts: [] }) }]))))!
   assert.equal(asked.outcome, 'clarify')
   const earlier: StoredTurn[] = [{ role: 'ASSISTANT', content: asked.text, toolCalls: stored(asked.toolCalls) }, { role: 'USER', content: QUESTION, toolCalls: null }]
-  for (const [question, goes] of [['the front one is 9 metres wide', true], ['a new building', true], ['thanks', false], ['never mind, what are my tasks?', false]] as const) {
+  for (const [question, goes] of [['the front one is 9 metres wide', true], ['a new building', true], ['thanks', false], ['never mind, forget it', false]] as const) {
     const door = fakeDoor()
     await askDoor({ ...Q, question }, deps(door, earlier))
     assert.equal(door.seen.length > 0, goes, question)

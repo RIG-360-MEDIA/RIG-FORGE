@@ -35,6 +35,15 @@ const PICTURE = z.object({
   file: z.object({ server: z.string().min(1), path: z.string().startsWith('/') }),
 })
 
+/** What the app itself said, asked by the engine with the person's rights. Links are pages of this app only. */
+const FACTS = z.object({
+  from: z.enum(['projects', 'tasks', 'tickets', 'people', 'payments']),
+  title: z.string().min(1),
+  total: z.number().int().nonnegative(),
+  rows: z.array(z.object({ text: z.string(), link: z.string().regex(/^\/dashboard(\/[A-Za-z0-9_-]+)*$/) })).default([]),
+  at: z.string(),
+})
+
 const REPLY = z.object({
   answer: z.number().int().nullish(),
   /** pictures: photos or files that were asked for, without a written answer. */
@@ -45,6 +54,9 @@ const REPLY = z.object({
   place: PLACE.nullish(),
   parts: z.array(PART).default([]),
   pictures: z.array(PICTURE).default([]),
+  facts: z.array(FACTS).default([]),
+  /** Which library answered. Missing with a reply that holds only app facts. */
+  library: z.object({ name: z.string(), states: z.number().int().nonnegative() }).optional(),
   /** With "pictures": files found by their name and the words in them. */
   closest: z.array(SOURCE).default([]),
   /** false: the library does not hold the state the question is about yet. */
@@ -54,6 +66,7 @@ const REPLY = z.object({
 export type DoorSource = z.infer<typeof SOURCE>
 export type DoorPlace = z.infer<typeof PLACE>
 export type DoorPicture = z.infer<typeof PICTURE>
+export type DoorFacts = z.infer<typeof FACTS>
 export type DoorReply = z.infer<typeof REPLY>
 
 export function parseReply(raw: unknown): DoorReply | null {

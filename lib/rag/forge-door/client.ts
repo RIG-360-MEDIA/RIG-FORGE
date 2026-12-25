@@ -29,6 +29,10 @@ export interface DoorQuestion {
   question: string
   before: Spoken[]
   place?: DoorPlace
+  /** The app's permission slip for app facts (./facts/grant). The engine only hands it back. */
+  grant?: string
+  /** Answer only if app facts answer it; otherwise say "no_model" and the chat goes on as always. */
+  app_only?: boolean
 }
 
 export interface PageAsk { readers: DoorReader[]; origin: PageOrigin; piece: number; page?: number }
