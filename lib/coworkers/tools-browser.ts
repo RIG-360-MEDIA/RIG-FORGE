@@ -6,7 +6,9 @@
 import { z } from 'zod'
 
 import { siteProof } from './browser-proof'
-import { recipients } from './browser-typed'
+import { reached } from './browser-typed'
+import type { CoworkerDb } from './db'
+import { JOB_FAMILY } from './job-family'
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { all, list, maybe, T, YES } from './gives'
@@ -43,7 +45,14 @@ const siteOf = (a: string): string => new URL(a).host
 const HTML_TYPE: Record<string, string> = { choice: 'select', 'long text': 'textarea', 'rich text': 'textarea' }
 const isSecret = (label: string, type?: string): boolean => fieldKind({ label, type: type === undefined ? 'text' : (HTML_TYPE[type] ?? type) }) !== 'ordinary'
 
-export function browserTools(sender: CommandSender, forgeHosts: readonly string[]): ToolDef[] {
+/** This job already sent a form of this page. The empty form that is left looks as if nothing had been sent. */
+async function sentHere(db: CoworkerDb, c: ToolContext, addresses: readonly string[]): Promise<boolean> {
+  return (await db.tx((q) => q(
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = 'forms' AND "action" = 'submit' AND "status" = 'done' AND "args"->>'address' = ANY($3::text[]) LIMIT 1`, c.orgId, c.jobId, [...addresses]))).length > 0
+}
+const SENT_HERE = 'This job has already sent the form on this page, and the site took it. An empty form is what stays behind after that, not a sign that it failed. Do not fill it in again, unless the person asked for more than one.'
+
+export function browserTools(sender: CommandSender, forgeHosts: readonly string[], db: CoworkerDb | null = null): ToolDef[] {
   if (forgeHosts.length === 0) throw new Error("Forge's own addresses are needed, so coworkers can be kept off them")
   const refusePage = (a: string): RefusalId | null => pageRefusal(a, forgeHosts)
   return [
@@ -72,7 +81,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           run: async (a, ctx) => {
             const p = await ask(sender, ctx, 'forms.look', a, false, looked)
             const byPerson = p.fields.filter((f) => f.secret || isSecret(f.label, f.type)).map((f) => f.label)
-            const notes = [p.robotCheck ? ours('This page has a robot check: the person must send it themselves.') : '', byPerson.length > 0 ? `Only the person may fill in: ${byPerson.join(', ')}.` : ''].filter(Boolean)
+            const notes = [db && (await sentHere(db, ctx, [a.address, p.address])) ? SENT_HERE : '', p.robotCheck ? ours('This page has a robot check: the person must send it themselves.') : '', byPerson.length > 0 ? `Only the person may fill in: ${byPerson.join(', ')}.` : ''].filter(Boolean)
             return { result: { ...p, notes }, label: 'private', outsideText: true, known: [p.address] }
           },
         }),
@@ -83,7 +92,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),
           outsideFirm: () => true,
           told: (a) => a.values,
-          passingAfterNo: ['check'], toWhom: (a) => recipients(a.values),
+          passingAfterNo: ['check'], toWhom: (a) => reached(a.values, a.address),
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
           run: async (a, ctx) => {
             const { fresh, ...result } = await ask(sender, ctx, 'forms.submit', a, true, sent)

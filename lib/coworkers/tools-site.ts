@@ -10,7 +10,7 @@ import { inside, named, PAGE, whereOf, type BrowserHands } from './browser-hands
 import { siteProof } from './browser-proof'
 import { keptRecipes } from './browser-recipes'
 import { siteOf } from './browser-steps'
-import { recipients } from './browser-typed'
+import { reached } from './browser-typed'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { all, maybe, N, T, YES } from './gives'
@@ -175,7 +175,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         passing: ['page', 'n', 'hidden'],
         // A filled form sent twice is a mistake. A plain press is not, nor one of many equal buttons: they belong to the rows of a list.
         once: (a) => a.card?.of === 1 && !a.card.list && Object.keys(a.card.values).length + a.card.files.length > 0,
-        toWhom: (a) => recipients(a.card?.values ?? {}),
+        toWhom: (a) => (a.card ? reached(a.card.values, a.card.address) : []),
         told: (a) => (a.card ? a.card.values : {}),
         prepare: async (a, ctx) => {
           const { hidden, ...card } = (await p.hands.ask(ctx, whereOf(a.page), 'site.ready', { page: inside(a.page), n: a.n, name: a.name }, readyShape)).value

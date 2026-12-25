@@ -28,6 +28,14 @@ export function withoutTyped(result: unknown, typed: readonly string[]): unknown
 const TO = /^(?:to|cc|bcc|recipients?(?: .*)?|send (?:it |this )?to|sent to|mail to|email to|whatsapp to|(?:.* )?(?:of|for) (?:the )?recipient|receiver(?: .*)?|प्राप्तकर्ता(?: .*)?|किसे(?: .*)?|kisko|kise)$/i
 const MAIL = /[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+/g
 
+/** Who a form reaches: the people in it, or else the page itself. A second one there gets a loud card, also when one value is different. */
+export function reached(values: Readonly<Record<string, string>>, address: string): string[] {
+  const people = recipients(values)
+  if (people.length > 0 || Object.keys(values).length === 0 || !URL.canParse(address)) return people
+  const u = new URL(address)
+  return [`page ${u.host}${u.pathname.replace(/\/+$/, '')}`.toLowerCase()]
+}
+
 /** The people a form goes to, as far as its own field names say so: mail addresses and phone numbers in "To" and the like. */
 export function recipients(values: Readonly<Record<string, string>>): string[] {
   return [...new Set(Object.entries(values).filter(([label]) => TO.test(squash(label).replace(/[\s:*]+$/, ''))).flatMap(([, value]) => {

@@ -110,7 +110,8 @@ test('after a no the same form is not put up again, also from a new look with ne
   portal.changes.length = 0
   assert.equal(whyOf(await sendOne(w, form('b2'))), 'said-no')
   const other = await sendOne(w, form('c3'), 'Rao & Daughters')
-  assert.deepEqual([other.status, (await stored(other)).reason], ['waiting', 'send'])
+  // It is asked again, and the card says loudly that this page had a form in this job already.
+  assert.deepEqual([other.status, (await stored(other)).reason], ['waiting', 'same-person'])
   assert.equal(portal.changes.length, 0)
 })
 
