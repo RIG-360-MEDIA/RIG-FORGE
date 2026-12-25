@@ -43,7 +43,13 @@ async function main(): Promise<void> {
       const rows = (): Promise<Row[]> => t.q<Row>(`${family} SELECT "id", "parentJobId" AS parent, "status", "statusReason" AS reason, "answer", round(extract(epoch FROM "updatedAt" - "createdAt"))::int AS sec FROM "CoworkerJob" WHERE "id" IN (SELECT "id" FROM f) ORDER BY "createdAt"`, s.id)
       let all = await rows()
       const busy = (r: Row): boolean => ['queued', 'working'].includes(r.status) || r.reason === 'waiting-for-helper'
-      while (busy(all[0]!) && all.some((r) => busy(r) && r.reason !== 'waiting-for-helper') && Date.now() - from < LONGEST) { await wait(5000); all = await rows() }
+      // Between the last word of a helper and the next step of the one that waits for it, nobody seems to work for a moment.
+      let still = 0
+      while (busy(all[0]!) && still < 24 && Date.now() - from < LONGEST) {
+        await wait(5000)
+        all = await rows()
+        still = all.some((r) => busy(r) && r.reason !== 'waiting-for-helper') ? 0 : still + 1
+      }
       const steps = await t.q<{ job: string; a: string; s: string; r: string | null; w: string; at: number }>(`${family} SELECT "jobId" AS job, "tool" || '.' || "action" AS a, "status" AS s, "reason" AS r, left("summary", 200) AS w, round(extract(epoch FROM "createdAt" - to_timestamp($2)))::int AS at FROM "CoworkerAction" WHERE "jobId" IN (SELECT "id" FROM f) ORDER BY "createdAt"`, s.id, from / 1000)
       const top = all[0]!
       console.log(`${i + 1}. ${top.status} ${top.reason ?? ''} in ${Math.round((Date.now() - from) / 1000)} s, ${all.length} jobs, ${steps.length} steps, waiting for a yes: ${steps.filter((x) => x.s === 'waiting').length}`)
