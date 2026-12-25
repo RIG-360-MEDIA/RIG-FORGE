@@ -122,6 +122,12 @@ def test_the_later_text_of_an_earlier_change_is_the_place(lib, town, tmp_path):
     assert line["how"] == "read|words" and line["to"]["paper"] == town.change
 
 
+def test_a_number_with_a_letter_behind_it_is_another_number():
+    tie = lambda said, number: SimpleNamespace(said=said, label=SimpleNamespace(kind="clause", number=number))
+    assert settle_ties._doubtful(tie("In regulation 3.5 (unclear)A of the Regulations", "3.5")) and settle_ties._doubtful(tie("In rule 26 (unclear), in", "26"))
+    assert not settle_ties._doubtful(tie("In regulation 3.5 of the Regulations", "3.5")) and not settle_ties._doubtful(tie("In rule 58A,", "58a"))
+
+
 def test_an_answer_that_proves_nothing_needs_no_second_question(lib, town, tmp_path):
     questions, ids = tmp_path / "questions.jsonl", tmp_path / "ids.txt"
     with lib.login("worker") as con:

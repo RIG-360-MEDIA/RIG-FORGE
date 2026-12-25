@@ -123,7 +123,9 @@ def _named_well(said: str, card: Card, law: Card, lib: Library) -> str:
 
 def _doubtful(tie: Tie) -> bool:
     top = re.escape(tie.label.number.split(".")[0])
-    return bool(re.search(rf"(?<!\d){top}\s*\(unclear\)", tie.said.translate(FIGURES), re.I))
+    said, number = tie.said.translate(FIGURES), re.escape(tie.label.number)
+    lettered = not tie.label.number[-1:].isalpha() and re.search(rf"(?<![\d.]){number}\s?(?:\(unclear\))?\s?-?[A-Z](?![\w.])", said)  # "regulation 3.5 (unclear)A" is not 3.5
+    return bool(lettered or re.search(rf"(?<!\d){top}\s*\(unclear\)", said, re.I))
 
 
 def _known(tie: Tie, law: Card, lib: Library) -> bool:
@@ -150,13 +152,21 @@ def _in_brackets(said: str) -> set[str]:
     return {re.sub(r"\s", "", one) for one in inner_marks(said.translate(FIGURES).replace("(unclear)", ""))}
 
 
+def _wrote_anew(all_ties: Sequence[Tie], one: Tie, tie: Tie) -> bool:
+    """The earlier change wrote the clause anew as a whole. One that altered some words of it, put something behind it, or is the same change in a draft or a copy is not its text."""
+    before = all_ties[:all_ties.index(one) + 1]
+    lead = next((other for other in reversed(before) if other.action != "new_text" and other.label == one.label), None)
+    return bool(lead) and lead.action == "replace" and not lead.old and _plain(lead.said) != _plain(tie.said)
+
+
 def _in_change(tie: Tie, law: Card, pieces: Sequence[int], named: str, held: bool, lib: Library) -> Verdict:
     """An earlier change is the place when it wrote these old words, or the very same clause down to its inner number."""
     of_rule = [one for one in lib.ties(law) if one.label.kind == tie.label.kind and one.label.number.split(".")[0] == tie.label.number.split(".")[0] and one.piece in pieces]
     put_in = set(_put_in(tie, law, lib)) & set(pieces)
     if held and (of_rule or put_in):
         return "read|words", ""
-    if put_in or any(one.label == tie.label and one.action != "delete" and _in_brackets(named) <= _in_brackets(one.said) and (_in_brackets(named) or not _in_brackets(one.said)) for one in of_rule):
+    anew = [one for one in of_rule if one.label == tie.label and _wrote_anew(lib.ties(law), one, tie)]
+    if put_in or any(_in_brackets(named) <= _in_brackets(one.said) and (_in_brackets(named) or not _in_brackets(one.said)) for one in anew):
         return "read|number", ""
     return "", "an earlier change, and nothing proves that it holds the words that count"
 
@@ -184,6 +194,8 @@ def verdict(tie: Tie, card: Card, law: Card, pieces: Sequence[int], rounds: Sequ
     if held and (count or any(len(one) >= LONG_PROOF for one in held) and len(holding) == 1):
         return "read|words", ""
     if count == 1 and not tie.vague:
+        if any(word in _tie(tie, card, lib)["how"] for word in ("starts again", "other part")):
+            return "", "only its number speaks for it, and the numbers start again in this rule"
         return ("", "only its number speaks for it, and that is not clearly printed") if _doubtful(tie) else ("read|number", "")
     return "", "several places have this number" if count else "the number does not stand there"
 
