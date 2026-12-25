@@ -1,0 +1,114 @@
+"""Scanned pages of office files: they travel small, are read, and the new words keep the rights of the file."""
+
+from __future__ import annotations
+
+import io
+import os
+import shutil
+
+import pytest
+
+pytest.importorskip("forge_ingest")
+pytest.importorskip("qdrant_client")
+
+import pypdfium2 as pdfium  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+
+from forge_memory.db import login  # noqa: E402
+from forge_memory.office import scans, scans_there  # noqa: E402
+from test_office_load import Loader, one  # noqa: E402,F401
+
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+needs_reader = pytest.mark.skipif(not (os.environ.get("FORGE_TESSERACT") or shutil.which("tesseract")), reason="no page reader on this computer")
+
+
+def scan(*pages: str, noise: bool = False) -> bytes:
+    """A PDF whose pages are pictures of text, as a scanner makes them."""
+    made = []
+    for text in pages:
+        image = Image.effect_noise((1654, 2339), 100).point(lambda v: 200 + v // 5) if noise else Image.new("L", (1654, 2339), 255)
+        ImageDraw.Draw(image).multiline_text((150, 200), text, fill=0, font=ImageFont.truetype(FONT, 48), spacing=30)
+        made.append(image)
+    out = io.BytesIO()
+    made[0].save(out, "PDF", resolution=200, save_all=True, append_images=made[1:])
+    return out.getvalue()
+
+
+def test_a_frame_comes_as_it_went_and_a_cut_stream_is_said() -> None:
+    stream = io.BytesIO()
+    scans_there.write_frame(stream, {"hash": "a"}, [b"one", b"three"])
+    whole = stream.getvalue()
+    head, blobs = scans_there.read_frame(io.BytesIO(whole))
+    assert head["hash"] == "a" and blobs == [b"one", b"three"]
+    assert scans_there.read_frame(io.BytesIO(b"")) is None
+    with pytest.raises(EOFError):
+        scans_there.read_frame(io.BytesIO(whole[:-2]))
+
+
+def test_the_smaller_form_travels(one: Loader) -> None:
+    small = scan("TERRACE SLAB")
+    big = scan("TERRACE SLAB", noise=True)
+    for name, data, how in (("small", small, "pdf"), ("big", big, "pictures")):
+        assert (len(data) <= scans_there.PAGE_BYTES) == (how == "pdf")
+        one.put(f"/work/{name}.pdf", data)
+        one.files()
+        head, blobs = scans_there.prepare([_hash(data), one.server, f"/work/{name}.pdf", len(data), [1]], one.drive.address)
+        assert head["how"] == how and len(blobs) == 1
+    head, blobs = scans_there.prepare(["0" * 64, one.server, "/work/small.pdf", len(small), [1]], one.drive.address)
+    assert head["how"] == "failed" and "changed" in head["why"] and not blobs
+
+
+def _hash(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def run(one: Loader, tmp_path, pages: int = 0) -> scans.Counter:
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        stream = io.BytesIO()
+        jobs = scans.jobs(worker, loader, scans.done_before(tmp_path / "done.jsonl"), pages)
+        for job in jobs:
+            scans_there.write_frame(stream, *scans_there.prepare(job, one.drive.address))
+        scans_there.write_frame(stream, {"end": len(jobs)}, [])
+        stream.seek(0)
+        return scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 2, tell=lambda _: None)
+
+
+def hows(one: Loader, title: str) -> list[str]:
+    return [row[0] for row in one.ask("SELECT g.how FROM item i JOIN item_version v ON v.item_id = i.id JOIN reading r ON r.hash = v.hash AND r.live "
+                                      "JOIN page g ON g.reading_id = r.id WHERE i.title = %s ORDER BY g.n", title)]
+
+
+def words(one: Loader, title: str) -> str:
+    return " ".join(row[0] for row in one.ask("SELECT c.body FROM item i JOIN item_version v ON v.item_id = i.id JOIN reading r ON r.hash = v.hash AND r.live "
+                                              "JOIN piece c ON c.reading_id = r.id WHERE i.title = %s ORDER BY c.seq", title))
+
+
+@needs_reader
+def test_a_waiting_page_is_read_with_the_same_rights_and_only_once(one: Loader, tmp_path) -> None:
+    one.rules.append(("/closed", "nobody"))
+    one.rules.append(("/partners", ["group:partners"]))
+    one.put("/partners/minutes.pdf", scan("The waterproofing of the terrace\nis to be tested for three days"))
+    one.put("/closed/pay.pdf", scan("Salaries of the partners"))
+    one.both()
+    assert hows(one, "minutes.pdf") == ["not_read"]
+    counts = run(one, tmp_path)
+    assert counts["files", "read"] == 1 and sum(n for (of, _), n in counts.items() if of == "files") == 1  # the closed file is no job
+    assert hows(one, "minutes.pdf") == ["scan_read"]
+    assert "waterproofing" in words(one, "minutes.pdf") and "Only the name" not in words(one, "minutes.pdf")
+    assert one.who("minutes.pdf") == ["group:partners"]
+    assert one.ask("SELECT details->>'waiting' FROM item WHERE title = 'minutes.pdf'") == [("0",)]
+    before = one.counts()
+    assert not run(one, tmp_path) and one.counts() == before
+
+
+@needs_reader
+def test_a_scanned_identity_paper_stores_no_words(one: Loader, tmp_path) -> None:
+    one.put("/work/scan001.pdf", scan("GOVERNMENT OF INDIA\nAadhaar\n2345 6789 0124\nDate of Birth: 01/01/1990\nMALE"))
+    one.both()
+    counts = run(one, tmp_path)
+    assert counts["files", "identity paper"] == 1
+    assert "Aadhaar" not in words(one, "scan001.pdf") and hows(one, "scan001.pdf") == ["not_read"]
+    assert not run(one, tmp_path)
