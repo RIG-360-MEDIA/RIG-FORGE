@@ -170,7 +170,7 @@ jobs:
     # The app as it would go live: production build, own database with two
     # made-up companies, no outside service, no AI key. Every API test runs, and
     # a browser opens every page.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright brings no browser for the newer one yet
     timeout-minutes: 45
     services:
       postgres:
