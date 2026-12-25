@@ -135,6 +135,15 @@ def _run(*words: str) -> int:
     return subprocess.run([sys.executable, "-m", *words], check=False).returncode
 
 
+def _after_cards(database: str, work: Path) -> list[str]:
+    """What hangs on the cards: links from piece to piece, places left out, what happened later, open points. Before the search copy. Returns the steps that fell over."""
+    events, points = work / "events.jsonl", work / "open-points.jsonl"
+    steps = {"links": ("forge_memory.read.links", database), "left out": ("forge_memory.read.left_out", database),
+             "events": ("forge_memory.read.events", database, *([str(events)] if events.exists() else []), "--by", "list in the work folder, made by AI"),
+             **({"open points": ("forge_memory.read.open_points", database, str(points), "--by", "list in the work folder, made by AI")} if points.exists() else {})}
+    return [name for name, words in steps.items() if _run(*words)]
+
+
 def _sorted_by_model(settings: Settings, database: str, papers: Mapping[str, str]) -> int:
     """papers: fingerprint to state."""
     from .ask import OwnModel
@@ -207,9 +216,12 @@ def main() -> int:
     except Exception as problem:  # noqa: BLE001 - the model may be off; its papers wait, everything else goes on
         sorted_now = 0
         print(f"BAD: {len(bare)} papers wait for the model: {type(problem).__name__}", flush=True)
+    lost = _after_cards(args.database, work) if changed or sorted_now else []
+    if lost:
+        print(f"BAD: these steps fell over, the ones after them went on: {', '.join(lost)}", flush=True)
     problem = _run("forge_memory.index.run", args.database, args.build) if changed or sorted_now else 0
     print(f"NEWER: {len(new)} read or tried, {done} cards from the lists, {sorted_now} sorted by the model, search copy {'fine' if not problem else 'BAD'}", flush=True)
-    return 1 if problem else 0
+    return 1 if problem or lost else 0
 
 
 if __name__ == "__main__":

@@ -5,8 +5,11 @@ Description=Forge: the signed door for the app
 After=network.target
 
 [Service]
+Environment=OMP_NUM_THREADS=4
 EnvironmentFile=%h/forge-next/etc/forge.env
 WorkingDirectory=%h/forge-next/current/services/forge-memory
+# After the file above on purpose: it is checked, not only set. With as many threads as the computer has, one search took 8 seconds instead of 0.2 while other programs ran.
+ExecStartPre=/usr/bin/test ${OMP_NUM_THREADS} -ge 1 -a ${OMP_NUM_THREADS} -le 8
 ExecStart=%h/forge-next/bin/python -m uvicorn --factory forge_memory.door.app:from_env --host 127.0.0.1 --port 55470 --workers 1 --no-access-log
 PrivateDevices=yes
 Nice=5

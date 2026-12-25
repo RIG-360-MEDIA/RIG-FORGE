@@ -56,10 +56,11 @@ def read_file(con: psycopg.Connection, file_hash: str) -> FileState:
             ).fetchall()
     finally:
         con.isolation_level = None
+    fronts = [r[3].pop("front", "") for r in rows]  # words of a card: they go into the numbers, never into the search engine as they are
     return FileState(
         n=row[0] if row else 0,
         entries=[Entry(view_id=r[0], kind=r[1], body_hash=r[2], fields=r[3]) for r in rows],
-        texts=[r[4] for r in rows],
+        texts=[f"{front}\n{r[4]}" if front else r[4] for front, r in zip(fronts, rows, strict=True)],
     )
 
 

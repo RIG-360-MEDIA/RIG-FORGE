@@ -15,7 +15,9 @@ from typing import Any
 
 from ..config import Settings
 from ..db import login
+from .alters import alters
 from .cards import Card
+from .days import NOT_SHOWN, settle
 from .places import COUNTRY, STATES
 from .sorter import page_texts, store
 
@@ -95,21 +97,65 @@ def no_one_place(name: str) -> bool:
     return bool(KIND_OF_AREA.search(name)) and not ONE_AREA.search(name)
 
 
+def tidy_name(law: str) -> str:
+    return re.sub(r"\W+", " ", re.sub(r"(?<=[Bb]ye)-?\s?(?=[Ll]aws)", "", law).lower()).strip()
+
+
+def looked_over(row: Mapping[str, Any], texts: Mapping[int, str], today: date | None = None) -> tuple[Mapping[str, Any], list[str]]:
+    """The card held against the paper itself: a notice that alters text is a change, and the day is the paper's own one. Returns the card and what must be said about it."""
+    told = []
+    if row["role"] == "notice" and row["stage"] == "final" and not row.get("role_seen") and (words := alters(texts, row["law"])):
+        row = {**row, "role": "change"}
+        told.append(f"Kept as a change, since it alters the text of the rule: {words[:220]}")
+    if row["role"] != "consolidated" and row["dated"] and not row.get("day_seen"):  # day_seen, role_seen: settled by a look at the page itself
+        day, words = settle(_day(row["dated"]), texts, today or date.today(), row["law"])
+        row = {**row, "dated": day.isoformat() if day else None}
+        told += [words] if words else []
+    return row, told
+
+
+def with_copies(before: Sequence[Mapping[str, Any]], seen: Mapping[str, tuple[Mapping[str, Any], list[str]]]) -> dict[str, tuple[Mapping[str, Any], list[str]]]:
+    """When the day of one paper was put right, a copy of it that does not show its day clearly gets the same day."""
+    def same(row: Mapping[str, Any]) -> tuple[str, ...]:
+        return tidy_name(row["law"]), row["place"].lower(), row["role"], str(row["dated"])
+
+    right = {same(row): seen[row["id"]][0]["dated"] for row in before if row["id"] in seen and seen[row["id"]][0]["dated"] != row["dated"]}
+    out = dict(seen)
+    for row in before:
+        if row["id"] in seen and (day := right.get(same(row))) and any(NOT_SHOWN in words for words in seen[row["id"]][1]):
+            card, told = seen[row["id"]]
+            out[row["id"]] = {**card, "dated": day}, [*(words for words in told if NOT_SHOWN not in words), f"Dated {day} like another copy of this paper."]
+    return out
+
+
+def order_in_doubt(rows: Iterable[Mapping[str, Any]], not_shown: Iterable[str]) -> set[str]:
+    """Main texts whose day the paper does not show, while another main text of the same rule is less than a year away: nobody can say which one is the later."""
+    unproven, days = set(not_shown), defaultdict(list)
+    for row in rows:
+        if row["role"] in ("main", "consolidated") and row["stage"] == "final" and row["sure"] and (day := _day(row["dated"])):
+            days[tidy_name(row["law"]), row["place"].lower()].append((row["id"], day))
+    return {one for some in days.values() for one, day in some if one in unproven and any(0 < abs((day - other).days) <= 366 for _, other in some)}
+
+
 def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = "", warnings: Sequence[str] = ()) -> Card:
     missing = NEEDED - set(row)
     if missing:
         raise ValueError(f"{row.get('id', '?')}: the card leaves out {', '.join(sorted(missing))}")
+    row, seen = looked_over(row, texts)
+    warnings = [*warnings, *seen]
     place, last = row["place"].strip(), max(texts, default=1)
     kind_of_area = no_one_place(place)
     around = None if kind_of_area else AROUND.match(place)
     notes = [{"kind": "replaced", "words": row["replaced_by"]}] if row["replaced_by"] else [{"kind": "maybe_replaced", "words": newer}] if newer else []
     no_day = row["role"] == "consolidated" and not (row["dated"] or row.get("text_upto"))
-    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []), *([f"This rule is made for: {place}."] if kind_of_area or around else []),
+    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []),
+            *([f"The last change worked into this text is of {row['text_upto'][:4]}; the day is not printed."] if row.get("upto_year_only") else []), *([f"This rule is made for: {place}."] if kind_of_area or around else []),
             *([f"This paper also holds: {'; '.join(row['also_holds'])}."] if row.get("also_holds") else [])]
     title = row["law"] if row["role"] in ("main", "consolidated") else f"{row['law']}: {row['role']}" + (f" of {row['dated']}" if row["dated"] else "")
     return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else around["town"] if around else place, row.get("number") or None,
                 _day(row["dated"]), None, _day(row.get("text_upto")),
-                ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},),
+                ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},
+                 *([{"field": "year only", "page": 1, "words": row["text_upto"][:4]}] if row.get("upto_year_only") else [])),
                 tuple({"name": name, "page": 1, "words": f"the note says that it replaces {name}"} for name in row["replaces"]),
                 clauses_in(texts, row["law"]) if row["role"] == "change" else (), (), bool(row["sure"]), (),
                 tuple([*notes, *({"kind": "warning", "words": words} for words in told)]))
@@ -123,9 +169,12 @@ def load(settings: Settings, database: str, rows: Sequence[Mapping[str, Any]], b
     with login(settings, database, "worker", autocommit=True) as con:
         full = {h[:short]: h for (h,) in con.execute("SELECT DISTINCT hash FROM reading WHERE live")}
         texts = {row["id"]: page_texts(con, full[row["id"]]) for row in rows if row["id"] in full}
-    found = {full[row["id"]]: [card_of(row, texts[row["id"]], newer=newer.get(row["id"], ""), warnings=(warnings or {}).get(row["id"], ()))]
+    seen = with_copies(rows, {row["id"]: looked_over(row, texts[row["id"]]) for row in rows if row["id"] in full})
+    doubt = order_in_doubt([seen[row["id"]][0] if row["id"] in seen else row for row in among or rows], [i for i, (_, told) in seen.items() if any(NOT_SHOWN in words for words in told)])
+    found = {full[row["id"]]: [card_of({**seen[row["id"]][0], "sure": row["sure"] and row["id"] not in doubt, "day_seen": True}, texts[row["id"]], newer=newer.get(row["id"], ""),
+                                      warnings=[*(warnings or {}).get(row["id"], ()), *seen[row["id"]][1]])]
              for row in rows if row["id"] in full}
-    done = store(settings, database, state, found, ("sort", f"notes of the collectors: {by}", "1", "list"))
+    done = store(settings, database, state, found, ("sort", f"notes of the collectors: {by}", "1", "list"), names_are_clean=True)
     return done, [row["id"] for row in rows if row["id"] not in full]
 
 

@@ -1,4 +1,6 @@
 # User unit. Copy to ~/.config/systemd/user/ together with the timer; settings come from forge.env (never in the repo).
+# With FORGE_OFFSITE_DIR and FORGE_OFFSITE_RECIPIENT (the public line of an age key) set, the night also writes one sealed file
+# of the newest backup there, for another machine to fetch. The key that opens it is never kept in forge.env.
 [Unit]
 Description=Forge: nightly backup and compare
 
