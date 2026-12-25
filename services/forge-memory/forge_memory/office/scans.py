@@ -251,12 +251,12 @@ class Taker:
             con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, file_hash))
             old = con.execute("SELECT id, reader, pages_in_file FROM reading WHERE hash = %s AND live", (file_hash,)).fetchone()
             entry = self._entry(file_hash)
-            if old is None or old[1] != FIRST_READER or entry is None:
+            if old is None or old[1] not in (FIRST_READER, reader) or entry is None:
                 return "nothing new"
             reading = self._reading(file_hash, reader, len(read.pages))
             for n in range(1, len(read.pages) + 1):
                 con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, %s)", (reading, n, "text"))
-            before = con.execute("SELECT c.kind, c.heading, c.body, p.page, p.sheet, p.cell_range FROM piece c JOIN piece_place p ON p.piece_id = c.id "
+            before = [] if old[1] == reader == HEARD else con.execute("SELECT c.kind, c.heading, c.body, p.page, p.sheet, p.cell_range FROM piece c JOIN piece_place p ON p.piece_id = c.id "
                                  "WHERE c.reading_id = %s AND c.kind <> 'name' ORDER BY c.seq", (old[0],)).fetchall()
             pieces = [(Piece(kind, body, page, sheet, cells), head) for kind, head, body, page, sheet, cells in before]
             pieces += [(piece, heading_of(entry)) for piece in pieces_of(entry, read)]

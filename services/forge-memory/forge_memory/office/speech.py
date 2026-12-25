@@ -72,7 +72,10 @@ def heard_by(model_folder: str, device: str = "cuda", compute: str = "int8_float
     def listen(sound: bytes) -> tuple[list[Sentence], dict]:
         import io
 
-        segments, info = model.transcribe(io.BytesIO(sound), vad_filter=True, condition_on_previous_text=False, multilingual=True)
+        ask = {"vad_filter": True, "condition_on_previous_text": False}
+        segments, info = model.transcribe(io.BytesIO(sound), multilingual=True, **ask)
+        if info.language == "ur":  # the offices are in India: Hindi as spoken there, not to be written in the Urdu script
+            segments, info = model.transcribe(io.BytesIO(sound), language="hi", **ask)
         kept, dropped, repeated, words, last = [], 0, 0, 0, ""
         for segment in segments:
             text = " ".join(segment.text.split())
