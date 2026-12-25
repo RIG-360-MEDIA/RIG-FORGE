@@ -17,6 +17,8 @@ export interface Viewer {
   tasks: Prisma.TaskWhereInput
   tickets: Prisma.TicketWhereInput
   payments: boolean
+  /** Only the one who asks will read the answer: their own calendar and mail may be read. */
+  alone: boolean
 }
 
 const member = (userId: string): Prisma.ProjectWhereInput => ({ members: { some: { userId } } })
@@ -50,5 +52,6 @@ export async function viewerFor(organizationId: string, readers: readonly string
     tasks: { AND: tasks },
     tickets: { AND: tickets },
     payments,
+    alone: new Set(readers).size === 1,
   }
 }

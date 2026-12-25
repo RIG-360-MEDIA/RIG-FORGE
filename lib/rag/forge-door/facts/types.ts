@@ -8,7 +8,7 @@ export interface FactRow {
 }
 
 export interface Facts {
-  /** For the source line: "projects", "tasks", "tickets", "people", "payments". */
+  /** For the source line: "projects", "tasks", "tickets", "people", "payments", "calendar", "mail". */
   from: string
   /** One sentence with the exact count. */
   title: string

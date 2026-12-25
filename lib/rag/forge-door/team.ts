@@ -9,7 +9,7 @@ const MOST_READERS = 30 // the door takes no more
 /** Stands in every answer that shows a page of the firm's own papers. */
 const OWN_PAGE = /\/api\/forge-door\/page\?origin=(?!law\b)/
 /** Stands under every list of the app (./format). */
-const OWN_LIST = /\bFrom Forge (?:projects|tasks|tickets|people|payments)\b/
+const OWN_LIST = /\bFrom Forge (?:projects|tasks|tickets|people|payments|calendar|mail)\b/
 
 export interface TeamMember { id: string; isActive: boolean; isExternal: boolean }
 export interface TeamMessage { kind: string; content: string; senderId: string | null }

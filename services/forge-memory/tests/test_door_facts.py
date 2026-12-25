@@ -119,3 +119,12 @@ def test_a_filter_the_question_does_not_have_is_never_dropped_in_silence():
     model = Says({"asks": [one(4, status="OPEN")], "about_rules": False})
     assert not pick_with(model, "critical open tickets").asks
     assert not pick_with(None, "critical open tickets").asks
+
+
+def test_own_calendar_and_mail_are_two_fixed_questions():
+    assert [(a.number, a.args.get("due")) for a in pick_with(None, "meetings tomorrow?").asks] == [(8, "tomorrow")]
+    assert [(a.number, a.args.get("status")) for a in pick_with(None, "any unread emails").asks] == [(9, "UNREAD")]
+    model = Says({"asks": [{**one(9, status="UNREAD"), "person": "Asha"}], "about_rules": False})
+    ask = pick_with(model, "unread mail from Asha").asks[0]
+    assert (ask.number, ask.args["unknown"]) == (9, ["asha"])
+    assert not pick_with(None, "send a mail to the client").asks

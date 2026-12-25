@@ -12,7 +12,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 PROJECTS, PROJECT, TASKS, TICKETS, PEOPLE, PAYMENTS = 1, 2, 3, 4, 5, 6
+CALENDAR, MAIL = 8, 9  # 7 is the project list, asked without a person
 
+MEETING = r"\b(?:meetings?|calendar|appointments?)\b|मीटिंग"
+LETTERS = r"\b(?:inbox|(?:my|unread|new|latest) e?-?mails?|e?-?mails? (?:from|aaye?|aayi))\b"
 TASK = r"\btasks?\b|\bkaam\b|\bto ?dos?\b|काम|टास्क"
 TICKET = r"\btickets?\b|टिकट"
 MANY_PROJECTS = r"\bprojects\b|प्रोजेक्ट्स|\b(?:kitne|kaunse|konse) project\b|कितने प्रोजेक्ट"
@@ -29,7 +32,7 @@ CHANGE = r"^\W*(?:please |pls |can you |could you )?(?:create|make|add|assign|ma
 MINE = r"\b(?:my|mine|me|i|mera|mere|meri|mujhe)\b|मेरे|मेरी|मेरा|मुझे"
 
 LATE = r"\b(?:late|over ?due|delayed|behind|pending past|missed)\b|देर|लेट"
-WHEN = {"today": r"\btoday\b|\baaj\b|आज", "week": r"\bthis week\b|\bis (?:week|hafte)\b|इस हफ्ते|इस सप्ताह", "month": r"\bthis month\b|\bis (?:month|mahine)\b|इस महीने"}
+WHEN = {"tomorrow": r"\btomorrow\b", "today": r"\btoday\b|\baaj\b|आज", "week": r"\bthis week\b|\bis (?:week|hafte)\b|इस हफ्ते|इस सप्ताह", "month": r"\bthis month\b|\bis (?:month|mahine)\b|इस महीने"}
 PRIORITY = {"CRITICAL": r"\b(?:critical|urgent)\b", "HIGH": r"\bhigh(?: |-)?(?:priority)?\b", "MEDIUM": r"\bmedium\b", "LOW": r"\blow(?: |-)?(?:priority)?\b"}
 NOT_DONE = r"\bnot (?:yet )?(?:done|finished|completed|over)\b"
 TASK_STATUS = {"TODO": r"\bnot (?:yet )?started\b|\bto ?do status\b|\bshuru nahi\b", "IN_PROGRESS": r"\bin[ -]progress\b|\bongoing\b|\bunder ?way\b|\bchal (?:raha|rahe|rahi)\b|\bbeing worked\b",
@@ -49,6 +52,7 @@ task tasks todo to-do work works job jobs ticket tickets project projects member
 received due overdue over late delayed behind missed pending open remaining left unfinished incomplete done completed complete finished not started progress ongoing underway under way being worked resolved
 unresolved unsolved closed accepted picked up solved cancelled canceled active running current hold on-hold paused archived critical urgent high medium low priority priorities assigned assignee working
 assign given owns owned handle handles handling involved part belong belongs across overall entire whole firm company office forge app some no none only also just more than one ones item items raised helping helper
+meeting meetings calendar appointment appointments mail mails email emails e-mail inbox unread new latest read check aaye aaya aayi मीटिंग
 kitne kitna kitni kaun kon konse kaunse kya hai hain ho ka ke ki ko se me mein mai par pe aur abhi tak wale wala wali batao bata dikhao dikha do mera mere meri mujhe humare hamare sab sabhi aaj is hafte mahine
 kaam baki baaki bacha bache khatam gaye gaya gayi chal raha rahe rahi shuru nahi ruke haal paisa paise bakaya bhugtan log pura poora kab kahan liye gya hua hue
 कितने कितना कौन क्या है हैं का के की को से में पर और अभी तक वाले बताओ दिखाओ मेरे मेरी मेरा मुझे सब आज इस हफ्ते सप्ताह महीने काम टास्क टिकट प्रोजेक्ट प्रोजेक्ट्स भुगतान बकाया बाकी बचे पूरे पूरा
@@ -105,6 +109,10 @@ def pick(question: str) -> Picked:
         status = None if late else "OPEN" if _has(NOT_DONE, text) else _first(TASK_STATUS, text)
         due = when if status != "DONE" and not late and _has(r"\bdue\b|\bdeadline\b|\baaj\b|आज|\btoday\b|\bthis (?:week|month)\b", text) else None
         asks.append(Ask(TASKS, args(status=status, priority=priority, late=late, due=due, done=when if status == "DONE" else None)))
+    if _has(MEETING, text) and not papers:
+        asks.append(Ask(CALENDAR, args(due=when)))
+    if _has(LETTERS, text) and not papers:
+        asks.append(Ask(MAIL, args(status="UNREAD" if _has(r"\bunread\b", text) else None)))
     if not asks and not papers:  # "project" and "team" also stand in questions about rules and files
         who = _has(WHO, text)
         if _has(MANY_PROJECTS, text):

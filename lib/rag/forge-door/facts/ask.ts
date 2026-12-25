@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 
+import { calendar, mail, realGoogle, type Google } from './q-google'
 import { people } from './q-people'
 import { payments } from './q-money'
 import { project, projects } from './q-projects'
@@ -20,7 +21,7 @@ const words = z.object({
   mine: z.boolean().default(false),
 }).strict()
 const priority = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional()
-const period = z.enum(['today', 'week', 'month']).optional()
+const period = z.enum(['today', 'tomorrow', 'week', 'month']).optional()
 
 const ARGS = {
   1: words.extend({ status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']).optional(), priority }),
@@ -29,11 +30,13 @@ const ARGS = {
   4: words.extend({ status: z.enum(['OPEN', 'ACCEPTED', 'COMPLETED', 'CANCELLED', 'PENDING']).optional() }),
   5: words.extend({ working: z.boolean().optional() }),
   6: words,
+  8: words.extend({ due: period }),
+  9: words.extend({ status: z.enum(['UNREAD']).optional() }),
 } as const
 export type QuestionNumber = keyof typeof ARGS
 
 /** Null: there is no such question, or its filters are not right. */
-export async function askFixed(viewer: Viewer, number: number, given: unknown, now: Date): Promise<Facts | null> {
+export async function askFixed(viewer: Viewer, number: number, given: unknown, now: Date, google: Google = realGoogle): Promise<Facts | null> {
   if (!(number in ARGS)) return null
   const shape = ARGS[number as QuestionNumber]
   const args = shape.safeParse(given)
@@ -46,5 +49,7 @@ export async function askFixed(viewer: Viewer, number: number, given: unknown, n
     case 4: return tickets(viewer, asked)
     case 5: return people(viewer, asked)
     case 6: return payments(viewer, asked)
+    case 8: return calendar(viewer, asked, now, google)
+    case 9: return mail(viewer, asked, google)
   }
 }
