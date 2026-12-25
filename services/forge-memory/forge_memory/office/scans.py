@@ -36,7 +36,7 @@ from .pieces import Piece, heading_of, pieces_of
 from .read_there import without_identity
 from .readers import Page, Read, from_plain
 from .save import RECIPE, SAME_FILE
-from .scans_there import DPI, LONGEST, read_frame, read_many
+from .scans_there import AGAIN, DPI, LONGEST, QUICK, read_frame, read_many
 from .words import is_rubbish, tidy
 
 READER, READER_VERSION = "office-scan", "1"
@@ -123,17 +123,25 @@ def done_before(file: Path) -> set[str]:
     return found
 
 
-def read_picture(data: bytes, hindi: bool) -> str:
+def read_picture(data: bytes, hindi: bool, before: list | None = None) -> str:
+    """before: what was seen on this page beside the drive, so that it is only looked at again, not from the start."""
     from PIL import Image
 
     with Image.open(io.BytesIO(data)) as picture:
+        whole = picture.convert("L")
+
+    def draw(_: int, dpi: int) -> bytes:
         out = io.BytesIO()
-        picture.convert("L").save(out, "PNG", compress_level=1)
+        size = (whole.width * dpi // DPI, whole.height * dpi // DPI)
+        (whole if dpi == DPI else whole.resize(size, Image.Resampling.LANCZOS)).save(out, "PNG", compress_level=1)
+        return out.getvalue()
+
+    looks = [look for look in (QUICK, *AGAIN) if hindi or "hin" not in look[1]]
     with ThreadPoolExecutor(1) as alone:
-        text = read_many(lambda _, dpi: out.getvalue(), [1], alone, hindi)[0]
-    if text is None:
+        found = read_many(draw, [1], alone, looks[1:] if before else looks, {1: tuple(before)} if before else None)
+    if 1 not in found:
         raise RuntimeError("the page was not read")
-    return clean(text)
+    return clean(found[1][0])
 
 
 def clean(text: str) -> str:
@@ -325,9 +333,16 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
             try:
                 futures = {}
                 if head["how"] == "texts":
-                    for n, text in zip(head["pages"], json.loads(blobs[0]), strict=True):
-                        futures[n] = Future()
-                        futures[n].set_result(None if text is None else clean(text))
+                    pictures = dict(zip(head["weak"], blobs[1:], strict=True))
+                    for n, seen in zip(head["pages"], json.loads(blobs[0]), strict=True):
+                        if n in pictures:
+                            room.acquire()
+                            futures[n] = pool.submit(read_picture, pictures[n], hindi, seen)
+                            futures[n].add_done_callback(lambda _: room.release())
+                            finish(False)
+                        else:
+                            futures[n] = Future()
+                            futures[n].set_result(None if seen is None else clean(seen[0]))
                 else:
                     images = iter(blobs) if head["how"] == "pictures" else _pictures_of(blobs[0], head["pages"])
                     for n, image in zip(head["pages"], images, strict=True):

@@ -124,7 +124,7 @@ def test_pages_read_beside_the_drive_send_only_words(one: Loader, tmp_path) -> N
         stream = io.BytesIO()
         for job in scans.jobs(worker, loader, set()):
             head, blobs = scans_there.prepare(job, one.drive.address, ThreadPoolExecutor(2))
-            assert head["how"] == "texts" and len(blobs[0]) < 2000
+            assert head["how"] == "texts" and head["weak"] == [] and len(blobs) == 1 and len(blobs[0]) < 2000
             scans_there.write_frame(stream, head, blobs)
         stream.seek(0)
         counts = scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 2, tell=lambda _: None)

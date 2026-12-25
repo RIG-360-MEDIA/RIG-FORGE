@@ -20,7 +20,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import BinaryIO
 
@@ -68,9 +68,7 @@ def pictures(data: bytes, pages: list[int]) -> list[bytes]:
             page = doc[n - 1]
             wide, high = page.get_size()
             picture = page.render(scale=min(DPI / 72, LONGEST / max(wide, high)), grayscale=True).to_pil().convert("L")
-            out = io.BytesIO()
-            picture.save(out, "WEBP", quality=QUALITY)
-            made.append(out.getvalue())
+            made.append(small_picture(picture))
             page.close()
         return made
     finally:
@@ -109,52 +107,70 @@ def is_weak(found: tuple[str, float, int]) -> bool:
     return found[1] < GOOD
 
 
-def read_many(draw: Callable[[int, int], bytes], pages: list[int], pool: ThreadPoolExecutor, hindi: bool = True) -> list[str | None]:
-    """The words of the pages; None where a page could not be read. draw(page, dots per inch) is called only from this thread.
-    Every page is read once, quickly; only the pages read badly are read again: larger and turned if need be, then with Hindi."""
-    found: dict[int, tuple[str, float, int] | None] = {}
+# (dots per inch, languages, how the page is looked at): one quick look beside the drive, two more for a page that was read badly
+QUICK = (FIRST_DPI, "eng", "3")
+AGAIN = ((DPI, "eng", "1"), (FIRST_DPI, "hin+eng", "3"))  # larger and turned if need be; then with Hindi
 
-    def turn(wanted: list[int], dpi: int, languages: str, layout: str) -> None:
-        waiting = {}
-        for n in wanted:
-            try:
-                waiting[n] = pool.submit(_tesseract, draw(n, dpi), dpi, languages, layout)
-            except Exception:  # noqa: BLE001  one bad page does not cost the others
-                found.setdefault(n, None)
-        for n, future in waiting.items():
-            try:
-                got = future.result()
-            except Exception:  # noqa: BLE001
-                found.setdefault(n, None)
-                continue
-            if found.get(n) is None or got[2] > found[n][2]:
-                found[n] = got
-
-    for at in range(0, len(pages), 6):  # a few pictures in memory at a time
-        some = pages[at:at + 6]
-        turn(some, FIRST_DPI, "eng", "3")
-        turn([n for n in some if found[n] is not None and is_weak(found[n])], DPI, "eng", "1")
-        if hindi:
-            turn([n for n in some if found[n] is not None and is_weak(found[n])], FIRST_DPI, "hin+eng", "3")
-    return [None if found[n] is None else found[n][0] for n in pages]
+Found = tuple[str, float, int]
 
 
-def read_here(data: bytes, pages: list[int], pool: ThreadPoolExecutor) -> list[str | None]:
-    """Read on this computer: only the words travel."""
+def read_many(draw: Callable[[int, int], bytes], pages: list[int], pool: ThreadPoolExecutor, looks: Sequence[tuple[int, str, str]],
+              found: dict[int, Found] | None = None) -> dict[int, Found]:
+    """What the page reader saw, by page; a page it could not read is left out. draw(page, dots per inch) is called only from this thread.
+    Each further look is only at pages that are still read badly, and counts only when it is sure of more words."""
+    found = dict(found or {})
+    for dpi, languages, layout in looks:
+        for at in range(0, len(pages), 6):  # a few pictures in memory at a time
+            waiting = {}
+            for n in pages[at:at + 6]:
+                if n in found and not is_weak(found[n]):
+                    continue
+                try:
+                    waiting[n] = pool.submit(_tesseract, draw(n, dpi), dpi, languages, layout)
+                except Exception:  # noqa: BLE001  one bad page does not cost the others
+                    continue
+            for n, future in waiting.items():
+                if future.exception() is None and (n not in found or future.result()[2] > found[n][2]):
+                    found[n] = future.result()
+    return found
+
+
+def small_picture(picture: object) -> bytes:
+    out = io.BytesIO()
+    picture.save(out, "WEBP", quality=QUALITY)
+    return out.getvalue()
+
+
+def read_here(data: bytes, pages: list[int], pool: ThreadPoolExecutor) -> tuple[dict, list[bytes]]:
+    """Read once on this computer. Words travel; a page that was read badly also travels as a small picture, for the other computer to look again."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(data)
 
-    def draw(n: int, dpi: int) -> bytes:
+    def draw_picture(n: int, dpi: int) -> object:
         page = doc[n - 1]
         wide, high = page.get_size()
-        out = io.BytesIO()
-        page.render(scale=min(dpi / 72, LONGEST * dpi / DPI / max(wide, high)), grayscale=True).to_pil().save(out, "PNG", compress_level=1)
+        picture = page.render(scale=min(dpi / 72, LONGEST * dpi / DPI / max(wide, high)), grayscale=True).to_pil().convert("L")
         page.close()
+        return picture
+
+    def draw(n: int, dpi: int) -> bytes:
+        out = io.BytesIO()
+        draw_picture(n, dpi).save(out, "PNG", compress_level=1)
         return out.getvalue()
 
     try:
-        return read_many(draw, pages, pool)
+        found = read_many(draw, pages, pool, (QUICK,))
+        weak, pictures_of_weak = [], []
+        for n in pages:
+            if n not in found or is_weak(found[n]):
+                try:
+                    pictures_of_weak.append(small_picture(draw_picture(n, DPI)))
+                    weak.append(n)
+                except Exception:  # noqa: BLE001
+                    continue
+        said = json.dumps([found.get(n) for n in pages]).encode()
+        return {"weak": weak}, [said, *pictures_of_weak]
     finally:
         doc.close()
 
@@ -174,7 +190,8 @@ def prepare(job: list, connector: str, read: ThreadPoolExecutor | None = None) -
         if not pages:  # an old office paper: small, so it travels whole and is opened over there
             return {**head, "how": "file"}, [data]
         if read:
-            return {**head, "how": "texts"}, [json.dumps(read_here(data, pages, read)).encode()]
+            more, blobs = read_here(data, pages, read)
+            return {**head, **more, "how": "texts"}, blobs
         if len(data) <= PAGE_BYTES * len(pages):
             return {**head, "how": "pdf"}, [data]
         return {**head, "how": "pictures"}, pictures(data, pages)
