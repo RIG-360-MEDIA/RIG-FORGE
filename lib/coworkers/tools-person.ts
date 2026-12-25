@@ -14,7 +14,8 @@ const askArgs = z.strictObject({
   questions: z.array(z.strictObject({
     many: z.boolean().optional().describe('true: more than one of the choices can be right, and the person may tick several'),
     question: line(500),
-    choices: z.array(choice).min(2).max(5).optional().describe('Likely answers. The person can always write their own'),
+    /** One is a suggestion: the person takes it or writes their own. */
+    choices: z.array(choice).min(1).max(5).optional().describe('Likely answers. Leave them out when you can guess none. The person can always write their own'),
     show: show.describe('A file of this job to show with it: f3, or f3:12-16 for lines 12 to 16. Also in a choice'),
   })).min(1).max(4),
   why: line(300).optional().describe('One line: what depends on it'),
