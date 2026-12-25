@@ -22,6 +22,8 @@ test('an address that was given is known without its tail too, and nothing else 
   assert.deepEqual(andShorter(['https://a.example/x?pos=1&k=2#c', 'https://b.example/y', 'word']), [
     'https://a.example/x?pos=1&k=2#c', 'https://b.example/y', 'word', 'https://a.example/x',
     'https://www.a.example/x?pos=1&k=2#c', 'https://www.b.example/y', 'https://www.a.example/x',
+    // Also without its last details, never with one it did not have.
+    'https://a.example/x?pos=1', 'https://www.a.example/x?pos=1',
   ])
 })
 
