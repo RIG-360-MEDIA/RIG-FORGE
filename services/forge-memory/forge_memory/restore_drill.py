@@ -49,13 +49,12 @@ def drill(settings: Settings, place: backup.Place, copy: Path, target: Path, por
     try:
         server = backup.restore(settings, place, copy, target, port, until=finished + timedelta(minutes=1))
         there = replace(settings, pg_port=port)
-        found, wrong = {}, []
+        found, wrong, now = {}, [], set(all_databases(settings))
         for database in all_databases(there):
             back = counts(there, database)
             found[database] = {"tables": len(back), "rows": sum(back.values())}
-            wrong += [f"{database}: {w}" for w in lost(counts(settings, database), back)]
-        if not found:
-            wrong.append("no database came back")
+            wrong += [f"{database}: {w}" for w in lost(counts(settings, database) if database in now else {}, back)]
+        wrong += [f"{name} did not come back" for name in os.environ.get("FORGE_NIGHTLY_DATABASES", "").split() if name not in found]
         return {"ok": not wrong, "copy": copy.name, "databases": found, "error": "; ".join(wrong) or None, "seconds": round(time.monotonic() - started)}
     finally:
         if server:
