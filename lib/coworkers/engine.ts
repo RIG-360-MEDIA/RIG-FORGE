@@ -31,6 +31,7 @@ import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
 import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOME, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
+import { withoutWrittenCalls } from './written-calls'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -565,6 +566,7 @@ class Run {
 
   // --- the model only spoke -----------------------------------------------------------------------------------------
 
+  private toldWritten = false
   private async spoke(turn: number, reply: ModelReply, was: { lost: boolean; onlyThought: boolean }): Promise<EngineResult | null> {
     const round = reply.finish === 'length' ? beforeRepeats(reply.text) : null
     if (round !== null && this.pieces.length < MAX_PIECES) {
@@ -586,8 +588,16 @@ class Run {
       this.forge('That was cut off because it was long. Go on exactly where you stopped. Do not repeat anything and do not explain.')
       return null
     }
-    const whole = [...this.pieces, reply.text].join('').trim()
+    const cut = withoutWrittenCalls([...this.pieces, reply.text].join('').trim())
+    const whole = cut.text.trim()
     this.pieces = []
+    // It meant to do something more, and nothing was done. Said once: after that its words stand as they are.
+    if (cut.names.length > 0 && !this.toldWritten && (whole === '' || cut.names.some((n) => n !== FINISH_TOOL.name))) {
+      this.toldWritten = true
+      this.own(whole, reply.thought)
+      this.forge(`You wrote a call as text (${cut.names.slice(0, 3).join(', ')}), so nothing was done and nobody saw it. Make it as a real tool call. If nothing is left to do, write the answer for the person as ordinary text.`)
+      return null
+    }
     if (whole === '') return this.silent(turn, reply.finish === 'length', was.onlyThought)
     return this.ending(turn, whole, null, (text) => { this.own(whole, reply.thought); if (text) this.forge(text) })
   }
@@ -631,7 +641,7 @@ class Run {
     const giveUp = said.state === 'stuck' && !this.onlyRefused(`${notDone}\n${typeof said.answer === 'string' ? said.answer : ''}\n${text}`) ? 'stuck' as const : said.state === 'not-mine' && this.input.from === 'coworker' ? 'not-mine' as const : null
     // Some write the answer beside the call, some in it, and beside one in the call stands at most a remark ("all right,
     // closing now"), unless it is far longer: then the call holds only a summary.
-    const [given, beside] = [typeof said.answer === 'string' ? said.answer.trim() : '', [...this.pieces, text].join('').trim()]
+    const [given, beside] = [typeof said.answer === 'string' ? said.answer.trim() : '', [...this.pieces, text].join('').trim()].map((t) => withoutWrittenCalls(t!).text.trim()) as [string, string]
     const word = /^["']?(?:same|new|above)["'.]*$/i.test(given)
     const stays = this.staysSame(given)
     const answer = (stays ? '' : word || beside.length > Math.max(400, given.length * 2) ? beside : given || beside) || this.answer || (giveUp ? notDone : '') || Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n')

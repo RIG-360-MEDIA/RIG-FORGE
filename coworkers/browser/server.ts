@@ -95,7 +95,9 @@ export async function startBrowserProgram(s: BrowserSettings, deps: BrowserDeps 
       if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out ?? null))
     } catch (e) {
       if (res.headersSent) { res.end(); return }
-      const a = e instanceof Answer ? e : e instanceof LiveError ? new Answer(409, e.why) : new Answer(500, 'broken')
+      const foreseen = e instanceof Answer ? e : e instanceof LiveError ? new Answer(409, e.why) : null
+      if (!foreseen) deps.onError?.((req.url ?? '').slice(1, 20), e)
+      const a = foreseen ?? new Answer(500, 'broken')
       res.writeHead(a.status, { 'content-type': 'application/json' }).end(JSON.stringify({ why: a.why }))
     }
   }

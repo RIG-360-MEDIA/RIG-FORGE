@@ -6,6 +6,7 @@ import type { AutodeskApp } from './autodesk-sign-in'
 import type { Book } from './book'
 import { computerFor } from './computers'
 import type { CoworkerDb } from './db'
+import { boxOf } from './file-kinds'
 import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
@@ -198,7 +199,7 @@ export function assemble(parts: WorkerParts): Crew {
   const browserEnds = new Errands([{ name: 'close what is over in the browser', go: () => ends.go() }], p.onError)
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
-  const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
+  const readPdf: PdfReader = async (bytes, signal, type = 'pdf') => { const r = await office.open({ do: 'read', type: boxOf(type), bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
   // Pages, folders and mail that are watched: seen through the same doors as everything else.
   const [watches, manners] = [new Watches({ db }), new SiteManners({ db, fetcher: p.fetcher })]
   const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), computer: (who: Person & { jobId: string }) => db.tx(async (q) => (await computerFor(q, who, 'windows', 'pc.list', Date.now())).id), mail: mailLook(accounts) }

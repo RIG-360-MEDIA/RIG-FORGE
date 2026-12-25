@@ -89,7 +89,9 @@ test('search: cleaned, no repeats, no forbidden pages, at most ten; the addresse
   const o = await run('search', { words: 'fire doors & "FD60"' })
   const r = o.result as { results: Array<{ title: string; address: string }> }
   assert.deepEqual([r.results.length, r.results[0], r.results[1]!.address], [10, { title: 'One x', address: 'https://one.example/', about: 'About one', date: null }, 'https://n0.example/'])
-  assert.deepEqual([o.label, o.outsideText, o.known], ['public', true, r.results.map((x) => x.address)])
+  assert.deepEqual([o.label, o.outsideText], ['public', true])
+  const found = r.results.map((x) => x.address)
+  assert.deepEqual(o.known, [...found, ...found.map((a) => a.replace('https://', 'https://www.'))], 'what was found, and the same places with www')
   assert.equal(new URL(asked.at(-1)!, at).searchParams.get('q'), 'fire doors & "FD60"')
   assert.deepEqual((await run('search', { words: 'nothing' })).result, { results: [], note: 'Nothing found.' })
   for (const w of ['broken', 'down']) await assert.rejects(run('search', { words: w }), /search-not-working/)
