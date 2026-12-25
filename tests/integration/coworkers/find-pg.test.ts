@@ -93,11 +93,11 @@ test('pages that were read without giving an answer are named, so nobody says th
   build()
   const c = world({ found: () => [hit('/people'), hit('/rules'), hit('/gone')] })
   const job = await c.start(asha, 'x')
-  type More = Out & { opened?: Array<{ page: string; title: string }> }
+  type More = Out & { opened?: string[]; next: string }
   const last = (await all(c, [LOST[1], questions[2]], job)).at(-1)! as More
   assert.deepEqual(last.open.map((o) => o.ask), [LOST[1]!.ask])
-  assert.deepEqual(last.opened!.map((p) => p.title), ['Town people'], 'neither the page with the answer nor the one that did not open')
-  assert.ok(await c.kept.find({ ...asha, jobId: job }, last.opened![0]!.page), 'by the name it can be read by')
+  assert.deepEqual(last.opened!.map((p) => p.replace(/^P\d+: /, '')), ['Town people'], 'neither the page with the answer nor the one that did not open')
+  assert.ok(await c.kept.find({ ...asha, jobId: job }, last.opened![0]!.split(':')[0]!), 'by the name it can be read by')
   assert.match(last.next, /did open\. Look into those that fit/)
   // Everything found: no advice to go on looking.
   const other = (await all(c, [questions[2]], await c.start(asha, 'y'))).at(-1)! as More

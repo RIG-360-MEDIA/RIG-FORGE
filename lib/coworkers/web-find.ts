@@ -57,7 +57,7 @@ async function before(db: CoworkerDb, c: ToolContext, key: string): Promise<Roun
 /** Several of these at once would each take the model's line for long. */
 export function findAction(o: FindConfig): ActionDef<never> {
   return defineAction({
-    returns: all({ round: N, finished: YES, found: list({ n: N, answer: T, quote: T, page: T, copyOf: T.optional() }), open: list({ n: N, ask: T, tried: z.array(T), next: T }), differ: list({ n: N, say: z.array(T) }), opened: list({ page: T, title: T }).optional() }),
+    returns: all({ round: N, finished: YES, found: list({ n: N, answer: T, quote: T, page: T, copyOf: T.optional() }), open: list({ n: N, ask: T, tried: z.array(T), next: T }), differ: list({ n: N, say: z.array(T) }), opened: z.array(T).optional() }),
     asksModel: true, risk: 'R', describe: 'Find the answers to several questions. Each call is one round of searching and reading by the program. Call it again with the same questions until "finished" is true. What stays in "open" was not found: say so.',
     args: z.strictObject({ questions: z.array(question).min(1).max(PER_PAGE) }),
     summary: (a) => `Look for the answers to ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} questions`}`,
@@ -80,10 +80,10 @@ export function findAction(o: FindConfig): ActionDef<never> {
 
 const MOST_OPENED = 12
 /** What was read without an answer: otherwise the coworker takes "no answer" for "no page". */
-async function withoutAnswer(o: FindConfig, ctx: ToolContext, r: Round, past: readonly Round[]): Promise<Array<{ page: string; title: string }>> {
+async function withoutAnswer(o: FindConfig, ctx: ToolContext, r: Round, past: readonly Round[]): Promise<string[]> {
   const gave = new Set([...past, r].flatMap((p) => p.found.map((f) => f.page)))
   const names = [...new Set((await o.kept.readBefore(ctx, r.seen)).values())].filter((n) => !gave.has(n)).slice(0, MOST_OPENED)
-  return (await Promise.all(names.map((n) => o.kept.find(ctx, n)))).flatMap((p) => (p ? [{ page: p.page, title: p.title.slice(0, 120) }] : []))
+  return (await Promise.all(names.map((n) => o.kept.find(ctx, n)))).flatMap((p) => (p ? [`${p.page}: ${p.title.slice(0, 120)}`] : []))
 }
 
 async function oneRound(o: FindConfig, ctx: ToolContext, questions: readonly Question[], past: readonly Round[]): Promise<Round> {
