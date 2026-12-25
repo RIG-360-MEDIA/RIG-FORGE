@@ -4,11 +4,18 @@ A wrong tie puts a wrong change beside a rule, so every other tie is shown as "m
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 
-from .days import DAY, day_of
+from .anchors import Anchors, Place
+from .days import DAY, day_of, printed
+from .labels import Label, tidy
 
+NUMBERED = re.compile(r"\b(?:G\.?\s?O\.?\s?\(?[A-Z][a-z]*\.?\)?\s?)?No\.?s?\W{0,3}([\w./()&-]*\d[\w./()&-]*)", re.I)
+IN_PART = re.compile(r"\b(chapter|part|annexure|appendix|schedule|अध्याय|भाग|परिशिष्ट|अनुसूची)\W{0,4}([ivxlc]{1,6}|\d{1,3}|[a-z])\b(?!\s*of\s+the\s+Act)", re.I)
+KIND = {"अध्याय": "chapter", "भाग": "part", "परिशिष्ट": "appendix", "अनुसूची": "schedule"}
+SISTER = {"appendix": "annexure"}
+STARTS_AGAIN = 3  # so many higher numbers before a small one: the counting has started again, and "2." is no rule 2
 SHORT_NUMBER = 5  # a number with fewer figures ("119") proves nothing without the word "No." before it
 
 
@@ -39,3 +46,34 @@ def cites_parent(text: str, numbers: Collection[str], days: Collection[date], ow
 def is_certain(cited: str, spot: str) -> bool:
     """spot: "words" (the quoted old words stand there), "number" (exactly one place has this number), "missing" (old words are quoted and do not stand there), else a guess."""
     return bool(cited) and spot in ("words", "number")
+
+
+def own_marks(pages: Mapping[int, str], issued: Sequence[date]) -> tuple[set[str], set[date]]:
+    """The numbers and days a rule prints about itself. Those of the papers it cites are left out: a change may cite them too."""
+    first = dict(sorted(pages.items())[:3])
+    own = [one for one in printed(first) if one.role in ("own", "gazette") and one.clear and (not issued or any(abs((one.day - day).days) <= 75 for day in issued))]
+    numbers = {hit[1].strip(".,()") for one in own if one.role == "own" for hit in NUMBERED.finditer(one.words)}
+    return {n for n in numbers if len(re.sub(r"\D", "", n)) >= SHORT_NUMBER}, {one.day for one in own} | set(issued)
+
+
+def in_the_named_part(said: str, label: Label, headings: str) -> bool:
+    """ "Clause 7 in Chapter II": the place found must stand in Chapter II."""
+    for hit in IN_PART.finditer(said):
+        kind = KIND.get(hit[1].lower(), hit[1].lower())
+        if kind == label.kind or SISTER.get(kind) == label.kind:
+            continue
+        wanted = (SISTER.get(kind, kind), tidy("annexure", hit[2]))
+        there = {(SISTER.get(k, k), tidy("annexure", one[2])) for one in IN_PART.finditer(headings) for k in [KIND.get(one[1].lower(), one[1].lower())]}
+        if wanted not in there:
+            return False
+    return True
+
+
+def starts_again(place: Place, label: Label, there: Anchors) -> bool:
+    """A "2." behind the rules 5 to 23 is the second point of something, not rule 2."""
+    top = re.match(r"\d+", label.number)
+    if label.kind != "clause" or not top:
+        return False
+    higher = {one.number for one, places in there.at.items() if one.kind == "clause" and (n := re.fullmatch(r"\d{1,3}", one.number)) and int(n[0]) > int(top[0]) + 1
+              for p in places if not p.inside and p.seq < place.seq}
+    return len(higher) >= STARTS_AGAIN
