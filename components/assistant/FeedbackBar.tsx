@@ -80,6 +80,9 @@ export default function FeedbackBar({ queryLogId, compact = false }: { queryLogI
             >
               <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
+            <button type="button" className="ml-1 font-mono text-[10px] underline text-text-muted hover:text-text-primary disabled:opacity-40" disabled={phase === 'saving'} onClick={() => void send('down', ['wrong_figure'])}>
+              This figure is wrong
+            </button>
           </>
         )}
       </div>

@@ -7,7 +7,7 @@ import { accessHeaders } from '@/lib/nas/client'
 
 import type { DoorAccess } from './config'
 import type { DoorReader } from './readers'
-import { parseReply, parseState, parseTicket, type DoorPlace, type DoorReply, type PageOrigin } from './reply'
+import { parseChanges, parseReply, parseState, parseStates, parseTicket, type Change, type DoorPlace, type DoorReply, type PageOrigin, type StateRow } from './reply'
 import { signedHeaders } from './sign'
 
 export type DoorFetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -52,10 +52,12 @@ export interface Door {
   page(ask: PageAsk): Promise<PageResult>
   picture(ask: PictureAsk): Promise<PageResult>
   mark(given: MarkGiven): Promise<MarkResult>
+  states(readers: DoorReader[]): Promise<{ kind: 'states'; states: StateRow[] } | DoorTrouble>
+  changed(readers: DoorReader[], pieces: number[]): Promise<{ kind: 'changes'; changes: Change[] } | DoorTrouble>
 }
 
 // Longest wait for one call. A page may have to be drawn first; the connector gives up after 90 s.
-const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000 } as const
+const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000, states: 20_000, changed: 30_000 } as const
 const FAILED: DoorTrouble = { kind: 'failed' }
 
 function fileOf(raw: unknown): PageResult | null {
@@ -129,6 +131,20 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
       if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
       if (!res.body || !res.headers.get('content-type')?.startsWith('image/jpeg')) return FAILED
       return { kind: 'page', picture: res.body }
+    },
+
+    async states(readers) {
+      const res = await send('states', { readers })
+      if (!isResponse(res)) return res
+      const states = parseStates(await bodyOf(res))
+      return states ? { kind: 'states', states } : FAILED
+    },
+
+    async changed(readers, pieces) {
+      const res = await send('changed', { readers, pieces })
+      if (!isResponse(res)) return res
+      const changes = parseChanges(await bodyOf(res))
+      return changes ? { kind: 'changes', changes } : FAILED
     },
 
     async mark(given) {

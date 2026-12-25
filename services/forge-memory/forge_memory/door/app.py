@@ -33,6 +33,7 @@ from .appfacts import AppFacts
 from .facts import facts_for, picked_for, reply_with
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
+from .states import changes_of, rules_used, states_of
 from .waiting import Tell, Told, TooMany, Waiting
 
 log = logging.getLogger("forge.door")
@@ -94,6 +95,15 @@ class PictureAsk(Strict):
     picture: int
 
 
+class Changed(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    pieces: list[int] = Field(min_length=1, max_length=200)
+
+
+class Look(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+
+
 class Mark(Strict):
     reader: Reader
     answer: int
@@ -137,8 +147,8 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
 
 class Door:
     def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = (), waiting: Waiting | None = None,
-                 eyes: Eyes | None = None, app: AppFacts | None = None) -> None:
-        self.app = app
+                 eyes: Eyes | None = None, app: AppFacts | None = None, states_file: Path | None = None) -> None:
+        self.app, self.states_file = app, states_file
         self.waiting = waiting or Waiting(desks)
         self.settings, self.plan, self.model = settings, plan, model
         self.originals = [folder.resolve() for folder in originals]
@@ -199,7 +209,17 @@ class Door:
             if pictures and reply.status == "not_found":
                 reply = replace(reply, text=say("pictures_too", reply.language), note=say("pictures_note", reply.language))
             return {**_reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name)), "pictures": [_shown(one) for one in pictures or []],
-                    "held": law.places.holds(reply.place or here), "facts": facts, "library": self._library(law)}
+                    "held": law.places.holds(reply.place or here), "facts": facts, "library": self._library(law),
+                    "rules": rules_used(law, law.seal(room.in_house), [hit for part in reply.parts for hit in (part.source, *part.based_on)])}
+
+    def states(self, firm: str) -> dict[str, Any]:
+        with self.law.desk() as law:
+            return {"library": self._library(law), "states": states_of(law.places, self.states_file)}
+
+    def changed(self, firm: str, asked: Changed) -> dict[str, Any]:
+        room = self.plan.firms[firm]
+        with self.law.desk() as law:
+            return {"changes": changes_of(law, law.seal(room.in_house), asked.pieces)}
 
     def _library(self, law: Desk) -> dict[str, Any]:
         """Which library answered and how much is in it: the app takes no answer from a wrong or an empty one."""
@@ -356,6 +376,16 @@ def create_app(door: Door) -> FastAPI:
         firm, asked = await _let_in(request, PictureAsk)
         return Response(await _work(door.picture, firm, asked), media_type="image/jpeg", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
+    @app.post("/v1/states")
+    async def states(request: Request) -> dict[str, Any]:
+        firm, _ = await _let_in(request, Look)
+        return await _work(door.states, firm)
+
+    @app.post("/v1/changed")
+    async def changed(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, Changed)
+        return await _work(door.changed, firm, asked)
+
     @app.post("/v1/mark")
     async def mark(request: Request) -> dict[str, bool]:
         firm, given = await _let_in(request, Mark)
@@ -371,7 +401,8 @@ def from_env() -> FastAPI:
     settings, plan = Settings.from_env(), Plan.read(Path(os.environ["FORGE_DOOR_FILE"]))
     folders = [Path(p) for p in os.environ.get("FORGE_ORIGINALS", "").split(":") if p]
     embedder = OneAtATime(OwnEmbedder(os.environ.get("FORGE_SEARCH_MODEL", "e5-large")))
-    door = Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes())
+    door = Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes(),
+                states_file=Path(os.environ["FORGE_STATES_FILE"]) if os.environ.get("FORGE_STATES_FILE") else None)
     if site := os.environ.get("FORGE_APP_URL"):  # without it the door has no app facts
         door.app = AppFacts(site, door._key)
     return create_app(door)

@@ -11,6 +11,7 @@ import { askDoor, type ChatQuestion, type DoorAnswer } from './chat'
 import { openDoor } from './client'
 import { doorFor } from './config'
 import type { StoredTurn } from './talk'
+import { tellAdmins } from './wrong'
 import { askDoorInTeam, type TeamMember, type TeamMessage } from './team'
 
 export { holdsOfficeText } from './team'
@@ -30,7 +31,7 @@ async function recent(conversationId: string): Promise<StoredTurn[]> {
 
 /** Null: answer it as always. */
 export function askForgeDoor(q: ChatQuestion): Promise<DoorAnswer | null> {
-  return askDoor(q, { access: doorFor, open: openDoor, recent })
+  return askDoor(q, { access: doorFor, open: openDoor, recent, report: tellAdmins })
 }
 
 type Write = (frame: Record<string, unknown>) => void
@@ -92,6 +93,6 @@ const messagesOf = (conversationId: string): Promise<TeamMessage[]> => prisma.ch
 export function askForgeDoorInTeam(conversationId: string, userId: string): Promise<DoorAnswer | null> {
   return askDoorInTeam(
     { organizationId: getOrgId(), conversationId, userId, site: process.env.NEXT_PUBLIC_APP_URL },
-    { access: doorFor, open: openDoor, members: membersOf, messages: messagesOf },
+    { access: doorFor, open: openDoor, members: membersOf, messages: messagesOf, report: tellAdmins },
   )
 }

@@ -13,7 +13,7 @@ import { documentRoute, previousSearchFrom } from '@/lib/rag/understand'
 
 import type { Spoken } from './client'
 import { plainAnswer } from './format'
-import { PLACE, type DoorPlace, type DoorReply } from './reply'
+import { PLACE, RULES, type DoorPlace, type DoorReply } from './reply'
 
 /** A stored message, as the database gives it; lists are newest first. */
 export interface StoredTurn { role: string; content: string; toolCalls: unknown }
@@ -25,7 +25,7 @@ const ANSWER_LENGTH = 1000
 /** The door refuses a longer place name. */
 const PLACE_LENGTH = 120
 
-const DOOR_TURN = z.object({ answer: z.number().nullish(), asked: z.boolean(), place: PLACE.nullable() })
+const DOOR_TURN = z.object({ answer: z.number().nullish(), asked: z.boolean(), place: PLACE.nullable(), rules: RULES.optional() })
 type DoorTurn = z.infer<typeof DOOR_TURN>
 
 /** What the door said in this turn, if it was the door that answered. */
@@ -53,7 +53,7 @@ const stored = (plan: DoorPlan, door: DoorTurn, passages: number): StoredCall =>
 
 /** Stored under the name of the present search, so that search can go on from here too. */
 export function callOf(plan: DoorPlan, reply: DoorReply): StoredCall {
-  return stored(plan, { answer: reply.answer ?? null, asked: reply.status === 'ask', place: reply.place ?? null }, reply.parts.length + (reply.facts?.length ?? 0))
+  return stored(plan, { answer: reply.answer ?? null, asked: reply.status === 'ask', place: reply.place ?? null, ...(reply.rules ? { rules: reply.rules } : {}) }, reply.parts.length + (reply.facts?.length ?? 0))
 }
 
 /** Nothing was found out: the talk stays where it was, and "try again" goes to the door. */

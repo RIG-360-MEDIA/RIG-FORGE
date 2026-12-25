@@ -13,7 +13,8 @@ import { grantSecret, makeGrant } from './facts/grant'
 import { formatReply, type FormatOptions } from './format'
 import { readerFor } from './readers'
 import type { DoorReply } from './reply'
-import { callOf, callOfBroken, planFor, type StoredCall, type StoredTurn } from './talk'
+import { isWrongReport, REPORTED, type WrongReport } from './wrong'
+import { callOf, callOfBroken, doorTurnFrom, planFor, type StoredCall, type StoredTurn } from './talk'
 import { askAndWait, type WaitOptions } from './wait'
 
 export interface ChatQuestion {
@@ -45,6 +46,8 @@ export interface ChatDeps {
   /** The last messages of the conversation, newest first; the first one is the question itself. */
   recent: (conversationId: string) => Promise<StoredTurn[]>
   clock?: Pick<WaitOptions, 'now' | 'sleep'>
+  /** Tells a person that a figure looks wrong. */
+  report?: (report: WrongReport) => Promise<boolean>
 }
 
 const LONGEST_QUESTION = 4000 // the door refuses more
@@ -77,7 +80,16 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
   const now = deps.clock?.now ?? Date.now
   const started = now()
   try {
-    const plan = planFor(q.question, (await deps.recent(q.conversationId)).slice(1))
+    const earlier = (await deps.recent(q.conversationId)).slice(1)
+    if (deps.report && isWrongReport(q.question)) {
+      const last = earlier.find((turn) => turn.role === 'ASSISTANT')
+      // Only about an answer of this engine; the present search has its own buttons.
+      if (last && (doorTurnFrom(last.toolCalls) || last.content.includes('/api/forge-door/'))) {
+        const told = await deps.report({ organizationId: q.organizationId, userId: q.user.id, about: `${q.question} | about the answer: ${last.content}` })
+        if (told) return { text: REPORTED, outcome: 'answered', source: 'bylaws', provider: 'door', model: 'forge-door', latencyMs: now() - started, toolCalls: [] }
+      }
+    }
+    const plan = planFor(q.question, earlier)
     if (!plan) return null
     const readers = [q.user, ...(q.alsoSeenBy ?? [])]
     const secret = grantSecret()
