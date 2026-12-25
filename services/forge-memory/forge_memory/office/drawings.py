@@ -12,11 +12,15 @@ from __future__ import annotations
 import io
 import os
 import re
+import signal
 import subprocess
 import tempfile
+import threading
 from collections import Counter
 from pathlib import Path
 
+MOST_SECONDS = 240  # one drawing
+MOST_DXF = 250 << 20  # ezdxf needs about ten times this in memory
 MOST_PLACED = 400_000  # block references followed in one drawing, nested ones too
 DEEPEST = 6
 TITLE_TAGS = {"title": re.compile(r"TITLE|DRAWING.?NAME|DWG.?NAME|SHEET.?NAME", re.I), "number": re.compile(r"(DRG|DWG|DRAWING|SHEET).{0,4}(NO|NUM)", re.I),
@@ -48,8 +52,19 @@ def dwg_to_dxf(data: bytes, seconds: int = 120) -> bytes:
 
 
 def open_dxf(data: bytes) -> object:
+    import ezdxf
     from ezdxf import recover
 
+    if len(data) > MOST_DXF:
+        raise NotReadable("too large")
+    memory = "/dev/shm" if Path("/dev/shm").is_dir() else None
+    with tempfile.TemporaryDirectory(dir=memory) as folder:
+        file = Path(folder, "in.dxf")
+        file.write_bytes(data)
+        try:  # much the quicker way; it gives up on a file with faults
+            return ezdxf.readfile(file)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         doc, _ = recover.read(io.BytesIO(data))
     except Exception as problem:  # noqa: BLE001
@@ -157,7 +172,27 @@ def said(found: dict) -> list[str]:
     return lines
 
 
-def look(ending: str, data: bytes) -> dict:
-    if ending == "dwg":
-        data = dwg_to_dxf(data)
-    return facts(open_dxf(data))
+class _Late(BaseException):
+    """Not an Exception, so that nothing inside the drawing library catches it."""
+
+
+def _late(*_: object) -> None:
+    raise _Late
+
+
+def look(ending: str, data: bytes, seconds: int = MOST_SECONDS) -> dict:
+    """With a clock where the system has one: one huge drawing must not hold up all the others."""
+    clock = hasattr(signal, "SIGALRM") and threading.current_thread() is threading.main_thread()
+    before = signal.signal(signal.SIGALRM, _late) if clock else None
+    try:
+        if clock:
+            signal.alarm(seconds)
+        if ending == "dwg":
+            data = dwg_to_dxf(data)
+        return facts(open_dxf(data))
+    except _Late:
+        raise NotReadable("took too long") from None
+    finally:
+        if clock:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, before)
