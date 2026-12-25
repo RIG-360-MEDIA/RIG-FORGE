@@ -3,7 +3,9 @@
 import '../plain-ok'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import assert from 'node:assert/strict'
 
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
@@ -34,6 +36,8 @@ export class WalkApp {
   /** How long the app took to answer the page, by address, in ms. */
   readonly took = new Map<string, number[]>()
   private readonly running: ChildProcess[] = []
+  /** Where the worker keeps the list of what was deleted. Without it, it does not start. */
+  private readonly book = mkdtempSync(path.join(tmpdir(), 'walk-book-'))
   private readonly password = randomBytes(12).toString('base64url')
   private was: Array<readonly [string, string]> = []
   constructor(private readonly port: number, private readonly firms: readonly string[]) { this.origin = `http://localhost:${port}` }
@@ -59,6 +63,7 @@ export class WalkApp {
     this.run(['--import', 'tsx', 'coworkers/worker/main.ts'], {
       ...both, NODE_ENV: 'production', COWORKERS_FORGE_HOSTS: 'forge.test', COWORKERS_TICKET_KEY: `k1:${randomBytes(32).toString('base64')}`, COWORKERS_SEARCH_URL: this.model.url, COWORKERS_AT_ONCE: '12',
       COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), COWORKERS_MODEL_PLACES: '16',
+      COWORKERS_BOOK_DIR: this.book,
     })
     this.run(['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
       ...both, NEXT_DIST_DIR: '.next-suite-dev-walk', COWORKERS_SITE_ID: 'localhost', COWORKERS_COMMAND_PUBLIC_KEY: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
@@ -68,6 +73,9 @@ export class WalkApp {
       if (await fetch(`${this.origin}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
       await new Promise((r) => setTimeout(r, 500))
     }
+    // Without the worker no job moves, and every scene with a job would fail for the wrong reason.
+    const stands = /"what":"cannot start"[^\n]*/.exec(this.log)
+    assert.equal(stands, null, `the worker cannot start: ${stands?.[0] ?? ''}`)
     this.browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
   }
 
@@ -94,6 +102,7 @@ export class WalkApp {
       else try { process.kill(-p.pid, 'SIGKILL') } catch { /* it has already ended */ }
     }
     for (const [f, was] of this.was) writeFileSync(f, was)
+    rmSync(this.book, { recursive: true, force: true })
     await this.t?.close()
   }
 
