@@ -32,3 +32,7 @@ def test_more_ways_seen_in_papers():
     assert [str(m.label) for m in mentions("hereby published as ANNEXURE.")] == [] and [str(m.label) for m in mentions("APPENDICES AND ANNEXURES DCPR-2034")] == []
     assert [str(m.label) for m in mentions("given in Appendix D1/D2/D3")] == ["appendix D1", "appendix D2", "appendix D3"]
     assert [str(x) for x, _ in titles_in("186 [TABLE-IX-A\n12.1.1 Table C:\n★ [SCHEDULE II]", ("table", "schedule"))] == ["table 9A", "table C", "schedule 2"]
+
+
+def test_a_title_glued_to_a_quoted_letter():
+    assert [str(label) for label, _ in titles_in("FORM'P'", ("form",))] == ["form P"]

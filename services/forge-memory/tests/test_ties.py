@@ -72,3 +72,7 @@ def test_a_clause_of_a_schedule_alters_the_schedule():
 
 def test_a_government_order_is_not_the_rule():
     assert said(piece(1, "In para 6 of G.O.Ms.No.7, dated 01-04-2010, the following shall be added:")) == []
+
+
+def test_a_paragraph_of_a_clause_is_a_step():
+    assert said(piece(1, "In Clause 2.14.2, after paragraph 5, the following paragraph shall be inserted,")) == [(1, "clause 2.14.2", "insert")]

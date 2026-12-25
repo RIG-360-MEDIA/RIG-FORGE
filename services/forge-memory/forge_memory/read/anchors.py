@@ -167,7 +167,7 @@ def _clauses(real: Sequence[Piece], order: Mapping[int, int], strong: dict[Label
         if label not in inside:
             weak.setdefault(label, []).append(place)
     for label, some in {**inside, **body}.items():
-        strong[label] += [Place(tuple(p.id for p in run[:MOST_OF_PART]), run[0].seq, run[0].page, label not in body and bool(body)) for run in _runs(some, order, 4)]
+        strong[label] += [Place(tuple(p.id for p in run[:MOST_OF_PART]), run[0].seq, run[0].page, label not in body and bool(body) and "." not in label.number) for run in _runs(some, order, 4)]
     _doubt_out_of_turn(strong, first)
 
 
@@ -176,11 +176,11 @@ def _doubt_out_of_turn(weak: dict[Label, list[Place]], known: Mapping[int, int])
     if len(known) < 5:
         return
     for label, places in weak.items():
-        if label.kind == "clause" and (hit := re.match(r"\d+", label.number)):
-            n = int(hit[0])
+        if label.kind == "clause" and (hit := re.fullmatch(r"(\d+)[a-z]?", label.number)):  # "6.3" says itself where it belongs
+            n = int(hit[1])
             for spot, place in enumerate(places):
                 wrong = sum((number < n) != (seq < place.seq) for number, seq in known.items() if number != n)
-                if wrong > 0.3 * len(known):
+                if wrong > max(3, 0.15 * len(known)):
                     places[spot] = replace(place, inside=True)
             places.sort(key=lambda place: place.inside)
 

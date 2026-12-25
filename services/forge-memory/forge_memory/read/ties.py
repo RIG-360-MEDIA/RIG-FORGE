@@ -38,6 +38,7 @@ ROW_NUMBER = re.compile(r"^\W*(\d{1,3}(?:\.\d{1,3}){0,5}(?:\s?\([0-9a-z]{1,4}\))
 OF_A_PART = re.compile(r"^\W*(?:\([^)]{1,6}\)\W*)*(?:of|in|under|to)\s+(?:the\s+)?(?:said\s+)?(?:\w+\s+schedule|(?:schedule|annexures?|appendix|form|table)\b)|^\W*(?:of|in)\s+(?:the\s+)?(?:G\.?\s?O|government order|circular|memo)", re.I)
 EARLY = 260  # an instruction names what it alters at its beginning
 NEXT = re.compile(r"^\W*(?:\w{1,4}\W+)?(?:in|for|after)\s+(?:the\s+)?(?:rule|regulation|section|bye-?\s?law|appendix|annexure|schedule|table)\b", re.I)  # an instruction of its own
+PARAGRAPH = re.compile(r"para", re.I)
 FAR = 330  # letters between the label and what is done with it
 
 
@@ -83,6 +84,8 @@ def _labels(unit: str, own_act: bool) -> list[Mention]:
             continue
         if one.label.kind == "clause" and re.search(r"\bbye-?\s?law\W+[A-Z]\W?\d", plain[max(0, one.start - 90):one.start], re.I):
             continue  # "In Bye-law A2.58, clause 1": a step again
+        if PARAGRAPH.match(one.word) and any(m.label.kind == "clause" and not PARAGRAPH.match(m.word) and m.start < one.start for m in out):
+            continue  # "In Clause 2.14.2, after paragraph 5"
         if re.search(r"\bof\s+(?:the\s+)?G\.?\s?O\b", plain[one.end:one.end + 80]):
             continue
         before = plain[max(0, one.start - 160):one.start]

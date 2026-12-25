@@ -102,7 +102,7 @@ SENTENCE_ENDS = re.compile(r"[.:]\s*[-–—]|\n\s*\n")
 LINE = re.compile(r"[^\n]+")
 STARTS = {kind: re.compile(rf"(?:{words})", re.I) for kind, words in NAMES.items()}
 BEFORE_TITLE = re.compile(r"^[\s|*#\"'“‘(\[\\\-–•★]*(?:\d{1,3}(?:\.\d{1,2})*[\s.)]*[\s|*#\"'“‘(\[]+)?")  # "12.1.1 Table C", and a footnote sign: "186 [TABLE-IX-A"
-GLUED = re.compile(r"^((?i:form|schedule|annexure|appendix|table))(?=(?:[IVX]+|[A-RT-Z]|\d{1,2})(?![A-Za-z]))")  # "FORMI", "ScheduleIV"
+GLUED = re.compile(r"^((?i:form|schedule|annexure|appendix|table))(?=['’‘\"]?(?:[IVX]+|[A-RT-Z]|\d{1,2})(?![A-Za-z]))")  # "FORMI", "ScheduleIV"
 RUNS_ON = re.compile(r"^\s*(?:shall|gives?|shows?|is\b|are\b|of\b|hereto|under|will|may|and\b|or\b|for the following|के अनुसार|में)", re.I)
 
 

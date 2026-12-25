@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import psycopg
 import pytest
 
 from forge_memory.db import admin
 from forge_memory.read.links import write
+from forge_memory.search.shelf import Shelf
 from test_paper_cards import Papers, part
 
 
@@ -63,6 +66,15 @@ def test_a_clause_brings_its_table_and_the_table_its_clause(lib, town):
     assert (clause, table, "names", "table 7", False, False) in got and (clause, rule13, "names", "rule 13", False, False) in got
     assert (clause, None, "names", "annexure ix", False, False) in got, "the pointer is known, its target is missing: that is said"
     assert (table, clause, "named_by", "table 7", False, False) in lib.along(table)
+
+
+def test_the_shelf_brings_the_same_for_many_passages(lib, town):
+    m = town["main"]
+    with lib.login("chat") as con:
+        rows = Shelf(SimpleNamespace(con=con)).along(lib.seal(), [*m, *range(10**9, 10**9 + 60)])
+    assert {(row.for_piece, row.piece, row.way) for row in rows} == {row[:3] for row in lib.along(*m)}
+    lost = [row for row in rows if row.piece is None]
+    assert [row.said for row in lost] == ["annexure ix"], "named, but not in the library: it is said, not hidden"
 
 
 def test_a_change_that_points_at_an_annexure_finds_it_in_the_main_rule(lib, town):

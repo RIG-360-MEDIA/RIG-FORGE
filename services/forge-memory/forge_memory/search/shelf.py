@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from .find import Finder
 
 MOST_PAGES = 4
+MOST_AT_ONCE = 40  # passages in one question to comes_along
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,17 @@ class Heading:
     clause: str | None
 
 
+@dataclass(frozen=True)
+class Along:
+    """What a passage names ("as per Table 7"), or what names it."""
+    for_piece: int
+    piece: int | None  # None: the paper names it, but it was not found in the library. The answer must say so.
+    way: str  # names | named_by
+    said: str
+    several: bool  # the number stands in more than one place; this is one of them
+    other_paper: bool
+
+
 class Shelf:
     def __init__(self, finder: Finder) -> None:
         self.finder, self.con = finder, finder.con
@@ -61,6 +73,14 @@ class Shelf:
     def words(self, seal: str, place: int, words: Sequence[str], day: str | None = None) -> list[Hit]:
         ids = [row[0] for row in self.con.execute("SELECT piece_id FROM pieces_with(%s, %s, %s, %s)", (seal, place, list(words), _day(day)))]
         return self._opened(seal, ids, place, day)
+
+    def along(self, seal: str, ids: Sequence[int], most: int = 6) -> list[Along]:
+        """What comes along with these passages, both ways, the nearest first. Only ids: open them like any other passage, so place, day and standing are checked."""
+        out = []
+        for start in range(0, len(ids), MOST_AT_ONCE):
+            rows = self.con.execute("SELECT for_piece, piece_id, way, said, several, other_paper FROM comes_along(%s, %s, %s)", (seal, list(ids[start:start + MOST_AT_ONCE]), most))
+            out += [Along(*row) for row in rows]
+        return out
 
     def extent(self, seal: str, place: int, files: Sequence[str], day: str | None = None) -> list[Hit]:
         """The passages of these papers that say where they count."""
