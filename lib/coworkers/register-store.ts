@@ -140,13 +140,23 @@ export async function acceptRegister(q: Query, who: Person, id: string, now: Dat
   return true
 }
 /** With all its rows and their old values. Not while something of this person or the firm is kept on purpose. */
-export async function deleteRegister(q: Query, who: Person, id: string, now: Date): Promise<'done' | 'not-found' | 'not-allowed' | 'on-hold'> {
+export async function deleteRegister(q: Query, who: Person, id: string, now: Date): Promise<'done' | 'not-found' | 'not-allowed' | 'needs-senior' | 'on-hold'> {
   await holdsFast(q, who.orgId)
   const [r] = await q<Register & { may: boolean }>(`SELECT r.*, ${MAY_DELETE} AS "may" FROM "CoworkerRegister" r WHERE ${MINE} AND r."id" = $3 FOR UPDATE OF r`, who.orgId, who.userId, id)
   if (!r) return 'not-found'
   if (!r.may) return 'not-allowed'
+  // Deleting all of it changes more than any row does.
+  if (await needsSenior(q, who, r, now)) return 'needs-senior'
   for (const userId of new Set([who.userId, r.userId])) if (await onHold(q, who.orgId, { userId })) return 'on-hold'
   await q(`DELETE FROM "CoworkerRegister" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id)
   await appendRecord(q, { orgId: who.orgId, event: 'register-deleted', jobId: null, actorId: who.userId, summary: r.scope === 'me' ? 'own register' : `${r.scope}: ${r.name}` }, now)
   return 'done'
+}
+
+/** Where a senior must agree to what a coworker writes into a shared register, writing it by hand is no way round that, nor is deleting it. */
+export async function needsSenior(q: Query, who: Person, r: Pick<Register, 'scope'>, now: Date): Promise<boolean> {
+  if (r.scope === 'me') return false
+  return (await q(
+    `SELECT 1 AS x FROM "CoworkerRule" WHERE "organizationId" = $1 AND "kind" = 'senior' AND "tool" = 'registers' AND "action" = 'putshared' AND ("userId" IS NULL OR "userId" = $2) AND "seniorUserId" IS DISTINCT FROM $2
+       AND "revokedAt" IS NULL AND ("expiresAt" IS NULL OR "expiresAt" > $3::timestamptz) LIMIT 1`, who.orgId, who.userId, now.toISOString())).length > 0
 }
