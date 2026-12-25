@@ -68,9 +68,9 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   await w.drain()
   assert.match(brief, /warm regards \[from text that came from outside/)
   assert.deepEqual(await forgetLessons(t.db, notes, zoya, jobId), { forgotten: 0, left: 0, held: 0 })
-  assert.deepEqual(await forgetLessons(t.db, notes, asha, jobId), { forgotten: 2, left: 2, held: 0 })
-  assert.deepEqual(await seen(boss), ['firm Offer validity kept', 'firm Site photos proposed'])
-  assert.deepEqual(await forgetLessons(t.db, notes, boss, jobId), { forgotten: 2, left: 0, held: 0 })
+  assert.deepEqual(await forgetLessons(t.db, notes, asha, jobId), { forgotten: 3, left: 1, held: 0 })
+  assert.deepEqual(await seen(boss), ['firm Offer validity kept'])
+  assert.deepEqual(await forgetLessons(t.db, notes, boss, jobId), { forgotten: 1, left: 0, held: 0 })
   assert.deepEqual(await seen(boss), [])
   assert.deepEqual((await notes.list(asha)).map((n) => n.topic), ['Tea'], 'what another job noted is no lesson, and stays')
   // What the old letter itself says is no memory of ours: it stays with the step that read it.

@@ -5,7 +5,8 @@ import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { NotDoneError, type ToolContext, type ToolOutcome } from './tools'
 
-export const id = z.string().min(1).max(200)
+/** The numbers Outlook gives are longer than Google's. */
+export const id = z.string().min(1).max(500)
 export const email = z.string().max(254).email()
 export const line = (max: number): z.ZodString => z.string().max(max).refine((s) => !/[\p{Cc}\u2028\u2029]/u.test(s), 'one line only')
 export const files = z.array(z.strictObject({ id: z.string().max(60), name: z.string().max(120) })).max(10)
@@ -23,7 +24,7 @@ const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as 
 export const outside = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: true })
 export const done = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
 /** What Google itself said when it took it. Only the number it gave: no address and no word of the thing. */
-export const keptAs = (where: string, number: unknown): { proof?: string } => (typeof number === 'string' && /^[\w-]{1,200}$/.test(number) ? { proof: `${where} keeps it as ${number}` } : {})
+export const keptAs = (where: string, number: unknown): { proof?: string } => (typeof number === 'string' && /^[\w-]{1,480}={0,2}$/.test(number) ? { proof: `${where} keeps it as ${number}` } : {})
 /** What was listed or opened, for the count. The shape is the service's own, so it is read with care. */
 export const rows = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object') : [])
 export const thing = (r: Record<string, unknown>, kind: 'email' | 'file'): { id: string; name: string; kind: 'email' | 'file' } => ({ id: String(r.id), name: String((kind === 'email' ? r.subject : r.name) || r.id), kind })

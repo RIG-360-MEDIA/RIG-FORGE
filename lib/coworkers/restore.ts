@@ -12,6 +12,7 @@ import { lockAutodesk } from './autodesk-sign-in'
 import { addMessage } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { lockAction, lockJob, setStatus } from './gate'
+import { endMicrosoft } from './microsoft-signin'
 import { dropLink } from './link'
 import { appendRecord } from './record'
 import { nextWithin } from './standing'
@@ -119,6 +120,10 @@ export class Restorer {
     // Whether it was turned off since the copy stands in no book, so it is off until an admin turns it on again.
     const was = await q(`UPDATE "CoworkerAutodeskFirm" SET "on" = false, "byUserId" = 'restore', "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "on" RETURNING 1 AS x`, org, at)
     await lockAutodesk(q, org, null)
+    // Someone may have signed out since, or signed in with another account. An older key must not come back.
+    await endMicrosoft(q, org, null, now, true)
+    // An admin may have turned it off since. It stays off until one turns it on again.
+    await q(`DELETE FROM "CoworkerMicrosoftFirm" WHERE "organizationId" = $1`, org)
     // A renewal key of Autodesk works once. The one in this copy was used since, so only the person can sign in again.
     await q(`UPDATE "CoworkerAutodeskSignIn" SET "status" = 'over', "why" = CASE WHEN "status" = 'in' THEN 'connect-again' ELSE 'too-late' END, "account" = NULL, "stateHash" = NULL, "verifier" = NULL, "code" = NULL, "access" = NULL, "refresh" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('open','back','in')`, org, at)
     if (was.length > 0) await appendRecord(q, { orgId: org, event: 'autodesk-off', actorId: 'gate', summary: 'Autodesk was turned off: an older copy was put back' }, now)
@@ -197,7 +202,7 @@ export class Restorer {
 }
 
 async function nextFirm(q: Query, after: string): Promise<string | null> {
-  const [f] = await q<{ o: string | null }>(`SELECT min(o) AS o FROM (${['Job', 'Computer', 'Schedule', 'Caller', 'StepUp', 'SignIn', 'RigAccess', 'Passkey', 'Record'].map((t) => `SELECT min("organizationId") AS o FROM "Coworker${t}" WHERE "organizationId" > $1`).join(' UNION ALL ')}) x`, after)
+  const [f] = await q<{ o: string | null }>(`SELECT min(o) AS o FROM (${['Job', 'Computer', 'Schedule', 'Caller', 'StepUp', 'SignIn', 'Microsoft', 'MicrosoftFirm', 'RigAccess', 'Passkey', 'Record'].map((t) => `SELECT min("organizationId") AS o FROM "Coworker${t}" WHERE "organizationId" > $1`).join(' UNION ALL ')}) x`, after)
   return f?.o ?? null
 }
 const ring = (q: Query, org: string, userId: string, title: string, body: string, now: Date): Promise<unknown> =>

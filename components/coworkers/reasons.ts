@@ -1,9 +1,12 @@
+import { MICROSOFT_WORDS } from '@/lib/coworkers/microsoft-parts'
+
 /** Words for what the newer parts can answer. An unknown word shows as the page's own "something went wrong". */
 export const NO_MAIL: Record<string, string> = {
   'google-does-not-allow-this': 'Google does not allow Forge to see your mail. Connect it again and allow it.', 'google-mail-not-connected': 'Your Google mail is not connected.', 'google-connect-again': 'Your Google mail must be connected again.',
   'too-many-jobs': 'You have 20 jobs open.', 'closed-for-you': 'An admin has closed this for you.', 'switched-off': 'An admin has turned this off.', 'person-left': 'It is paused.', 'no-such-coworker': 'That coworker is gone.', 'no-such-model': 'Its AI model is gone.', 'no-such-project': 'You are not on that project any more.',
 }
 export const REASONS: Record<string, string> = {
+  ...MICROSOFT_WORDS,
   // The person's PC and files.
   'pc-is-locked': 'The screen of that PC is locked.', 'windows-asks-something': 'Windows is asking something on that PC. Answer it there first.', 'paused-by-person': 'Forge Helper is paused on that PC.', 'stopped-by-person': 'You stopped this on the PC.', 'person-took-over': 'You were using that program, so the coworker let go.',
   'computer-not-connected': 'That computer is off or not connected.', 'which-computer': 'Several computers are on. Say which one to use.', 'helper-too-old': 'Forge Helper on that PC has to be updated.', 'no-copy-possible': 'No copy of the old version could be kept, so nothing was written over.', 'too-big-to-keep-a-copy': 'No copy of the old version could be kept, so nothing was written over.',

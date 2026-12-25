@@ -21,7 +21,7 @@ function Plan({ plan }: { plan: LeavePlan }) {
     plan.computers.length > 0 && `Unlinked: ${plan.computers.join(', ')}`, plan.devices > 0 && `${count(plan.devices, 'device', 'devices')} for the check no longer counts`,
     plan.ends > 0 && `${count(plan.ends, 'watch of their own folders or emails ends', 'watches of their own folders or emails end')}`, plan.mailStarts > 0 && `Emails no longer start a job for them (${count(plan.mailStarts, 'sender', 'senders')})`,
     plan.reminders > 0 && `${count(plan.reminders, 'reminder is', 'reminders are')} dropped`, plan.boards > 0 && `${count(plan.boards, 'board of work stops', 'boards of work stop')}`,
-    plan.callers.length > 0 && `Closed for other programs: ${plan.callers.join(', ')}`, plan.signedIn.length > 0 && `Signed out: ${plan.signedIn.join(', ')}. Someone else has to sign in there again`,
+    plan.callers.length > 0 && `Closed for other programs: ${plan.callers.join(', ')}`, plan.signedIn.length > 0 && `Signed out: ${plan.signedIn.join(', ')}. Someone else has to sign in there again`, plan.microsoft && 'Signed out of Microsoft 365',
   ].filter((x): x is string => Boolean(x))
   const goes = [plan.privateNotes > 0 && count(plan.privateNotes, 'private note', 'private notes'), plan.ownCoworkers > 0 && count(plan.ownCoworkers, 'coworker they made for themselves', 'coworkers they made for themselves')].filter((x): x is string => Boolean(x))
   const stays = [plan.stays.jobs > 0 && count(plan.stays.jobs, 'job with its answer', 'jobs with their answers'), plan.stays.files > 0 && count(plan.stays.files, 'file', 'files'), plan.stays.sharedNotes > 0 && count(plan.stays.sharedNotes, 'shared note', 'shared notes')].filter((x): x is string => Boolean(x))

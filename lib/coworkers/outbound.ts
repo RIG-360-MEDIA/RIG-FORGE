@@ -23,6 +23,8 @@ export interface OutboundRequest {
   timeoutMs?: number
   maxBytes?: number
   maxRedirects?: number
+  /** A redirect is handed back as the answer and nothing is followed, for whoever checks the next address by rules of their own. */
+  manual?: boolean
   httpsOnly?: boolean
   signal?: AbortSignal
   /** For answers that come in pieces: how long until the first piece, and at most between two. Longer counts as a timeout. */
@@ -107,7 +109,7 @@ export async function outboundFetch(rawUrl: string, req: OutboundRequest = {}, d
     const ip = await raced(checkedAddress(url, deps), signal)
     const res = await once(url, ip, current)
     const to = res.headers.location
-    if (!REDIRECTS.includes(res.status) || !to) return res
+    if (req.manual || !REDIRECTS.includes(res.status) || !to) return res
     let target: URL
     try {
       target = new URL(to, url)

@@ -213,9 +213,11 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal(await w.count('CoworkerNote', 'firm-a', `"userId" = 'ravi' AND "scope" = 'me'`), 0)
     assert.equal(await w.count('CoworkerNote', 'firm-a', `"userId" = 'meera' AND "scope" = 'me'`), 1)
     assert.equal(await w.count('CoworkerRule', 'firm-a', `"kind" = 'senior' AND "revokedAt" IS NULL AND "seniorUserId" = 'ravi'`), 0)
+    assert.deepEqual([await w.count('CoworkerMicrosoft', 'firm-a', `"refresh" IS NOT NULL OR "access" IS NOT NULL OR "account" IS NOT NULL`), await w.count('CoworkerMicrosoftFirm', 'firm-a', 'true')], [0, 0], 'Microsoft is off until an admin turns it on again')
+    assert.ok(await w.count('CoworkerMicrosoft', 'firm-a', `"parts" = '{files}'`) > 0, 'what somebody chose stays, so their mail does not go through Google unasked')
     const now = await w.counts('firm-b')
-    // The hourly tidying takes what is over by itself, and what Google had to tell a month ago.
-    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote', 'CoworkerGoogleLook', 'CoworkerGoogleNews'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
+    // The hourly tidying takes what is over by itself, and what Google had to tell a month ago. After a copy is put back everybody signs in at Microsoft again, in every firm.
+    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote', 'CoworkerGoogleLook', 'CoworkerGoogleNews', 'CoworkerMicrosoft', 'CoworkerMicrosoftFirm'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
     assert.deepEqual(problems, [])
   })
 

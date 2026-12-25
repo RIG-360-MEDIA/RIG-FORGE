@@ -108,4 +108,12 @@ export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
     doc: (w: GoogleWho, a: { name: string; text: string; parent: string | null }) => use(w, 'drive', () => drive.createDoc(w.userId, { name: a.name, content: a.text, format: 'gdoc', parentFolderId: a.parent ?? undefined })),
   },
 })
-export type GoogleDoor = ReturnType<typeof makeGoogleDoor>
+/** The two at the end are only there when Forge can also reach Microsoft (two-accounts.ts). */
+export type GoogleDoor = ReturnType<typeof makeGoogleDoor> & {
+  /** Is this part of the person's at Outlook? */
+  outlook?: (w: GoogleWho, part: 'mail' | 'calendar') => Promise<boolean>
+  /** Which account this part goes through, for the card. Only there when there can be more than one. */
+  account?: (w: GoogleWho, part: 'mail' | 'calendar') => Promise<string>
+  /** May this person's whole emails be read and searched? */
+  wholeMail?: (w: GoogleWho) => Promise<boolean>
+}

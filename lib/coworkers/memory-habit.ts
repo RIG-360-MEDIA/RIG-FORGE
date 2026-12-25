@@ -14,7 +14,7 @@ import { shareWord } from './memory-near'
 import { apart, markDrafts, type EndedDraft } from './memory-trust'
 
 /** The tools whose text is written in the person's name, and what the person calls it. */
-const PLACES: Readonly<Record<string, string>> = { mail: 'emails', mailbox: 'emails', social: 'posts', drive: 'documents', docs: 'documents', chats: 'messages' }
+const PLACES: Readonly<Record<string, string>> = { mail: 'emails', mailbox: 'emails', social: 'posts', drive: 'documents', onedrive: 'documents', docs: 'documents', chats: 'messages' }
 const MOST_SHOWN = 3
 /** Asked after the second time: once may be a mood. */
 const TIMES = 2

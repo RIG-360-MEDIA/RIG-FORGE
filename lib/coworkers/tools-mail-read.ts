@@ -124,7 +124,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
 
   const search = defineAction({
     returns: all({ matches: N, messages: list({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), snippet: maybe(T), isUnread: YES }) }),
-    risk: 'R', describe: 'Search the person’s Gmail. Words like from:name, is:unread and in:sent work. Shows sender, subject and a short preview only.', args: z.strictObject({ words: z.string().min(1).max(300) }), summary: (a) => `Search your email: ${a.words}`,
+    risk: 'R', describe: 'Search the person’s email. Words like from:name, is:unread and in:sent work. Shows sender, subject and a short preview only.', args: z.strictObject({ words: z.string().min(1).max(300) }), summary: (a) => `Search your email: ${a.words}`,
     run: async (a, c) => { const r = await g.mail.search(c, a.words); return listedIn(outside({ ...r, messages: rows(r.messages).map(({ mark: _mark, ...m }) => m) }), 'messages', 'email') },
   })
   // Google hands out attachments only together with full emails.

@@ -32,6 +32,7 @@ export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly
   mail: { name: 'Email', tools: ['mail', 'mailbox', 'mailwatch', 'day'] },
   calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
+  onedrive: { name: 'OneDrive and SharePoint', tools: ['onedrive'] },
   autodesk: { name: 'Autodesk project files and issues', tools: ['autodesk'] },
   social: { name: 'Social media', tools: ['social'] },
   repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'board', 'watch', 'mailwatch'] },
