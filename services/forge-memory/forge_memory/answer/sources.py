@@ -50,7 +50,7 @@ def _letters(body: str, share: int) -> int:
     return len(body) if weight(body) <= share else int(share * len(body) / weight(body))
 
 
-def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURCE, about: str = "") -> str:
+def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURCE, about: str = "", later: str = "") -> str:
     body = shorten(hit.body, room, facts, about)
     if hit.origin != "law":
         about = [f"[{n}] OFFICE FILE: {hit.paper}", *([f"project {hit.project}"] if hit.project else []), f"page {hit.page}",
@@ -61,6 +61,8 @@ def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURC
         top.append(f"dated {hit.dated or hit.year}")
     if hit.code == "change":
         top.append("THIS PAPER CHANGES AN OLDER RULE")
+    if later:
+        top.append(later)
     if hit.only_in:
         top.append(f"counts only in {hit.only_in}")
     if hit.not_in:
@@ -68,14 +70,24 @@ def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURC
     return ", ".join(top) + f"\n{hit.above}\n{body}".replace("====", "= = = =")
 
 
+def _later(hit: Hit, number: dict[int, int]) -> str:
+    """Which of the other sources changes this one: the model must not have to guess that from two dates."""
+    sure = [number[c] for c in hit.changes if c in number]
+    maybe = [number[c] for c in hit.maybe_changes if c in number and number[c] not in sure]
+    said = [f"CHANGED LATER BY SOURCE {', '.join(map(str, sure))}: ITS FIGURE COUNTS FOR THE POINT IT SPEAKS OF, WHAT IT DOES NOT TOUCH STAYS"] if sure else []
+    if maybe:
+        said.append(f"A LATER PAPER MAY HAVE CHANGED THIS: COMPARE SOURCE {', '.join(map(str, maybe))}; IF IT SPEAKS OF THE SAME RULE, ITS FIGURE COUNTS")
+    return ", ".join(said)
+
+
 def all_sources(hits: Sequence[Hit], facts: dict[str, float], about: str = "", together: int = ALL_SOURCES) -> str:
     """Every passage keeps its number. When all together are too long, the later ones are shown shorter."""
-    texts, room = [], together
+    texts, room, number = [], together, {hit.piece: n for n, hit in enumerate(hits, 1) if hit.origin == "law"}
     most = max(PER_SOURCE, together // max(1, len(hits)))  # few passages may be read at full length
     for n, hit in enumerate(hits, 1):
         fair = room // max(1, len(hits) - n + 1)
         share = min(most, max(300, fair * 2 if n <= 4 else fair))  # the best ones are shown at greater length
-        text = source_text(n, hit, facts, _letters(hit.body, share), about)
+        text = source_text(n, hit, facts, _letters(hit.body, share), about, _later(hit, number) if hit.origin == "law" else "")
         room -= weight(text)
         texts.append(text)
     return "\n\n".join(texts)

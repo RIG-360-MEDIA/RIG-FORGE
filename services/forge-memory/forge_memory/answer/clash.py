@@ -6,6 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..read.letters import whole_words
 from ..search.found import Hit
 from .beside import _NUMBER
 from .careful import likeness
@@ -43,7 +44,7 @@ def _differ(one: str, two: str) -> bool:
 
 def _sentence(words: str, other: Hit, case: Case) -> str:
     mine = _bare(words)
-    if len(re.findall(r"[^\W\d_]{4,}", mine)) < WORDS or not _figures(mine):
+    if len(whole_words(mine, 4)) < WORDS or not _figures(mine):
         return ""
     for line in _sentences(other.body):
         bare = _bare(line)

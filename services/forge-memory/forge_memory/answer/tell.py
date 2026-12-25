@@ -41,10 +41,15 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
         lines.insert(0, say("other_case", language))
     if parts and all(part.case_left for part in parts):
         lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
+    sure = {change for hit in hits for change in hit.changes}
+    older = {one.file: hit for hit in reversed(hits) for one in hit.maybe_changed_by}  # the best found rule that such a paper may change
     later: dict[str, dict[str, set[int]]] = {"changed_by": {}, "changed_seen": {}}
     for page in pages:
         lines += [say("unseen_change", language, page=page.page)] if page.unseen_change else []
         lines += [say("maybe_changed", language, page=page.page, paper=_name(one), at=one.page) for one in page.maybe_changed_by[:MAYBE_SHOWN]]
+        if page.code == "change" and page.file in older and page.piece not in sure:  # its figure is told as the one of today: the reader must be able to compare both pages
+            old = older[page.file]
+            lines.append(say("maybe_new", language, page=page.page, paper=_name(page), old=_name(old), at=old.page))
         kind = "changed_seen" if any(part.change_seen and part.source is page for part in parts) else "changed_by"
         for change in page.changes:
             if change not in used and change in by_piece:

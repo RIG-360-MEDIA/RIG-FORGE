@@ -10,6 +10,7 @@ from functools import partial
 from typing import Any
 
 from ..read.ask import Model, NoAnswer
+from ..read.letters import whole_words
 from ..search.found import Ask, Found, Hit
 from .check import Part, quoted
 from .place import Place
@@ -60,7 +61,7 @@ class NotThere:
 
 
 def _words(text: str) -> set[str]:
-    return {word for word in re.findall(r"[^\W\d_]{4,}", text.lower())}
+    return set(whole_words(text, 4))
 
 
 def likeness(point: str, text: str) -> float:
@@ -161,12 +162,12 @@ def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language
         if part.held or part.based_on or n >= MOST_PARTS:
             return [part]
         linked = [by_piece[c] for c in part.source.changes if c in by_piece]
-        gone = struck(part, linked, language)
+        gone = struck(part, linked, language)  # only a certain change takes a rule out without reading
         if gone:
             return [gone]
+        linked += [by_piece[c] for c in part.source.maybe_changes if c in by_piece and c not in part.source.changes]  # the reading below decides whether they speak of this very point
         linked.sort(key=lambda hit: -likeness(f"{part.source.heading} {part.words} {question}", f"{hit.heading} {hit.body}"))
-        unsure = {one.file for one in part.source.maybe_changed_by}  # which rule they change is not certain: they are named, never quoted
-        again_said = [hit for hit in same_words_later(look_for, ask, part) if hit.file not in unsure]
+        again_said = same_words_later(look_for, ask, part)
         changes = list({hit.piece: hit for hit in [*again_said[:MOST_CHANGES], *linked]}.values())[:MOST_CHANGES]
         again = read_once(AFTER.format(question=question, text=part.text), said, language, [part.source, *changes])[1] if changes else []
         if any(new.source.piece != part.source.piece for new in again):

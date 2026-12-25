@@ -14,6 +14,7 @@ import urllib.request
 from collections.abc import Sequence
 from typing import Protocol
 
+from ..read.letters import whole_words
 from .found import Hit
 
 log = logging.getLogger("forge.search")
@@ -60,7 +61,7 @@ def window(hit: Hit, question: str) -> str:
 
 
 def _words(text: str) -> set[str]:
-    return {word.lower() for word in re.findall(r"[^\W_]{3,}", text)}
+    return {*whole_words(text, 3), *re.findall(r"\d{3,}", text)}
 
 
 def moved_up(ids: Sequence[int], known: dict[int, Hit], question: str, sorter: Sorter) -> list[int] | None:

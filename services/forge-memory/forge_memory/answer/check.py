@@ -10,12 +10,13 @@ from typing import Any
 
 from rapidfuzz import fuzz
 
+from ..read.letters import whole_words
 from ..read.numbers import UNCLEAR, numbers
 from ..search.found import Hit
 from ..search.looked import BROKEN, DOUBTFUL
 from .digits import NUMBER_WORDS, in_digits as _in_digits  # noqa: F401  the marking of exams reads them here
 from .fits import Case, Fit, case_of, fit, ranges_in, says_itself
-from .measures import column_units, facts_of, filled_rows, meant, misfit, table_top, units_of
+from .measures import _measures, column_units, facts_of, filled_rows, meant, misfit, table_top, units_of
 from .words import say
 
 SAME = 90
@@ -47,6 +48,9 @@ def _plain(text: str) -> str:
     return re.sub(r"[^\w.]+|(?<!\d)\.|\.(?!\d)|_+", " ", text.lower()).strip()
 
 
+_HINDI_COUNT = re.compile(rf"(?<![\w\u0900-\u097f])({'|'.join(word for word in NUMBER_WORDS if word > '~')})\s+(?=वर्ष|साल|माह|मह[ीि]न|दिन|मी|फ[ीु]ट|फ़|इंच|प्रतिशत|से\.?\s*मी|वर्ग|गज|एकड़|हेक्ट|मंज|तल|सीढ़|जीन|कार|लिफ्ट|कमर|इकाई)")
+
+
 def _figures(text: str) -> set[str]:
     """All figures as plain values: 3, 3.0 and 3.00 are the same."""
     text, out = _in_digits(text), set()
@@ -55,7 +59,17 @@ def _figures(text: str) -> set[str]:
             out.add(f"{float(number.replace(',', '.')):g}")
         except ValueError:
             out.add(number)
-    return out | {NUMBER_WORDS[w] for w in re.findall(r"[\w-]+", text.lower()) if w in NUMBER_WORDS}
+    return out | {NUMBER_WORDS[w] for w in re.findall(r"[a-z-]+", text.lower()) if w in NUMBER_WORDS} | {NUMBER_WORDS[w] for w in _HINDI_COUNT.findall(text)}
+
+
+def _words_as_figures(text: str) -> set[str]:
+    """Every Hindi number word, also without a unit. Only for the page: in an answer "एक भवन" is just "a building"."""
+    return {NUMBER_WORDS[word] for word in whole_words(text) if word in NUMBER_WORDS}
+
+
+def _of_heading(source: Hit) -> set[str]:
+    """The measures in the heading above a table ("... up to 12 m high"). A bare number there is that of the table or the rule."""
+    return {f"{value:g}" for _, _, value, unit in _measures(source.above) if unit}
 
 
 def _joined(text: str) -> str:
@@ -246,9 +260,9 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, 
         if problem:
             wrong.append(f'"{text[:80]}": {problem}.')
             continue
-        said, proof = _figures(POINTER.sub(" ", text)), _figures(words)
+        said, proof = _figures(POINTER.sub(" ", text)), _figures(words) | _words_as_figures(words)
         proof |= _figures(_joined(words)) if _joined(words) != words else set()
-        backed = proof | _figures(meant(words, source.body)) | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
+        backed = proof | _figures(meant(words, source.body)) | _figures(question) | (_figures(table_top(source.body)) | _of_heading(source) if source.kind == "table" else set()) | _year(source)
         missing = sorted(said - backed)
         if missing and source.kind == "sum":  # the model told the sum in its own words and got a figure wrong: the line that the code made is right
             text, said, missing = source.body, proof, []

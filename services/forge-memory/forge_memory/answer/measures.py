@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from itertools import pairwise
 
+from ..read.letters import whole_words
 from ..read.numbers import NUMBER, PLAIN
 
 UNIT_WORDS: list[tuple[str, str]] = [  # the longer names first
@@ -15,7 +16,7 @@ UNIT_WORDS: list[tuple[str, str]] = [  # the longer names first
     ("sqft", r"sq\.?\s*f(?:ee)?t\b\.?|sft\b|square\s*f(?:ee|oo)t\b|वर्ग\s*फ(?:ी|ु|़ी|़ु)ट"),
     ("gaj", r"gaj\b|gaz\b|sq\.?\s*y(?:ar)?ds?\b\.?|square\s*yards?\b|वर्ग\s*गज|गज"),
     ("bigha", r"bighas?\b|beeghas?\b|बीघा"), ("katha", r"k(?:atha|attha)s?\b|cott?ahs?\b|कट्ठा|कठ्ठा"), ("marla", r"marlas?\b|मरला"), ("kanal", r"kanals?\b|कनाल"),
-    ("percent", r"%|per\s?cent\b|प्रतिशत"), ("hectare", r"hectares?\b|ha\b|हेक्टेयर"), ("acre", r"acres?\b|एकड़"),
+    ("percent", r"%|per\s?cent\b|प्रतिशत"), ("hectare", r"hect(?:are|or)?s?\b\.?|ha\b\.?|ह[ेै]क्ट[ेै]?यर|ह[ेै]क्टर"), ("acre", r"acres?\b|एकड़"),
     ("mm", r"mm\b|millimet(?:re|er)s?\b"), ("cm", r"cms?\b|centimet(?:re|er)s?\b|से\.?\s*मी\.?"),
     ("month", r"months?\b|माह|महीन[ेा]|mahin[ea]\b"), ("day", r"days?\b|दिन|din\b"), ("year", r"years?\b|yrs?\b|वर्ष|साल|saal\b"),
     ("ft", r"f(?:ee|oo)?t\b\.?|'(?!\w)|’(?!\w)|फ(?:ी|ु|़ी|़ु)ट"),
@@ -287,7 +288,7 @@ def _speaks_of(about: str, rows: Sequence[str]) -> list[float]:
 
 def _words(text: str) -> set[str]:
     text = re.sub(r"\bset[\s-]+backs?\b", "setback", text.lower())
-    return {word for word in re.findall(r"[^\W\d_]{4,}", text) if word not in COMMON}
+    return {word for word in whole_words(text, 4) if word not in COMMON}
 
 
 def weight(text: str) -> int:

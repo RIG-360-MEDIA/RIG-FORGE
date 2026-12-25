@@ -357,10 +357,10 @@ def test_a_long_change_brings_its_best_passages_and_one_of_every_page():
     assert 6 in _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, {6}), "what was found by itself stays"
 
 
-def test_a_change_that_is_not_certain_is_only_named_at_the_rule(world):
+def test_a_change_that_is_not_certain_comes_along_and_is_named_at_the_rule(world):
     finder = Finder(world.chat, world.store, WordEmbedder())  # asks the database, and there nobody wrote down that this tie is certain
     hits = {hit.file: hit for hit in finder.find(world.seal(), Ask("front setback metres", place=world.state)).hits}
-    assert world.change not in hits and not hits[world.new].changes and [one.file for one in hits[world.new].maybe_changed_by] == [world.change]
+    assert world.change in hits and not hits[world.new].changes and [one.file for one in hits[world.new].maybe_changed_by] == [world.change]
 
 
 def test_a_change_that_was_changed_again_brings_the_later_one(world, monkeypatch):

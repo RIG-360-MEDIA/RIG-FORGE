@@ -36,6 +36,7 @@ NUMBERED = re.compile(r"(?:\btable|\bannexure|\bschedule|तालिका|स�
 SIGNS = re.compile(r"[#$*+;<>=\"^~`{}\\@]")
 AT_ONCE = 400  # changes the database takes in one question
 CHANGES = 3  # passages of a later paper that a changed clause brings along
+MAYBE_BROUGHT, MAYBE_WITHIN = 2, 80  # and of papers that only may change it: so many, from the first places of the search
 
 
 class QuestionEmbedder(Protocol):
@@ -275,7 +276,7 @@ class Finder:
         links, extra, maybe = self._changes_of(seal, [hit.piece for hit in hits if hit.code in USABLE], ask, day)
         if not links and not maybe:
             return hits
-        hits = self._without_unsure(hits, links, maybe, extra, rank or {})
+        hits = self._with_maybe(hits, links, maybe, extra, rank or {})
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)
@@ -295,19 +296,20 @@ class Finder:
         return list(done.values())
 
     @staticmethod
-    def _without_unsure(hits: list[Hit], links: Mapping[int, list[int]], maybe: Mapping[int, list[int]], extra: Mapping[int, Hit], rank: Mapping[int, int]) -> list[Hit]:
-        """A change that only may belong to a rule found here is named at that rule. It is not handed over itself: its figure would be taken for the new value."""
+    def _with_maybe(hits: list[Hit], links: Mapping[int, list[int]], maybe: Mapping[int, list[int]], extra: Mapping[int, Hit], rank: Mapping[int, int]) -> list[Hit]:
+        """A change that only may belong to a rule found here goes along too, right behind it, and the rule says so. It is never dropped: it may be the only page with
+        the figure that counts today. Only passages that the search itself found for this question are brought, the best ones."""
         sure, there = {change for changes in links.values() for change in changes}, {hit.piece for hit in hits}
-        aside = {change for main, changes in maybe.items() if main in there for change in changes if change in extra} - sure
-        out = []
+        out: list[Hit] = []
         for hit in hits:
-            if hit.piece in aside:
-                continue
+            later = sorted((c for c in dict.fromkeys(maybe.get(hit.piece, ())) if c in extra), key=lambda c: rank.get(c, len(rank)))
             papers: dict[str, Hit] = {}
-            for change in sorted(maybe.get(hit.piece, ()), key=lambda c: rank.get(c, len(rank))):
-                if change in extra:
-                    papers.setdefault(extra[change].file, extra[change])
-            out.append(replace(hit, maybe_changed_by=tuple(papers.values()), unseen_change=any(change not in extra for change in maybe.get(hit.piece, ()))))
+            for change in later:
+                papers.setdefault(extra[change].file, extra[change])
+            brought = [c for c in later if c not in there | sure and rank.get(c, MAYBE_WITHIN) < MAYBE_WITHIN][:MAYBE_BROUGHT]
+            there |= set(brought)
+            out.append(replace(hit, maybe_changed_by=tuple(papers.values()), maybe_changes=tuple(later), unseen_change=any(c not in extra for c in maybe.get(hit.piece, ()))))
+            out += [extra[change] for change in brought]
         return out
 
     def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit], dict[int, list[int]]]:

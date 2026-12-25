@@ -39,7 +39,8 @@ class Hit:
     of_place: str = ""
     not_in: str | None = None  # towns the paper itself leaves out
     changes: tuple[int, ...] = ()  # pieces it is changed by
-    maybe_changed_by: tuple[Hit, ...] = ()  # later papers that may belong to it: which rule they change is not certain, so nothing is taken from them
+    maybe_changed_by: tuple[Hit, ...] = ()  # later papers that may belong to it, one passage of each: which rule they change is not certain
+    maybe_changes: tuple[int, ...] = ()  # all passages of those papers that may change it
     unseen_change: bool = False  # a later paper changes it, and that paper can not be shown to this reader here
     origin: str = "law"  # law | office | project
     project: str = ""

@@ -25,6 +25,7 @@ from ..db import login
 from .anchors import Anchors, Piece, Place, anchors_of
 from .certain import cites_parent, in_the_named_part, is_certain, own_marks, starts_again
 from .labels import Label, tidy
+from .letters import whole_words
 from .refers import Pointer, pointers, targets
 from .ties import Tie, ties_of
 
@@ -230,7 +231,7 @@ def _bare(text: str) -> str:
 
 def _alike(row: str, text: str) -> bool:
     """A row "45 | Penalty for ..." speaks of rule 45 only when its old text is about the same thing."""
-    words = {word for word in re.findall(r"[^\W\d_]{5,}", row.lower())}
+    words = set(whole_words(row, 5))
     return bool(words) and sum(word in text.lower() for word in words) >= SAME_THING * len(words)
 
 

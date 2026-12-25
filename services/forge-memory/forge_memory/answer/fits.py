@@ -11,6 +11,7 @@ from unicodedata import normalize
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from ..read.letters import whole_words
 from ..search.found import Hit
 from ..search.schemes import of_a_scheme
 from .digits import NUMBER_WORDS
@@ -19,8 +20,8 @@ from .uses import for_uses, suits, uses_in, without_wider, zones_in
 
 HIGH_RISE, SURELY_HIGH = 15.0, 24.0  # metres: from here some papers call a building high-rise, from there all of them
 STOREY = 3.0  # a floor is never lower than this, all in all
-_UNIT = (r"sq\.?\s*m(?:t|tr|eter|etre)?s?\.?|sqm|square\s*met(?:re|er)s?|m2|m²|sq\.?\s*(?:yards?|yds?)|square\s*yards?|sq\.?\s*f(?:ee)?t\.?|hectares?|ha|acres?|met(?:re|er)s?|mtrs?\.?|mts?\.?|m\.?|f(?:ee)?t\.?|"
-         r"वर्ग\s*मी(?:टर|0|\.)?|व\.?\s*मी\.?|मी(?:टर|0|\.)?|storeys?|stories|floors?|मंज़?िल\w*")
+_UNIT = (r"sq\.?\s*m(?:t|tr|eter|etre)?s?\.?|sqm|square\s*met(?:re|er)s?|m2|m²|sq\.?\s*(?:yards?|yds?)|square\s*yards?|sq\.?\s*f(?:ee)?t\.?|hect(?:are|or)?s?\.?|ha\.?|acres?|met(?:re|er)s?|mtrs?\.?|mts?\.?|m\.?|f(?:ee)?t\.?|"
+         r"वर्ग\s*मी(?:टर|0|\.)?|व\.?\s*मी\.?|मी(?:टर|0|\.)?|ह[ेै]क्ट[ेै]?यर|ह[ेै]क्टर|storeys?|stories|floors?|मंज़?िल\w*")
 _N = rf"(\d[\d,]*(?:\.\d+)?)\s*(?:{_UNIT})?"
 _OVER = r"(?:(?:of\s+)?not\s+(?:less|smaller|narrower|lower)\s+than|above|over|exceed(?:s|ing)?|more\s+than|greater\s+than|beyond|larger\s+than|bigger\s+than|higher\s+than|wider\s+than)"
 _UNDER = r"(?:up\s?to|below|under|less\s+than|not\s+(?:exceeding|more\s+than|above)|within|smaller\s+than|lower\s+than|narrower\s+than)"
@@ -293,7 +294,7 @@ PHRASE = r"\b(?=((?:for|in\s+(?:the\s+)?case\s+of|in\s+respect\s+of|every|each)\
 
 
 def _plain_words(text: str) -> set[str]:
-    return {word.rstrip("s") for word in re.findall(r"[^\W\d_]{4,}", text.lower())} - {"building", "case", "other", "than", "plot", "with"}
+    return {word.rstrip("s") for word in whole_words(text, 4)} - {"building", "case", "other", "than", "plot", "with"}
 
 
 def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit:

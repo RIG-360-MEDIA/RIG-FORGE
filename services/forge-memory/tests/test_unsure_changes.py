@@ -1,7 +1,9 @@
-"""A later paper is quoted as the changed rule only when it surely belongs to it. Else it is named, with its page, and its figure is kept out."""
+"""A later paper that only may change a rule is handed over right behind it, and the reader is told that it is not certain.
+It was thrown out once: then the old figure was told in 12 of 27 practice questions about changed rules."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date
 
@@ -11,6 +13,7 @@ pytest.importorskip("rapidfuzz")
 pytest.importorskip("psycopg")
 
 from forge_memory.answer.engine import Answerer
+from forge_memory.answer.sources import all_sources
 from forge_memory.answer.tell import _name
 from test_answer import HERE, StandFinder, StandModel, hit, says
 
@@ -18,12 +21,33 @@ RULE, NEWER = "The front gap of a house shall be 3 m.", "For the words 3 m the w
 CHANGE = hit(2, NEWER, code="change", dated=date(2024, 5, 1), paper="Second Paper", page=9)
 
 
-def test_a_change_that_is_not_certain_is_named_with_its_page_and_never_quoted():
-    main = replace(hit(1, RULE), maybe_changed_by=(CHANGE,))
+def test_beside_an_old_rule_the_paper_that_may_change_it_is_named():
+    main = replace(hit(1, RULE), maybe_changed_by=(CHANGE,), maybe_changes=(2,))
     got = Answerer(StandFinder([main]), StandModel(says("3 m.", RULE)), {}.get).answer("seal", "Front gap of a house?", HERE)
     told = " ".join(got.warnings)
-    assert got.status == "answered" and "Second Paper" in told and "page 9" in told and "not certain" in told
-    assert "4 m" not in f"{got.text} {told}" and [page.piece for page in got.closest] == [2]
+    assert got.status == "answered" and "Second Paper" in told and "page 9" in told and "not certain" in told and [page.piece for page in got.closest] == [2]
+
+
+def test_the_model_is_told_which_source_may_change_which():
+    main, sure = replace(hit(1, RULE), maybe_changed_by=(CHANGE,), maybe_changes=(2,)), replace(hit(3, "The rear gap shall be 2 m."), changes=(4,))
+    told = all_sources([main, CHANGE, sure, hit(4, "For 2 m put 1 m.", code="change")], {})
+    told = {n: text for n, text in enumerate(re.split(r"^(?=\[\d\])", told, flags=re.M))}
+    assert "MAY HAVE CHANGED THIS: COMPARE SOURCE 2;" in told[1] and "CHANGED LATER BY SOURCE 4" in told[3]
+    assert "COMPARE" not in told[2] and "MAY HAVE" not in told[3]
+
+
+def test_a_new_figure_from_a_paper_that_only_may_change_the_rule_is_told_with_both_pages():
+    newer = replace(CHANGE, body="In rule 5 the front gap of a house shall be 4 m.")
+    main = replace(hit(1, RULE), maybe_changed_by=(newer,), maybe_changes=(2,))
+    got = Answerer(StandFinder([main, newer]), StandModel(says("4 m.", newer.body, source=2)), {}.get).answer("seal", "Front gap of a house?", HERE)
+    told = " ".join(got.warnings)
+    assert got.status == "answered" and "4 m" in got.text and "Compare both pages" in told and "Second Paper" in told and "page 9" in told
+
+
+def test_a_certain_change_carries_no_such_doubt():
+    newer = replace(CHANGE, body="In rule 5 the front gap of a house shall be 4 m.")
+    got = Answerer(StandFinder([replace(hit(1, RULE), changes=(2,)), newer]), StandModel(says("4 m.", newer.body, source=2)), {}.get).answer("seal", "Front gap of a house?", HERE)
+    assert "not certain" not in " ".join(got.warnings)
 
 
 def test_under_not_found_it_is_named_too():
@@ -54,7 +78,7 @@ class Con:
 
 
 @pytest.mark.parametrize(("sure", "taken", "named"), [([(1, 2)], (2,), [3]), ([], (), [2, 3]), (None, (), [2, 3])])
-def test_the_search_hands_over_only_changes_that_are_certain(sure, taken, named, monkeypatch):
+def test_the_search_drops_no_later_paper_and_keeps_the_certain_ones_apart(sure, taken, named, monkeypatch):
     pytest.importorskip("qdrant_client")
     from forge_memory.search.find import Ask, Finder
 
@@ -62,4 +86,16 @@ def test_the_search_hands_over_only_changes_that_are_certain(sure, taken, named,
     finder = Finder(Con(sure), None, None)
     monkeypatch.setattr(finder, "open", lambda seal, ids, ask, day: {i: known[i] for i in ids})
     got = finder.with_changes("seal", list(known.values()), Ask("front gap", 1), date.today())
-    assert [one.piece for one in got] == [1, *taken] and got[0].changes == taken and [one.piece for one in got[0].maybe_changed_by] == named
+    assert sorted(one.piece for one in got) == [1, 2, 3] and got[0].changes == taken
+    assert [one.piece for one in got[0].maybe_changed_by] == named and list(got[0].maybe_changes) == named
+
+
+def test_a_later_paper_the_search_found_further_down_is_brought_behind_the_rule(monkeypatch):
+    pytest.importorskip("qdrant_client")
+    from forge_memory.search.find import Ask, Finder
+
+    known = {1: hit(1, RULE), 5: hit(5, "Lifts."), 2: CHANGE, 3: replace(CHANGE, piece=3, file="f3")}
+    finder = Finder(Con([]), None, None)
+    monkeypatch.setattr(finder, "open", lambda seal, ids, ask, day: {i: known[i] for i in ids})
+    got = finder.with_changes("seal", [known[1], known[5]], Ask("front gap", 1), date.today(), rank={1: 0, 5: 1, 2: 30, 3: 400})
+    assert [one.piece for one in got] == [1, 2, 5]  # 3 stood too far down: it is only named
