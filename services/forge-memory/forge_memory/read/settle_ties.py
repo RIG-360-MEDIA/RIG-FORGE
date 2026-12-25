@@ -77,11 +77,14 @@ def _law(spot: Mapping[str, Any], lib: Library) -> Card:
 
 
 def _agrees(asked: Mapping[str, Any], pick: int, tie: Tie, was: Mapping[str, Any], lib: Library) -> bool:
-    """The place code had, or an earlier change that wrote the same number anew: that is the later text of the same place."""
+    """The place code had, the passage beside it, or an earlier change that wrote the same number anew: that is the later text of the same place."""
     spot = asked["passages"][pick]
     law = _law(spot, lib)
-    top = tie.label.number.split(".")[0]
-    return bool(_all_pieces(spot) & set(was["to"])) or law.role == "change" and any(one.piece in spot["pieces"] and (one.label.kind, one.label.number.split(".")[0]) == (tie.label.kind, top) for one in lib.ties(law))
+    if _all_pieces(spot) & set(was["to"]) or any(at.hash == law.hash and abs(at.page - spot["page"]) <= 1 for at in _named(lib, was["to"])):
+        return True
+    top = Label(tie.label.kind, tie.label.number.split(".")[0])
+    written = {one.piece for one in lib.ties(law) if (one.label.kind, one.label.number.split(".")[0]) == (top.kind, top.number)} | {i for place in lib.there(law.hash, law).at.get(top, ()) for i in place.pieces}
+    return law.role == "change" and bool(written & set(spot["pieces"]))
 
 
 def _all_pieces(spot: Mapping[str, Any]) -> set[int]:
