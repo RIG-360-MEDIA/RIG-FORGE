@@ -42,7 +42,7 @@ const asked = (rows: Awaited<ReturnType<Notes['search']>>): object[] => rows.map
 
 /** A note that came from outside text still counts as outside text when it is read again later. */
 const found = (live: Awaited<ReturnType<Notes['search']>>, ended: Awaited<ReturnType<Notes['search']>>): ToolOutcome => { const rows = [...live.slice(0, SHOWN), ...ended]; return {
-  result: { notes: asked(rows), note: rows.length === 0 ? NOTHING : null }, label: 'private', outsideText: rows.some((r) => r.fromOutside),
+  result: { notes: asked(rows), note: rows.length === 0 ? NOTHING : null }, label: rows.length === 0 ? 'work' : 'private', outsideText: rows.some((r) => r.fromOutside),
 } }
 function kept(r: NoteResult | { ok: false; why: string; free?: number }): ToolOutcome {
   if (!r.ok && 'near' in r && r.near) return mine({ remembered: false, like: r.near, note: 'There is one like it, so nothing was saved. Save again with "replaces" and its id and topic, or with "other": true if yours is about something else.' })

@@ -6,8 +6,7 @@
 [Unit]
 Description=RIG Forge: coworkers worker
 After=network-online.target
-StartLimitIntervalSec=600
-StartLimitBurst=10
+StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=%h/coworkers/current

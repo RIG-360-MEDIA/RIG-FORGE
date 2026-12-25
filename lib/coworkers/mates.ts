@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import type { CoworkerDb, Query } from './db'
+import { quick, type CoworkerDb, type Query } from './db'
 import { noHidden } from './letters'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
@@ -87,7 +87,7 @@ export class Mates {
   list(who: Person): Promise<MateView[]> {
     return this.cfg.db.tx((q) => q<MateView>(`SELECT "id","name","does","instructions","tools","version",(CASE WHEN EXISTS (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."coworkerId" = "CoworkerMate"."id") THEN NULL ELSE "firstTask" END) AS "firstTask" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt"`, who.orgId, who.userId))
   }
-  find(who: Person, id: string): Promise<Coworker | null> { return this.cfg.db.tx((q) => coworkerFor(q, who, id)) }
+  find(who: Person, id: string): Promise<Coworker | null> { return coworkerFor(quick(this.cfg.db), who, id) }
   /** For a job: its text, its tools and what was closed when it began stay the same when it is read again from its start. */
   inJob(who: Person, id: string, jobId: string): Promise<Coworker | null> {
     return this.cfg.db.tx(async (q) => {

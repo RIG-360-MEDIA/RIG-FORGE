@@ -6,6 +6,7 @@ import type { AutodeskApp } from './autodesk-sign-in'
 import type { Book } from './book'
 import { computerFor } from './computers'
 import type { CoworkerDb } from './db'
+import { boxOf } from './file-kinds'
 import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
@@ -198,7 +199,7 @@ export function assemble(parts: WorkerParts): Crew {
   const browserEnds = new Errands([{ name: 'close what is over in the browser', go: () => ends.go() }], p.onError)
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
-  const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
+  const readPdf: PdfReader = async (bytes, signal, type = 'pdf') => { const r = await office.open({ do: 'read', type: boxOf(type), bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
   // Pages, folders and mail that are watched: seen through the same doors as everything else.
   const [watches, manners] = [new Watches({ db }), new SiteManners({ db, fetcher: p.fetcher })]
   const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), computer: (who: Person & { jobId: string }) => db.tx(async (q) => (await computerFor(q, who, 'windows', 'pc.list', Date.now())).id), mail: mailLook(accounts) }
@@ -213,7 +214,7 @@ export function assemble(parts: WorkerParts): Crew {
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
-  const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, readsLines, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { if (id === CHECKER || tool === CHECK_TOOL) return id === CHECKER && tool === CHECK_TOOL; if (tool === 'calls') return true; if (id === COMPARER) return comparer().tools.some((x) => x.gateName === `${tool}.${action}`); const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
+  const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, readsLines, brokeOff: (tool, e) => p.onError(`tool ${tool}`, e), oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { if (id === CHECKER || tool === CHECK_TOOL) return id === CHECKER && tool === CHECK_TOOL; if (tool === 'calls') return true; if (id === COMPARER) return comparer().tools.some((x) => x.gateName === `${tool}.${action}`); const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
   // It answers a question next to another model: only what reads, whatever its tools could do besides.
   const comparer = (): CoworkerDef => { const d = defOf({ id: COMPARER, name: 'Compare', does: '', instructions: COMPARE_RULES, tools: COMPARE_TOOLS, asks: [] }, registry); return { ...d, tools: d.tools.filter((x) => x.risk === 'R') } }
   const queueFor = machineLines(p.modelPlaces)

@@ -82,7 +82,7 @@ test('when Forge cannot see any more whether a job was stopped, the error log he
   const { jobId } = await w.job()
   const was = t.db.ask
   let asked = 0
-  Object.assign(t.db, { ask: async () => { asked += 1; throw new Error('line is down') } })
+  Object.assign(t.db, { ask: async (sql: string, ...p: unknown[]) => { if (!/^SELECT 1 AS x FROM "CoworkerJob".*"leaseBy"/.test(sql)) return was!(sql, ...p); asked += 1; throw new Error('line is down') } })
   try {
     const run = w.main.runOne()
     for (let k = 0; k < 500 && asked < 8; k++) await new Promise((r) => setTimeout(r, 10))

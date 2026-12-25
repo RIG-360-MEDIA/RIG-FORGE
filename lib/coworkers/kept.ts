@@ -153,5 +153,5 @@ export async function withSources(q: Query, orgId: string, jobId: string, answer
   })
   const unsure = await doubts(q, orgId, jobId, named)
   const unopened = typedAddresses(answer).filter((a) => !seen.has(addressHash(a))).slice(0, 10)
-  return [answer, ...(lines.length > 0 ? [`\nSources\n${lines.map((l) => `- ${l}`).join('\n')}`] : []), ...(unsure.length > 0 ? [`\nPlease read this yourself. Forge is not sure that these say the same:\n${unsure.map((l) => `- ${l}`).join('\n')}`] : []), ...(unopened.length > 0 ? [`\nNamed here but not opened by Forge: ${unopened.join(', ')}`] : [])].join('\n')
+  return [answer, ...(lines.length > 0 ? [`\nSources\n${lines.map((l) => `- ${l}`).join('\n')}`] : []), ...(unsure.length > 0 ? [`\nPlease read this yourself. Forge is not sure that these say the same:\n${unsure.map((l) => `- ${l}`).join('\n')}`] : []), ...(unopened.length > 0 ? [`\nNamed here, but not read by Forge: ${unopened.join(', ')}`] : [])].join('\n')
 }

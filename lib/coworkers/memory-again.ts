@@ -19,7 +19,10 @@ import { areaNow, TOO_WRONG } from './notes'
 const MOST_IN_JOB = 3
 const READ_CHARS = 8000
 /** These hand on what was remembered or planned: nothing new stands in them. */
-const NOT_THESE = ['memory', 'knowledge', 'skills', 'results', 'plan', 'team', 'person', 'schedules']
+export const NOT_THESE = ['memory', 'knowledge', 'skills', 'results', 'plan', 'team', 'person', 'schedules']
+
+/** For a job `j`, with NOT_THESE as $4: something was read since memory last looked. */
+export const READ_SOMETHING = `EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = j."organizationId" AND a."jobId" = j."id" AND a."status" = 'done' AND a."risk" = 'R' AND NOT a."tool" = ANY($4::text[]) AND a."finishedAt" > COALESCE(j."memoryAt", j."createdAt"))`
 
 const stringsIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(stringsIn) : typeof v === 'object' && v !== null ? Object.values(v).flatMap(stringsIn) : [])
 /** One everyday word is no sign: a note called "Rate" would come up in every file. */
@@ -35,7 +38,7 @@ export async function lookAgain(q: Query, orgId: string, jobId: string, now: Dat
        (SELECT count(*)::int FROM "CoworkerNoteUse" u WHERE u."organizationId" = $1 AND u."jobId" = j."id" AND u."why" = 'read') AS had FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2`, orgId, jobId)
   if (!job?.own || job.had >= MOST_IN_JOB) return
   const read = await q<{ args: unknown; result: unknown; at: Date }>(
-    `SELECT "args", "result", "finishedAt" AS at FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" = ANY($3::text[]) AND "finishedAt" >= $4::timestamptz ORDER BY "finishedAt", "id" LIMIT 20`,
+    `SELECT "args", "result", "finishedAt" AS at FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" = ANY($3::text[]) AND "finishedAt" > $4::timestamptz ORDER BY "finishedAt", "id" LIMIT 20`,
     orgId, jobId, NOT_THESE, (job.memoryAt ?? job.createdAt).toISOString())
   if (read.length === 0) return
   await q(`UPDATE "CoworkerJob" SET "memoryAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, read.at(-1)!.at.toISOString())

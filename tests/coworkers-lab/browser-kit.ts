@@ -63,7 +63,9 @@ export async function startKit(names: (host: string) => string[] | null, o: { se
   if (!read.ok) throw new Error(read.problems.join('; '))
   const program = await startBrowserProgram(read.settings, {
     resolve: async (h) => { const a = names(h); if (!a) throw new Error('no such name'); return a },
-    allowAddress: (ip) => ip === OUTSIDE || isPublicAddress(ip), ...o.deps,
+    allowAddress: (ip) => ip === OUTSIDE || isPublicAddress(ip),
+    // Pretend pages only: here the whole message may be shown.
+    onError: (part, e) => console.error('browser program broke in', part, e instanceof Error ? e.stack : e), ...o.deps,
   })
   const at = `http://127.0.0.1:${program.port}`
   const door = new BrowserDoor('worker', { url: at, privateKey: worker.priv })
