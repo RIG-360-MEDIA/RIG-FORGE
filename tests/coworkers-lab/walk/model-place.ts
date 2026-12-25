@@ -129,7 +129,8 @@ export class ModelPlace {
     const away = next.find(([n]) => !tools.has(n))
     if (away && tools.has(OPEN)) {
       const group = away[0].slice(0, away[0].indexOf('__'))
-      if (!ask.messages.some((m) => m.tool_calls?.some((c) => c.function.name === OPEN && c.function.arguments.includes(`"${group}"`)))) return use([[OPEN, { group }]])
+      // One that was put aside because the person wrote first did not open anything.
+      if (!calls.some((c) => c.function.name === OPEN && c.function.arguments.includes(`"${group}"`))) return use([[OPEN, { group }]])
     }
     if (away) this.troubles.push(`${play.key}: there is no tool ${away[0]}`)
     return use(next, r.text)
