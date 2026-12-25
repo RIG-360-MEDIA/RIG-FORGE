@@ -12,6 +12,7 @@ from datetime import date  # noqa: E402
 from forge_memory.answer.careful import AREA, in_doubt, struck, without_replaced  # noqa: E402
 from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place  # noqa: E402
+from forge_memory.answer.tell import about  # noqa: E402
 from forge_memory.search.found import Hit  # noqa: E402
 from test_answer import NOTHING, StandFinder, StandModel, hit, says  # noqa: E402
 
@@ -80,7 +81,7 @@ def test_a_town_is_no_special_case():
 
 def test_a_change_that_nobody_looked_at_is_told_once_with_all_its_pages():
     old = replace(OLD, changes=(2, 4))
-    lines = Answerer._about([replace(PART, source=old)], [old, NEW, replace(NEW, piece=4, page=NEW.page + 3)], "en")
+    lines = about([replace(PART, source=old)], [old, NEW, replace(NEW, piece=4, page=NEW.page + 3)], "en")
     assert len([line for line in lines if "Later papers change this clause" in line and f"page {NEW.page}, {NEW.page + 3}" in line]) == 1
 
 
@@ -125,10 +126,10 @@ def test_a_change_that_can_not_be_shown_is_told_to_the_reader():
 
     from test_answer import hit
 
-    from forge_memory.answer.engine import Answerer, Part
+    from forge_memory.answer.check import Part
 
     page = put(hit(1, "a basement is 3 metres deep"), unseen_change=True)
-    lines = Answerer._about([Part("3 metres", "3 metres deep", page)], [page], "en")
+    lines = about([Part("3 metres", "3 metres deep", page)], [page], "en")
     assert any("a later paper changes the rule" in line for line in lines)
 
 

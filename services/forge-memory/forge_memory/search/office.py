@@ -11,6 +11,7 @@ from qdrant_client import models as m
 
 from ..index.store import MEANING, WORDS, IndexStore
 from ..index.words import sparse_question
+from ..office.projects import Matcher, Project
 from .find import QuestionEmbedder, _any, join_lists
 from .found import Hit
 
@@ -19,6 +20,7 @@ NAMES = 5  # how many files we only know by name may stand among the passages
 CARD = "card"  # the kind of a search entry that only says that a file is there
 FILE_WANTED = re.compile(r"\b(files?|folders?|drawings?|dwg|cad|autocad|revit|rvt|sketchup|skp|models?|photos?|photographs?|pictures?|pics?|images?|renders?|renderings?|videos?|recordings?|"
                          r"kmz|kml|where (?:is|are)|find|locate|latest version|kahan|kaha|naksha|tasveer|foto)\b|नक्श|फ़ाइल|फाइल|फोटो|तस्वीर|वीडियो|कहाँ|कहां", re.I)
+NEWEST_WANTED = re.compile(r"\b(latest|newest|most recent|current (?:version|revision|drawing|set|file)|last (?:version|revision)|sabse naya|nayi wali)\b|नवीनतम|सबसे नया|आखिरी", re.I)
 PER_FILE = 3  # passages of one file: a thick book must not fill the whole list
 # Books that every office has. They say nothing about this office's own work, so they come behind it unless the question names one.
 BOOK = re.compile(r"\b(national building code|nbc|dsr|csr|ssr|schedules? of rates|rate analysis|is[ _:\-]?\d{3,5}|astm|ashrae|neufert|time.?saver|catalogues?|catalogs?|brochures?|"
@@ -43,11 +45,22 @@ class OfficeFinder:
         """Only what every reader may see: in a group, the one with the fewest rights decides."""
         if not readers:
             raise ValueError("who is asking?")
-        passages, names = self._all(readers, question, also, None, how_many), self._all(readers, question, also, None, how_many, names=True)
+        named = self._named(readers, question) if project is None else []
+        newest = bool(NEWEST_WANTED.search(question))
+        found = self._found(readers, question, also, project, how_many, named, newest)
+        if (named or newest) and len(found) < how_many:  # a filter that leaves too little is topped up, so a wrong card never hides the answer
+            taken = {hit.piece for hit in found}
+            found += [hit for hit in self._found(readers, question, also, None, how_many, [], False) if hit.piece not in taken]
+        return found[:how_many]
+
+    def _found(self, readers: Sequence[Person], question: str, also: Sequence[str], project: int | None, how_many: int,
+               named: Sequence[int], newest: bool) -> list[Hit]:
+        only = {"named": named, "newest": newest}
+        passages, names = self._all(readers, question, also, None, how_many, **only), self._all(readers, question, also, None, how_many, names=True, **only)
         opened = self._open(readers, names)
         ids = self._with_names(passages, _one_of_each([opened[i] for i in names if i in opened]), question, how_many)
         if project is not None:  # the project comes first, but the rest of the office is never left out
-            own = self._all(readers, question, also, project, how_many)
+            own = self._all(readers, question, also, project, how_many, newest=newest)
             ids = [*own, *(i for i in ids if i not in own)]
         opened = self._open(readers, ids[:POOL * 2])
         found = own_work_first([opened[i] for i in ids if i in opened], question)
@@ -56,6 +69,17 @@ class OfficeFinder:
         inside = set(own)
         first = [hit for hit in found if hit.piece in inside][:max(how_many - 2, 1)]
         return (first + [hit for hit in found if hit not in first])[:how_many]
+
+    def _named(self, readers: Sequence[Person], question: str) -> list[int]:
+        """The projects the question means, of those every reader may see."""
+        seen: dict[str, tuple[int, Project]] = {}
+        allowed: set[int] | None = None
+        for reader in readers:
+            rows = self.con.execute("SELECT id, ref, name, also, codes FROM my_project_names(%s)", (reader.seal,)).fetchall()
+            seen.update({ref or str(i): (i, Project(ref or str(i), name, tuple(codes), tuple(also))) for i, ref, name, also, codes in rows})
+            allowed = {row[0] for row in rows} if allowed is None else allowed & {row[0] for row in rows}
+        match = Matcher([project for _, project in seen.values()])
+        return sorted(i for i in (seen[ref][0] for ref in match.named(question)) if i in (allowed or set()))
 
     def files(self, readers: Sequence[Person], question: str, endings: Sequence[str], how_many: int = 8) -> list[Hit]:
         """Files of these kinds, found by their name, their folder and the words in them; one entry for each file."""
@@ -71,10 +95,14 @@ class OfficeFinder:
             return [*passages[:max(how_many - NAMES, 1)], *names[:NAMES], *passages[max(how_many - NAMES, 1):]]
         return [*passages[:how_many - 1], *names[:1], *passages[how_many - 1:]] if len(passages) >= how_many else [*passages, *names[:NAMES]]
 
-    def _all(self, readers: Sequence[Person], question: str, also: Sequence[str], project: int | None, how_many: int, *, names: bool = False) -> list[int]:
+    def _all(self, readers: Sequence[Person], question: str, also: Sequence[str], project: int | None, how_many: int, *, names: bool = False,
+             named: Sequence[int] = (), newest: bool = False) -> list[int]:
         must = [_any("who", reader.names) for reader in readers]
         cards = [m.FieldCondition(key="kind", match=m.MatchValue(value=CARD))]
-        limits = m.Filter(must=[*must, *([_any("things", [project])] if project is not None else []), *(cards if names else [])], must_not=None if names else cards)
+        things = [project] if project is not None else list(named)
+        older = [m.FieldCondition(key="old", match=m.MatchValue(value=True))] if newest else []
+        limits = m.Filter(must=[*must, *([_any("things", things)] if things else []), *(cards if names else [])],
+                          must_not=[*([] if names else cards), *older] or None)
         ids = self._search(question, limits)
         for other in also:
             ids = join_lists(ids, self._search(other, limits), keep_first=how_many, at_most=POOL)

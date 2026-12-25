@@ -1,0 +1,1367 @@
+{
+ "pages": {
+  "far": [
+   "Floor Area Ratio",
+   "The floor area ratio for residential plots shall be 1.75. The ground coverage shall not exceed 65 percent."
+  ],
+  "farhi": [
+   "तल क्षेत्र अनुपात",
+   "आवासीय भूखण्ड हेतु तल क्षेत्र अनुपात 1.5 होगा तथा भू-आच्छादन 60 प्रतिशत से अधिक नहीं होगा।"
+  ],
+  "fartab": [
+   "Floor Area Ratio",
+   "| Plot area (sq.m) | Permissible FAR | Ground coverage (%) |\n|---|---|---|\n| 100 to 250 | 1.8 | 70 |\n| 250 to 500 | 2.0 | 65 |\n| 500 to 1000 | 2.25 | 60 |"
+  ],
+  "paid": [
+   "Purchasable FAR",
+   "Additional floor area ratio of 0.5 may be purchased on payment on roads of 18 m and above."
+  ],
+  "paidpc": [
+   "Purchasable FAR",
+   "Purchasable FAR shall be up to 25 percent of the base FAR."
+  ],
+  "transit": [
+   "Transit zone",
+   "Within 500 m of a metro station an additional FAR of 1.0 is permitted."
+  ],
+  "green": [
+   "Green buildings",
+   "A certified green building gets an additional FAR of 5 percent of the base FAR."
+  ],
+  "cap": [
+   "Ceiling",
+   "The total FAR including all incentives shall not exceed 3.0."
+  ],
+  "gap": [
+   "Open spaces",
+   "| Plot area (sq.m) | Front (m) | Rear (m) | Side (m) |\n|---|---|---|---|\n| 200 to 300 | 3.0 | 2.0 | 1.5 |\n| 300 to 500 | 4.0 | 3.0 | 2.0 |"
+  ],
+  "car": [
+   "Parking",
+   "One car space shall be provided for every 75 sq.m of floor area. For hostels one car space for every 20 beds. Each car space shall be not less than 13.75 sq.m."
+  ],
+  "fee": [
+   "Fees",
+   "| Item | Fee |\n|---|---|\n| Building permit, residential | Rs. 25 per sq.m |\n| Building permit, commercial | Rs. 60 per sq.m |\n| Scrutiny fee | Rs. 1500 |\n| Demolition | Rs. 2,000 |"
+  ],
+  "feeft": [
+   "Fees",
+   "Development charges are Rs. 12 per sq ft of plot area."
+  ],
+  "lic": [
+   "Licence",
+   "The licence fee is Rs. 3000 per year. The permit is valid for 5 years from the date of sanction."
+  ],
+  "min": [
+   "Rooms",
+   "A habitable room shall have an area of not less than 9.5 sq.m and a width of minimum 2.4 m. The height shall not exceed 15 m."
+  ],
+  "park": [
+   "Layouts",
+   "Not less than 10 percent of the layout area shall be left as park. Roads shall take 25 percent."
+  ],
+  "pit": [
+   "Rain water",
+   "One recharge pit shall be provided for every 100 sq.m of roof area."
+  ]
+ },
+ "sums": [
+  {
+   "kind": "floor_area",
+   "said": "plot of 200 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "200",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "1.75",
+     "unit": "",
+     "page": "far",
+     "words": "The floor area ratio for residential plots shall be 1.75"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "350 sqm"
+  },
+  {
+   "kind": "floor_area",
+   "said": "plot of 320 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "320",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "2.0",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 250 to 500 | 2.0 | 65 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "640 sqm"
+  },
+  {
+   "kind": "floor_area",
+   "said": "plot of 240 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "240",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "1.8",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 100 to 250 | 1.8 | 70 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "432 sqm"
+  },
+  {
+   "kind": "floor_area",
+   "said": "900 वर्ग मीटर का भूखंड",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "900",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "1.5",
+     "unit": "",
+     "page": "farhi",
+     "words": "तल क्षेत्र अनुपात 1.5 होगा"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "1350 sqm"
+  },
+  {
+   "kind": "floor_area",
+   "said": "200 gaj ka plot",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "200",
+     "unit": "gaj",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "1.75",
+     "unit": "",
+     "page": "far",
+     "words": "The floor area ratio for residential plots shall be 1.75"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "292.64 sqm"
+  },
+  {
+   "kind": "floor_area",
+   "said": "plot of 2400 sq ft",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "2400",
+     "unit": "sqft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "1.75",
+     "unit": "",
+     "page": "far",
+     "words": "The floor area ratio for residential plots shall be 1.75"
+    }
+   ],
+   "unit": "sqft",
+   "formula": "",
+   "result": "4200 sqft"
+  },
+  {
+   "kind": "floor_area",
+   "said": "plot of 0.5 acre",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "0.5",
+     "unit": "acre",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "1.75",
+     "unit": "",
+     "page": "far",
+     "words": "The floor area ratio for residential plots shall be 1.75"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "3541 sqm"
+  },
+  {
+   "kind": "floor_area",
+   "said": "10 marla plot (plot of 252.93 sq m)",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "252.93",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "ratio",
+     "value": "2.0",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 250 to 500 | 2.0 | 65 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "505.86 sqm"
+  },
+  {
+   "kind": "ground_cover",
+   "said": "plot of 200 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "200",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "share",
+     "value": "65",
+     "unit": "percent",
+     "page": "far",
+     "words": "The ground coverage shall not exceed 65 percent"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "130 sqm"
+  },
+  {
+   "kind": "ground_cover",
+   "said": "plot of 750 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "750",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "share",
+     "value": "60",
+     "unit": "percent",
+     "page": "fartab",
+     "words": "| 500 to 1000 | 2.25 | 60 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "450 sqm"
+  },
+  {
+   "kind": "ground_cover",
+   "said": "150 वर्ग मीटर का प्लॉट",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "150",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "share",
+     "value": "60",
+     "unit": "percent",
+     "page": "farhi",
+     "words": "आवासीय भूखण्ड हेतु तल क्षेत्र अनुपात 1.5 होगा तथा भू-आच्छादन 60 प्रतिशत से अधिक नहीं होगा।"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "90 sqm"
+  },
+  {
+   "kind": "ground_cover",
+   "said": "300 gaj plot",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "300",
+     "unit": "gaj",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "share",
+     "value": "65",
+     "unit": "percent",
+     "page": "far",
+     "words": "The ground coverage shall not exceed 65 percent"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "163.04 sqm"
+  },
+  {
+   "kind": "floor_parts",
+   "said": "plot of 1000 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "1000",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "base",
+     "value": "1.75",
+     "unit": "",
+     "page": "far",
+     "words": "The floor area ratio for residential plots shall be 1.75"
+    },
+    {
+     "name": "paid",
+     "value": "0.5",
+     "unit": "",
+     "page": "paid",
+     "words": "Additional floor area ratio of 0.5 may be purchased on payment on roads of 18 m and above."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "2250 sqm"
+  },
+  {
+   "kind": "floor_parts",
+   "said": "plot of 1000 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "1000",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "base",
+     "value": "1.75",
+     "unit": "",
+     "page": "far",
+     "words": "The floor area ratio for residential plots shall be 1.75"
+    },
+    {
+     "name": "paid",
+     "value": "0.5",
+     "unit": "",
+     "page": "paid",
+     "words": "Additional floor area ratio of 0.5 may be purchased on payment on roads of 18 m and above."
+    },
+    {
+     "name": "transit",
+     "value": "1.0",
+     "unit": "",
+     "page": "transit",
+     "words": "an additional FAR of 1.0 is permitted"
+    },
+    {
+     "name": "most",
+     "value": "3.0",
+     "unit": "",
+     "page": "cap",
+     "words": "The total FAR including all incentives shall not exceed 3.0."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "3000 sqm"
+  },
+  {
+   "kind": "floor_parts",
+   "said": "plot of 400 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "400",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "base",
+     "value": "2.0",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 250 to 500 | 2.0 | 65 |"
+    },
+    {
+     "name": "paid",
+     "value": "25",
+     "unit": "percent",
+     "page": "paidpc",
+     "words": "Purchasable FAR shall be up to 25 percent of the base FAR."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "1000 sqm"
+  },
+  {
+   "kind": "floor_parts",
+   "said": "plot of 400 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "400",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "base",
+     "value": "2.0",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 250 to 500 | 2.0 | 65 |"
+    },
+    {
+     "name": "green",
+     "value": "5",
+     "unit": "percent",
+     "page": "green",
+     "words": "A certified green building gets an additional FAR of 5 percent of the base FAR."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "840 sqm"
+  },
+  {
+   "kind": "floor_parts",
+   "said": "plot of 600 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "600",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "base",
+     "value": "2.25",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 500 to 1000 | 2.25 | 60 |"
+    },
+    {
+     "name": "paid",
+     "value": "25",
+     "unit": "percent",
+     "page": "paidpc",
+     "words": "Purchasable FAR shall be up to 25 percent of the base FAR."
+    },
+    {
+     "name": "green",
+     "value": "5",
+     "unit": "percent",
+     "page": "green",
+     "words": "A certified green building gets an additional FAR of 5 percent of the base FAR."
+    },
+    {
+     "name": "most",
+     "value": "3.0",
+     "unit": "",
+     "page": "cap",
+     "words": "The total FAR including all incentives shall not exceed 3.0."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "1755 sqm"
+  },
+  {
+   "kind": "floor_parts",
+   "said": "plot of 800 sq m",
+   "inputs": [
+    {
+     "name": "plot",
+     "value": "800",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "base",
+     "value": "2.25",
+     "unit": "",
+     "page": "fartab",
+     "words": "| 500 to 1000 | 2.25 | 60 |"
+    },
+    {
+     "name": "transit",
+     "value": "1.0",
+     "unit": "",
+     "page": "transit",
+     "words": "an additional FAR of 1.0 is permitted"
+    },
+    {
+     "name": "most",
+     "value": "3.0",
+     "unit": "",
+     "page": "cap",
+     "words": "The total FAR including all incentives shall not exceed 3.0."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "2400 sqm"
+  },
+  {
+   "kind": "buildable",
+   "said": "plot 10 m wide and 25 m deep",
+   "inputs": [
+    {
+     "name": "width",
+     "value": "10",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "depth",
+     "value": "25",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "front",
+     "value": "3.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    },
+    {
+     "name": "back",
+     "value": "2.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    },
+    {
+     "name": "left",
+     "value": "1.5",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    },
+    {
+     "name": "right",
+     "value": "1.5",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "140 sqm"
+  },
+  {
+   "kind": "buildable",
+   "said": "plot of 40 ft by 90 ft, 334.45 sq m",
+   "inputs": [
+    {
+     "name": "width",
+     "value": "40",
+     "unit": "ft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "depth",
+     "value": "90",
+     "unit": "ft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "front",
+     "value": "4.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 300 to 500 | 4.0 | 3.0 | 2.0 |"
+    },
+    {
+     "name": "back",
+     "value": "3.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 300 to 500 | 4.0 | 3.0 | 2.0 |"
+    },
+    {
+     "name": "left",
+     "value": "2.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 300 to 500 | 4.0 | 3.0 | 2.0 |"
+    },
+    {
+     "name": "right",
+     "value": "2.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 300 to 500 | 4.0 | 3.0 | 2.0 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "167.38 sqm"
+  },
+  {
+   "kind": "left_after",
+   "said": "plot 10 m wide, 250 sq m",
+   "inputs": [
+    {
+     "name": "whole",
+     "value": "10",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "side",
+     "value": "1.5",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    },
+    {
+     "name": "takes",
+     "value": "1.5",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "7 m"
+  },
+  {
+   "kind": "left_after",
+   "said": "the plot is 25 m deep, 250 sq m",
+   "inputs": [
+    {
+     "name": "whole",
+     "value": "25",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "front",
+     "value": "3.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    },
+    {
+     "name": "rear",
+     "value": "2.0",
+     "unit": "m",
+     "page": "gap",
+     "words": "| 200 to 300 | 3.0 | 2.0 | 1.5 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "20 m"
+  },
+  {
+   "kind": "left_after",
+   "said": "height is 15 m, stilt is 2.4 m",
+   "inputs": [
+    {
+     "name": "whole",
+     "value": "15",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "takes",
+     "value": "2.4",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "12.6 m"
+  },
+  {
+   "kind": "how_many",
+   "said": "shop of 460 sq m",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "460",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "per",
+     "value": "75",
+     "unit": "sqm",
+     "page": "car",
+     "words": "One car space shall be provided for every 75 sq.m of floor area"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "7"
+  },
+  {
+   "kind": "how_many",
+   "said": "shop of 450 sq m",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "450",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "per",
+     "value": "75",
+     "unit": "sqm",
+     "page": "car",
+     "words": "One car space shall be provided for every 75 sq.m of floor area"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "6"
+  },
+  {
+   "kind": "how_many",
+   "said": "hostel with 90 beds",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "90",
+     "unit": "number",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "per",
+     "value": "20",
+     "unit": "number",
+     "page": "car",
+     "words": "For hostels one car space for every 20 beds"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "5"
+  },
+  {
+   "kind": "how_many",
+   "said": "shop of 5000 sq ft",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "5000",
+     "unit": "sqft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "per",
+     "value": "75",
+     "unit": "sqm",
+     "page": "car",
+     "words": "One car space shall be provided for every 75 sq.m of floor area"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "7"
+  },
+  {
+   "kind": "how_many",
+   "said": "roof of 260 sq m",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "260",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "per",
+     "value": "100",
+     "unit": "sqm",
+     "page": "pit",
+     "words": "One recharge pit shall be provided for every 100 sq.m of roof area"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "3"
+  },
+  {
+   "kind": "fee",
+   "said": "house of 180 sq m",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "180",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "rate",
+     "value": "25",
+     "unit": "rs per sqm",
+     "page": "fee",
+     "words": "| Building permit, residential | Rs. 25 per sq.m |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "4500 rs"
+  },
+  {
+   "kind": "fee",
+   "said": "दुकान 85 वर्ग मीटर",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "85",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "rate",
+     "value": "60",
+     "unit": "rs per sqm",
+     "page": "fee",
+     "words": "| Building permit, commercial | Rs. 60 per sq.m |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "5100 rs"
+  },
+  {
+   "kind": "fee",
+   "said": "house of 2000 sq ft",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "2000",
+     "unit": "sqft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "rate",
+     "value": "25",
+     "unit": "rs per sqm",
+     "page": "fee",
+     "words": "| Building permit, residential | Rs. 25 per sq.m |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "4645.15 rs"
+  },
+  {
+   "kind": "fee",
+   "said": "plot of 1800 sq ft",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "1800",
+     "unit": "sqft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "rate",
+     "value": "12",
+     "unit": "rs per sqft",
+     "page": "feeft",
+     "words": "Development charges are Rs. 12 per sq ft of plot area."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "21600 rs"
+  },
+  {
+   "kind": "fee",
+   "said": "licence for 4 years",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "4",
+     "unit": "year",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "rate",
+     "value": "3000",
+     "unit": "rs",
+     "page": "lic",
+     "words": "The licence fee is Rs. 3000 per year"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "12000 rs"
+  },
+  {
+   "kind": "fee",
+   "said": "180 gaj ka plot",
+   "inputs": [
+    {
+     "name": "amount",
+     "value": "180",
+     "unit": "gaj",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "rate",
+     "value": "12",
+     "unit": "rs per sqft",
+     "page": "feeft",
+     "words": "Development charges are Rs. 12 per sq ft of plot area."
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "19440 rs"
+  },
+  {
+   "kind": "total",
+   "said": "what do I pay in all",
+   "inputs": [
+    {
+     "name": "takes",
+     "value": "1500",
+     "unit": "rs",
+     "page": "fee",
+     "words": "| Scrutiny fee | Rs. 1500 |"
+    },
+    {
+     "name": "takes",
+     "value": "2,000",
+     "unit": "rs",
+     "page": "fee",
+     "words": "| Demolition | Rs. 2,000 |"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "3500 rs"
+  },
+  {
+   "kind": "total",
+   "said": "floors of 120 sq m, 110 sq m and 60 sq m",
+   "inputs": [
+    {
+     "name": "takes",
+     "value": "120",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "takes",
+     "value": "110",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "takes",
+     "value": "60",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "290 sqm"
+  },
+  {
+   "kind": "total",
+   "said": "rooms of 12 sq m and 150 sq ft",
+   "inputs": [
+    {
+     "name": "takes",
+     "value": "12",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "takes",
+     "value": "150",
+     "unit": "sqft",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "25.94 sqm"
+  },
+  {
+   "kind": "difference",
+   "said": "we built 380 sq m, 350 sq m were allowed",
+   "inputs": [
+    {
+     "name": "a",
+     "value": "380",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "b",
+     "value": "350",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "30 sqm"
+  },
+  {
+   "kind": "difference",
+   "said": "road of 12 m, gate of 3.6 m",
+   "inputs": [
+    {
+     "name": "a",
+     "value": "12",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "b",
+     "value": "3.6",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "8.4 m"
+  },
+  {
+   "kind": "share_of",
+   "said": "park of 900 sq m in a layout of 10000 sq m",
+   "inputs": [
+    {
+     "name": "part",
+     "value": "900",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "whole",
+     "value": "10000",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "9 %"
+  },
+  {
+   "kind": "share_of",
+   "said": "house covers 1200 sq ft on a plot of 200 sq m",
+   "inputs": [
+    {
+     "name": "part",
+     "value": "1200",
+     "unit": "sqft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "whole",
+     "value": "200",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "55.74 %"
+  },
+  {
+   "kind": "is_enough",
+   "said": "my bedroom is 9 sq m",
+   "inputs": [
+    {
+     "name": "kept",
+     "value": "9",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "least",
+     "value": "9.5",
+     "unit": "sqm",
+     "page": "min",
+     "words": "A habitable room shall have an area of not less than 9.5 sq.m"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "no"
+  },
+  {
+   "kind": "is_enough",
+   "said": "room is 8 ft wide",
+   "inputs": [
+    {
+     "name": "kept",
+     "value": "8",
+     "unit": "ft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "least",
+     "value": "2.4",
+     "unit": "m",
+     "page": "min",
+     "words": "a width of minimum 2.4 m"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "yes"
+  },
+  {
+   "kind": "is_within",
+   "said": "house is 14.8 m high",
+   "inputs": [
+    {
+     "name": "kept",
+     "value": "14.8",
+     "unit": "m",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "most",
+     "value": "15",
+     "unit": "m",
+     "page": "min",
+     "words": "The height shall not exceed 15 m"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "yes"
+  },
+  {
+   "kind": "is_within",
+   "said": "house is 50 ft high",
+   "inputs": [
+    {
+     "name": "kept",
+     "value": "50",
+     "unit": "ft",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "most",
+     "value": "15",
+     "unit": "m",
+     "page": "min",
+     "words": "The height shall not exceed 15 m"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "no"
+  },
+  {
+   "kind": "last_day",
+   "said": "sanctioned on 2024-02-29",
+   "inputs": [
+    {
+     "name": "start",
+     "value": "2024-02-29",
+     "unit": "date",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "period",
+     "value": "5",
+     "unit": "year",
+     "page": "lic",
+     "words": "The permit is valid for 5 years"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "2029-02-28"
+  },
+  {
+   "kind": "last_day",
+   "said": "sanctioned on 2026-12-25",
+   "inputs": [
+    {
+     "name": "start",
+     "value": "2026-12-25",
+     "unit": "date",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "period",
+     "value": "5",
+     "unit": "year",
+     "page": "lic",
+     "words": "The permit is valid for 5 years"
+    }
+   ],
+   "unit": "",
+   "formula": "",
+   "result": "2031-12-25"
+  },
+  {
+   "kind": "change_unit",
+   "said": "road of 40 ft",
+   "inputs": [
+    {
+     "name": "value",
+     "value": "40",
+     "unit": "ft",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "m",
+   "formula": "",
+   "result": "12.19 m"
+  },
+  {
+   "kind": "change_unit",
+   "said": "plot of 2 hectare",
+   "inputs": [
+    {
+     "name": "value",
+     "value": "2",
+     "unit": "hectare",
+     "page": "",
+     "words": ""
+    }
+   ],
+   "unit": "acre",
+   "formula": "",
+   "result": "4.94 acre"
+  },
+  {
+   "kind": "own",
+   "said": "layout of 12000 sq m",
+   "inputs": [
+    {
+     "name": "area",
+     "value": "12000",
+     "unit": "sqm",
+     "page": "",
+     "words": ""
+    },
+    {
+     "name": "park",
+     "value": "10",
+     "unit": "percent",
+     "page": "park",
+     "words": "Not less than 10 percent of the layout area shall be left as park"
+    },
+    {
+     "name": "roads",
+     "value": "25",
+     "unit": "percent",
+     "page": "park",
+     "words": "Roads shall take 25 percent"
+    }
+   ],
+   "unit": "sqm",
+   "formula": "area * (1 - park - roads)",
+   "result": "7800 sqm"
+  }
+ ]
+}

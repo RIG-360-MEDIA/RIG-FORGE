@@ -203,11 +203,16 @@ def prune(place: Place, *, daily: int = 7, weekly: int = 4) -> list[str]:
 
 
 def _cut_log(place: Place, oldest: Path) -> None:
-    with tarfile.open(oldest / "base.tar.gz") as tar:
+    _run([place.programs / "pg_archivecleanup", place.log, start_segment(oldest)])
+
+
+def start_segment(copy: Path) -> str:
+    """The first change file a base copy needs."""
+    with tarfile.open(copy / "base.tar.gz") as tar:
         label = tar.extractfile("backup_label")
         if label is None:
-            raise BackupError(f"{oldest.name} has no start mark")
+            raise BackupError(f"{copy.name} has no start mark")
         start = re.search(r"\(file ([0-9A-F]{24})\)", label.read().decode())
     if not start:
-        raise BackupError(f"{oldest.name} has no start mark")
-    _run([place.programs / "pg_archivecleanup", place.log, start.group(1)])
+        raise BackupError(f"{copy.name} has no start mark")
+    return start.group(1)
