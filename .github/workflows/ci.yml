@@ -141,7 +141,7 @@ jobs:
         env:
           PYTHONPATH: .:../ingest:tests
         run: |
-          echo postgres > "$RUNNER_TEMP/pg-admin.pw"
+          (umask 077; echo postgres > "$RUNNER_TEMP/pg-admin.pw")
           export FORGE_PG_ADMIN_FILE="$RUNNER_TEMP/pg-admin.pw" FORGE_SECRETS_DIR="$RUNNER_TEMP/secrets"
           python -m pytest -q -rs tests/test_pick.py tests/test_door_facts.py tests/test_door_states.py tests/test_door_words.py tests/test_door_scores.py tests/test_door_erase.py tests/test_door_early.py tests/test_door_plain.py | tee "$RUNNER_TEMP/door.txt"
           test "${PIPESTATUS[0]}" = 0

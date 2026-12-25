@@ -201,6 +201,8 @@ interface WaSender {
   id: string
   name: string
   role: string
+  organizationId: string
+  customRole: { isExternal: boolean } | null
 }
 
 /** Everything after the sender is known. Runs inside the sender's company. */

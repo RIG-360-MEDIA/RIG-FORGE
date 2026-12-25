@@ -2,7 +2,7 @@
 
     python -m forge_memory.restore_drill [--copy NAME] [--port 55497]
 
-The running server is only asked for its row counts. The result is one small file, `restore-drill.json`, that the alarms read."""
+The running server is not touched: the rows are compared with the counts the nightly backup wrote beside the copy. The result is one small file, `restore-drill.json`, that the alarms read."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from . import backup
 from .config import Settings
 from .db import admin, all_databases
 
-LEAST_SHARE = 0.5  # a table that people filled long ago must not come back half empty
-LEAST_ROWS = 100
+COUNTS = "rows-before.json"  # beside each copy: the rows of every table just before it was taken
+LEAST_SHARE = 0.99  # rows can be taken away while the copy runs, but not many
 
 
 def counts(settings: Settings, database: str) -> dict[str, int]:
@@ -33,13 +33,11 @@ def counts(settings: Settings, database: str) -> dict[str, int]:
         return {t: con.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(t))).fetchone()[0] for t in tables}
 
 
-def lost(before: dict[str, int], back: dict[str, int], main: str = "page") -> list[str]:
-    """What the copy does not bring back. Tables may be younger than the copy, so only the pages of the papers must be there. Pure."""
+def lost(before: dict[str, int], back: dict[str, int]) -> list[str]:
+    """What the copy does not bring back, table by table. Pure."""
     if not back:
         return ["no table came back"]
-    if before.get(main, 0) >= LEAST_ROWS and back.get(main, 0) < before[main] * LEAST_SHARE:
-        return [f"{main}: {back.get(main, 0)} of {before[main]} rows"]
-    return []
+    return [f"{table}: {back.get(table, 0)} of {rows} rows" for table, rows in before.items() if back.get(table, 0) < rows * LEAST_SHARE]
 
 
 def drill(settings: Settings, place: backup.Place, copy: Path, target: Path, port: int) -> dict:
@@ -49,11 +47,12 @@ def drill(settings: Settings, place: backup.Place, copy: Path, target: Path, por
     try:
         server = backup.restore(settings, place, copy, target, port, until=finished + timedelta(minutes=1))
         there = replace(settings, pg_port=port)
-        found, wrong, now = {}, [], set(all_databases(settings))
+        found, wrong = {}, []
+        before = json.loads((copy / COUNTS).read_text(encoding="utf8"))
         for database in all_databases(there):
             back = counts(there, database)
             found[database] = {"tables": len(back), "rows": sum(back.values())}
-            wrong += [f"{database}: {w}" for w in lost(counts(settings, database) if database in now else {}, back)]
+            wrong += [f"{database}: {w}" for w in lost(before.get(database, {}), back)]
         wrong += [f"{name} did not come back" for name in os.environ.get("FORGE_NIGHTLY_DATABASES", "").split() if name not in found]
         return {"ok": not wrong, "copy": copy.name, "databases": found, "error": "; ".join(wrong) or None, "seconds": round(time.monotonic() - started)}
     finally:
@@ -70,7 +69,9 @@ def main() -> int:
     settings, place, work = Settings.from_env(), backup.Place.from_env(), Path(os.environ["FORGE_WORK_DIR"])
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
-        copies = sorted(d for d in place.base.iterdir() if d.is_dir() and not d.name.endswith(".unfinished"))
+        copies = sorted(d for d in place.base.iterdir() if (d / COUNTS).is_file() and not d.name.endswith(".unfinished"))
+        if not copies and not args.copy:
+            raise backup.BackupError("no copy with written-down row counts yet; the nightly backup makes one")
         copy = place.base / args.copy if args.copy else copies[-1]
         result = drill(settings, place, copy, work / "restore-drill", args.port)
     except Exception as problem:  # noqa: BLE001 - whatever stops the drill is its result

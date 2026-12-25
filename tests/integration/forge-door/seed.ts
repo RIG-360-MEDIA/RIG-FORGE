@@ -3,19 +3,23 @@ import { PrismaClient } from '@prisma/client'
 
 import { FEES, NOW, ORG, OTHER, PEOPLE, PROJECTS, TASKS, TICKETS } from './data'
 
+/** Payment records are append-only by a trigger, also here: on this local test database only, the clean-up steps past it. */
 export async function clear(db: PrismaClient): Promise<void> {
   const where = { organizationId: { in: [ORG, OTHER] } }
-  await db.paymentAllocation.deleteMany({ where })
-  await db.paymentReceipt.deleteMany({ where })
-  await db.paymentFeeChange.deleteMany({ where })
-  await db.paymentPhase.deleteMany({ where })
-  await db.paymentPlan.deleteMany({ where })
-  await db.ticket.deleteMany({ where })
-  await db.task.deleteMany({ where })
-  await db.projectMember.deleteMany({ where })
-  await db.project.deleteMany({ where })
-  await db.user.deleteMany({ where })
-  await db.customRole.deleteMany({ where })
+  await db.$transaction(async (t) => {
+    await t.$executeRawUnsafe('SET LOCAL session_replication_role = replica')
+    await t.paymentAllocation.deleteMany({ where })
+    await t.paymentReceipt.deleteMany({ where })
+    await t.paymentFeeChange.deleteMany({ where })
+    await t.paymentPhase.deleteMany({ where })
+    await t.paymentPlan.deleteMany({ where })
+    await t.ticket.deleteMany({ where })
+    await t.task.deleteMany({ where })
+    await t.projectMember.deleteMany({ where })
+    await t.project.deleteMany({ where })
+    await t.user.deleteMany({ where })
+    await t.customRole.deleteMany({ where })
+  })
 }
 
 export async function seed(db: PrismaClient): Promise<void> {

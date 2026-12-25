@@ -18,6 +18,7 @@ from . import backup, offsite
 from .config import Settings
 from .db import all_databases, login
 from .index.compare import Report, compare
+from .restore_drill import COUNTS, counts
 
 Step = tuple[str, Callable[[], str]]
 
@@ -67,7 +68,9 @@ def refresh_names(settings: Settings, database: str) -> str:
 
 def steps(settings: Settings, place: backup.Place, databases: Iterable[str]) -> list[Step]:
     def take() -> str:
+        before = {name: counts(settings, name) for name in all_databases(settings)}
         copy = backup.take(settings, place)
+        (copy / COUNTS).write_text(json.dumps(before), encoding="utf8")
         gone = backup.prune(place)
         return f"{copy.name} is whole; {len(gone)} old copies removed"
 
