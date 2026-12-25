@@ -14,10 +14,13 @@ export function keeper(words, postal, autocomplete) {
   const WORDS = new RegExp(words, 'iu'), POSTAL = new RegExp(postal, 'giu'), AUTO = new RegExp(autocomplete, 'i')
   const plain = (s) => { const c = (s ?? '').normalize('NFKC').replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/g, ''); return [c.replace(/([a-z\d])([A-Z])/g, '$1 $2'), c].map((t) => t.replace(/[_\-./:[\]]+/g, ' ')).join(' | ') }
   const mark = (e) => { f.secret.add(e); for (const n of [e.name, e.id]) if (n) f.secretNames.add(n) }
+  /** What the words of a field say, by the one list. */
+  f.says = (e, label, names = [e.name, e.id]) => e.type === 'password' || AUTO.test(e.getAttribute?.('autocomplete') ?? '') || WORDS.test([...names, label, e.placeholder].map(plain).join(' | ').replace(POSTAL, ' '))
+  f.isPostal = (label) => label.replace(POSTAL, '') !== label
   /** Once secret, always secret: a "show password" button turns the field into an ordinary one. */
   f.isSecret = (e, label) => {
     if (f.secret.has(e) || [e.name, e.id].some((n) => n && f.secretNames.has(n))) return true
-    if (e.type !== 'password' && !AUTO.test(e.getAttribute?.('autocomplete') ?? '') && !WORDS.test([e.name, e.id, label, e.placeholder].map(plain).join(' | ').replace(POSTAL, ' '))) return false
+    if (!f.says(e, label)) return false
     mark(e)
     return true
   }
@@ -57,6 +60,30 @@ export function secretBoxes() {
 }
 
 /** The page as short text: what a visitor sees, with a number in front of everything that can be pressed or filled. */
+/** The words of the row, card or box that holds this one of several equal buttons, as far as a person sees them. */
+export function rowWords(n, twins) {
+  const f = globalThis.forge, me = f.items.get(n), others = twins.map((t) => f.items.get(t)).filter((e) => e && e !== me)
+  if (!me) return ''
+  const up = (e) => e.parentElement ?? e.getRootNode().host ?? null
+  const holds = (box, e) => { for (let x = e; x; x = up(x)) if (x === box) return true; return false }
+  let row = me
+  for (let next = up(row); next && next !== document.body && !others.some((o) => holds(next, o)); next = up(next)) row = next
+  const seen = (e) => {
+    if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
+    const s = getComputedStyle(e), r = e.getBoundingClientRect()
+    return parseFloat(s.fontSize) >= 1 && s.clipPath !== 'inset(100%)' && s.clip !== 'rect(0px, 0px, 0px, 0px)' && r.right + scrollX > 0 && r.bottom + scrollY > 0
+  }
+  const out = []
+  const walk = (x) => {
+    if (x.nodeType === 3) { if (x.data.trim()) out.push(x.data); return }
+    if (x.nodeType !== 1 || x === me || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|DATALIST|IFRAME)$/.test(x.tagName) || !seen(x)) return
+    for (const k of x.shadowRoot ? x.shadowRoot.childNodes : x.childNodes) walk(k)
+  }
+  walk(row)
+  const text = out.map((t) => t.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ')
+  return text.length > 240 ? `${text.slice(0, 239)}…` : text
+}
+
 export function readSite(first, maxText, maxItems) {
   const f = globalThis.forge
   f.items.clear(); f.names.clear(); f.look += 1

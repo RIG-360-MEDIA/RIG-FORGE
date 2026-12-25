@@ -27,7 +27,7 @@ const name = z.string().min(1).max(200).describe('Its words, exactly as they sta
 const values = z.record(z.string().min(1).max(250), z.string().max(20_000)).refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 100, '1 to 100 fields').describe('Field name → value. Ticks are "yes" or "no". Choices exactly as written.')
 
 const cardShape = z.strictObject({
-  site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), /** So many buttons have this name. */ of: z.number().int().min(1), /** Not a button: the choice in a list, which the site wants to hear of. */ list: z.boolean(), method: z.string().max(10), to: z.string().max(8000),
+  site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), /** So many buttons have this name. */ of: z.number().int().min(1), /** The words beside it, when several have its name: which row of a list. */ row: z.string().max(300).optional(), /** Not a button: the choice in a list, which the site wants to hear of. */ list: z.boolean(), method: z.string().max(10), to: z.string().max(8000),
   values: z.record(z.string(), z.string()), files: z.array(z.strictObject({ field: z.string(), name: z.string(), bytes: z.number(), mark: z.string() })),
 })
 /** What the person says yes to: read from the page by the program, never written by the model. */
@@ -167,7 +167,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
       send: defineAction<SendArgs>({
         returns: all({ sent: YES, page: maybe(T), address: T, text: T, notes: z.array(T) }), risk: 'S', args: z.strictObject({ page, n, name }),
         describe: 'Press a button that sends or changes something on the site, or let the site take a list that waits for it. The person sees the site, the account and every value first.',
-        summary: (a) => (a.card?.list ? `Let ${a.card.site} take your choice in "${a.card.button}": ${plural(Object.keys(a.card.values).length, 'value')} on the page${a.card.account ? `, as ${a.card.account}` : ''}` : a.card ? `Press "${a.card.button}"${a.card.nth > 0 ? ` (number ${a.card.nth + 1} with this name)` : ''} on ${a.card.site}${a.card.account ? ` as ${a.card.account}` : ''}: ${plural(Object.keys(a.card.values).length, 'value')}${a.card.files.length > 0 ? `, ${plural(a.card.files.length, 'file')}` : ''}` : `Press "${a.name}"`),
+        summary: (a) => (a.card?.list ? `Let ${a.card.site} take your choice in "${a.card.button}": ${plural(Object.keys(a.card.values).length, 'value')} on the page${a.card.account ? `, as ${a.card.account}` : ''}` : a.card ? `Press "${a.card.button}"${a.card.nth > 0 ? ` (number ${a.card.nth + 1} with this name)` : ''}${a.card.row ? ` beside "${a.card.row.slice(0, 120)}"` : ''} on ${a.card.site}${a.card.account ? ` as ${a.card.account}` : ''}: ${plural(Object.keys(a.card.values).length, 'value')}${a.card.files.length > 0 ? `, ${plural(a.card.files.length, 'file')}` : ''}` : `Press "${a.name}"`),
         refuse: (a) => controlRefusal({ text: a.name }) ?? (a.card ? (refusePage(a.card.address) ?? refusePage(a.card.to) ?? controlRefusal({ text: a.card.button }) ?? (Object.keys(a.card.values).some(isSecret) ? 'N02' : null)) : null),
         outsideFirm: () => true,
         outgoing: (a) => (a.card ? [{ kind: 'address', value: a.card.address }, ...Object.values(a.card.values).map((value) => ({ kind: 'message' as const, value }))] : []),

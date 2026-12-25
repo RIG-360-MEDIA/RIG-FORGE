@@ -10,8 +10,10 @@ export async function pressKey(tabId, key, item = null) {
   const ours = (v) => Promise.all(frames.map((f) => lookIn(tabId, f, `void (globalThis.forge.expect = ${v})`).catch(() => {})))
   if (item) await lookIn(tabId, item.frame, `globalThis.forge.items.get(${Number(item.n)}).focus()`)
   await ours('{ el: null, key: true }')
+  const t = forHands.stateOf(tabId)
+  if (t) t.ours = true
   try {
     for (const type of ['keyDown', 'keyUp']) await forHands.send(tabId, 'Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: CODES[key], ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) })
     await wait(400)
-  } finally { await ours('null') }
+  } finally { if (t) t.ours = false; await ours('null') }
 }
