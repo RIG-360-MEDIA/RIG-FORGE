@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { PERSON_OFF } from './off'
 import { canLock, lockFor, openFor, type Owner } from './owner-lock'
 import { appendRecord } from './record'
 
@@ -16,6 +17,10 @@ const MOST_PER_PERSON = 50
 export type { Owner }
 export interface KeptSignIn { site: string; since: string; until: string; lastUsed: string | null }
 export interface SignInDeps { db: CoworkerDb; /** The installation's secret. Without it nothing is kept at all. */ secret: string; now?: () => Date }
+
+export async function forgetSignIns(q: Query, w: Owner): Promise<number> {
+  return (await q(`DELETE FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1 AND "userId" = $2 RETURNING "id"`, w.orgId, w.userId)).length
+}
 
 export class SiteSignIns {
   constructor(private readonly d: SignInDeps) {}
@@ -70,8 +75,10 @@ export class SiteSignIns {
   }
 
   /** Everything of a person who left, and everything past its date. */
-  async forget(w: Owner): Promise<number> {
-    return (await this.d.db.tx((q) => q(`DELETE FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1 AND "userId" = $2 RETURNING "id"`, w.orgId, w.userId))).length
+  async forget(w: Owner): Promise<number> { return this.d.db.tx((q) => forgetSignIns(q, w)) }
+  /** Of everybody who is switched off now, however that came about. */
+  async forgetSwitchedOff(): Promise<number> {
+    return (await this.d.db.tx((q) => q(`DELETE FROM "CoworkerSiteSignIn" s WHERE ${PERSON_OFF('s."organizationId"', 's."userId"')} RETURNING s."id"`))).length
   }
   async tidy(stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<number> {
     if (stillHere) {

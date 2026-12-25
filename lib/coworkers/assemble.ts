@@ -15,6 +15,7 @@ import { Ear, wipeRecordings } from './recordings'
 import type { SpeechPlace } from './speech'
 import type { ForgeDoor } from './forge'
 import { BrowserDoor } from './browser-door'
+import { BrowserEnds } from './browser-ends'
 import { BrowserHands } from './browser-hands'
 import { Recipes } from './browser-recipes'
 import { SiteSignIns } from './browser-signins'
@@ -190,7 +191,11 @@ export function assemble(parts: WorkerParts): Crew {
   const accounts = twoAccounts({ google: p.google, graph, db, setUp: microsoft.setUp })
   const siteSignIns = new SiteSignIns({ db, secret: p.signInSecret ?? '' })
   const recipes = new Recipes({ db })
-  const hands = new BrowserHands(p.ownBrowser ? new BrowserDoor('worker', { url: p.ownBrowser, privateKey: p.commandKey }) : null, sender, siteSignIns)
+  const ownBrowser = p.ownBrowser ? new BrowserDoor('worker', { url: p.ownBrowser, privateKey: p.commandKey }) : null
+  const hands = new BrowserHands(ownBrowser, sender, siteSignIns, db)
+  // Not held up by anything, also not while no job may run: closing is always allowed.
+  const ends = new BrowserEnds({ db, door: ownBrowser, signIns: siteSignIns, stillHere, onError: p.onError })
+  const browserEnds = new Errands([{ name: 'close what is over in the browser', go: () => ends.go() }], p.onError)
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
   const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
@@ -232,7 +237,7 @@ export function assemble(parts: WorkerParts): Crew {
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
   // The person looks at the box and waits: nothing slow may stand before it.
   const dictated = new Errands([{ name: 'tidy dictated words', go: () => tidyOne({ db, door, keys, stillHere }) }], p.onError, house.mayWork)
-  const groups = [mailRound, googleRound, errands, dictated, slow, readers, ear, house, ...workers]
+  const groups = [browserEnds, mailRound, googleRound, errands, dictated, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

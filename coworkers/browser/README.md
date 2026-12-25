@@ -1,6 +1,6 @@
 # The coworkers' own browser
 
-A separate program with one Chromium for each firm and person. Forge's worker gives it steps, the web app shows its picture and lets the person take over. It has **no database, no model and no secret key**: only the public halves of two keys, to check who is speaking.
+A separate program with one Chromium for each job a person started, helpers included. What a site was told there is for that job alone and goes with it. Forge's worker gives it steps, the web app shows its picture and lets the person take over. It has **no database, no model and no secret key**: only the public halves of two keys, to check who is speaking.
 
     node --import tsx coworkers/browser/main.ts /path/to/settings.json
 
@@ -40,6 +40,8 @@ Playwright is a development package in this repository. The image of this progra
 
 - **Filter.** Chromium's only way out. For every connection the name is looked up afresh, each address must be public, and the connection goes to exactly that address. No office network, no own machine, no Forge, no mail ports.
 - **Guard.** The same code as in the add-on for the person's Chrome: a request that changes something is stopped until the person said yes.
+- **The end.** Every second the worker asks what is open here, and closes the page of a job that is over, the browser when all of that job is over, and everything of a person who left or is switched off.
+- **Places.** One person with many jobs never takes the last place. With many people at once, raise `browsers`.
 - **Clean-up.** A browser that nobody used for ten minutes is closed and its profile deleted. So is one that takes too much memory.
 
 ## In a container of its own

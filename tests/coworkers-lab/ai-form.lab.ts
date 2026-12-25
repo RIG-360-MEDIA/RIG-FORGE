@@ -16,6 +16,7 @@ import type { ModelCaller } from '../../lib/coworkers/model-door'
 import { startJob } from '../../lib/coworkers/start'
 import { freshDatabase, PG_URL } from '../integration/coworkers/harness'
 import { goalFor, judgeOrder, judgeSite, ORDER_GOAL, PAPER, portsOf, PRACTICE, SHEET, shaOf, TRUTH, wrongOnCard, wrongOnOrder, type Card, type Kind, type Row } from './ai-form-site'
+import { dryModel } from './ai-form-dry'
 import { FarLine } from './exam/far'
 import { officeParts } from './exam/one'
 import { ownModel } from './exam/own'
@@ -163,9 +164,14 @@ async function main(): Promise<void> {
   const [kind, from, many, folder] = [process.argv[2] as Kind, Number(process.argv[3]), Number(process.argv[4]), process.argv[5]!]
   if (!['a', 'b', 'c'].includes(kind) || !Number.isInteger(from) || !(many >= 1 && many <= 5) || !folder) throw new Error('say which: <a|b|c> <first number> <how many> <folder>')
   await noOtherSettings(PG_URL)
-  const model = ownModel('dgx')
-  const state = await model.own.state()
-  if (!state.on) throw new Error(state.why)
+  const pick = async () => {
+    if (process.env.COWORKERS_EXAM_MODEL === 'dry' && kind !== 'c') return dryModel(kind)
+    const model = ownModel('dgx')
+    const state = await model.own.state()
+    if (!state.on) throw new Error(state.why)
+    return model
+  }
+  const model = await pick()
   mkdirSync(folder, { recursive: true })
   const pair = () => { const k = generateKeyPairSync('ec', { namedCurve: 'P-256' }); return { pub: k.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), priv: k.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64') } }
   const [worker, web] = [pair(), pair()]

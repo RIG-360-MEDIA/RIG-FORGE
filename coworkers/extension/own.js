@@ -18,6 +18,9 @@ const started = Promise.all([
 
 /** job -> the coworker's step under way, and job -> how far the person's wish to take over has come. */
 const running = new Map()
+/** job -> ends its step under way, and the jobs that are over. A job that is taken up again is not. */
+const cut = new Map()
+const over = new Set()
 const passing = new Map()
 const LONGEST_WAIT_MS = 30_000
 const ANSWER_MS = 2 * 60_000
@@ -52,8 +55,18 @@ const passingOf = (job) => {
 const give = (args) => { passing.delete(args.job); return wheel.give(args) }
 const told = (doer) => async (args) => ({ ...(await doer(args)), passing: passingOf(args.job) })
 
+/** The job is over: its page closes now, whatever it was doing. */
+async function close({ job }) {
+  over.add(job)
+  passing.delete(job)
+  cut.get(job)?.(new Error('job-ended'))
+  await forget(job)
+  return { closed: true }
+}
+
 async function perform(what, args, hasEffect, job) {
   await started
+  over.delete(job)
   if (passingOf(job)) return { status: 'failed', result: { why: 'person-is-using-it' } }
   const work = step(what, args, hasEffect, job)
   running.set(job, work)
@@ -66,7 +79,11 @@ async function step(what, args, hasEffect, job) {
   if (!doer) return { status: 'failed', result: { why: 'not-known-here' } }
   try {
     const late = new Promise((_, no) => setTimeout(() => no(new Error('took-too-long')), LONGEST_MS))
-    return { status: 'done', result: (await Promise.race([doer(args), late])) ?? null }
+    const ended = new Promise((_, no) => { cut.set(job, no) })
+    const work = Promise.resolve(doer(args))
+    // A page that was still on its way when the job ended closes too.
+    work.catch(() => {}).then(() => (over.has(job) ? forget(job) : null))
+    return { status: 'done', result: (await Promise.race([work, late, ended])) ?? null }
   } catch (e) {
     // A page that no longer answers would hold up every later command of this job.
     if (e.message === 'took-too-long') await forget(job)
@@ -76,7 +93,7 @@ async function step(what, args, hasEffect, job) {
 /** The live picture and the person's hands. Not a coworker's command: it never stands in line behind one. */
 async function hands(what, args) {
   await started
-  const doer = { picture: told(wheel.picture), input: wheel.input, take, give, state: told(wheel.state) }[what]
+  const doer = { picture: told(wheel.picture), input: wheel.input, take, give, close, state: told(wheel.state) }[what]
   try { return { ok: true, result: await doer(args) } } catch (e) { return { ok: false, why: String(e.message).slice(0, 100) } }
 }
 globalThis.forgeOwn = { perform, hands, ready: () => started.then(() => true) }

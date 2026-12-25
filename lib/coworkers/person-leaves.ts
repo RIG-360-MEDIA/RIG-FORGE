@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { endAutodesk } from './autodesk-sign-in'
+import { forgetSignIns } from './browser-signins'
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { lockAction, setStatus } from './gate'
@@ -175,6 +176,8 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
 
   const callers = await q<{ id: string }>(`UPDATE "CoworkerCaller" SET "status" = 'ended', "secret" = 'v1:gone', "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' RETURNING "id"`, ...mine, at)
   await q(`UPDATE "CoworkerCall" SET "state" = 'dropped', "why" = 'ended' WHERE "organizationId" = $1 AND "userId" = $2 AND "state" IN ('waits','held')`, ...mine)
+  // The browser itself is closed by the worker, a second later (browser-ends.ts).
+  await forgetSignIns(q, { orgId, userId })
   const services = await q<{ id: string }>(`SELECT DISTINCT s."pluginId" AS "id" FROM "CoworkerSignIn" s WHERE s."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in')`, ...mine)
   for (const s of services) {
     await endSignIns(q, orgId, s.id, o.now)
