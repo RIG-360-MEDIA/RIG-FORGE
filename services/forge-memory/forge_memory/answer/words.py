@@ -201,6 +201,11 @@ SAID = {
         "hi": "ख़ुद {name} का कोई काग़ज़ हमारे पास नहीं है।",
         "hinglish": "Khud {name} ka koi paper hamare paas nahi hai.",
     },
+    "not_tested": {
+        "en": "Answers for {state} have not been tested yet. Read the page yourself before you rely on this.",
+        "hi": "{state} के जवाब अभी परखे नहीं गए हैं। इस पर भरोसा करने से पहले पन्ना ख़ुद पढ़ लें।",
+        "hinglish": "{state} ke jawab abhi test nahi hue hain. Is par bharosa karne se pehle page khud padh lein.",
+    },
     "from_before": {
         "en": "I used from before: {things}. Tell me if this is another building.",
         "hi": "पहले की बात से लिया: {things}। अगर यह दूसरी इमारत है तो बताएँ।",

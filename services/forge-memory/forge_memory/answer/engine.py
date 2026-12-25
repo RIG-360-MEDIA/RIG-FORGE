@@ -6,10 +6,10 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import date
 from typing import Protocol
 
@@ -19,20 +19,19 @@ from ..search.shelf import Paper
 from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
 from . import diary
-from .beside import _shares, _topic
+from .asked import Asked, land_line
 from .cases import classes_of, really_differ
-from .check import Part, _sentences, check
+from .check import Part
 from .clash import clashes
 from .companions import Companions, ComesAlong
 from .days import day_of
 from .fits import Case, case_of
-from .measures import facts_of, plot_from_sides
+from .measures import plot_from_sides
 from .place import Place
-from .proof import proven
 from .quick_sum import quick_sums
-from .regions import Land, land_said
+from .regions import land_said
+from .reading import TONGUE, Reader
 from .reply import Reply, Turn
-from .sources import ANSWER, ANSWER_FORM, OFFICE_SOURCES, all_sources
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .understand import SEVERAL, understand
 from .where import Where
@@ -45,11 +44,7 @@ FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats
 FIRST, MORE = 12, 24
 MEANINGS = 3  # passages that may say what a named class means
 FEW = 8  # passages for one look-up of the agent: it asks one thing at a time, so the right one stands higher, and it asks many
-CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
-ASKING = re.compile(r"\b(?:how|what|can|does|tell|want|need|please|kitn[aeiou]|kya|kaise|kaun\w*|chahiye|hona|hoga|sakte|sakta|karna|mera|mere|meri|hai|hain)\b|कितन[ाेी]|क्या|कैसे|कौन\S*|चाहिए|होना|सकते|मेर[ाेी]", re.I)
-ALONE, SPEAKS = 2, 0.6  # passages that are read once more alone before "not there" is believed, and how much of the question one line of them must name
 KEEP_TURNS = 3  # how much of the talk is read again with a new question
-TONGUE = {"en": "English", "hi": "Hindi in Hindi letters", "hinglish": "Hindi in English letters"}
 log = logging.getLogger("forge.answer")
 
 
@@ -60,47 +55,7 @@ class CanFind(Protocol):
     def find(self, seal: str, ask: Ask) -> Found: ...
 
 
-@dataclass(frozen=True)
-class _Asked:
-    """One question, made ready: everything the lanes need, nothing outlives it."""
-
-    seal: str
-    question: str
-    full: str
-    said: str  # the person's own words in this talk; only figures from here need no page
-    language: str
-    place: Place | None
-    day: str | None
-    also: tuple[str, ...]
-    rule: bool
-    several: bool
-    places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names, as it names them
-    needs: tuple[str, ...] = ()  # what the question asks for, as the model sorted it
-    village: bool = False  # a village we hold no paper for: rules made for towns do not count there
-    tell: Callable[[list[str]], None] | None = None  # hears the steps while they are made
-
-    @property
-    def one_sum(self) -> bool:
-        """One rule in one place and a figure worked out from it: the quick way can do that."""
-        return "sum" in self.needs and set(self.needs) <= {"one_rule", "sum"} and len(self.places) <= 1 and self.place is not None
-
-
 _Read = tuple[str, list[Part], str, Sequence[Hit]]  # verdict, proven points, what it depends on, passages read
-
-
-def _speak_of_it(question: str, hits: Sequence[Hit]) -> list[int]:
-    """The passages in which one sentence or row has nearly everything that is asked for. A "not there" about these is not believed at once."""
-    asked = _topic(ASKING.sub(" ", question))
-    if not asked:
-        return []
-    best = {n: max((sum(_shares({word}, _topic(line)) for word in asked) / len(asked) for line in _sentences(f"{hit.heading}\n{hit.body}")), default=0) for n, hit in enumerate(hits) if hit.origin == "law"}
-    return [n for n in sorted(best, key=lambda n: (-best[n], n)) if best[n] >= SPEAKS][:ALONE]
-
-
-def _land(land: Land, place: Place | None, language: str) -> str:
-    if land.square_metres is None:
-        return say("land_unknown", language, said=land.said)
-    return say("land_taken", language, said=land.said, size=f"{land.square_metres:g}", state=(place.state or place.name) if place else "")
 
 
 def _broken(reply: Reply, language: str) -> Reply:
@@ -116,9 +71,12 @@ class Answerer:
                  agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
                  said_places: Callable[[str], Sequence[str]] | None = None,
                  extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None,
-                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None) -> None:
+                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None, tested: Iterable[str] | None = None) -> None:
+        """tested: the states whose answers have passed an exam. None: nobody keeps a list."""
         self.where = Where(known_place, near_place, said_places, agent is not None)
+        self.reader = Reader(model, second_look=second_look)
         self.companions = Companions(along, model)  # what belongs to a rule and stands somewhere else
+        self.tested = None if tested is None else frozenset(name.lower() for name in tested)
         self.papers = papers  # what we hold for a place
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
@@ -130,7 +88,15 @@ class Answerer:
         """tell: hears every step of a question that takes several, for the one who waits."""
         pages = diary.begin()
         reply = self._which_town(self._answer(seal, question, here, day, before, tell), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
-        return replace(reply, diary=pages)
+        return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings])
+
+    def _not_tested(self, reply: Reply) -> list[str]:
+        """The states of the rules in this answer that have no exam of their own behind them."""
+        if self.tested is None or not any(page.origin == "law" for part in reply.parts for page in (part.based_on or (part.source,))):
+            return []
+        shown = [place for place in ([*reply.places] or [reply.place]) if place]
+        states = dict.fromkeys(place.state or place.name for place in shown)
+        return [say("not_tested", reply.language, state=state) for state in states if state.lower() not in self.tested]
 
     @staticmethod
     def _which_town(reply: Reply, said: Sequence[str], here: Place | None) -> Reply:
@@ -158,11 +124,11 @@ class Answerer:
         land = land_said(said, place) if not plot else None
         plot = plot or (land.square_metres if land else None)
         sides = f" (plot of {plot:g} sq m)" if plot else ""
-        warnings += [_land(land, place, language)] if land else []
+        warnings += [land_line(land, place, language)] if land else []
         on, known = (None, "") if day else day_of(understood["asked_day"])
         warnings += [say("day_unclear", language)] if known == "unclear" else [say("day_guessed", language, day=on.isoformat())] if known in ("month", "year") else []
         warnings += [say("as_of_day", language, day=on.isoformat())] if on and on < date.today() else []
-        asked = _Asked(seal, question, full + sides, said + sides, language, place,
+        asked = Asked(seal, question, full + sides, said + sides, language, place,
                        day or (on.isoformat() if on else None), also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
                        tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell)
         if place is None and asked.rule and not ((asked.several or named) and self.agent):
@@ -181,7 +147,7 @@ class Answerer:
             return self._deep(asked, lambda: (reply, seen), warnings, started)
         return reply
 
-    def _fast(self, asked: _Asked, warnings: list[str], seconds: dict[str, float], started: float, *, once: bool = False) -> tuple[Reply, Sequence[Hit]]:
+    def _fast(self, asked: Asked, warnings: list[str], seconds: dict[str, float], started: float, *, once: bool = False) -> tuple[Reply, Sequence[Hit]]:
         """One search, one reading, one wider try. Right for most questions, and the first step of all others.
         once: only one reading, when the agent looks up every single thing at the same time."""
         place, language, full = asked.place, asked.language, asked.full
@@ -192,7 +158,7 @@ class Answerer:
         seconds = {**seconds, "found": round(time.monotonic() - started, 1)}
         drafts = [say("draft", language, paper=_name(d)) for d in found.drafts[:2]]
         try:
-            verdict, parts, detail, used = self._read(full, asked.said, language, [*found.hits, *files], asked.also, closer=not once, repair=not once)
+            verdict, parts, detail, used = self.reader.read(full, asked.said, language, [*found.hits, *files], asked.also, closer=not once, repair=not once)
             if not parts and found.hits and ask and not once:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits) or (verdict, parts, detail, used)
             if ask and not once:
@@ -231,7 +197,7 @@ class Answerer:
         text = "\n\n".join(t for t in (_grouped(parts, language), beside_lines(parts, language), _still_open(left[:1], language)) if t)
         return Reply("answered", language, text, parts, "", warnings, note, seconds=seconds, place=place, open=left[:1]), used
 
-    def _nothing(self, asked: _Asked, office: bool) -> str:
+    def _nothing(self, asked: Asked, office: bool) -> str:
         """Not found, and what was looked through."""
         text = _not_found(asked.place, office, asked.language)
         if asked.place is None or self.papers is None:
@@ -244,44 +210,44 @@ class Answerer:
             return text
         return f"{text} {holdings(asked.place, held, asked.language)}"
 
-    def _case(self, asked: _Asked) -> Case:
+    def _case(self, asked: Asked) -> Case:
         return case_of(asked.said, " ".join([asked.full, *asked.also]))
 
-    def _with_them(self, asked: _Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
+    def _with_them(self, asked: Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
         with self._finding:
             return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
 
     @staticmethod
-    def _undecided(asked: _Asked, parts: Sequence[Part]) -> str:
+    def _undecided(asked: Asked, parts: Sequence[Part]) -> str:
         """The one fact that decides which figure counts and that the person did not say. Somebody who wants the whole list is not asked."""
         facts = [part.undecided for part in parts if part.source.origin == "law"]
         return facts[0] if facts and all(facts) and "list" not in asked.needs and not OF_PAPERS.search(facts[0]) else ""
 
-    def _cases(self, asked: _Asked, fact: str, language: str, hits: Sequence[Hit]) -> list[Part]:
+    def _cases(self, asked: Asked, fact: str, language: str, hits: Sequence[Hit]) -> list[Part]:
         """The figures for the different cases, so that the person sees what hangs on the missing fact."""
         question = f"{asked.full}\n(The person did not say this: {fact}. Give one part for each case that the sources name, with its figure.)"
         try:
-            _, parts, _, _ = self._read_once(question, asked.said, language, list(hits)[:FEW], asked.also, repair=False)
+            _, parts, _, _ = self.reader.once(question, asked.said, language, list(hits)[:FEW], asked.also, repair=False)
         except NoAnswer:
             return []
         return parts if really_differ(parts) else []
 
-    def _wider(self, asked: _Asked, ask: Ask, seen: Sequence[Hit], language: str = "") -> tuple[str, list[Part], str, Sequence[Hit]] | None:
+    def _wider(self, asked: Asked, ask: Ask, seen: Sequence[Hit], language: str = "") -> tuple[str, list[Part], str, Sequence[Hit]] | None:
         known = {hit.piece for hit in seen}
         wider = [hit for hit in self._rules(asked.seal, replace(ask, how_many=MORE), asked.village)[1].hits if hit.piece not in known]
-        return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
+        return self.reader.read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
 
-    def _newest(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
-        return newest(lambda question, said, tongue, hits: self._read_once(question, said, tongue, hits, (), repair=True)[:3],
+    def _newest(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
+        return newest(lambda question, said, tongue, hits: self.reader.once(question, said, tongue, hits, (), repair=True)[:3],
                       lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read)
 
-    def _careful(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
+    def _careful(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
         """What was found is held against later changes, special cases and named classes before it counts."""
         if not read[1] or not self.second_look:
             return self._with_meanings(asked, ask, language, read)
 
         def once(question: str, said: str, tongue: str, hits: Sequence[Hit]) -> tuple[str, list[Part], str]:
-            return self._read_once(question, said, tongue, hits, (), repair=True)[:3]
+            return self.reader.once(question, said, tongue, hits, (), repair=True)[:3]
 
         names = [name for place in (asked.place, *(place for _, place in asked.places)) if place for name in (place.name, place.not_held, place.state)] + [name for name, _ in asked.places]
 
@@ -293,7 +259,7 @@ class Answerer:
         read = special_first(once, look_for, ask, asked.said, language, read)
         return self._with_meanings(asked, ask, language, read)
 
-    def _stopped(self, asked: _Asked, place: Place | None, question: str, parts: Sequence[Part]) -> NotThere | None:
+    def _stopped(self, asked: Asked, place: Place | None, question: str, parts: Sequence[Part]) -> NotThere | None:
         """The papers behind the answer say themselves that they do not count in this place."""
         if place is None or self.extent is None or not self.second_look or not in_doubt(place, f"{question} {asked.question}"):
             return None
@@ -305,7 +271,7 @@ class Answerer:
 
         return not_covered(self.model, on_extent, place, question, parts)
 
-    def _general_first(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
+    def _general_first(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
         """Everything that was found is made for a special case (disabled people, special projects): the general rule is looked for once more, further down.
         The special one stays, behind it and named as what it is: the second look can be wrong about what was asked."""
         verdict, parts, detail, used = read
@@ -313,14 +279,14 @@ class Answerer:
             return read
         special = {part.source.piece for part in parts}
         rest = [hit for hit in used if hit.piece not in special and hit.origin == "law"]
-        for look in (lambda: self._read(ask.question, asked.said, language, rest, ask.also), lambda: self._wider(asked, ask, used, language)):
+        for look in (lambda: self.reader.read(ask.question, asked.said, language, rest, ask.also), lambda: self._wider(asked, ask, used, language)):
             again = look() or ("not_there", [], "", [])
             general = [part for part in again[1] if not part.only_for]
             if general:
                 return again[0], [*general, *parts], again[2], [*used, *(hit for hit in again[3] if hit not in used)]
         return read
 
-    def _with_meanings(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
+    def _with_meanings(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
         """The figures hang on a named class (Residential A or B): the papers say somewhere else what falls into it, so that is read together with them."""
         verdict, parts, detail, used = read
         names = classes_of(parts) if verdict == "depends" else ()
@@ -332,13 +298,13 @@ class Answerer:
         if not fresh:
             return read
         question = ask.question if asked.said.strip() in ask.question else f"{ask.question}\nThe person's own words: {asked.said}"
-        again = self._read_once(question, asked.said, language, [*there, *fresh], (), repair=True)
+        again = self.reader.once(question, asked.said, language, [*there, *fresh], (), repair=True)
         if not again[1]:
             return read
         kept = again[1] if again[0] == "answer" else [*parts, *(part for part in again[1] if part.source.piece not in {page.piece for page in there})]
         return again[0], kept, again[2] or detail, [*used, *(hit for hit in fresh if hit not in used)]
 
-    def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[..., Looked]:
+    def _look_up(self, asked: Asked, drafts: list[Draft]) -> Callable[..., Looked]:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
         def look(place: Place, question: str, rule_words: str = "") -> Looked:
             also = (rule_words,) if rule_words else ()
@@ -348,7 +314,7 @@ class Answerer:
             drafts.extend(found.drafts[:1])
             if not found.hits:
                 return Looked([])
-            verdict, parts, detail, used = self._read(told, asked.said, "en", found.hits, also)
+            verdict, parts, detail, used = self.reader.read(told, asked.said, "en", found.hits, also)
             noted = detail
             if not parts:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits, "en") or (verdict, parts, detail, used)
@@ -359,10 +325,10 @@ class Answerer:
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits, "" if parts else noted or detail)
         return look
 
-    def _deep(self, asked: _Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
+    def _deep(self, asked: Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
         """Several steps. If they prove nothing, what the fast lane proved is still the answer."""
         assert self.agent is not None
-        language, drafts = asked.language, []
+        language, drafts, places = asked.language, [], tuple(place for _, place in asked.places if place)
         task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts),
                     self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "", asked.needs, asked.tell)
 
@@ -389,9 +355,9 @@ class Answerer:
             return replace(_broken(first, language), seconds=seconds, looked=work.trail)
         if not work.parts:
             names = " + ".join(name for name, _ in asked.places)
-            missed = say("not_found_both" if self.office else "not_found", language, place=names) if names and first.status == "not_found" and not asked.village else first.text
+            missed = say("not_found_both" if self.office else "not_found", language, place=names) if len(asked.places) > 1 and first.status == "not_found" and not asked.village else first.text
             text = missed + (f"\n\n{_still_open(work.open, language)}" if work.open and first.parts else "")
-            return replace(first, status="answered" if first.parts else first.status, text=text, open=work.open, seconds=seconds, looked=work.trail)
+            return replace(first, status="answered" if first.parts else first.status, text=text, open=work.open, seconds=seconds, looked=work.trail, places=places)
         if self.second_look:  # points read from an opened page have not been held against later changes yet
             try:
                 _, parts, _, pages = self._newest(asked, Ask(asked.full, asked.place.id if asked.place else None, asked.day), language,
@@ -402,7 +368,7 @@ class Answerer:
             work = replace(work, parts=parts, hits=list(pages), short=work.short if same else "")  # the short answer may hold the old figure
         parts, pointers = self._with_them(asked, Ask(asked.full, asked.place.id if asked.place else None, asked.day), work.parts, language)
         work = replace(work, parts=parts)
-        lines = [*warnings, *pointers, *about(work.parts, [*work.hits, *seen], language, asked.said),
+        lines = [*warnings, *clash_lines(clashes(work.parts, [*work.hits, *seen], self._case(asked)), language), *pointers, *about(work.parts, [*work.hits, *seen], language, asked.said),
                  *dict.fromkeys(say("draft", language, paper=_name(draft)) for draft in drafts[:2])]
         if asked.rule and not any(part.source.origin == "law" or part.based_on for part in work.parts):
             lines.append(say("only_office", language))
@@ -414,7 +380,7 @@ class Answerer:
         bare = any(kind != "other" for part in work.parts for kind, _ in part.only_if)  # a short reply would say the figure without its condition
         text = "\n\n".join(t for t in ("" if bare else _short(work.short, points), points, beside_lines(work.parts, language), _still_open(work.open, language), need) if t)
         return Reply("ask" if need else "answered", language, text, work.parts, DETAILS[work.ask] if need else "", list(dict.fromkeys(lines)),
-                     say("note", language), seconds=seconds, place=asked.place, open=work.open, looked=work.trail)
+                     say("note", language), seconds=seconds, place=asked.place, places=places, open=work.open, looked=work.trail)
 
     def _office_quietly(self, question: str, also: tuple[str, ...]) -> list[Hit]:
         return self._files(question, also)[0]
@@ -445,44 +411,3 @@ class Answerer:
         except Exception:
             log.exception("office search failed")
             return [], True
-
-    def _read(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str] = (),
-              *, closer: bool = True, repair: bool = True) -> tuple[str, list[Part], str, Sequence[Hit]]:
-        """said: the words of the person. Only figures from there may be repeated without proof.
-        When nothing comes out, the passages that the model named and the first ones are read once more, few at a time."""
-        if not hits:
-            return "not_there", [], "", hits
-        closer = closer and len(hits) > CLOSE
-        verdict, parts, detail, named = self._read_once(question, said, language, hits, also, repair=repair and not closer)
-        if parts or not closer:
-            return verdict, parts, detail, hits
-        close = list(dict.fromkeys([*named, *range(len(hits))]))[:CLOSE]
-        changed_by = {change for n in close for change in hits[n].changes}
-        close += [n for n, hit in enumerate(hits) if hit.piece in changed_by and n not in close]
-        again = self._read_once(question, said, language, [hits[n] for n in sorted(close)], also, repair=True)
-        if again[1]:
-            return (*again[:3], hits)
-        for n in _speak_of_it(" ".join([question, *also]), hits):  # one passage alone, at full length: here our model overlooks nothing
-            alone = self._read_once(question, said, language, [hits[n]], also, repair=True)
-            if alone[1]:
-                return (*alone[:3], hits)
-        return verdict, parts, detail, hits
-
-    def _read_once(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str], *, repair: bool) -> tuple[str, list[Part], str, list[int]]:
-        """One reading, checked. The last value: the passages that the model spoke of, by their place in the list."""
-        sources = all_sources(hits, facts_of(said), " ".join([question, *also]))
-        case = case_of(said, " ".join([question, *also]))
-        asked = f"====\n{sources}\n====\nLanguage of the answer: {TONGUE[language]}\nQuestion: {question}"
-        system = ANSWER + OFFICE_SOURCES if any(hit.origin != "law" for hit in hits) else ANSWER
-        raw = self.model.ask(system, asked, ANSWER_FORM)
-        read = {"question": question, "handed": [{"piece": hit.piece, "paper": hit.file, "page": hit.page, "letters": len(hit.body)} for hit in hits], "sources": sources}
-        parts, wrong = check(raw["parts"], hits, said, case)
-        if wrong and not parts and repair:
-            again = self.model.ask(system, f"{asked}\n\nYour last answer was refused:\n" + "\n".join(wrong[:4]), ANSWER_FORM)
-            diary.note("refused", raw=raw, wrong=wrong)
-            raw, (parts, wrong) = again, check(again["parts"], hits, said, case)
-        diary.note("read", **read, raw=raw, wrong=wrong, held=[part.text for part in parts])
-        named = [n - 1 for n in (*(part["source"] for part in raw["parts"]), *map(int, re.findall(r"\[(\d{1,2})\]", raw.get("where", "")))) if 0 < n <= len(hits)]
-        if raw["verdict"] == "not_there":
-            return raw["verdict"], [], raw["detail"], named
-        return raw["verdict"], proven(self.model, parts, question, case) if self.second_look else parts, raw["detail"], named

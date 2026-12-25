@@ -30,6 +30,7 @@ class Reply:
     closest: list[Hit] = field(default_factory=list)
     seconds: dict[str, float] = field(default_factory=dict)
     place: Place | None = None  # where the rules were looked up; the next question of the talk starts from here
+    places: tuple[Place, ...] = ()  # all places that were looked in, when the question names several
     open: list[str] = field(default_factory=list)  # what was asked and is not proven
     looked: list[str] = field(default_factory=list)  # the steps of a question that needed several
     diary: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)  # every step with the pages read; never shown, only kept for exams

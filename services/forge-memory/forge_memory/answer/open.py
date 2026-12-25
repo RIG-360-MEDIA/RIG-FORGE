@@ -37,6 +37,14 @@ def _alive(*lines: psycopg.Connection) -> bool:
     return True
 
 
+def _tested(chat: psycopg.Connection) -> list[str]:
+    """The states whose answers passed their last exam. A library without that list has tested none."""
+    try:
+        return [place for place, passed in chat.execute("SELECT place, passed FROM tested_places()") if passed]
+    except psycopg.errors.UndefinedFunction:
+        return []
+
+
 class Desk:
     """One worker's open connections. Not shared between threads."""
 
@@ -53,6 +61,7 @@ class Desk:
             raise ValueError(f"build {build} needs the search model {chosen[0]}")
         self.finder = Finder(self.chat, self.store, self.embedder, sorter)
         self.model, self.places = model, Known.read(self.chat)
+        self.tested = _tested(self.chat)
 
     def seal(self, in_house: bool = False) -> str:
         return self.app.execute("SELECT make_pass(%s, %s)", ([*EVERYONE, *([IN_HOUSE] if in_house else [])], PASS_MINUTES)).fetchone()[0]
@@ -65,7 +74,7 @@ class Desk:
         shelf = Shelf(self.finder)
         gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
-                        said_places=self.places.said_in, extent=shelf.extent, along=partial(came_along, self.finder), papers=shelf.papers)
+                        said_places=self.places.said_in, extent=shelf.extent, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested)
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)
