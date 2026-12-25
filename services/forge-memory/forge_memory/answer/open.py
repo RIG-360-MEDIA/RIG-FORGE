@@ -15,7 +15,8 @@ from ..index.embed import OwnEmbedder
 from ..index.run import open_store
 from ..read.ask import Model
 from ..search.along import came_along
-from ..search.find import Finder, Sorter
+from ..search.find import Finder
+from ..search.order import SecondReader, Sorter
 from ..search.office import OfficeFinder, Person
 from ..search.pictures import BUILD, Eyes, PictureFinder
 from ..search.shelf import Shelf
@@ -64,7 +65,7 @@ class Desk:
         self.embedder = embedder or OwnEmbedder(chosen[0])
         if self.embedder.name != chosen[0]:
             raise ValueError(f"build {build} needs the search model {chosen[0]}")
-        self.finder = Finder(self.chat, self.store, self.embedder, sorter)
+        self.finder = Finder(self.chat, self.store, self.embedder, sorter or SecondReader.from_env())
         self.model, self.places = model and Timed(model), Known.read(self.chat)
         self.tested = _tested(self.chat)
 

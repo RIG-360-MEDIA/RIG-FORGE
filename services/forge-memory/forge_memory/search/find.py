@@ -19,11 +19,13 @@ from ..read.leads import last_lines
 from ..read.numbers import UNCLEAR, numbers
 from .found import Ask, Draft, Found, Hit
 from .looked import states, with_states
+from .order import LONGEST_QUESTION, Sorter, by_wording, counted, moved_up
 from .schemes import SCHEMES
 
 USABLE = ("latest", "change")
 UNSORTED = ("not_sure",)
 POOL = 60  # entries each single search may bring
+WIDE = 100  # and as many when the lists are counted together
 OPEN_AT_MOST = 80
 LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|namely|the following)|निम्न\w*|इस प्रकार|नीचे)[\s\-–—|.:]*$", re.I)
 KEPT = 64  # questions whose meaning is remembered
@@ -38,10 +40,6 @@ CHANGES = 3  # passages of a later paper that a changed clause brings along
 
 class QuestionEmbedder(Protocol):
     def question(self, text: str) -> Sequence[float]: ...
-
-
-class Sorter(Protocol):
-    def order(self, question: str, texts: Sequence[str]) -> list[int]: ...
 
 
 def join_lists(first: Sequence[int], second: Sequence[int], *, keep_first: int, at_most: int) -> list[int]:
@@ -169,13 +167,13 @@ class Finder:
         day = date.fromisoformat(ask.day) if ask.day else today
         path = self.con.execute("SELECT place_path(%s)", (ask.place,)).fetchone()[0]
         limits = filter_for(path, ask.place, day, today, strict=ask.strict)
-        ids = self._search(ask.question, limits)
-        for other in ask.also:
-            ids = join_lists(ids, self._search(other, limits), keep_first=ask.how_many, at_most=OPEN_AT_MOST)
-        opened = self.open(seal, ids[:OPEN_AT_MOST], ask, day)
+        pairs = self._each_search([ask.question, *ask.also], limits)
+        ids, wide = by_wording(pairs), counted([found for pair in pairs for found in pair]) if self.sorter else []
+        opened = self.open(seal, list(dict.fromkeys([*ids[:OPEN_AT_MOST], *wide[:OPEN_AT_MOST]])), ask, day)
+        ids = self._second_look(ask, wide, opened) or ids
         pool = once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])
         pool = general_first(pool, " ".join([ask.question, *ask.also]), ask.how_many)
-        chosen = self._choose(ask, pool)
+        chosen = pool[:ask.how_many]
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
         rank = {piece: n for n, piece in enumerate(ids)}
@@ -220,6 +218,29 @@ class Finder:
             more = list({hit.piece: hit for hit in [*more, *(opened[i] for i in ids if i in opened)]}.values())
         return [hit for hit in once([*chosen, *more]) if hit.piece not in have][:open_seats]
 
+    def _second_look(self, ask: Ask, wide: Sequence[int], opened: Mapping[int, Hit]) -> list[int] | None:
+        """The order after the second model has read the first passages against the question in English; None without its word."""
+        question = ask.also[0] if ask.also else ask.question
+        known = {piece: hit for piece, hit in opened.items() if not garbled(hit.body)}
+        ids = [piece for piece in wide if piece in known]
+        return moved_up(ids, known, question, self.sorter) if self.sorter and ids and len(question) <= LONGEST_QUESTION else None
+
+    def _each_search(self, texts: Sequence[str], limits: m.Filter) -> list[tuple[list[int], list[int]]]:
+        """For every wording what the meaning found and what the exact words found, best first. One call to the engine."""
+        asks, which = [], []
+        for n, text in enumerate(texts):
+            words = sparse_question(text)
+            asks.append(m.QueryRequest(query=self._meaning(text), using=MEANING, filter=limits, limit=WIDE, with_payload=["piece"]))
+            which.append((n, 0))
+            if words:
+                asks.append(m.QueryRequest(query=m.SparseVector(indices=list(words), values=list(words.values())), using=WORDS, filter=limits, limit=WIDE,
+                                           with_payload=["piece"]))
+                which.append((n, 1))
+        out: list[tuple[list[int], list[int]]] = [([], []) for _ in texts]
+        for (n, side), found in zip(which, self.store.client.query_batch_points(self.store.collection, requests=asks), strict=True):
+            out[n][side].extend(dict.fromkeys(int(point.payload["piece"]) for point in found.points if point.payload))
+        return out
+
     def _search(self, text: str, limits: m.Filter) -> list[int]:
         """Meaning and exact words together, in one call to the engine. Returns piece ids, best first."""
         words = sparse_question(text)
@@ -246,15 +267,6 @@ class Finder:
         for piece, caption in self.con.execute("SELECT piece_id, caption FROM captions(%s, %s)", (seal, tables)) if tables else ():
             kept[piece] = replace(kept[piece], heading=f"{kept[piece].heading} > {caption}".strip(" >"))
         return {hit.piece: hit for hit in with_states(kept.values(), states(self.con, seal, every))}
-
-    def _choose(self, ask: Ask, pool: list[Hit]) -> list[Hit]:
-        first = pool[:ask.how_many]
-        if self.sorter is None or len(pool) <= ask.how_many:
-            return first
-        # The second sorter may add passages to the first list. It can not take one away.
-        order = self.sorter.order(ask.question, [f"{hit.heading}\n{hit.body}" for hit in pool])
-        added = [pool[n] for n in order[:ask.how_many // 2] if pool[n] not in first]
-        return first + added
 
     def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
         """A clause never comes without the later paper that changes it.
