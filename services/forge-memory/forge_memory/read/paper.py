@@ -16,7 +16,7 @@ from forge_ingest.layout import Block
 from .numbers import inside, mark
 from .scan import CellCheck, ScanPage, join, read_scans
 
-READER, READER_VERSION = "forge-pages", "4"
+READER, READER_VERSION = "forge-pages", "5"
 WINDOW = 12  # pages given to the layout reader at once
 PAUSE = 20.0  # seconds before a window is tried again on a card that had no room
 HEADING_ONLY = 700  # typed letters; with a large picture on the page, fewer than this are only its heading or footer

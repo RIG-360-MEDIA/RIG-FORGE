@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, replace
 from forge_ingest import tables as T
 from forge_ingest.layout import HEADING, TABLE, Block, Table
 
+from .chain import Mark, contents, rules
+
 MAX_CHARS = 1800
 TABLE_ROWS, TABLE_CHARS = 40, 3500
 LOST_BELOW = 0.85  # a page that kept less than this share of its words also keeps its whole text
@@ -59,8 +61,8 @@ class _Open:
     blocks: list[Block] = field(default_factory=list)
 
 
-def clause_number(block: Block, last_top: int) -> tuple[str, bool] | None:
-    """(key, is it certain?) of the clause that starts with this block, or nothing."""
+def clause_number(block: Block, starts: bool) -> tuple[str, bool] | None:
+    """(key, is it certain?) of the clause that starts with this block, or nothing. starts: a bare "5." here is a rule and no point of a list."""
     text = block.text.translate(DIGITS)
     named = NAMED.match(text)
     if named:
@@ -75,11 +77,31 @@ def clause_number(block: Block, last_top: int) -> tuple[str, bool] | None:
         return _key(dotted.group(1), dotted.group(2)), True
     single = SINGLE.match(text)
     if single and not MEASURE.match(single.group(3)):
-        number = int(single.group(1))
-        # "5. General" starts clause 5 when it is a heading, or when it simply follows clause 4.
-        if block.kind == HEADING or last_top < number <= last_top + 2:
+        # "5. General" starts clause 5 when it is a heading, or when it stands in the run of the rules.
+        if block.kind == HEADING or starts:
             return _key(single.group(1), single.group(2)), block.kind == HEADING
     return None
+
+
+def marks_of(blocks: Sequence[Block]) -> list[Mark]:
+    """The numbers at the starts of the blocks, for the run of the rules through the paper."""
+    out: list[Mark] = []
+    for at, block in enumerate(blocks):
+        text = block.text.translate(DIGITS)
+        if block.kind == TABLE:
+            continue
+        known = len(out)
+        if named := NAMED.match(text):
+            out.append(Mark(at, int(named.group(1).split(".")[0]), named.group(2).lower(), "." in named.group(1), True, text[named.end():]))
+        elif dotted := DOTTED.match(text):
+            if clause_number(block, starts=False):
+                out.append(Mark(at, int(dotted.group(1).split(".")[0]), "", True, block.kind == HEADING, dotted.group(3)))
+        elif (single := SINGLE.match(text)) and not MEASURE.match(single.group(3)):
+            out.append(Mark(at, int(single.group(1)), (single.group(2) or "").lower(), False, block.kind == HEADING, single.group(3)))
+        if out:
+            size = len(text) + (0 if len(out) > known else out[-1].size)
+            out[-1] = replace(out[-1], size=size)
+    return out
 
 
 def _key(number: str, letter: str | None) -> str:
@@ -97,11 +119,13 @@ class _Cutter:
         self.chapter = ""
         self.above: list[tuple[str, str, int]] = []  # (key, title, first piece) of the clauses we are inside
         self.open = _Open(None, "", None)
-        self.last_top = 0
         self.lead: list[Block] = []  # headings waiting for the clause they belong to
 
     def run(self, blocks: Iterable[Block]) -> list[Piece]:
-        for block in blocks:
+        blocks = list(blocks)
+        marks = marks_of(blocks)
+        listed, rules_at = contents(marks), rules(marks)
+        for at, block in enumerate(blocks):
             if block.kind == TABLE and block.table:
                 self._close()
                 self._table(block.table)
@@ -110,7 +134,7 @@ class _Cutter:
                 self.above, self.chapter = [], _short(block.text)
                 self.open = _Open(None, "", None, [block])
             else:
-                found = clause_number(block, self.last_top)
+                found = None if at in listed else clause_number(block, at in rules_at)
                 if found:
                     self._start(found[0], block)
                 else:
@@ -122,8 +146,6 @@ class _Cutter:
         self._close()
         while self.above and not key.startswith(self.above[-1][0] + "."):
             self.above.pop()
-        top = key.split(".")[0]
-        self.last_top = int(top)
         parent = self.above[-1][2] if self.above else None
         self.open = _Open(key, _short(block.text), parent, [block])
 
