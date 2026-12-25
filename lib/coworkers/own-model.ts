@@ -3,7 +3,8 @@
  * reached only on a computer where the DGX connector is open. To change the model later, change the settings and its preset.
  */
 import type { ModelRow } from './model-door'
-import { PRESETS } from './model-settings'
+import { hoursSchema, type Hours } from './model-hours'
+import { PRESETS, type ModelSettings } from './model-settings'
 
 /** The name under which the key is looked up. The key itself never stands in a row. */
 export const DGX_KEY = 'dgx'
@@ -37,6 +38,16 @@ function webAddress(text: string): string | null {
   return url.href.replace(/\/+$/, '')
 }
 
+/** `DGX_HOURS`: "always", or from and to such as "18:07-08:55". Left out: the hours it had when it was set up. False: cannot be read. */
+function hoursFrom(text: string | undefined): Hours | 'always' | null | false {
+  const t = text?.trim()
+  if (!t) return null
+  if (t === 'always') return t
+  const [from, to] = t.split('-')
+  const read = hoursSchema.safeParse({ from, to })
+  return read.success ? read.data : false
+}
+
 export function dgxModel(env: Readonly<Record<string, string | undefined>>): { ok: true; model: ModelRow } | { ok: false; why: string } {
   const missing = ['DGX_BASE_URL', 'DGX_MODEL', 'DGX_API_KEY'].filter((k) => !env[k]?.trim())
   if (missing.length > 0) return { ok: false, why: `not set: ${missing.join(', ')}` }
@@ -44,12 +55,16 @@ export function dgxModel(env: Readonly<Record<string, string | undefined>>): { o
   if (!url) return { ok: false, why: 'DGX_BASE_URL is not a web address' }
   const remote = env.DGX_MODEL!.trim()
   const preset = Object.keys(PRESETS).find((p) => remote.startsWith(p))
+  const hours = hoursFrom(env.DGX_HOURS)
+  if (hours === false) return { ok: false, why: 'DGX_HOURS must be "always", or from and to such as 18:07-08:55' }
+  const { hours: usual, ...settings }: ModelSettings = preset ? PRESETS[preset]! : {}
+  const on = hours === 'always' ? undefined : hours ?? usual
   return {
     ok: true,
     model: {
       organizationId: '*', id: 'dgx', name: 'Muse Glimmer on our DGX', remoteModel: remote, address: url, keyRef: DGX_KEY,
       isPrivate: true, workAllowed: true, paidNoTraining: true, contextTokens: 64_000, maxOutput: 16_000, inMicros: BigInt(0), outMicros: BigInt(0),
-      marks: ['chat', 'tools', 'pictures'], backupId: null, settings: preset ? PRESETS[preset]! : {},
+      marks: ['chat', 'tools', 'pictures'], backupId: null, settings: on ? { ...settings, hours: on } : settings,
     },
   }
 }
