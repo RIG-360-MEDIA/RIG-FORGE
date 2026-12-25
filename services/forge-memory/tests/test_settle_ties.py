@@ -30,7 +30,7 @@ def town(lib, settings):
     lib.sort(main, part(place, family, "main", "2017-01-01", 3))
     lib.sort(change, part(place, family, "change", "2020-01-01", 2))
     write(settings, lib.database, [main, change])
-    return SimpleNamespace(main=main, change=change, m=m, c=c, settings=settings)
+    return SimpleNamespace(place=place, main=main, change=change, m=m, c=c, settings=settings)
 
 
 def ties(lib, piece):
@@ -108,6 +108,18 @@ def test_none_twice_takes_the_certainty_and_leaves_the_tie(lib, town, tmp_path):
     write(town.settings, lib.database, [town.change])
     after = {number: (certain, to) for number, certain, _, to in ties(lib, town.c[0]) + ties(lib, town.c[1])}
     assert {n: to for n, (_, to) in after.items()} == {n: to for n, (_, to) in before.items()} and not any(certain for certain, _ in after.values())
+
+
+def test_the_later_text_of_an_earlier_change_is_the_place(lib, town, tmp_path):
+    later, piece = lib.written(("clause", "1", "", "1. In the Settle City Building Rules, in rule 7, for the words \"a clear width of two metres\", the words \"a clear width of three metres\" shall be substituted."))
+    lib.sort(later, part(town.place, "Settle City Building Rules", "change", "2022-01-01", 1))
+    questions, out = tmp_path / "questions.jsonl", tmp_path / "settled.jsonl"
+    with lib.login("worker") as con:
+        settle_ties.ask(con, questions, [later[:12]], 0, "all")
+        said = {"7": ("inthesettlecitybuildingrules", "a clear width of two metres", "Settle City Building Rules")}
+        settle_ties.judge_all(con, questions, answers(questions, said), out)
+    line = json.loads(out.read_text(encoding="utf8"))
+    assert line["how"] == "read|words" and line["to"]["paper"] == town.change
 
 
 def test_an_answer_that_proves_nothing_needs_no_second_question(lib, town, tmp_path):

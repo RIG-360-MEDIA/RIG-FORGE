@@ -67,8 +67,8 @@ def second_needed(asked: Mapping[str, Any], first: Mapping[str, Any], tie: Tie, 
     if pick is None or pick == -1:
         return pick == -1 and was["certain"]
     spot = asked["passages"][pick]
-    if was["certain"] and not _all_pieces(spot) & set(was["to"]):
-        return True
+    if was["certain"]:
+        return not _agrees(asked, pick, tie, was, lib)
     return bool(verdict(tie, card, _law(spot, lib), spot["pieces"], [first], lib)[0])
 
 
@@ -76,8 +76,16 @@ def _law(spot: Mapping[str, Any], lib: Library) -> Card:
     return next(c for c in lib.cards[spot["paper"]] if c.first == spot["first"])
 
 
+def _agrees(asked: Mapping[str, Any], pick: int, tie: Tie, was: Mapping[str, Any], lib: Library) -> bool:
+    """The place code had, or an earlier change that wrote the same number anew: that is the later text of the same place."""
+    spot = asked["passages"][pick]
+    law = _law(spot, lib)
+    top = tie.label.number.split(".")[0]
+    return bool(_all_pieces(spot) & set(was["to"])) or law.role == "change" and any(one.piece in spot["pieces"] and (one.label.kind, one.label.number.split(".")[0]) == (tie.label.kind, top) for one in lib.ties(law))
+
+
 def _all_pieces(spot: Mapping[str, Any]) -> set[int]:
-    return {i for one in (spot, *spot.get("twins", ())) for i in one["pieces"]}
+    return {i for one in (spot, *spot.get("twins", ())) for i in (*one["pieces"], *one.get("whole", ()))}
 
 
 def _text(lib: Library, law: Card, pieces: Iterable[int]) -> str:
@@ -167,7 +175,8 @@ def judge(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]], ti
             "was": {"certain": was["certain"], "how": was["how"], "to": [{"paper": p.hash, "page": p.page} for p in _named(lib, was["to"])]}}
     pick = chosen(asked, answers)
     if ASKED[1] not in answers and answers.get(ASKED[0]):
-        return {**line, "how": "", "why": f"the first answer {'agrees' if was['certain'] else 'proves nothing'}, the second question was not needed"}
+        needed = second_needed(asked, answers[ASKED[0]], tie, card, lib)
+        return {**line, "how": "", "why": "the second answer is missing" if needed else "the first answer agrees" if was["certain"] else "the first answer proves nothing"}
     if pick is None:
         return {**line, "how": "", "why": "two answers"}
     if pick == -1:
@@ -175,7 +184,7 @@ def judge(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]], ti
     spot = asked["passages"][pick]
     law = _law(spot, lib)
     how, why = verdict(tie, card, law, spot["pieces"], [answers[cond] for cond in ASKED], lib)
-    if was["certain"] and not _all_pieces(spot) & set(was["to"]):
+    if was["certain"] and not _agrees(asked, pick, tie, was, lib):
         how, why = ("read|doubted", "twice another place") if not how else (how, why)
     elif was["certain"] and not how:
         return {**line, "how": "", "why": f"stays certain; the answer was not proven: {why}"}
