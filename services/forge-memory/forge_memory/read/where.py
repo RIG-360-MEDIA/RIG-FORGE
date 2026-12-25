@@ -46,6 +46,12 @@ AUTHORITIES = {  # short name: full name, state. Names by which people know them
     "gcda": ("Greater Cochin Development Authority", "Kerala"), "trida": ("Thiruvananthapuram Development Authority", "Kerala"), "pda": ("Prayagraj Development Authority|Patiala Development Authority|Pondicherry Planning Authority", "Uttar Pradesh|Punjab|Puducherry"),
     "himuda": ("Himachal Pradesh Housing and Urban Development Authority", "Himachal Pradesh"), "sada": ("Special Area Development Authority", ""),
 }
+ONE_TOWN = tuple(tuple(names.split("/")) for names in (  # today's name first; the library may hold any of them
+    "visakhapatnam/vizag/vishakhapatnam/waltair bengaluru/bangalore mysuru/mysore mangaluru/mangalore belagavi/belgaum hubballi/hubli gurugram/gurgaon mumbai/bombay kolkata/calcutta chennai/madras prayagraj/allahabad "
+    "varanasi/banaras/benares/kashi ayodhya/faizabad kanpur/cawnpore thiruvananthapuram/trivandrum kochi/cochin kozhikode/calicut pune/poona vadodara/baroda panaji/panjim shimla/simla guwahati/gauhati "
+    "rajamahendravaram/rajahmundry kadapa/cuddapah anantapur/ananthapuramu tiruchirappalli/trichy thoothukudi/tuticorin dharashiv/osmanabad yanam/yanaon").split())
+ONE_TOWN += (("sri vijaya puram", "port blair"), ("sahibzada ajit singh nagar", "mohali", "sas nagar"), ("shahid bhagat singh nagar", "nawanshahr", "sbs nagar"))
+STATE_BY_ANY_NAME = {"vizag": "Andhra Pradesh", "sri vijaya puram": "Andaman and Nicobar Islands", "sas nagar": "Punjab", "sahibzada ajit singh nagar": "Punjab", "sbs nagar": "Punjab"}
 KIND = re.compile(r"\b(development authority|metropolitan (?:region )?(?:development )?authority|planning authority|municipal corporation|nagar nigam|municipality|municipal (?:council|committee)|nagar (?:palika|panchayat|parishad)|"
                   r"cantonment(?: board)?|improvement trust|housing board|industrial (?:area|development corporation))\b", re.I)
 VILLAGE = re.compile(r"\b(?:village|gram(?:a)?(?: panchayat| sabha)?|gaon|gao?nv|tola|mouza|hamlet|dhani)\b", re.I)
@@ -60,6 +66,7 @@ class Named:
     name: str = ""
     states: tuple[str, ...] = ()  # one: understood. Several: ask which one. None: not understood.
     slip: bool = False  # spelt differently from any name we know; say which one is meant
+    also: tuple[str, ...] = ()  # other names of the same town, to look for in the library
     around: str = ""  # the state that surrounds it and whose rules do NOT count here
 
     @property
@@ -79,9 +86,21 @@ def _towns(known: Mapping[str, str]) -> dict[str, tuple[str, ...]]:
             out.setdefault(_tidy(name), set()).add(state)
     for name, state in STATE_OF.items():
         out.setdefault(_tidy(name), set()).add(state)
-    for name, state in known.items():
+    for name, state in [*STATE_BY_ANY_NAME.items(), *known.items()]:
         out.setdefault(_tidy(name), set()).add(state)
+    for names in ONE_TOWN:
+        states = {state for name in names for state in out.get(name, ())}
+        if len(states) == 1:
+            out |= {name: set(states) for name in names}
     return {name: tuple(sorted(states)) for name, states in out.items()}
+
+
+def _names(bare: str, known: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
+    """The name to use, and the others: the library's own one when it has any, else today's."""
+    same = next((names for names in ONE_TOWN if bare in names), (bare,))
+    held = {_tidy(name): name for name in known}
+    first = next((name for name in same if name in held), same[0])
+    return held.get(first, " ".join(w.capitalize() for w in first.split())), tuple(" ".join(w.capitalize() for w in name.split()) for name in same if name != first)
 
 
 def _state(name: str) -> tuple[str, ...]:
@@ -118,7 +137,7 @@ def understand(said: str, known: Mapping[str, str] | None = None) -> Named:
         if there.states and not set(there.states) & set(up.states):
             return Named(said, there.kind, there.name, tuple(sorted({*there.states, *up.states})))  # "Vizag, Punjab": the two do not fit, ask
         kind = there.kind if there.kind != "unknown" else "town"
-        return Named(said, kind, there.name or whole.strip(), up.states, there.slip, there.around)
+        return Named(said, kind, there.name or whole.strip(), up.states, there.slip, there.also, there.around)
     name = _tidy(said)
     if not name:
         return Named(said, "unknown")
@@ -136,7 +155,8 @@ def understand(said: str, known: Mapping[str, str] | None = None) -> Named:
     if bare in towns and not village:
         states = towns[bare]
         doubt = bare in TWICE and len(states) == 1  # the list has it once, but another state has one too
-        return Named(said, "town", " ".join(word.capitalize() for word in bare.split()), () if doubt else states, around=INSIDE.get(bare, ""))
+        name, also = _names(bare, known or {})
+        return Named(said, "town", name, () if doubt else states, also=also, around=INSIDE.get(bare, ""))
     if village:
         return Named(said, "village", bare)  # a village that bears a town's name is not that town
     near = sorted(((fuzz.ratio(bare, there), there) for there in towns if abs(len(there) - len(bare)) < 4 and there[:1] == bare[:1]), reverse=True)[:2] if len(bare) > 5 else []

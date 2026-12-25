@@ -47,3 +47,9 @@ def test_towns_of_the_library_count_too():
 
 def test_every_authority_lies_in_a_real_state():
     assert all(state in STATES for _, states in AUTHORITIES.values() for state in filter(None, states.split("|")))
+
+
+def test_a_town_with_two_names_is_found_under_either():
+    got = understand("Vizag")
+    assert got.name == "Visakhapatnam" and "Vizag" in got.also
+    assert understand("Bengaluru", {"Bangalore": "Karnataka"}).name == "Bangalore" and understand("Mohali").states == ("Punjab",) and understand("SAS Nagar").states == ("Punjab",)

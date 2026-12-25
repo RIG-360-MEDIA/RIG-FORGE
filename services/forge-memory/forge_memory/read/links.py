@@ -34,6 +34,10 @@ EMPTY = {"the", "and", "for", "said", "principal", "amendment", "act", "rules", 
 MOST_OF_CHANGE = 12
 SAME_THING = 0.35  # so many of the words of a row must stand in the rule
 SHORT_PROOF, LONG_PROOF = 12, 28  # letters of quoted old words: enough together with a number, enough alone
+RULE_WORD = re.compile(r"\b(?:rule|regulation|section|bye-?\s?law)s?\b|नियम|विनियम|उपविधि|धारा", re.I)  # "rule 20" is never item 20 of a form
+OF_RULES = re.compile(r"\b(?:rule|regulation|bye-?\s?law)s?\W{0,3}(?:no\W{0,3})?$|(?:नियम|विनियम|उपविधि)\W{0,3}$", re.I)
+OF_THE_ACT = re.compile(r"^\W*(?:\(\w{1,5}\)\W*)*of\s+the\s+(?:said\s+)?(?:Act|Ordinance)\b", re.I)
+WITHIN = re.compile(r"^\W*(?:\(?\w{1,4}\W+)?in\s+(?:the\s+)?(?:said\s+)?(?:rule|regulation|section|bye-?\s?law|clause)\b", re.I)  # words put into a rule, not a new rule
 FIRST = {True: 6, False: 3}  # pieces that come along: a long table whole, an annexure or a rule with its beginning
 
 
@@ -72,7 +76,7 @@ class Library:
         """What a changing paper alters, worked out once."""
         if card not in self.altered:
             some = [p for p in self.pieces.get(card.hash, ()) if self.card_at(card.hash, p.page) is card]
-            self.altered[card] = [tie for tie in ties_of(some, own_act=bool(ACT.search(card.family))) if not _names_another_law(tie, card.family)]
+            self.altered[card] = [tie for tie in ties_of(some, own_act=bool(ACT.search(card.family))) if not _names_another_law(tie, card.family) and not _other_kind(tie, card.family)]
         return self.altered[card]
 
     def there(self, paper: str) -> Anchors:
@@ -110,7 +114,7 @@ def _pointer(piece: Piece, one: Pointer, paper: str, card: Card | None, lib: Lib
     row = {"piece": piece.id, "said": one.said, "label": str(one.label), "to": [], "other": False, "item": None}
     table = one.label.kind == "table"
     if not one.law:
-        found = targets(piece, one.label, lib.there(paper))
+        found = [place for place in targets(piece, one.label, lib.there(paper)) if not (place.inside and one.label.kind == "clause" and RULE_WORD.search(one.said))]
         if found:
             return {**row, "to": _spread(found, table)}
         if lib.there(paper).only_itself(one.label, piece.id):
@@ -171,7 +175,7 @@ def _of_main(tie: Tie, there: Anchors) -> list[Place]:
         if label.number.startswith(whole.number) and not any(Label("clause", whole.number.rsplit(".", n)[0]) in there.at for n in range(whole.number.count("."))):
             return []
     places = [place for place in there.find(label) if not place.inside][:4]
-    if not places and tie.action == "insert":  # "insertion of new rule 112", "section 18-C": it goes behind the one before
+    if not places and tie.action == "insert" and not (WITHIN.match(tie.said) and tie.old):  # "insertion of new rule 112", "section 18-C": it goes behind the one before
         places = next((found for one in _before(label) if (found := [p for p in there.at.get(one, ()) if not p.inside][:2])), [])
     return places
 
@@ -190,15 +194,35 @@ def _names_another_law(tie: Tie, family: str) -> bool:
     return len(words) > 1 and len(words & set(family.split())) < 0.6 * len(words)
 
 
+def _other_kind(tie: Tie, family: str) -> bool:
+    """ "Rule 8" is not section 8 of an Act, and "section 5 of the Act" is not rule 5 of the rules made under it."""
+    if tie.label.kind != "clause" or not (hit := re.search(rf"(?<![\w.]){re.escape(tie.label.number.split('.')[0])}(?![\d])", tie.said, re.I)):
+        return False
+    return bool(OF_RULES.search(tie.said[:hit.start()]) if ACT.search(family) else OF_THE_ACT.match(tie.said[hit.end():]))
+
+
+def _put_in(tie: Tie, law: Card, lib: Library) -> list[int]:
+    """ "After rule 19, the following rule shall be inserted: "19A. ...": the new number stands only in the new words."""
+    if tie.label.kind != "clause" or not (hit := re.match(r"^(\d+)-?([a-z]{1,2})$", tie.label.number.split(".")[0])):
+        return []
+    behind = {one.piece for one in lib.ties(law) if one.label.kind == "clause" and one.action in ("insert", "new_text")}
+    head = re.compile(rf"(?:^|[\"“”‘'\[\n:])\W*{hit[1]}\s?-?\s?{hit[2]}\s?[.:\-–—(]", re.I)
+    return [p.id for p in lib.pieces.get(law.hash, ()) if p.id in behind and head.search(p.body)][:MOST_OF_CHANGE]
+
+
 def _of_earlier_change(tie: Tie, card: Card, lib: Library) -> list[int]:
     """A rule 19-A that an earlier change put in, or a rule it wrote anew, is not in the main text. A bare "3." there is only the third point of that change."""
+    wanted = [one for one in tie.old if len(_bare(one)) >= SHORT_PROOF]
     top = tie.label.number.split(".")[0] if tie.label.kind == "clause" and not re.search(r"\d\.\d", tie.said) else tie.label.number
     for law in lib.earlier(card):
         own = tie.label.kind != "clause" or top[-1:].isalpha()
         if own and (places := lib.there(law.hash).at.get(Label(tie.label.kind, top), ())):
             return [piece for place in places[:2] for piece in place.pieces]
+        if put_in := _put_in(tie, law, lib):
+            return put_in
         if same := [one.piece for one in lib.ties(law) if one.label.kind == tie.label.kind and one.label.number.split(".")[0] == top and one.action in ("replace", "insert", "new_text")]:
-            return same[:MOST_OF_CHANGE]
+            if own or not wanted or {p.id for p in lib.holding(law.hash, wanted)} & set(same):  # the old words are of another clause of that rule
+                return same[:MOST_OF_CHANGE]
     return []
 
 

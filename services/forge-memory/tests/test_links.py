@@ -188,3 +188,43 @@ def test_a_row_with_a_serial_number_is_not_the_rule_of_that_number(lib, settings
     with admin(settings, lib.database) as con:
         rows = con.execute("SELECT t.number, x.to_piece FROM change_tie t LEFT JOIN change_tie_to x ON x.tie_id = t.id WHERE t.piece_id = %s", (c[0],)).fetchall()
     assert set(rows) == {("4", m[0]), ("5", None)}
+
+
+def _changed(lib, settings, name: str, *, main: list, early: list = (), late: list) -> tuple[list[int], list[int], set[tuple[int, int]]]:
+    """A main text, perhaps an earlier change, and the change looked at. Returns the ids of the first two and the ties of the last one."""
+    place, town = lib.place(f"{name} city"), []
+    for role, day, pieces in (("main", "2017-01-01", main), ("change", "2019-01-01", early), ("change", "2021-01-01", late)):
+        if pieces:
+            paper, ids = lib.written(*pieces)
+            lib.sort(paper, part(place, name, role, day, len(pieces)))
+            town.append((paper, ids))
+    write(settings, lib.database, [paper for paper, _ in town])
+    with admin(settings, lib.database) as con:
+        ties = con.execute("SELECT t.piece_id, x.to_piece FROM change_tie t JOIN change_tie_to x ON x.tie_id = t.id WHERE t.piece_id = ANY(%s)", (town[-1][1],)).fetchall()
+    return town[0][1], town[1][1] if early else [], set(ties)
+
+
+def test_words_put_into_a_later_rule_19a_are_not_tied_to_rule_19(lib, settings):
+    main, early, ties = _changed(lib, settings, "Inferred Town Building Rules", main=[("clause", "19", "19. Deviation", "19. The owner shall tell the officer of any deviation.")],
+                                 early=[("clause", "1", "", "1. After rule 19, the following rule shall be inserted, namely:- \"19A. Low risk buildings and small sheds need no permit.\"")],
+                                 late=[("clause", "1", "", "1. In rule 19A, after the words \"Low risk buildings\", the words \"and medium ones\" shall be inserted.")])
+    assert main[0] not in {to for _, to in ties} and early[0] in {to for _, to in ties}
+
+
+def test_a_new_rule_still_goes_behind_the_one_before(lib, settings):
+    main, _, ties = _changed(lib, settings, "New Rule Town Building Rules", main=[("clause", "19", "19. Deviation", "19. The owner shall tell the officer.")],
+                             late=[("clause", "1", "", "1. Insertion of new rule 19A. After rule 19, the following rule 19A shall be inserted, namely:- \"19A. Sheds need no permit.\"")])
+    assert main[0] in {to for _, to in ties}
+
+
+def test_an_order_that_changes_rule_8_does_not_change_section_8_of_the_act(lib, settings):
+    main, _, ties = _changed(lib, settings, "Kind Town Planning Act, 1971", main=[("clause", "8", "8. Authorities", "8. Every authority shall be a body.")],
+                             late=[("clause", "1", "", "1. In rule 8, for the words \"in four instalments\", the words \"at once\" shall be substituted.")])
+    assert not ties
+
+
+def test_a_rule_is_not_item_20_of_a_form(lib, settings):
+    paper, ids = lib.written(*[("clause", str(n), f"{n}. Rule", f"{n}. Rule text.") for n in range(1, 9)], ("clause", None, "APPENDIX-A3", "APPENDIX-A3 [See rule 20] Completion certificate"),
+                             ("clause", "20", "APPENDIX-A4 > 20. Certificate", "20. Certified that the plan is right."))
+    write(settings, lib.database, [paper])
+    assert ids[-1] not in {row[1] for row in lib.along(ids[-2])}
