@@ -175,6 +175,8 @@ test('Microsoft took the sign-in back: only the person can help. Microsoft is aw
   w.clock.ms += ms.lastsMs
   await refused(keys.key(asha, 'files'), 'microsoft-connect-again')
   assert.deepEqual([(await page.view(asha)).state, (await row()).refresh], ['again', null])
+  // What was turned on stays turned on, so that a coworker asks for a new sign-in and does not go to the other account.
+  assert.deepEqual((await keys.use(asha)).parts, ['files'])
   await refused(keys.key(asha, 'files'), 'microsoft-connect-again')
   await signIn()
   assert.equal((await page.view(asha)).state, 'in')

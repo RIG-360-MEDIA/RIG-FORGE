@@ -26,7 +26,7 @@ export async function appsGone(q: Query, who: Person, apps: readonly string[]): 
   const asked = [...new Set(apps)]
   if (asked.length === 0) return new Set()
   const [g] = await q<{ scopes: string }>(`SELECT "scopes" FROM "GoogleIntegration" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
-  const microsoft = new Set((await q<{ parts: string[] }>(`SELECT m."parts" FROM "CoworkerMicrosoft" m JOIN "CoworkerMicrosoftFirm" f ON f."organizationId" = m."organizationId" AND f."on" WHERE m."organizationId" = $1 AND m."userId" = $2`, who.orgId, who.userId)).flatMap((r) => r.parts))
+  const microsoft = new Set((await q<{ parts: string[] }>(`SELECT m."parts" FROM "CoworkerMicrosoft" m JOIN "CoworkerMicrosoftFirm" f ON f."organizationId" = m."organizationId" AND f."on" WHERE m."organizationId" = $1 AND m."userId" = $2 AND m."refresh" IS NOT NULL`, who.orgId, who.userId)).flatMap((r) => r.parts))
   const off = new Set((await q<{ t: string }>(`SELECT "target" AS t FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND "scope" = 'tool'`, who.orgId)).map((r) => r.t))
   const on = new Set((await q<{ id: string }>(`SELECT "id" FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "status" = 'on'`, who.orgId)).map((r) => r.id))
   return new Set(asked.filter((a) => {

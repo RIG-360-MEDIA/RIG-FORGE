@@ -61,7 +61,7 @@ export class MicrosoftSignIns {
   view(who: Person): Promise<MicrosoftView> {
     return this.cfg.db.tx(async (q) => {
       const [r, admin] = [await this.row(q, who), await isAdmin(q, who)]
-      const state = r?.ask === 'back' ? 'finishing' : r?.refresh ? 'in' : r?.why === 'microsoft-connect-again' ? 'again' : 'none'
+      const state = r?.ask === 'back' ? 'finishing' : r?.refresh ? 'in' : (r?.parts ?? []).length > 0 ? 'again' : 'none'
       const people = admin ? Number((await q<{ n: number }>(`SELECT count(*)::int AS "n" FROM "CoworkerMicrosoft" WHERE "organizationId" = $1 AND "refresh" IS NOT NULL`, who.orgId))[0]!.n) : null
       return { setUp: this.setUp, on: await firmHasMicrosoft(q, who.orgId), isAdmin: admin, state, account: r?.account ?? null, parts: inOrder(r?.parts ?? []), granted: inOrder(r?.granted ?? []), why: r?.why ?? null, since: r?.refresh ? r.since.toISOString() : null, people }
     })

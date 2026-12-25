@@ -72,6 +72,7 @@ function Parts({ view: v, busy, act }: { view: View; busy: boolean; act: (fn: ()
       </ul>
       <span className="mt-4 flex flex-wrap items-center gap-4">
         {(!signedIn || !same(parts, v.parts)) && <button type="submit" className={cn(css.pill, css.solid)} disabled={busy || parts.length === 0}>{button}</button>}
+        {v.state === 'again' && <Small off={busy} sure="Stop using Microsoft? What was turned on here is no longer used, and mail and calendar work with Google again if that is connected." onClick={() => void act(() => api('microsoft', { what: 'out' }))}>Stop using Microsoft</Small>}
         {signedIn && <Small off={busy} sure="Sign out of Microsoft? Coworkers can no longer use it, and what still waits for your yes there will not be done." onClick={() => void act(() => api('microsoft', { what: 'out' }))}>Sign out</Small>}
       </span>
       {!here && <p className={`mt-3 ${SOFT}`}>Microsoft asks you itself, on its own page. Forge asks only for the parts you turned on, and never sees your password.</p>}

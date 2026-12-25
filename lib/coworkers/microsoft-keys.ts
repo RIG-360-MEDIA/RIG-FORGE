@@ -150,7 +150,7 @@ export class MicrosoftKeys {
     const [on] = await q(`SELECT 1 AS x FROM "CoworkerMicrosoftFirm" WHERE "organizationId" = $1 AND "on"`, w.orgId)
     if (!on) throw new NotDoneError('microsoft-off')
     const [r] = await q<MicrosoftRow>(`SELECT * FROM "CoworkerMicrosoft" WHERE "organizationId" = $1 AND "userId" = $2 FOR UPDATE`, w.orgId, w.userId)
-    if (!r?.refresh) throw new NotDoneError(r?.why === 'microsoft-connect-again' ? 'microsoft-connect-again' : 'microsoft-not-connected')
+    if (!r?.refresh) throw new NotDoneError((r?.parts ?? []).length > 0 ? 'microsoft-connect-again' : 'microsoft-not-connected')
     if (!(PARTS as readonly string[]).includes(part) || !r.parts.includes(part)) throw new NotDoneError(`microsoft-part-not-connected: ${part}`)
     return r
   }
@@ -161,8 +161,9 @@ export class MicrosoftKeys {
     // The locked text is new each time it is written, so it says whether this is still the same sign-in.
     const same = `"organizationId" = $1 AND "userId" = $2 AND "refresh" = $3`
     if (!got.ok) {
+      // The parts stay: mail that belongs to Outlook must not go out through Google only because the sign-in ended.
       await this.cfg.db.tx((q) => got.how === 'ended'
-        ? q(`UPDATE "CoworkerMicrosoft" SET "refresh" = NULL, "access" = NULL, "accessEndsAt" = NULL, "parts" = '{}', "granted" = '{}', "busyUntil" = NULL, "why" = 'microsoft-connect-again', "changedAt" = $4::timestamptz WHERE ${same}`, w.orgId, w.userId, r.refresh, this.at())
+        ? q(`UPDATE "CoworkerMicrosoft" SET "refresh" = NULL, "access" = NULL, "accessEndsAt" = NULL, "granted" = '{}', "busyUntil" = NULL, "why" = 'microsoft-connect-again', "changedAt" = $4::timestamptz WHERE ${same}`, w.orgId, w.userId, r.refresh, this.at())
         : q(`UPDATE "CoworkerMicrosoft" SET "busyUntil" = NULL WHERE ${same}`, w.orgId, w.userId, r.refresh))
       throw new NotDoneError(got.how === 'ended' ? 'microsoft-connect-again' : got.how === 'ours' ? 'microsoft-app-refused' : 'microsoft-not-answering')
     }

@@ -47,7 +47,7 @@ export async function connectedFor(q: Query, who: Person): Promise<Connected> {
   const google = there!.ok ? await q<{ scopes: string }>(`SELECT "scopes" FROM "GoogleIntegration" WHERE "userId" = $1 AND "organizationId" = $2`, who.userId, who.orgId) : null
   const pc = await q(`SELECT 1 AS x FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = 'windows' AND "removedAt" IS NULL LIMIT 1`, who.orgId, who.userId)
   const off = await q<{ target: string }>(`SELECT CASE "scope" WHEN 'tool' THEN "target" ELSE '*' END AS "target" FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND ("scope" IN ('all','tool') OR ("scope" = 'person' AND "target" = $2))`, who.orgId, who.userId)
-  const [ms] = await q<{ parts: string[]; works: boolean }>(`SELECT m."parts", m."why" IS NULL AS "works" FROM "CoworkerMicrosoft" m JOIN "CoworkerMicrosoftFirm" f ON f."organizationId" = m."organizationId" AND f."on" WHERE m."organizationId" = $1 AND m."userId" = $2`, who.orgId, who.userId)
+  const [ms] = await q<{ parts: string[]; works: boolean }>(`SELECT m."parts", m."refresh" IS NOT NULL AS "works" FROM "CoworkerMicrosoft" m JOIN "CoworkerMicrosoftFirm" f ON f."organizationId" = m."organizationId" AND f."on" WHERE m."organizationId" = $1 AND m."userId" = $2`, who.orgId, who.userId)
   const added = await q<{ name: string; status: string }>(`SELECT "name","status" FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "status" <> 'on'`, who.orgId)
   return { scopes: google === null ? null : google[0]?.scopes, pc: pc.length > 0, off: new Set(off.map((s) => s.target)), closed: closedTools(await closedFor(q, who)), microsoft: ms ?? { parts: [], works: true }, added }
 }
