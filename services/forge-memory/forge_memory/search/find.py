@@ -62,6 +62,20 @@ def _same_figures(one: str, two: str) -> bool:
     return clear_one <= all_two and clear_two <= all_one
 
 
+def _columns(body: str) -> tuple[int, int]:
+    """How many columns of a table have a title of their own, and how many figures stand alone in a cell."""
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in body.split("\n") if line.startswith("|") and not re.fullmatch(r"[|\s:-]+", line)]
+    if not rows:
+        return 0, 0
+    return len({cell.lower() for cell in rows[0] if re.search(r"[^\W\d_]", cell)}), sum(len(numbers(cell)) == 1 for row in rows[1:] for cell in row)
+
+
+def _read_better(new: Hit, old: Hit) -> bool:
+    """Fewer figures that are hard to read; for tables with as many of them, the copy whose columns were kept apart."""
+    unclear = new.body.count(UNCLEAR), old.body.count(UNCLEAR)
+    return unclear[0] < unclear[1] or unclear[0] == unclear[1] and new.kind == "table" and _columns(new.body) > _columns(old.body)
+
+
 def once(hits: Sequence[Hit]) -> list[Hit]:
     """The same text often lies in several files. One copy stays, at the place of the first one: the copy that was read best."""
     kept: list[Hit] = []
@@ -73,7 +87,7 @@ def once(hits: Sequence[Hit]) -> list[Hit]:
         if twin is None:
             kept.append(hit)
             plain.append(text)
-        elif hit.body.count(UNCLEAR) < kept[twin].body.count(UNCLEAR):
+        elif _read_better(hit, kept[twin]):
             kept[twin], plain[twin] = hit, text
     return kept
 

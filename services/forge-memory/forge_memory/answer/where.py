@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -10,6 +11,8 @@ from ..read.places import names_no_place
 from .place import Place
 from .understand import HINDI, really_named
 from .words import say
+
+LIKE_A_PLACE = re.compile(r"\b(?:[Ii]n|[Aa]t|[Nn]ear)\s+([A-Z][a-z]{3,}(?:\s[A-Z][a-z]{3,})?)\b|\b([A-Z][a-z]{3,})\s+(?:mein|me|main)\b")
 
 
 @dataclass(frozen=True)
@@ -23,13 +26,16 @@ class Where:
     several: bool = False  # can more than one place be looked up for one question?
 
     def look(self, understood: dict[str, Any], question: str, here: Place | None,
-               language: str) -> tuple[Place | None, tuple[tuple[str, Place | None], ...], list[str]]:
-        """The one place to look in first, and every place the question names. With several named places there is no first one."""
+               language: str, going_on: bool = False) -> tuple[Place | None, tuple[tuple[str, Place | None], ...], list[str]]:
+        """The one place to look in first, and every place the question names. With several named places there is no first one.
+        going_on: the talk is still about the same building, so its place is known."""
         named, moved_to = {}, []
         told = [(one["name"].strip(), one["state"].strip()) for one in understood["places"]]
         told = [(name, state) for name, state in told if name and not names_no_place(name) and really_named(name, question, understood["english"])]
         if not told and self.said:
             told = [(name, "") for name in self.said(f"{question} . {understood['english']}" if HINDI.search(question) else question)]
+        if not told and self.near:  # "in Vizianagram", which neither our model nor the list of places knows: the papers of a state may name it
+            told = [(name, "") for name in (found[1] or found[2] for found in LIKE_A_PLACE.finditer(question)) if not names_no_place(name) and self.near(name) is not None][:1]
         for name, state in told:
             place = self._place(name, state)
             sure = state and (really_named(state, question, understood["english"]) or (here and state.lower() in (here.name.lower(), here.state.lower())))
@@ -51,6 +57,8 @@ class Where:
             place = place or (here if here is None or same else replace(here, not_held=name))
         else:
             place = here
+            if here is not None and not going_on and understood["asks_rule"]:
+                moved_to = [say("home_taken", language, place=f"{here.not_held}, {here.name}" if here.not_held else here.name)]
         if place is None:
             return None, (), []
         if place.not_held:

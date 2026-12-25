@@ -159,6 +159,48 @@ SAID = {
         "hi": "{said} हर जगह एक जैसा नहीं होता, इसलिए मैंने इसे नहीं लिया। ठीक इसी आकार का नियम पाने के लिए प्लॉट वर्ग मीटर में बताएँ।",
         "hinglish": "{said} har jagah ek jaisa nahi hota, isliye maine ise nahi liya. Theek isi size ka niyam paane ke liye plot sq m me batayein.",
     },
+    "clash": {
+        "en": "Two papers do not agree here. {one}, page {first}: “{words}”. {two}, page {second}: “{others}”. Both count as far as we know{newer}. Ask the authority which one it uses.",
+        "hi": "यहाँ दो काग़ज़ एक जैसा नहीं कहते। {one}, पन्ना {first}: “{words}”। {two}, पन्ना {second}: “{others}”। जहाँ तक हमें पता है दोनों लागू हैं{newer}। प्राधिकरण से पूछें कि वह किसे मानता है।",
+        "hinglish": "Yahan do papers ek jaisa nahi kehte. {one}, page {first}: “{words}”. {two}, page {second}: “{others}”. Jahan tak hume pata hai dono lagu hain{newer}. Authority se poochein ki woh kaunsa maanti hai.",
+    },
+    "clash_newer": {"en": "; the newer one is {paper}", "hi": "; नया वाला {paper} है", "hinglish": "; naya wala {paper} hai"},
+    "as_of_day": {
+        "en": "These are the rules as they counted on {day}, not those of today. Whether an approval from then still holds, only the authority can say.",
+        "hi": "ये नियम {day} को लागू थे, आज के नहीं हैं। उस समय की मंज़ूरी अब भी मान्य है या नहीं, यह केवल प्राधिकरण बता सकता है।",
+        "hinglish": "Yeh niyam {day} ko lagu the, aaj ke nahi hain. Us samay ki manzoori ab bhi chalti hai ya nahi, yeh sirf authority bata sakti hai.",
+    },
+    "day_guessed": {
+        "en": "You gave no exact day, so I took {day}. If the rules changed around then, the answer can differ: tell me the day of the approval.",
+        "hi": "आपने पूरी तारीख़ नहीं बताई, इसलिए मैंने {day} ली है। अगर उसी समय नियम बदले हों तो जवाब अलग हो सकता है: मंज़ूरी की तारीख़ बताएँ।",
+        "hinglish": "Aapne poori tareekh nahi batayi, isliye maine {day} li hai. Agar usi samay niyam badle hon to jawab alag ho sakta hai: manzoori ki tareekh batayein.",
+    },
+    "day_unclear": {
+        "en": "I could not read the day you mean, so these are the rules of today. Write the day like 15 March 2018.",
+        "hi": "आपकी बताई तारीख़ समझ नहीं आई, इसलिए ये आज के नियम हैं। तारीख़ ऐसे लिखें: 15 मार्च 2018।",
+        "hinglish": "Aapki batayi tareekh samajh nahi aayi, isliye yeh aaj ke niyam hain. Tareekh aise likhein: 15 March 2018.",
+    },
+    "home_taken": {
+        "en": "You named no place, so I looked in {place}, where you work. For another place, name it.",
+        "hi": "आपने कोई जगह नहीं बताई, इसलिए मैंने {place} के नियम देखे, जहाँ आप काम करते हैं। दूसरी जगह हो तो उसका नाम लिखें।",
+        "hinglish": "Aapne koi jagah nahi batayi, isliye maine {place} ke niyam dekhe, jahan aap kaam karte hain. Doosri jagah ho to uska naam likhein.",
+    },
+    "held_papers": {
+        "en": "For {place} we hold {count} papers that count: {papers}. If the rule stands in another paper, we do not have it.",
+        "hi": "{place} के लिए हमारे पास {count} लागू काग़ज़ हैं: {papers}। अगर नियम किसी और काग़ज़ में है तो वह हमारे पास नहीं है।",
+        "hinglish": "{place} ke liye hamare paas {count} lagu papers hain: {papers}. Agar niyam kisi aur paper me hai to woh hamare paas nahi hai.",
+    },
+    "held_none": {
+        "en": "For {place} we hold no paper that counts.",
+        "hi": "{place} के लिए हमारे पास कोई लागू काग़ज़ नहीं है।",
+        "hinglish": "{place} ke liye hamare paas koi lagu paper nahi hai.",
+    },
+    "held_more": {"en": "and {count} more", "hi": "और {count} और", "hinglish": "aur {count} aur"},
+    "town_not_held": {
+        "en": "Of {name} itself we hold no paper.",
+        "hi": "ख़ुद {name} का कोई काग़ज़ हमारे पास नहीं है।",
+        "hinglish": "Khud {name} ka koi paper hamare paas nahi hai.",
+    },
     "from_before": {
         "en": "I used from before: {things}. Tell me if this is another building.",
         "hi": "पहले की बात से लिया: {things}। अगर यह दूसरी इमारत है तो बताएँ।",

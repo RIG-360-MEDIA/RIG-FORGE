@@ -7,7 +7,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from ..search.found import Draft, Hit
+from ..search.shelf import Paper
 from .check import Part, _figures, limits_left_out, misprinted
+from .clash import Clash
 from .fits import HIGH, LOW
 from .measures import facts_of
 from .place import Place
@@ -15,6 +17,7 @@ from .uses import for_uses, uses_in
 from .words import calculated, condition, say
 
 WARNING = "; warning: "  # how the library marks a note on a paper (law/0018)
+TITLES = 5  # papers that are named when nothing was found
 OFFICE_STATES = {"older copy": "older_copy", "draft": "office_draft"}
 
 
@@ -52,6 +55,31 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     later["changed_seen"] = {paper: numbers for paper, numbers in later["changed_seen"].items() if paper not in later["changed_by"]}
     changes = [say(kind, language, papers=_papers(papers, language)) for kind, papers in later.items() if papers]
     return list(dict.fromkeys([*changes, *lines]))
+
+
+def clash_lines(found: Sequence[Clash], language: str) -> list[str]:
+    """Both papers side by side, with their pages, and which one is newer."""
+    lines = []
+    for one in found:
+        newer = max((one.ours, one.other), key=lambda hit: hit.dated) if one.ours.dated and one.other.dated and one.ours.dated != one.other.dated else None
+        lines.append(say("clash", language, one=_name(one.ours), first=one.ours.page, words=_cut(one.our_words), two=_name(one.other), second=one.other.page, others=_cut(one.words),
+                         newer=say("clash_newer", language, paper=_name(newer)) if newer else ""))
+    return lines
+
+
+def _cut(words: str, longest: int = 260) -> str:
+    words = " ".join(words.split()).rstrip(".।")
+    return words if len(words) <= longest else words[:longest].rsplit(" ", 1)[0] + " …"
+
+
+def holdings(place: Place, papers: Sequence[Paper], language: str) -> str:
+    """What was looked through and what we do not have: "not found" alone sounds as if there were no rule."""
+    lines = [say("town_not_held", language, name=place.not_held)] if place.not_held else []
+    counted = list(dict.fromkeys(f"{paper.title} ({paper.dated.year})" if paper.dated and str(paper.dated.year) not in paper.title else paper.title for paper in papers if paper.counts))
+    if not counted:
+        return " ".join([*lines, say("held_none", language, place=place.name)])
+    more = [say("held_more", language, count=len(counted) - TITLES)] if len(counted) > TITLES else []
+    return " ".join([*lines, say("held_papers", language, place=place.name, count=len(counted), papers="; ".join([*counted[:TITLES], *more]))])
 
 
 def _papers(papers: Mapping[str, set[int]], language: str) -> str:

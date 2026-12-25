@@ -10,17 +10,21 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Protocol
 
 from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
+from ..search.shelf import Paper
 from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
 from . import diary
 from .beside import _shares, _topic
 from .cases import classes_of, really_differ
 from .check import Part, _sentences, check
+from .clash import clashes
 from .companions import Companions, ComesAlong
+from .days import day_of
 from .fits import Case, case_of
 from .measures import facts_of, plot_from_sides
 from .place import Place
@@ -29,7 +33,7 @@ from .quick_sum import quick_sums
 from .regions import Land, land_said
 from .reply import Reply, Turn
 from .sources import ANSWER, ANSWER_FORM, OFFICE_SOURCES, all_sources
-from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, for_another
+from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .understand import SEVERAL, understand
 from .where import Where
 from .words import say
@@ -111,9 +115,11 @@ class Answerer:
     def __init__(self, finder: CanFind, model: Model, known_place: Callable[[str], Place | None], office: OfficeLook | None = None,
                  agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
                  said_places: Callable[[str], Sequence[str]] | None = None,
-                 extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None) -> None:
+                 extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None,
+                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None) -> None:
         self.where = Where(known_place, near_place, said_places, agent is not None)
         self.companions = Companions(along, model)  # what belongs to a rule and stands somewhere else
+        self.papers = papers  # what we hold for a place
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.office, self.agent = finder, model, office, agent
@@ -144,7 +150,7 @@ class Answerer:
         if understood.get("failed"):  # not even the place is known for sure: an answer could be the rule of another town
             return Reply("no_model", understood["language"], say("broken", understood["language"]), seconds={"understood": round(time.monotonic() - started, 1)}, place=here)
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
-        place, named, warnings = self.where.look(understood, question, here, language)
+        place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"])
         diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
@@ -153,8 +159,11 @@ class Answerer:
         plot = plot or (land.square_metres if land else None)
         sides = f" (plot of {plot:g} sq m)" if plot else ""
         warnings += [_land(land, place, language)] if land else []
+        on, known = (None, "") if day else day_of(understood["asked_day"])
+        warnings += [say("day_unclear", language)] if known == "unclear" else [say("day_guessed", language, day=on.isoformat())] if known in ("month", "year") else []
+        warnings += [say("as_of_day", language, day=on.isoformat())] if on and on < date.today() else []
         asked = _Asked(seal, question, full + sides, said + sides, language, place,
-                       day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
+                       day or (on.isoformat() if on else None), also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
                        tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell)
         if place is None and asked.rule and not ((asked.several or named) and self.agent):
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
@@ -195,7 +204,7 @@ class Answerer:
         if not parts and asked.village and place:
             return Reply("not_found", language, say("village", language, name=place.not_held, place=place.name), note=_note(place, files, language), seconds=seconds, place=place), used
         if not parts:
-            return Reply("not_found", language, _not_found(place, self.office is not None and not away, language), warnings=warnings + drafts,
+            return Reply("not_found", language, self._nothing(asked, self.office is not None and not away), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
         stop = self._stopped(asked, place, full, parts) if not once else None
         if stop and place:
@@ -205,7 +214,7 @@ class Answerer:
         parts, pointers = self._with_them(asked, ask, parts, language) if not once else (parts, [])
         if "sum" in asked.needs and not once and not self._undecided(asked, parts):
             parts = [*parts, *quick_sums(self.model, parts, full, asked.said)]
-        warnings = warnings + about(parts, used, language, asked.said) + pointers + drafts
+        warnings = warnings + clash_lines(clashes(parts, used, self._case(asked)), language) + about(parts, used, language, asked.said) + pointers + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
@@ -221,6 +230,19 @@ class Answerer:
         left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
         text = "\n\n".join(t for t in (_grouped(parts, language), beside_lines(parts, language), _still_open(left[:1], language)) if t)
         return Reply("answered", language, text, parts, "", warnings, note, seconds=seconds, place=place, open=left[:1]), used
+
+    def _nothing(self, asked: _Asked, office: bool) -> str:
+        """Not found, and what was looked through."""
+        text = _not_found(asked.place, office, asked.language)
+        if asked.place is None or self.papers is None:
+            return text
+        try:
+            with self._finding:
+                held = self.papers(asked.seal, asked.place.id, asked.day)
+        except Exception:
+            log.exception("the list of papers could not be read")
+            return text
+        return f"{text} {holdings(asked.place, held, asked.language)}"
 
     def _case(self, asked: _Asked) -> Case:
         return case_of(asked.said, " ".join([asked.full, *asked.also]))

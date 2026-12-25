@@ -13,7 +13,7 @@ from .fits import Case, fit
 
 NEAR = 7  # so many sentences after a rule a ban is told even when it shares no word with it: "Blasting is prohibited" under a rule on digging
 MOST, MOST_AROUND, LONGEST = 6, 8, 420  # lines that come along, lines that are looked at, and letters of one of them
-_NUMBER = r"^\s*(?:[•▪●*–-]\s*)?(?:(?:rule|clause|notes?|नियम|टिप्पणी)\s*:?\s*)?(?:\(?(?:\d+(?:\.\d+)*|[a-z]|[ivx]+|[क-ह])[.):]*(?:\([a-z\d]+\))*\s+)?"
+_NUMBER = r"^\s*(?:[•▪●*–―—"“-]\s*)?(?:(?:rule|clause|notes?|नियम|टिप्पणी)\s*:?\s*)?(?:\(?(?:\d+(?:\.\d+)*|[a-z]|[ivx]+|[क-ह])[.):]*(?:\([a-z\d]+\))*\s+)?"
 # Leans on the sentence before it.
 LEANS = re.compile(_NUMBER + r"(?:provided|exception|except\b|however|but\b|nothing in|notwithstanding|save\b|unless|प्रतिबन्ध|प्रतिबंध\s|परन्तु|परंतु|किन्तु|किंतु|लेकिन|बशर्ते|शर्त|अपवाद|सिवाय|यह\s+(?:भी\s+)?शर्त|तथापि|यद्यपि)", re.I)
 # Goes on speaking of the thing in the sentence right before it.
