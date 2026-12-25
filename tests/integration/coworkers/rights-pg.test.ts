@@ -20,7 +20,6 @@ before(async () => {
   w = await connectWorld()
   rights = new Rights({ db: w.db, now: w.now })
   mates = new Mates({ db: w.db, now: w.now })
-  await w.q(`ALTER TABLE "User" ADD COLUMN "customRoleId" text`)
   await w.q(`CREATE TABLE "CustomRole" ("id" text PRIMARY KEY, "name" text)`)
   await w.q(`INSERT INTO "CustomRole" VALUES ('site','Site staff'), ('theirs','Role of the other firm')`)
   await w.q(`INSERT INTO "User" ("id","organizationId","name","role","isActive","customRoleId") VALUES ('meera','firm-a','meera','EMPLOYEE',true,'site'), ('gone','firm-a','gone','EMPLOYEE',false,null), ('other','firm-b','other','EMPLOYEE',true,'theirs')`)

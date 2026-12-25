@@ -33,6 +33,16 @@ Try the DGX model, with made-up questions only: `node --import tsx tests/coworke
 
 Several workers may run together: a job is only ever held by one. Give the program a memory limit and no open ports.
 
+## Its own login to the database
+
+The worker never signs in as the owner of the database. `scripts/coworkers/worker-login.ts` makes it a login of its own, `coworkers_worker`:
+
+- It opens the coworkers' own tables, and of Forge only the tables named in `lib/coworkers/worker-login.ts`, only for the firms given with `--firms`.
+- Passwords of people cannot be read, not even by mistake. No other table of Forge opens.
+- The password is made when the login is made, goes straight to the place given with `--hand-to`, and is never shown.
+
+Run it again, without `--hand-to`, after new tables or new columns were added and after another firm starts to use coworkers: until then the worker does not see them. If the worker says "permission denied", this is why. To test everything under such a login: `COWORKERS_TEST_LOGIN=1` before the test command.
+
 ## When something is wrong
 
 Every half minute the worker looks whether something is wrong and tells one person by the bell in Forge. It cannot tell anybody that it is dead itself, so the web app does that part. For the web app:

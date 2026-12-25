@@ -17,6 +17,7 @@ import { Gate } from '../../../lib/coworkers/gate'
 import { checkChain, type RecordRow } from '../../../lib/coworkers/record'
 import { issueTicket, type TicketKeys, type TicketSubject } from '../../../lib/coworkers/ticket'
 import { defineAction, NotDoneError, ToolRegistry, type ToolDef } from '../../../lib/coworkers/tools'
+import { loginSteps, scram, type Column } from '../../../lib/coworkers/worker-login'
 
 export const PG_URL = process.env.COWORKERS_TEST_DATABASE_URL ?? ''
 export const hasPg = /@(localhost|127\.0\.0\.1):\d+\//.test(PG_URL)
@@ -31,7 +32,7 @@ export interface TestDb {
 }
 
 const FORGE_TABLES = [
-  `CREATE TABLE "User" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "role" text, "isActive" boolean)`,
+  `CREATE TABLE "User" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "role" text, "isActive" boolean, "email" text, "customRoleId" text, "isOnboarding" boolean NOT NULL DEFAULT false, "mustChangePassword" boolean NOT NULL DEFAULT false)`,
   `CREATE TABLE "Project" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "leadId" text, "clientId" text)`,
   `CREATE TABLE "Client" ("id" text PRIMARY KEY, "organizationId" text, "name" text)`,
   `CREATE TABLE "ProjectMember" ("projectId" text, "userId" text)`,
@@ -90,6 +91,39 @@ async function copyOf(admin: PrismaClient, from: string, name: string): Promise<
   }
 }
 
+const columnsOf = (p: PrismaClient): Promise<Column[]> => p.$queryRawUnsafe(`SELECT table_name::text AS "table", column_name::text AS "column" FROM information_schema.columns WHERE table_schema = 'public' ORDER BY ordinal_position`)
+/** The worker's own login in a throwaway database, with Forge's tables locked as they are in the real one. */
+export async function loginFor(owner: PrismaClient, role: string, firms: readonly string[] | null, password: string): Promise<void> {
+  const columns = await columnsOf(owner)
+  for (const t of new Set(columns.map((c) => c.table))) await owner.$executeRawUnsafe(`ALTER TABLE "${t}" ENABLE ROW LEVEL SECURITY`)
+  for (const step of loginSteps({ role, schema: 'public', firms, columns, secret: scram(password) })) await owner.$executeRawUnsafe(step)
+}
+export const asRole = (url: string, role: string, password: string): string => { const u = new URL(url); u.username = role; u.password = password; return u.toString() }
+
+/** COWORKERS_TEST_LOGIN=1: the program under test signs in as the worker does, the test itself as the owner. */
+async function withLogin(name: string, admin: PrismaClient, owner: PrismaClient): Promise<TestDb> {
+  const password = randomBytes(12).toString('hex')
+  await loginFor(owner, name, null, password)
+  // The limit is for one worker; a test may be several.
+  await owner.$executeRawUnsafe(`ALTER ROLE "${name}" CONNECTION LIMIT -1`)
+  // Small stand-ins for Forge's tables that a test makes later.
+  await owner.$executeRawUnsafe(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${name}"`)
+  const url = asRole(urlOf(name, 'connection_limit=20'), name, password)
+  const prisma = new PrismaClient({ datasourceUrl: url })
+  // A test that lets go of the database, to copy it, means both.
+  const letGo = prisma.$disconnect.bind(prisma)
+  Object.defineProperty(prisma, '$disconnect', { value: async () => { await Promise.all([letGo(), owner.$disconnect()]) } })
+  return {
+    url, prisma, db: prismaCoworkerDb(prisma), q: (s, ...p) => owner.$queryRawUnsafe(s, ...p),
+    close: async () => {
+      await prisma.$disconnect()
+      await admin.$executeRawUnsafe(`DROP DATABASE "${name}" WITH (FORCE)`)
+      await admin.$executeRawUnsafe(`DROP ROLE "${name}"`)
+      await admin.$disconnect()
+    },
+  }
+}
+
 /** `withForge` also makes Forge's own tables, for tests that run the real app. */
 export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<TestDb> {
   if (!hasPg) throw new Error('refusing to run against a database that is not on this computer')
@@ -100,6 +134,7 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
   const prisma = new PrismaClient({ datasourceUrl: url })
   // Coworkers look up projects and people in Forge's own tables. Tests that do not need all of Forge get these three, empty.
   if (!o.withForge) for (const table of FORGE_TABLES) await prisma.$executeRawUnsafe(table)
+  if (process.env.COWORKERS_TEST_LOGIN) return withLogin(name, admin, prisma)
   return {
     url,
     prisma,

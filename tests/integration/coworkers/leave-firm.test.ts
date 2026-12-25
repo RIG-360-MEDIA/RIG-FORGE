@@ -239,7 +239,7 @@ describe('a firm leaves', { skip }, () => {
   })
 
   test('a table this program has never heard of holds it up, and says its name', async () => {
-    await w.t.prisma.$executeRawUnsafe(`CREATE TABLE "CoworkerNewThing" ("organizationId" text NOT NULL, "words" text)`)
+    await w.t.q(`CREATE TABLE "CoworkerNewThing" ("organizationId" text NOT NULL, "words" text)`)
     await w.q(`INSERT INTO "CoworkerNewThing" VALUES ('firm-a','left behind'), ('firm-b','theirs')`)
     must(await begin()); await pack(); must(await confirm({ withoutFiles: true }))
     assert.equal(await deleter.runOne(), false)
@@ -252,7 +252,7 @@ describe('a firm leaves', { skip }, () => {
     await w.q(`DELETE FROM "CoworkerNewThing" WHERE "organizationId" = 'firm-a'`)
     assert.equal(await deleter.runOne(), true)
     assert.equal((await view()).state, 'gone')
-    await w.t.prisma.$executeRawUnsafe(`DROP TABLE "CoworkerNewThing"`)
+    await w.t.q(`DROP TABLE "CoworkerNewThing"`)
   })
 
   test('services are told first that their keys are over; one that never answers is not waited for longer than a day', async () => {

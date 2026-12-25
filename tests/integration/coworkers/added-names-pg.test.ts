@@ -21,8 +21,7 @@ const put = (orgId: string, name: string, o: { status?: string; on?: boolean } =
 
 test('the list of tool groups names the connected tools this person may use, by the names the admin gave', { skip, timeout: 120_000 }, async () => {
   // Forge asks for these when it looks who still works here.
-  for (const c of ['"customRoleId" text', '"isOnboarding" boolean NOT NULL DEFAULT false', '"mustChangePassword" boolean NOT NULL DEFAULT false']) await t.prisma.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS ${c}`)
-  await t.prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "CustomRole" ("id" text PRIMARY KEY, "name" text, "isExternal" boolean)`)
+  await t.q(`CREATE TABLE IF NOT EXISTS "CustomRole" ("id" text PRIMARY KEY, "name" text, "isExternal" boolean)`)
   await t.q(`INSERT INTO "User" ("id","organizationId","name","role","isActive") VALUES ('asha','firm-a','Asha Rao','EMPLOYEE',true) ON CONFLICT ("id") DO NOTHING`)
   await put('firm-a', 'Stock list')
   await put('firm-a', 'Tender portal')

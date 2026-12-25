@@ -63,7 +63,7 @@ export async function closedFor(q: Query, who: Person): Promise<string[]> {
     `SELECT DISTINCT r."what" FROM "CoworkerRight" r LEFT JOIN "User" u ON u."id" = $2 AND u."organizationId" = $1
      WHERE r."organizationId" = $1 AND r."endedAt" IS NULL AND NOT ($2 = ANY(r."except"))
        AND (r."forKind" = 'everyone' OR (r."forKind" = 'person' AND r."forId" = $2) OR (r."forKind" = 'role' AND (u."id" IS NULL OR u."role"::text = r."forId"))
-         OR (r."forKind" = 'custom-role' AND (u."id" IS NULL OR to_jsonb(u)->>'customRoleId' = r."forId")))
+         OR (r."forKind" = 'custom-role' AND (u."id" IS NULL OR u."customRoleId" = r."forId")))
      ORDER BY r."what"`, who.orgId, who.userId)
   return rows.map((r) => r.what)
 }
@@ -138,7 +138,7 @@ export class Rights {
       const no = await wrong(q, who, ask)
       if (no) return { ok: false as const, why: no }
       const hit = await q<{ id: string; name: string }>(
-        `SELECT u."id", u."name" FROM "User" u WHERE u."organizationId" = $1 AND u."isActive" AND NOT (u."id" = ANY($4::text[])) AND ($2 = 'everyone' OR ($2 = 'person' AND u."id" = $3) OR ($2 = 'role' AND u."role"::text = $3) OR ($2 = 'custom-role' AND to_jsonb(u)->>'customRoleId' = $3)) ORDER BY u."name", u."id"`,
+        `SELECT u."id", u."name" FROM "User" u WHERE u."organizationId" = $1 AND u."isActive" AND NOT (u."id" = ANY($4::text[])) AND ($2 = 'everyone' OR ($2 = 'person' AND u."id" = $3) OR ($2 = 'role' AND u."role"::text = $3) OR ($2 = 'custom-role' AND u."customRoleId" = $3)) ORDER BY u."name", u."id"`,
         who.orgId, ask.for.kind, idOf(ask.for), [...(ask.except ?? [])])
       const [kind, id] = [ask.what.split(':')[0]!, ask.what.slice(ask.what.indexOf(':') + 1)]
       const used = await q<{ userId: string }>(
@@ -181,7 +181,7 @@ const idOf = (f: ForWhom): string | null => (f.kind === 'everyone' ? null : f.id
 /** A firm without roles of its own has no such table. */
 async function ownRoles(q: Query, orgId: string): Promise<Array<{ id: string; name: string }>> {
   const [t] = await q<{ there: boolean }>(`SELECT to_regclass('"CustomRole"') IS NOT NULL AS "there"`)
-  return t?.there ? q(`SELECT DISTINCT r."id", to_jsonb(r)->>'name' AS "name" FROM "CustomRole" r JOIN "User" u ON to_jsonb(u)->>'customRoleId' = r."id" AND u."organizationId" = $1 ORDER BY 2, 1`, orgId) : []
+  return t?.there ? q(`SELECT DISTINCT r."id", r."name" AS "name" FROM "CustomRole" r JOIN "User" u ON u."customRoleId" = r."id" AND u."organizationId" = $1 ORDER BY 2, 1`, orgId) : []
 }
 async function thingsOf(q: Query, orgId: string): Promise<RightsView['things']> {
   const added = await q<{ id: string; name: string }>(`SELECT "id","name" FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "kind" <> 'social' ORDER BY "name","id"`, orgId)

@@ -113,7 +113,6 @@ test('words written beside a step reach the person: once, never the thinking, ne
 
 test('what the card warns of: someone new, where the address came from, and one letter off', { skip }, async () => {
   await t.q(`DELETE FROM "User"`)
-  await t.q(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "email" text`)
   await t.q(`INSERT INTO "User" ("id","organizationId","name","isActive","email") VALUES ('meera','firm-a','Meera',true,'Meera@Studio.example'),('spy','firm-b','Spy',true,'spy@other.example')`)
   const facts = async (goal: string, to: string, first: Array<[string, unknown]> = []): Promise<NonNullable<JobView['waiting'][0]['facts']>> => {
     const w = await world((h) => (h.turn === 1 && first.length > 0 ? first : [['mail.send', { to, text: 'hello' }]]))

@@ -108,7 +108,7 @@ async function knownTo(q: Query, orgId: string, card: CardRow): Promise<{ typed:
     `${TEAM} SELECT "text" AS t FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'
      UNION ALL SELECT COALESCE("words",'') || ' ' || CASE WHEN "tool" = 'person' THEN COALESCE("result"->>'words','') || ' ' || COALESCE((SELECT string_agg(x->>'answer', ' ') FROM jsonb_array_elements(CASE WHEN jsonb_typeof("result"->'answers') = 'array' THEN "result"->'answers' ELSE '[]'::jsonb END) x), '') ELSE '' END
      FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM team) AND ("words" IS NOT NULL OR ("tool" = 'person' AND "status" = 'done'))`, orgId, card.rootId)
-  const colleagues = await q<{ e: string | null }>(`SELECT lower(to_jsonb(u)->>'email') AS e FROM "User" u WHERE u."organizationId" = $1 AND u."isActive" LIMIT 2000`, orgId)
+  const colleagues = await q<{ e: string | null }>(`SELECT lower(u."email") AS e FROM "User" u WHERE u."organizationId" = $1 AND u."isActive" LIMIT 2000`, orgId)
   const before = await q<{ e: string }>(
     `SELECT DISTINCT lower(m[1]) AS e FROM (SELECT a."args"::text AS t FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
        WHERE a."organizationId" = $1 AND j."userId" = $2 AND a."risk" = 'S' AND a."status" = 'done' ORDER BY a."finishedAt" DESC LIMIT 1000) s, regexp_matches(s.t, '"([^"@[:space:]]+@[^"[:space:]]+)"', 'g') m LIMIT 5000`, orgId, card.jobUserId)
