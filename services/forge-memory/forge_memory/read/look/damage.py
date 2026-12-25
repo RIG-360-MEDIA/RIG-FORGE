@@ -4,7 +4,9 @@ The table alone tells of crowded cells, broken figures, bad headings and impossi
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
+from .decide import NO_TABLE, PICTURE_ONLY, Decision
 from .join import heads_in_one
 from .judge import Verdict
 from .seen import Seen
@@ -109,3 +111,16 @@ def unlike(first: Seen, good: Seen) -> list[str]:
     if heads[0] != heads[1]:
         out.append("other headings than the page")
     return out
+
+
+def faults(first: Sequence[Seen], decision: Decision, verdict: Verdict | None = None) -> list[str]:
+    """The damage of a stored table, once it was read a second time. first: the pieces in which it is stored. A mere doubt is no fault: it is said by the state."""
+    if decision.state == NO_TABLE:
+        return [decision.why or "running text, no table"]
+    if len(first) > 1:
+        return [f"torn in {len(first)} pieces"]
+    if not first:
+        return ["the stored text holds no table"]
+    if decision.state != PICTURE_ONLY and decision.table:
+        return unlike(first[0], decision.table)
+    return damage(first[0], verdict) or [f"not borne out by a second reading: {decision.why}"]
