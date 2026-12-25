@@ -21,8 +21,12 @@ from . import backup
 from .config import Settings
 from .db import admin, all_databases
 
-COUNTS = "rows-before.json"  # beside each copy: the rows of every table just before it was taken
 LEAST_SHARE = 0.99  # rows can be taken away while the copy runs, but not many
+
+
+def rows_file(place: backup.Place, copy: Path) -> Path:
+    """The rows of every table just before the copy was taken. Not inside the copy: Postgres accepts no strange file there."""
+    return place.base.parent / "rows" / f"{copy.name}.json"
 
 
 def counts(settings: Settings, database: str) -> dict[str, int]:
@@ -48,7 +52,7 @@ def drill(settings: Settings, place: backup.Place, copy: Path, target: Path, por
         server = backup.restore(settings, place, copy, target, port, until=finished + timedelta(minutes=1))
         there = replace(settings, pg_port=port)
         found, wrong = {}, []
-        before = json.loads((copy / COUNTS).read_text(encoding="utf8"))
+        before = json.loads(rows_file(place, copy).read_text(encoding="utf8"))
         for database in all_databases(there):
             back = counts(there, database)
             found[database] = {"tables": len(back), "rows": sum(back.values())}
@@ -69,7 +73,7 @@ def main() -> int:
     settings, place, work = Settings.from_env(), backup.Place.from_env(), Path(os.environ["FORGE_WORK_DIR"])
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
-        copies = sorted(d for d in place.base.iterdir() if (d / COUNTS).is_file() and not d.name.endswith(".unfinished"))
+        copies = sorted(d for d in place.base.iterdir() if rows_file(place, d).is_file())
         if not copies and not args.copy:
             raise backup.BackupError("no copy with written-down row counts yet; the nightly backup makes one")
         copy = place.base / args.copy if args.copy else copies[-1]
