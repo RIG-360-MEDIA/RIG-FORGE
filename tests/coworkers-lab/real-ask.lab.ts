@@ -1,0 +1,60 @@
+// Questions of a person, asked of the whole worker program as it stands in this folder: the real model, the real search
+// service, the real web. Only the database is a throwaway one, so a new version can be tried before it goes anywhere.
+//   COWORKERS_TEST_DATABASE_URL=… COWORKERS_SEARCH_URL=… node --import tsx tests/coworkers-lab/real-ask.lab.ts <file with the DGX_ lines> <questions.json> <folder for the answers>
+import { spawn } from 'node:child_process'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { Desk } from '../../lib/coworkers/desk'
+import { freshDatabase } from '../integration/coworkers/harness'
+
+const LONGEST = 90 * 60_000
+interface Row { id: string; parent: string | null; status: string; reason: string | null; answer: string | null; sec: number }
+
+async function main(): Promise<void> {
+  const [keys, questions, out] = [process.argv[2]!, JSON.parse(readFileSync(process.argv[3]!, 'utf8')) as string[], path.resolve(process.argv[4]!)]
+  mkdirSync(out, { recursive: true })
+  /** Only the three DGX lines: the other secrets of the file never come into this program. */
+  const dgx = Object.fromEntries([...readFileSync(keys, 'utf8').matchAll(/^\s*(DGX_(?:BASE_URL|MODEL|API_KEY))\s*=\s*(.*?)\s*$/gm)].map((m) => [m[1]!, m[2]!.replace(/^(["'])(.*)\1$/, '$2')]))
+  const t = await freshDatabase({ withForge: true })
+  await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','Sample Architects','a',now())`)
+  await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ('asha','firm-a','Asha','asha@forge.test','x','EMPLOYEE'::"Role",false,now())`)
+  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const { PATH, SystemRoot, TEMP } = process.env
+  const worker = spawn(process.execPath, ['--import', 'tsx', 'coworkers/worker/main.ts'], {
+    env: {
+      PATH, SystemRoot, TEMP, NODE_ENV: 'production', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: 'x'.repeat(40), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_FORGE_HOSTS: 'forge.test', ...dgx,
+      COWORKERS_TICKET_KEY: `k1:${randomBytes(32).toString('base64')}`, COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
+      COWORKERS_SEARCH_URL: process.env.COWORKERS_SEARCH_URL, COWORKERS_AT_ONCE: '6', COWORKERS_MODEL_PLACES: '4', COWORKERS_BOOK_DIR: mkdtempSync(path.join(tmpdir(), 'book-')),
+    } as NodeJS.ProcessEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  for (const s of [worker.stdout, worker.stderr]) s.on('data', (d) => appendFileSync(path.join(out, 'worker.log'), String(d)))
+  const wait = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
+  try {
+    for (let i = 0; i < 60 && (await t.q(`SELECT 1 FROM "CoworkerModel" WHERE "id" = 'dgx'`)).length === 0; i++) await wait(1000)
+    await Promise.all(questions.map(async (goal, i) => {
+      const s = await new Desk({ db: t.db }).start({ orgId: 'firm-a', userId: 'asha' }, { goal, coworkerId: 'w01', modelId: 'dgx' })
+      if (!s.ok) { console.log(i + 1, 'did not start', JSON.stringify(s)); return }
+      const from = Date.now()
+      const family = `WITH RECURSIVE f AS (SELECT "id" FROM "CoworkerJob" WHERE "id" = $1 UNION SELECT c."id" FROM "CoworkerJob" c JOIN f ON c."parentJobId" = f."id")`
+      const rows = (): Promise<Row[]> => t.q<Row>(`${family} SELECT "id", "parentJobId" AS parent, "status", "statusReason" AS reason, "answer", round(extract(epoch FROM "updatedAt" - "createdAt"))::int AS sec FROM "CoworkerJob" WHERE "id" IN (SELECT "id" FROM f) ORDER BY "createdAt"`, s.id)
+      let all = await rows()
+      const busy = (r: Row): boolean => ['queued', 'working'].includes(r.status) || r.reason === 'waiting-for-helper'
+      while (busy(all[0]!) && all.some((r) => busy(r) && r.reason !== 'waiting-for-helper') && Date.now() - from < LONGEST) { await wait(5000); all = await rows() }
+      const steps = await t.q<{ job: string; a: string; s: string; r: string | null; w: string; at: number }>(`${family} SELECT "jobId" AS job, "tool" || '.' || "action" AS a, "status" AS s, "reason" AS r, left("summary", 200) AS w, round(extract(epoch FROM "createdAt" - to_timestamp($2)))::int AS at FROM "CoworkerAction" WHERE "jobId" IN (SELECT "id" FROM f) ORDER BY "createdAt"`, s.id, from / 1000)
+      const top = all[0]!
+      console.log(`${i + 1}. ${top.status} ${top.reason ?? ''} in ${Math.round((Date.now() - from) / 1000)} s, ${all.length} jobs, ${steps.length} steps, waiting for a yes: ${steps.filter((x) => x.s === 'waiting').length}`)
+      writeFileSync(path.join(out, `${i + 1}.md`), [`# ${goal}`, `${top.status} ${top.reason ?? ''}`, top.answer ?? '(no answer)', ...all.slice(1).flatMap((r) => [`---\n## Part ${r.id.slice(0, 8)}: ${r.status} ${r.reason ?? ''}, ${r.sec} s`, r.answer ?? '(no answer)']), '---\n## Steps', steps.map((x) => `${x.at} s ${x.job.slice(0, 4)} ${x.a} ${x.s}${x.s === 'done' ? '' : ` (${x.r})`}: ${x.w}`).join('\n')].join('\n\n'))
+    }))
+  } finally {
+    worker.kill('SIGTERM')
+    await wait(3000)
+    worker.kill('SIGKILL')
+    await t.close()
+  }
+}
+
+main().then(() => process.exit(0), (e: unknown) => { console.error(e); process.exit(1) })
