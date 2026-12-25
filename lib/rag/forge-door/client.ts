@@ -52,12 +52,14 @@ export interface Door {
   page(ask: PageAsk): Promise<PageResult>
   picture(ask: PictureAsk): Promise<PageResult>
   mark(given: MarkGiven): Promise<MarkResult>
+  /** The words on an attached picture; "" when it has none. */
+  words(picture: string): Promise<{ kind: 'words'; text: string } | DoorTrouble>
   states(readers: DoorReader[]): Promise<{ kind: 'states'; states: StateRow[] } | DoorTrouble>
   changed(readers: DoorReader[], pieces: number[]): Promise<{ kind: 'changes'; changes: Change[] } | DoorTrouble>
 }
 
 // Longest wait for one call. A page may have to be drawn first; the connector gives up after 90 s.
-const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000, states: 20_000, changed: 30_000 } as const
+const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000, states: 20_000, changed: 30_000, words: 90_000 } as const
 const FAILED: DoorTrouble = { kind: 'failed' }
 
 function fileOf(raw: unknown): PageResult | null {
@@ -131,6 +133,13 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
       if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
       if (!res.body || !res.headers.get('content-type')?.startsWith('image/jpeg')) return FAILED
       return { kind: 'page', picture: res.body }
+    },
+
+    async words(picture) {
+      const res = await send('words', { picture })
+      if (!isResponse(res)) return res
+      const body = (await bodyOf(res)) as { text?: unknown } | null
+      return typeof body?.text === 'string' ? { kind: 'words', text: body.text.slice(0, 3000) } : FAILED
     },
 
     async states(readers) {

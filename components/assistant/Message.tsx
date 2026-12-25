@@ -6,6 +6,7 @@ import type { ChatMessage } from '@/store/assistantStore'
 import ActionCard from './ActionCard'
 import SourceDetails, { isSourceLink } from './SourceDetails'
 import FeedbackBar from './FeedbackBar'
+import SaveAnswer from './SaveAnswer'
 import ClarifyTurn from './p5/ClarifyTurn'
 import P5Markdown from './p5/P5Markdown'
 
@@ -78,6 +79,7 @@ export default function Message({
       </div>
 
       {/* Thumbs up/down on document answers (gap G4). */}
+      {!isUser && <SaveAnswer content={msg.content} />}
       {!isUser && msg.queryLogId && (
         <div className="max-w-[85%] px-1">
           <FeedbackBar queryLogId={msg.queryLogId} compact />

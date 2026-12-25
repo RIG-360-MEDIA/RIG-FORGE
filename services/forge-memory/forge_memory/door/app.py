@@ -34,10 +34,12 @@ from .facts import facts_for, picked_for, reply_with
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
 from .states import changes_of, rules_used, states_of
+from .words import words_of
 from .waiting import Tell, Told, TooMany, Waiting
 
 log = logging.getLogger("forge.door")
 BIGGEST = 64 * 1024
+BIGGEST_PICTURE = 12 * 1024 * 1024  # 8 MB of picture, written out as text
 DOOR_KEY = "door.key"
 NAME = r"^[A-Za-z0-9_-]{1,64}$"
 
@@ -102,6 +104,10 @@ class Changed(Strict):
 
 class Look(Strict):
     readers: list[Reader] = Field(min_length=1, max_length=30)
+
+
+class Attached(Strict):
+    picture: str = Field(min_length=1, max_length=BIGGEST_PICTURE)
 
 
 class Mark(Strict):
@@ -308,11 +314,11 @@ DRAWING = threading.Lock()
 def create_app(door: Door) -> FastAPI:
     app = FastAPI(title="Forge door", docs_url=None, redoc_url=None, openapi_url=None)
 
-    async def _let_in(request: Request, shape: type[Body]) -> tuple[str, Body]:
+    async def _let_in(request: Request, shape: type[Body], most: int = BIGGEST) -> tuple[str, Body]:
         body = b""
         async for chunk in request.stream():
             body += chunk
-            if len(body) > BIGGEST:
+            if len(body) > most:
                 raise HTTPException(413, "too long")
         try:
             firm = door.gate.check(request.headers, request.url.path, body)
@@ -375,6 +381,14 @@ def create_app(door: Door) -> FastAPI:
         """The small copy. The original stays on the office drive, and the app opens it there with its own rules."""
         firm, asked = await _let_in(request, PictureAsk)
         return Response(await _work(door.picture, firm, asked), media_type="image/jpeg", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.post("/v1/words")
+    async def words(request: Request) -> dict[str, Any]:
+        _, asked = await _let_in(request, Attached, BIGGEST_PICTURE)
+        text = await _work(words_of, asked.picture)
+        if text is None:
+            raise HTTPException(422, "not a picture that can be read")
+        return {"text": text}
 
     @app.post("/v1/states")
     async def states(request: Request) -> dict[str, Any]:

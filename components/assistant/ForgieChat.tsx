@@ -1,5 +1,6 @@
 'use client'
 
+import PictureWords from './PictureWords'
 import { useEffect, useRef, useState } from 'react'
 
 import { useAssistantStore } from '@/store/assistantStore'
@@ -234,6 +235,8 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
               </div>
             )}
           </div>
+
+          <PictureWords onWords={(words) => setInput((had) => `${had}${had ? '\n' : ''}${words}`)} />
 
           <Composer
             value={input}
