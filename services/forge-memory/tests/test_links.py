@@ -40,6 +40,10 @@ class Linked(Papers):
         with self.login("chat") as con:
             return {(row[0], row[1]) for row in con.execute("SELECT for_piece, piece_id FROM rule_changes(%s, %s, %s)", (self.seal(), list(ids), day))}
 
+    def sure(self, mains: list[int], changes: list[int]) -> set[tuple[int, int]]:
+        with self.login("chat") as con:
+            return {tuple(row) for row in con.execute("SELECT for_piece, piece_id FROM sure_changes(%s, %s, %s)", (self.seal(), mains, changes))}
+
 
 @pytest.fixture(scope="module")
 def lib(settings, library) -> Linked:
@@ -235,3 +239,15 @@ def test_the_changes_of_another_law_in_the_same_gazette_are_not_ours(lib, settin
                              late=[("clause", "1", "", "1. This Act may be called the Gazette Goods and Services Tax (Amendment) Act, 2021."), ("clause", "2", "", "2. In section 17, the word \"drawn\" shall be omitted."),
                                    ("clause", "1", "", "1. This Act may be called the Gazette Town Planning (Amendment) Act, 2021."), ("clause", "2", "", "2. In section 9, the words \"at once\" shall be omitted.")])
     assert {to for _, to in ties} == {main[1]}
+
+
+def test_only_a_change_that_cites_its_rule_is_sure(lib, settings):
+    place, family = lib.place("Citing city"), "Citing City Building Rules"
+    main, m = lib.written(("clause", "13", "13. Height", "Notification No. 4521/2017 dated 01-01-2017\n13. Height is 15 m."), ("clause", "14", "14. Stairs", "14. Stairs are 1 m wide."))
+    cites, a = lib.written(("clause", "1", "", "In the rules issued with No. 4521/2017 dated 01-01-2017, in rule 13, for \"15 m\", the figure \"16 m\" shall be substituted."),)
+    silent, b = lib.written(("clause", "1", "", "1. In the said rules, in rule 13, for \"15 m\", the figure \"18 m\" shall be substituted."),)
+    for paper, role, day, pages in ((main, "main", "2017-01-01", 2), (cites, "change", "2020-01-01", 1), (silent, "change", "2023-01-01", 1)):
+        lib.sort(paper, part(place, family, role, day, pages))
+    write(settings, lib.database, [main, cites, silent])
+    assert lib.changes(m[0]) == {(m[0], a[0]), (m[0], b[0])}, "both are shown"
+    assert lib.sure(m, [*a, *b]) == {(m[0], a[0])}, "the other one only may belong to it"

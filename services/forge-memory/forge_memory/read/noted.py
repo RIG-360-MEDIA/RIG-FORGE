@@ -154,7 +154,8 @@ def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = ""
     title = row["law"] if row["role"] in ("main", "consolidated") else f"{row['law']}: {row['role']}" + (f" of {row['dated']}" if row["dated"] else "")
     return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else around["town"] if around else place, row.get("number") or None,
                 _day(row["dated"]), None, _day(row.get("text_upto")),
-                ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},),
+                ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},
+                 *([{"field": "year only", "page": 1, "words": row["text_upto"][:4]}] if row.get("upto_year_only") else [])),
                 tuple({"name": name, "page": 1, "words": f"the note says that it replaces {name}"} for name in row["replaces"]),
                 clauses_in(texts, row["law"]) if row["role"] == "change" else (), (), bool(row["sure"]), (),
                 tuple([*notes, *({"kind": "warning", "words": words} for words in told)]))
