@@ -33,6 +33,7 @@ from .regions import land_said
 from .reading import TONGUE, Reader
 from .reply import Reply, Turn
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
+from .side import side_by_side
 from .understand import SEVERAL, understand
 from .where import Where
 from .words import say
@@ -42,6 +43,7 @@ OF_PAPERS = re.compile(r"\b(?:amend\w*|sources?|editions?|versions?|gazettes?|sa
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
+FIRST_PAGES = 4  # shown at once, before anything is understood
 MEANINGS = 3  # passages that may say what a named class means
 FEW = 8  # passages for one look-up of the agent: it asks one thing at a time, so the right one stands higher, and it asks many
 KEEP_TURNS = 3  # how much of the talk is read again with a new question
@@ -71,23 +73,24 @@ class Answerer:
                  agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
                  said_places: Callable[[str], Sequence[str]] | None = None,
                  extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None,
-                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None, tested: Iterable[str] | None = None) -> None:
-        """tested: the states whose answers have passed an exam. None: nobody keeps a list."""
+                 papers: Callable[[str, int, str | None], Sequence[Paper]] | None = None, tested: Iterable[str] | None = None, at_once: int = 1) -> None:
+        """tested: the states whose answers have passed an exam. None: nobody keeps a list. at_once: talks with our model side by side for one question."""
         self.where = Where(known_place, near_place, said_places, agent is not None)
+        self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
         self.reader = Reader(model, second_look=second_look)
-        self.companions = Companions(along, model)  # what belongs to a rule and stands somewhere else
+        self.companions = Companions(along, model, self._finding)  # what belongs to a rule and stands somewhere else
         self.tested = None if tested is None else frozenset(name.lower() for name in tested)
+        self.at_once = at_once
         self.papers = papers  # what we hold for a place
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.office, self.agent = finder, model, office, agent
-        self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
 
     def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = (),
-               tell: Callable[[list[str]], None] | None = None) -> Reply:
-        """tell: hears every step of a question that takes several, for the one who waits."""
+               tell: Callable[[list[str]], None] | None = None, show: Callable[[list[Hit]], None] | None = None) -> Reply:
+        """tell: hears every step of a question that takes several, for the one who waits. show: gets the first fitting pages at once, long before the answer."""
         pages = diary.begin()
-        reply = self._which_town(self._answer(seal, question, here, day, before, tell), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
+        reply = self._which_town(self._answer(seal, question, here, day, before, tell, show), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
         return replace(reply, diary=pages, warnings=[*self._not_tested(reply), *reply.warnings])
 
     def _not_tested(self, reply: Reply) -> list[str]:
@@ -109,13 +112,14 @@ class Answerer:
         asked_back = say("which_town", reply.language, names=", ".join(towns))
         return replace(reply, status="ask", missing="place", text=f"{asked_back}\n\n{reply.text}")
 
-    def _answer(self, seal: str, question: str, here: Place | None, day: str | None, before: Sequence[Turn], tell: Callable[[list[str]], None] | None) -> Reply:
+    def _answer(self, seal: str, question: str, here: Place | None, day: str | None, before: Sequence[Turn], tell: Callable[[list[str]], None] | None, show: Callable[[list[Hit]], None] | None = None) -> Reply:
         diary.note("asked", here=here.name if here else "")
         started, talk = time.monotonic(), before[-KEEP_TURNS:]
-        understood = understand(self.model, question, talk, here)
+        first, understood = side_by_side([lambda: self._first_pages(seal, question, here, day, show), lambda: understand(self.model, question, talk, here)], 2 if show else 1)
+        shown = {"pages": round(first - started, 1)} if first else {}
         if understood.get("failed"):  # not even the place is known for sure: an answer could be the rule of another town
             return Reply("no_model", understood["language"], say("broken", understood["language"]), seconds={"understood": round(time.monotonic() - started, 1)}, place=here)
-        seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
+        seconds, language, full = {**shown, "understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
         place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"])
         diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
@@ -147,6 +151,19 @@ class Answerer:
             return self._deep(asked, lambda: (reply, seen), warnings, started)
         return reply
 
+    def _first_pages(self, seal: str, question: str, here: Place | None, day: str | None, show: Callable[[list[Hit]], None] | None) -> float:
+        """The pages that fit the bare question, shown while our model still reads it. Only a help for the eye: the answer is made from its own search. Returns when they were there."""
+        said = self.where.said(question) if self.where.said else ()
+        place = self.where.known(said[0]) if len(said) == 1 else here if not said else None
+        if show is None or place is None:
+            return 0.0
+        try:
+            show(self._rules(seal, Ask(question, place.id, day, (), FIRST_PAGES, bool(place.not_held)))[1].hits[:FIRST_PAGES])
+        except Exception:
+            log.exception("the first pages could not be shown")
+            return 0.0
+        return time.monotonic()
+
     def _fast(self, asked: Asked, warnings: list[str], seconds: dict[str, float], started: float, *, once: bool = False) -> tuple[Reply, Sequence[Hit]]:
         """One search, one reading, one wider try. Right for most questions, and the first step of all others.
         once: only one reading, when the agent looks up every single thing at the same time."""
@@ -172,14 +189,17 @@ class Answerer:
         if not parts:
             return Reply("not_found", language, self._nothing(asked, self.office is not None and not away), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
-        stop = self._stopped(asked, place, full, parts) if not once else None
+        stop, pointers, sums = None, [], []
+        if not once:
+            found_parts, worked = parts, "sum" in asked.needs and not self._undecided(asked, parts)
+            stop, (parts, pointers), sums = side_by_side([
+                lambda: self._stopped(asked, place, full, found_parts), lambda: self._with_them(asked, ask, found_parts, language),
+                lambda: quick_sums(self.model, found_parts, full, asked.said) if worked else []], self.at_once)
         if stop and place:
             return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
                          closest=[stop.page], seconds=seconds, place=place, stopped=True), used
-        parts, pointers = self._with_them(asked, ask, parts, language) if not once else (parts, [])
-        if "sum" in asked.needs and not once and not self._undecided(asked, parts):
-            parts = [*parts, *quick_sums(self.model, parts, full, asked.said)]
+        parts = [*parts, *sums]
         warnings = warnings + clash_lines(clashes(parts, used, self._case(asked)), language) + about(parts, used, language, asked.said) + pointers + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
@@ -214,8 +234,7 @@ class Answerer:
         return case_of(asked.said, " ".join([asked.full, *asked.also]))
 
     def _with_them(self, asked: Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
-        with self._finding:
-            return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
+        return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
 
     @staticmethod
     def _undecided(asked: Asked, parts: Sequence[Part]) -> str:
@@ -239,7 +258,7 @@ class Answerer:
 
     def _newest(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
         return newest(lambda question, said, tongue, hits: self.reader.once(question, said, tongue, hits, (), repair=True)[:3],
-                      lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read)
+                      lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read, self.at_once)
 
     def _careful(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
         """What was found is held against later changes, special cases and named classes before it counts."""
@@ -395,8 +414,7 @@ class Answerer:
                 ask = replace(ask, day=None)
                 found = self.finder.find(seal, ask)
         found = replace(found, hits=without_replaced(found.hits))
-        with self._finding:
-            found = replace(found, hits=[*found.hits, *self.companions.named(seal, ask, found.hits)])
+        found = replace(found, hits=[*found.hits, *self.companions.named(seal, ask, found.hits)])
         if village:
             found = replace(found, hits=[hit for hit in found.hits if FOR_VILLAGES.search(f"{hit.paper} {hit.heading} {hit.only_in}")])
         return ask, found

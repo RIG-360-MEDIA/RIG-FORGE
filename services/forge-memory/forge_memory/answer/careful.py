@@ -6,12 +6,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Found, Hit
 from .check import Part, quoted
 from .place import Place
+from .side import side_by_side
 from .words import say
 
 FEW, MOST_CHANGES, MOST_PARTS = 8, 4, 6
@@ -148,30 +150,29 @@ def same_words_later(look_for: LookFor, ask: Ask, part: Part) -> list[Hit]:
     return sorted((hit for hit in later if likeness(rule, hit.body) >= SAME), key=lambda hit: -likeness(rule, hit.body))
 
 
-def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language: str, read: Read) -> Read:
+def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language: str, read: Read, at_once: int = 1) -> Read:
     """A point from a clause that a later paper changes is read again together with that paper, unless it comes from there already."""
     question = ask.question
     verdict, parts, detail, hits = read
     by_piece = {hit.piece: hit for hit in hits}
-    out: list[Part] = []
     said_already = {(part.source.piece, part.words) for part in parts}  # an old point, read again, may only repeat what another point says
-    for n, part in enumerate(parts):
+
+    def held(n: int, part: Part) -> list[Part]:
         if part.held or part.based_on or n >= MOST_PARTS:
-            out.append(part)
-            continue
+            return [part]
         linked = [by_piece[c] for c in part.source.changes if c in by_piece]
         gone = struck(part, linked, language)
         if gone:
-            out.append(gone)
-            continue
+            return [gone]
         linked.sort(key=lambda hit: -likeness(f"{part.source.heading} {part.words} {question}", f"{hit.heading} {hit.body}"))
         again_said = same_words_later(look_for, ask, part)
         changes = list({hit.piece: hit for hit in [*again_said[:MOST_CHANGES], *linked]}.values())[:MOST_CHANGES]
         again = read_once(AFTER.format(question=question, text=part.text), said, language, [part.source, *changes])[1] if changes else []
         if any(new.source.piece != part.source.piece for new in again):
-            out += [new for new in again if (new.source.piece, new.words) not in said_already]
-        else:
-            out.append(replace(part, change_seen=bool(again)))
+            return [new for new in again if (new.source.piece, new.words) not in said_already]
+        return [replace(part, change_seen=bool(again))]
+
+    out = [one for points in side_by_side([partial(held, n, part) for n, part in enumerate(parts)], at_once) for one in points]
     known = {hit.piece for hit in hits}
     more = {part.source.piece: part.source for part in out if part.source.piece not in known and not part.based_on}
     once_each = {(part.text, part.source.piece): part for part in out}

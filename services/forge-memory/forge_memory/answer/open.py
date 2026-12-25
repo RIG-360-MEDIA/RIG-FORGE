@@ -24,6 +24,7 @@ from .engine import Answerer, OfficeLook, Place, Reply
 from .known import Known
 
 EVERYONE = ("user:0", "group:everyone")  # the bylaw library is open to every signed-in person
+SIDE_BY_SIDE = int(os.environ.get("FORGE_SIDE_BY_SIDE", "3"))  # talks with our model at the same time for one question: as many as its server has places
 PASS_MINUTES = int(os.environ.get("FORGE_PASS_MINUTES", "5"))  # longer only where a slow model answers
 IN_HOUSE = "group:in-house"  # papers we may read ourselves but not hand out
 
@@ -74,7 +75,7 @@ class Desk:
         shelf = Shelf(self.finder)
         gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
-                        said_places=self.places.said_in, extent=shelf.extent, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested)
+                        said_places=self.places.said_in, extent=shelf.extent, at_once=SIDE_BY_SIDE, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested)
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)

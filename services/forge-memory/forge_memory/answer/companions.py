@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from typing import Any
 
@@ -30,16 +31,17 @@ ComesAlong = Callable[[str, Sequence[int], Ask], Sequence[Came]]
 
 
 class Companions:
-    def __init__(self, along: ComesAlong | None = None, model: Model | None = None) -> None:
+    def __init__(self, along: ComesAlong | None = None, model: Model | None = None, turn: AbstractContextManager[Any] | None = None) -> None:
         """model: says which of the sentences beside a rule belong to it, where code can not be sure."""
-        self.along, self.model = along, model
+        self.along, self.model, self.turn = along, model, turn or nullcontext()  # turn: one at a time on the line to the library
 
     def _came(self, seal: str, pieces: Sequence[int], ask: Ask | None) -> Sequence[Came]:
         """What helps an answer never stops one: when the links can not be read, the answer goes out without them, and the log says so."""
         if self.along is None or ask is None or not pieces:
             return ()
         try:
-            return self.along(seal, list(dict.fromkeys(pieces)), ask)
+            with self.turn:
+                return self.along(seal, list(dict.fromkeys(pieces)), ask)
         except Exception:
             log.exception("the links of a passage could not be read")
             return ()
