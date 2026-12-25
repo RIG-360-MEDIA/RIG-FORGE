@@ -1,6 +1,6 @@
 /**
  * NAS pipeline pressure + latency harness.
- *   BASE=http://localhost:3005 TEST_USER=root@dev.local node scripts/nas-pressure.mjs [N]
+ *   BASE=http://localhost:3005 TEST_USER=root@dev.local TEST_PASSWORD=... node scripts/nas-pressure.mjs [N]
  *
  * Proves two things:
  *  1. Every NAS surface works end-to-end (search fast-lane, semantic/RAG, read
@@ -14,7 +14,7 @@ const N = Number(process.argv[2] || 12)
 async function login(email = process.env.TEST_USER || 'root@dev.local') {
   const r = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password: 'Dev@2026' }),
+    body: JSON.stringify({ email, password: process.env.TEST_PASSWORD }),
   })
   const m = (r.headers.get('set-cookie') || '').match(/forge-token=([^;]+)/)
   if (!m) throw new Error(`login failed ${r.status}`)

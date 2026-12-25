@@ -53,6 +53,7 @@
     "RAG_ANSWER_MAX_OUTPUT_TOKENS": { "kind": "number", "default": 4000, "readBy": "lib/rag/answer.ts" },
     "RAG_ANSWER_LOCAL_FIRST": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/rag/answer.ts" },
     "LLM_ROUTER_V2": { "kind": "switch", "default": null, "whenUnset": "off", "readBy": "lib/llm/router-config.ts" },
+    "OFFICE_TEXT_PROVIDERS": { "kind": "list", "default": "openai,local", "readBy": "lib/llm/router-config.ts" },
     "ANSWER_PROVIDER_ORDER": { "kind": "list", "default": null, "whenUnset": "ASSISTANT_PROVIDER_ORDER", "readBy": "lib/llm/router-config.ts" },
     "LLM_PROVIDER_TERMS": { "kind": "string", "default": null, "whenUnset": "every cloud provider tier unknown, no no-training record", "readBy": "lib/llm/router-config.ts" },
     "LLM_DATA_CLASS_POLICY": { "kind": "string", "default": null, "whenUnset": "lib/llm/egress.ts DEFAULT_CLASS_POLICIES", "readBy": "lib/llm/router-config.ts" },

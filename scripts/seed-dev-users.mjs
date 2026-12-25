@@ -4,13 +4,14 @@
  *
  *   DATABASE_URL="<dev 6543>" DIRECT_URL="<dev 5432>" node scripts/seed-dev-users.mjs
  *
- * All accounts share the same password (see PASSWORD below). Dev-only.
+ * All accounts share the same password (DEV_USERS_PASSWORD). Dev-only.
  */
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
-const PASSWORD = 'test1234'
+const PASSWORD = process.env.DEV_USERS_PASSWORD
+if (!PASSWORD) throw new Error('Set DEV_USERS_PASSWORD to the password every dev account should get')
 
 const USERS = [
   { name: 'Rohit (Test)', email: 'admin@rigforge.com',  role: 'SUPER_ADMIN' },
@@ -39,7 +40,7 @@ async function main() {
   }
   const count = await prisma.user.count()
   console.log(`\nTotal users in dev DB: ${count}`)
-  console.log(`Login password for all accounts: ${PASSWORD}`)
+  console.log('Login password for all accounts: the DEV_USERS_PASSWORD you set')
 }
 
 main()

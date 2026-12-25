@@ -8,11 +8,15 @@ digest = the monitor or t8 is down).
 
 Checks
   t3 heartbeat     box.json from t3 (box_report.py, every 15 min) not older than 40 min
-  disk             t3 (WSL root, Windows C:) and t8: alert at >= 93 % used or < 40 GB free
+  disk             t3, t7, t8 and the owner's laptop. boxes.json gives each disk two marks in GB
+                   still free: warn (days before trouble) and page (act today). A disk that would
+                   be full within a week at the speed of the last days warns too
+  t7 / laptop      t7 answers on its page (box_page.py) with its services and the age of the new
+                   library's backup; the laptop sends its report once a day
   backup           t3 nightly Qdrant backup ok and < 26 h old
   offbox           off-box copy on t8 ok, checksums verified, < 26 h old
   pg backup        database dump on t8 ok and < 26 h old
-  drills           Qdrant restore drill (local < 35 d, off-box < 35 d), database drill < 8 d
+  drills           Qdrant restore drill of the off-box copy < 35 d, database drill < 8 d
   drift            t3 connector files match the deploy (drift-check.sh), < 26 h old; t8 ops scripts match theirs
   brain / t7       the brain answers on t3 (it runs on t7); t7 reachable on the tailnet
   search           production /api/health/search, hourly (also proves the question log can be written)
@@ -34,6 +38,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -41,7 +46,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 HOME = Path.home()
@@ -53,8 +58,13 @@ ALERTS_ENV = Path(os.environ.get("FORGE_ALERTS_ENV", HOME / ".config" / "robin-a
 MONITOR_ENV = OPS / "monitor.env"
 T7_ADDR = (os.environ.get("T7_HOST", "100.72.225.89"), int(os.environ.get("T7_PORT", "22")))
 
+BOXES = Path(__file__).with_name("boxes.json")
+T7_PAGE = os.environ.get("T7_PAGE", f"http://{T7_ADDR[0]}:55490/box.json")
 DISK_MAX_PCT = 93.0
 DISK_MIN_FREE_GB = 40.0
+FULL_WITHIN_DAYS = 7
+TREND_MIN_DAYS = 2
+TREND_KEEP_DAYS = 10
 DAILY_H = 26
 REALERT_H = {"crit": 6, "warn": 24}
 DIGEST_HOUR_UTC = 23  # 04:30 IST, after the nightly jobs
@@ -134,23 +144,95 @@ def check_heartbeat(box: dict | None, at: datetime, max_min: float = 40) -> Resu
     return Result("t3_heartbeat", True, "t3 reporting")
 
 
-def disk_result(key: str, label: str, used_pct: float | None, free_gb: float | None) -> Result:
+def disk_result(key: str, label: str, used_pct: float | None, free_gb: float | None, marks: dict | None = None) -> Result:
     if used_pct is None or free_gb is None:
         return Result(key, False, f"{label}: disk unknown", "warn")
+    text = f"{label} {used_pct:.0f}% used, {free_gb:.0f} GB free"
+    if marks:
+        page, warn = free_gb < marks["page"], free_gb < marks["warn"]
+        return Result(key, not (page or warn), text, "crit" if page else "warn")
     bad = used_pct >= DISK_MAX_PCT or free_gb < DISK_MIN_FREE_GB
-    return Result(key, not bad, f"{label} {used_pct:.0f}% used, {free_gb:.0f} GB free", "crit" if free_gb < 15 else "warn")
+    return Result(key, not bad, text, "crit" if free_gb < 15 else "warn")
+
+
+def box_marks(box: str) -> dict[str, dict]:
+    return ((read_json(BOXES) or {}).get(box) or {}).get("disks") or {}
+
+
+def disks_of(box: str, report: dict | None) -> list[Result]:
+    marks = box_marks(box)
+    return [disk_result(f"disk_{box}_{name}", f"{box} {name}", d.get("usedPct"), d.get("freeGb"), marks.get(name))
+            for name, d in ((report or {}).get("disks") or {}).items()]
 
 
 def check_disks(box: dict | None) -> list[Result]:
-    out = []
-    for name, d in ((box or {}).get("disks") or {}).items():
-        out.append(disk_result(f"disk_t3_{name}", f"t3 {name}", d.get("usedPct"), d.get("freeGb")))
-    try:
-        u = shutil.disk_usage(HOME)
-        out.append(disk_result("disk_t8_root", "t8 root", u.used * 100 / u.total, u.free / 1e9))
-    except OSError:
-        out.append(Result("disk_t8_root", False, "t8 root: disk unknown", "warn"))
+    here = {}
+    for name, d in box_marks("t8").items() or {"root": {"path": str(HOME)}}.items():
+        try:
+            u = shutil.disk_usage(d["path"])
+            here[name] = {"usedPct": u.used * 100 / u.total, "freeGb": u.free / 1e9}
+        except OSError:
+            here[name] = {}
+    return disks_of("t3", box) + disks_of("t8", {"disks": here})
+
+
+def check_page(box: str, report: dict | None, at: datetime) -> list[Result]:
+    """t7 or the laptop: did it report, its disks, its services, the age of its backup."""
+    what = (read_json(BOXES) or {}).get(box) or {}
+    t = parse_time((report or {}).get("at"))
+    limit = what.get("silentAfterMin", 40)
+    if t is None or at - t > timedelta(minutes=limit):
+        return [Result(f"{box}_report", False, f"{box} has not reported for {age_text(t, at)}", "warn")]
+    out = [Result(f"{box}_report", True, f"{box} reporting"), *disks_of(box, report)]
+    services = report.get("services") or {}
+    down = [k for k, v in services.items() if not v]
+    if services:
+        out.append(Result(f"{box}_services", not down, f"{box} services down: {', '.join(down)}" if down else f"{box} services up"))
+    for name, r in (what.get("results") or {}).items():
+        out.append(check_job(f"{box}_{name}", (report.get("results") or {}).get(name), r["maxAgeHours"], at, f"{box} {name.replace('_', ' ')}"))
     return out
+
+
+def check_copies(at: datetime) -> list[Result]:
+    """Copies of other machines that t8 keeps: is the newest one young enough?"""
+    out = []
+    for name, c in (((read_json(BOXES) or {}).get("t8") or {}).get("copies") or {}).items():
+        times = [f.stat().st_mtime for f in Path(c["path"]).expanduser().glob("*.age")]
+        age = (at.timestamp() - max(times)) / 3600 if times else None
+        words = "none on t8" if age is None else f"newest on t8 is {age / 24:.1f} days old"
+        out.append(Result(f"copy_{name}", age is not None and age <= c["maxAgeHours"], f"{name.replace('_', ' ')}: {words}", "warn"))
+    return out
+
+
+def fetch_page(url: str) -> dict | None:
+    try:
+        with urllib.request.urlopen(url, timeout=20) as r:
+            return json.loads(r.read(65536))
+    except (OSError, ValueError):
+        return None
+
+
+def with_trend(results: list[Result], state: dict, at: datetime) -> tuple[list[Result], dict]:
+    """Warns about a disk that is still above its marks but would be full within a week at the speed
+    of the last days. Keeps one free-space number per disk and day (pure)."""
+    days = {k: dict(v) for k, v in (state.get("diskDays") or {}).items()}
+    out, today = [], at.date()
+    for r in results:
+        free = re.search(r", (\d+) GB free$", r.msg)
+        if not r.key.startswith("disk_") or not free:
+            out.append(r)
+            continue
+        kept = {d: g for d, g in (days.get(r.key) or {}).items() if (today - date.fromisoformat(d)).days <= TREND_KEEP_DAYS}
+        kept.setdefault(today.isoformat(), int(free[1]))
+        days[r.key] = kept
+        first = min(kept)
+        span = (today - date.fromisoformat(first)).days
+        lost = kept[first] - int(free[1])
+        if r.ok and span >= TREND_MIN_DAYS and lost > 0 and int(free[1]) / (lost / span) < FULL_WITHIN_DAYS:
+            left = int(free[1]) / (lost / span)
+            r = Result(r.key, False, f"{r.msg}, and full in about {left:.0f} days at this speed", "warn")
+        out.append(r)
+    return out, {**state, "diskDays": days}
 
 
 def check_services(box: dict | None) -> list[Result]:
@@ -269,6 +351,9 @@ def recall_result(code: int, body: dict) -> list[Result]:
 
 # ── state and alerts ───────────────────────────────────────────────────────
 
+RETIRED = {"drill_local", "drill_offbox"}  # replaced by drill_search on 25 Dec 2026
+
+
 def decide(results: list[Result], state: dict, at: datetime) -> tuple[list[str], dict]:
     """Alert messages for this run and the new state (pure)."""
     checks = dict(state.get("checks") or {})
@@ -281,14 +366,17 @@ def decide(results: list[Result], state: dict, at: datetime) -> tuple[list[str],
             entry["lastAlert"] = prev.get("lastAlert")
         if not r.ok:
             last = parse_time(entry["lastAlert"])
-            if prev is None or prev.get("ok") or last is None or at - last >= timedelta(hours=REALERT_H.get(r.severity, 6)):
+            worse = bool(prev) and prev.get("severity") != "crit" and r.severity == "crit"
+            if prev is None or prev.get("ok") or worse or last is None or at - last >= timedelta(hours=REALERT_H.get(r.severity, 6)):
                 repeat = bool(prev and not prev.get("ok"))
                 messages.append(f"{'🔴' if r.severity == 'crit' else '🟠'} {r.msg}" + (f" (failing since {age_text(parse_time(entry['since']), at)} ago)" if repeat else ""))
                 entry["lastAlert"] = at.isoformat()
         elif prev is not None and not prev.get("ok"):
             messages.append(f"✅ recovered: {r.msg}")
         checks[r.key] = entry
-    return messages, {**state, "checks": checks}
+    now_checked = {r.key for r in results}
+    gone = {k for k in checks if k in RETIRED and k not in now_checked}
+    return messages, {**state, "checks": {k: v for k, v in checks.items() if k not in gone}}
 
 
 def digest(state: dict, at: datetime) -> str | None:
@@ -346,12 +434,12 @@ def open_issue(text: str, env: dict[str, str]) -> bool:
 
 def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
     box = read_json(FROM_T3 / "box.json")
-    results = [check_heartbeat(box, at), *check_disks(box), *check_services(box), check_t7(), check_local_drift()]
+    results = [check_heartbeat(box, at), *check_disks(box), *check_services(box), check_t7(), check_local_drift(),
+               *check_page("t7", fetch_page(T7_PAGE), at), *check_page("laptop", read_json(OPS / "from-laptop" / "box.json"), at), *check_copies(at)]
     results.append(check_job("backup", read_json(FROM_T3 / "status.json"), DAILY_H, at, "t3 Qdrant backup", "lastSuccess"))
     results.append(check_job("offbox", read_json(FROM_T3 / "offbox-status.json"), DAILY_H, at, "off-box copy to t8"))
     results.append(check_job("pg_backup", read_json(OPS / "pg-status.json"), DAILY_H, at, "database dump", "lastSuccess"))
-    results.append(check_job("drill_local", read_json(FROM_T3 / "drill.json"), 35 * 24, at, "Qdrant restore drill (t3 copy)"))
-    results.append(check_job("drill_offbox", read_json(FROM_T3 / "offbox-drill.json"), 35 * 24, at, "Qdrant restore drill (off-box copy)"))
+    results.append(check_job("drill_search", read_json(OPS / "restore-drill.json"), 35 * 24, at, "old search: restore drill on t8"))
     results.append(check_job("drill_pg", read_json(OPS / "pg-drill.json"), 8 * 24, at, "database restore drill"))
     results.append(check_job("drift_t3", read_json(FROM_T3 / "drift.json"), DAILY_H, at, "t3 connector drift check"))
     results += check_alert_files(OPS / "alerts", at)
@@ -387,7 +475,7 @@ def main() -> int:
         return 0 if ok else 1
 
     state = read_json(STATE) or {}
-    results = gather(at, state, args.force_app)
+    results, state = with_trend(gather(at, state, args.force_app), state, at)
     messages, state = decide(results, state, at)
     d = digest(state, at)
     if d:

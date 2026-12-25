@@ -9,7 +9,7 @@
 //
 // Batch 1 (41) was written first and the matcher was fixed against it.
 // Batch 2 (27) was written afterwards and run once before further changes.
-// Batch 3 (13) is messy phrasing. See docs/RAG_CHANGES_OCT_2026.md.
+// Batch 3 (13) is messy phrasing. See docs/archive/RAG_CHANGES_OCT_2026.md.
 const BL = /Bylaws_160425/
 
 export const CASES = [

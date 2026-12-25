@@ -8,6 +8,8 @@ name: CI
 #   build       the production build (Render skips type checks while building)
 #   migrations  every prisma/manual SQL file applies on a fresh Postgres, in
 #               ORDER.txt order, and applies again without error (re-runnable)
+#   practice    the built app runs with made-up companies and people on a
+#               throwaway database, and the whole test suite uses it
 #   security    no secrets in the PR's commits; no critical dependency advisories
 # Nothing here touches production or any real service.
 
@@ -163,6 +165,68 @@ jobs:
         run: pnpm exec prisma db push --skip-generate --accept-data-loss
       - name: Integration tests against this database
         run: node --import tsx --test "tests/integration/**/*.test.ts"
+
+  practice:
+    # The app as it would go live: production build, own database with two
+    # made-up companies, no outside service, no AI key. Every API test runs, and
+    # a browser opens every page.
+    runs-on: ubuntu-24.04 # Playwright brings no browser for the newer one yet
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: forge
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/forge?schema=dev_perm
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/forge?schema=dev_perm
+      FORGE_ENV_FILE: ${{ github.workspace }}/.env.practice
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Settings of the practice app (made up for this run)
+        run: |
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "DIRECT_URL=$DIRECT_URL"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+          } > .env.practice
+      - name: Database
+        run: |
+          pnpm exec prisma db push --skip-generate --accept-data-loss
+          node scripts/ops/apply-manual-sql.mjs --url-env DATABASE_URL --schema dev_perm --include-data-changes
+      - name: Build and start the app
+        run: |
+          # Once more when it fails: the build fetches its fonts from the internet, and that sometimes breaks off.
+          node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 --build-only || node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 --build-only --rebuild
+          nohup node tests/suite/scripts/sandbox-server.mjs --env .env.practice --no-ai --port 3010 > practice.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf --max-time 10 http://localhost:3010/api/health > /dev/null && exit 0
+            sleep 2
+          done
+          tail -60 practice.log; exit 1
+      - name: Browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Every API and page test
+        run: pnpm run test:suite
+      - name: Table of results
+        if: always()
+        run: pnpm run test:suite:summary | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - name: Server log
+        if: failure()
+        run: tail -80 practice.log
 
   security:
     runs-on: ubuntu-latest

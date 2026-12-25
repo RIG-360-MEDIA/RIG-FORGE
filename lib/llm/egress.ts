@@ -158,15 +158,20 @@ export function historyCarriesNas(turns: readonly StoredTurn[]): boolean {
 }
 
 /**
- * The providers of `order` that may receive this call. Router v2 off: the
- * order is untouched (production behaviour before the router). Router v2 on:
- * the egress gate, on every model selection.
+ * The providers of `order` that may receive this call. Router v2 on: the egress
+ * gate, on every model selection. Router v2 off: the order is untouched, except
+ * that text of office files only goes to OFFICE_TEXT_PROVIDERS, so a fallback
+ * never hands it to a free service.
  */
 export function gatedOrder(
   order: readonly ProviderName[],
   dataClass: DataClass | readonly DataClass[] | undefined,
-  cfg: Pick<RouterConfig, 'routerV2' | 'terms' | 'classPolicies'>,
+  cfg: Pick<RouterConfig, 'routerV2' | 'terms' | 'classPolicies' | 'officeProviders'>,
 ): ProviderName[] {
-  if (!cfg.routerV2) return [...order]
+  if (!cfg.routerV2) {
+    const classes = dataClass === undefined ? [] : [dataClass].flat()
+    const office = classes.includes('nas') || classes.includes('id_gated')
+    return office ? order.filter((p) => cfg.officeProviders.includes(p)) : [...order]
+  }
   return egressDecision(order, dataClass, cfg).allowed
 }

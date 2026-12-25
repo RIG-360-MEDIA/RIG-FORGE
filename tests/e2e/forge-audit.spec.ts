@@ -12,10 +12,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 // ─── Credentials ─────────────────────────────────────────────────────────────
-const ADMIN_EMAIL = 'admin@forge.com';
-const ADMIN_PASS = 'Admin1234!';
-const EMP_EMAIL = 'employee@forge.com';
-const EMP_PASS = 'Emp12345!';
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? '';
+const ADMIN_PASS = process.env.E2E_ADMIN_PASSWORD ?? '';
+const EMP_EMAIL = process.env.E2E_EMP1_EMAIL ?? '';
+const EMP_PASS = process.env.E2E_EMP1_PASSWORD ?? '';
 const BASE = 'http://localhost:3000';
 
 // ─── Report state ─────────────────────────────────────────────────────────────
@@ -547,7 +547,7 @@ test.describe('FORGE System Audit', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ email: 'admin@forge.com', password: 'Admin1234!' }),
+        body: JSON.stringify({ email: 'nobody@example.com', password: 'wrong-password' }),
       });
       return r.json();
     });
@@ -577,7 +577,7 @@ test.describe('FORGE System Audit', () => {
   // ───────────────────────────────────────────────────────────────────────────
 
   test.afterAll(async () => {
-    const reportPath = path.join('tests', 'e2e', 'artifacts', 'AUDIT_REPORT.md');
+    const reportPath = path.join('tests', 'e2e', 'artifacts', 'docs/archive/AUDIT_REPORT.md');
     const working = results.filter(r => r.status === '✅ WORKING').length;
     const broken = results.filter(r => r.status === '❌ BROKEN').length;
     const partial = results.filter(r => r.status === '⚠️ PARTIAL').length;
