@@ -29,13 +29,14 @@ from psycopg.types.json import Jsonb
 from ..config import Settings
 from ..db import login
 from .labels import Label
+from .law_words import FIGURES, names_law
 from .letters import whole_words
 from .links import EMPTY, LONG_PROOF, SHORT_PROOF, Card, Library, _bare, _of_main, _put_in, _tie, read_library
 from .settle_ask import ASKED, FORM, SYSTEM, Words, inner_marks, name_of, question
 from .ties import Tie
 
-FIGURES = str.maketrans("०१२३४५६७८९", "0123456789")
 YEAR = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
+NAMED_WITHIN = 6000  # letters from the start of a changing paper in which it says what it changes
 SAME_LAW = 0.5  # so many words of the rule's name as the paper gives it must be in the name we know
 Verdict = tuple[str, str]  # (how, why)
 
@@ -84,19 +85,24 @@ def _text(lib: Library, law: Card, pieces: Iterable[int]) -> str:
     return "\n".join(f"{p.heading}\n{p.body}" for p in lib.pieces.get(law.hash, ()) if p.id in wanted)
 
 
+def _by_its_own_words(card: Card, law: Card, lib: Library) -> bool:
+    """The changing paper cites the number or the day of this rule, or writes its name with this year and no other edition's."""
+    others = {one.edition for some in lib.cards.values() for one in some if one.family == law.family and one.place == law.place and one.edition} - {law.edition}
+    return bool(lib.cites(card, law)) or names_law(lib.text(card)[:NAMED_WITHIN], law.family, law.edition, others)
+
+
 def _named_well(said: str, card: Card, law: Card, lib: Library) -> bool:
     """The rule as the paper itself names it must be this rule, in this edition."""
-    if not said.strip():
-        return bool(lib.cites(card, law))
     read = set(YEAR.findall(said.translate(FIGURES)))
     years = {year for year in read if not card.day or int(year) <= card.day.year}  # "rules of 2072" in a paper of 2017 is a misread figure
-    if _plain(said) not in _plain(lib.text(card)) or read and not years:  # nothing readable quoted: the numbers and days by which the paper cites it must do
-        return bool(lib.cites(card, law))
+    own_name = card.day and str(card.day.year) in years and law.edition and law.edition not in years  # "the ... (Amendment) Rules, 2025" is the paper's own name
+    if not said.strip() or _plain(said) not in _plain(lib.text(card)) or read and not years or own_name:  # nothing usable quoted: the paper's own words must do
+        return _by_its_own_words(card, law, lib)
     if law.edition and years and law.edition not in years:
         return False
     words = {w for w in whole_words(said, 4) if w not in EMPTY and w.isascii()}
     known = set(whole_words(law.family, 3))
-    return not words or sum(w in known for w in words) >= SAME_LAW * len(words) or bool(lib.cites(card, law))
+    return not words or sum(w in known for w in words) >= SAME_LAW * len(words) or _by_its_own_words(card, law, lib)
 
 
 def _doubtful(tie: Tie) -> bool:
