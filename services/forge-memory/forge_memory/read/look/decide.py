@@ -81,6 +81,16 @@ def against(table: Seen, other: Seen) -> set[tuple[int, int]]:
             if (own := _figures(table.rows[at[0]][at[1]])) and (said := _figures(other.rows[there[0]][there[1]])) and own != said}
 
 
+def _agreed(table: Seen, other: Seen) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """Cells that a second pair of eyes reads letter by letter the same in the same place, and cells with other figures there. An empty cell is never proved like this:
+    two readers overlook the same merged cell too often."""
+    if table.width != other.width or len(table.rows) != len(other.rows):
+        return set(), set()
+    cells = [(at, table.rows[at[0]][at[1]], other.rows[there[0]][there[1]]) for at, there in _laid(table, other)]
+    return ({at for at, own, said in cells if parts(own) and parts(own) == parts(said)},
+            {at for at, own, said in cells if at[0] >= table.heads and _figures(own) != _figures(said)})
+
+
 def _words(verdict: Verdict, cells: Sized, crossed: Sequence[tuple[int, int]]) -> str:
     said = []
     if cells:
@@ -94,21 +104,26 @@ def _words(verdict: Verdict, cells: Sized, crossed: Sequence[tuple[int, int]]) -
     return "; ".join(said)
 
 
-def _one(verdict: Verdict, stored: Verdict | None) -> Decision:
+def _one(verdict: Verdict, stored: Verdict | None, eyes: Seen | None = None) -> Decision:
     table = verdict.table
     same = confirmed(table, stored.table) if stored else set()
     other = against(table, stored.table) if stored and stored.sure else set()
     spread = {spot for spot in verdict.spread if _figures(table.rows[spot[0]][spot[1]])}
     still = {spot for spot in {*verdict.doubts, *spread} if not all(place in same for place in places_of(table, spot))}
     still |= {_first(table, spot) for spot in other}
+    alike, unlike = _agreed(table, eyes) if eyes else (set(), set())
+    misread = {spot for spot in verdict.beside if spot in alike and spot in verdict.doubts}  # the page words have another figure in this very cell: they are the ones that err
+    explained = bool(misread) and misread == set(verdict.beside) and len(verdict.lost) <= 2 * len(misread)
+    lost, beside = ((), set()) if explained else (verdict.lost, set(verdict.beside))
+    still = {spot for spot in still if not all(place in alike for place in places_of(table, spot))} | {_first(table, spot) for spot in unlike}
     rows_same = len({r for r, _ in same}) >= 0.9 * max(1, sum(any(_figures(cell) for cell in line) for line in table.rows))
     crossed = () if rows_same else verdict.crossed
     figures = {table.groups[r][c] for r, line in enumerate(table.rows) for c, cell in enumerate(line) if _figures(cell)}
     many = len(still) > FEW * len(figures) and len(still) > 1
-    readers = tuple(dict.fromkeys((table.reader, *((stored.table.reader,) if stored and same and not other else ()), *((PAGE,) if verdict.proved else ()))))
-    why = _words(verdict, still, crossed)
-    open_cells = tuple(sorted({*still, *verdict.beside, *verdict.blank}))
-    if verdict.lost or crossed or verdict.text_lost or not figures and not verdict.proved or many:
+    readers = tuple(dict.fromkeys((table.reader, *((stored.table.reader,) if stored and same and not other else ()), *((eyes.reader,) if eyes and alike and not unlike else ()), *((PAGE,) if verdict.proved else ()))))
+    why = _words(replace(verdict, lost=lost), still, crossed)
+    open_cells = tuple(sorted({*still, *beside, *verdict.blank}))
+    if lost or crossed or verdict.text_lost or not figures and not verdict.proved or many:
         return Decision(PICTURE_ONLY, table, open_cells, (), why or "read by one reader only, and its words are not on the page")
     if table.width == 1:
         return Decision(DIFFERS, table, open_cells, readers, "; ".join(filter(None, (why, "only one column with words was read"))))
@@ -130,11 +145,12 @@ def _first(table: Seen, spot: tuple[int, int]) -> tuple[int, int]:
     return places_of(table, spot)[0]
 
 
-def decide(seen: Verdict | None, stored: Verdict | None, *, third: Verdict | None = None, none: bool = False) -> Decision:
-    """seen: the reading from the picture, judged. stored: the first reading, judged. third: one more look, judged. none: the second reader says that this page has no table."""
+def decide(seen: Verdict | None, stored: Verdict | None, *, third: Verdict | None = None, none: bool = False, eyes: Seen | None = None) -> Decision:
+    """seen: the reading from the picture, judged. stored: the first reading, judged. third: one more look, judged. none: the second reader says that this page has no table.
+    eyes: another reader with eyes, who never saw the first readings; it settles single cells."""
     if none and stored and running(stored.table):
         return Decision(NO_TABLE, None, (), (), "running text, no table")
-    looks = [_one(verdict, stored) for verdict in (seen, third) if verdict and verdict.table.rows]
+    looks = [_one(verdict, stored, eyes) for verdict in (seen, third) if verdict and verdict.table.rows]
     good = next((one for one in looks if one.state == GOOD), None)
     if good:
         return good

@@ -72,11 +72,11 @@ class Page:
         found = best_of(tables, self.box, [first] if first else [], self.body) if tables else None
         return found or (best_of(tables, self.box, list(self.words.ways()), self.body) if tables else None)
 
-    def decide(self, tables: Sequence[Seen], stored: Seen | None, third: Sequence[Seen] = (), *, none: bool = False) -> Decision:
+    def decide(self, tables: Sequence[Seen], stored: Seen | None, third: Sequence[Seen] = (), *, none: bool = False, eyes: Sequence[Seen] = ()) -> Decision:
         """tables: all that the second reader saw on this page. third: what one more look saw. none: the second reader said that there is no table on it."""
         looks = [self.judge(found) if (found := self.find(some)) else None for some in (tables, third)]
         seen, again = (verdict if verdict and not elsewhere(verdict) else None for verdict in looks)
-        return decide(seen, self.judge(stored) if stored else None, third=again, none=none and not tables)
+        return decide(seen, self.judge(stored) if stored else None, third=again, none=none and not tables, eyes=self.find(eyes) if eyes else None)
 
 
 def finished(pages: Sequence[Decision]) -> Decision:
