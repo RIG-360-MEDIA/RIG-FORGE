@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyToken, getTokenFromCookies } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { recordAdminAction } from '@/lib/audit/admin-audit'
 
 export async function POST(request: NextRequest, { params }: { params: { userId: string } }): Promise<NextResponse> {
   try {
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest, { params }: { params: { userId:
       },
     })
 
+    await recordAdminAction({ actorId: payload.userId, action: 'onboarding.approve', targetType: 'user', targetId: userId, summary: `${targetUser.name} approved${ids.length ? `, added to ${ids.length} project${ids.length === 1 ? '' : 's'}` : ''}`, after: { projectIds: ids } })
     return successResponse({ success: true })
   } catch (error) {
     console.error('[POST /api/admin/onboarding/approve]', error)

@@ -25,7 +25,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set<string>([
   'BylawsReindexRun', 'NasReindexRun', 'TaskCategory', 'TaskTemplate', 'TaskTemplateItem',
   'PaymentPlan', 'PaymentFeeChange', 'PaymentPhase', 'PaymentReceipt', 'PaymentAllocation', 'PaymentAuditLog', 'ProposalSettings', 'Proposal',
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
-  'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory',
+  'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory', 'AdminAuditLog',
 ])
 
 const stampNested = makeNestedStamper(relationMap(Prisma.dmmf.datamodel), TENANT_MODELS)

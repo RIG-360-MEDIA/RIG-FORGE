@@ -5,6 +5,7 @@ import { authenticateCapable, type CapableCaller } from '@/lib/authz'
 import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 import { areValidCapabilities, can } from '@/lib/permissions'
 import { isAdminRole } from '@/lib/roles'
+import { recordAdminAction } from '@/lib/audit/admin-audit'
 
 /** Admins with "Add & remove members" manage roles; a restricted admin without it cannot. */
 async function roleManager(request: NextRequest): Promise<CapableCaller | NextResponse> {
@@ -80,6 +81,7 @@ export async function PATCH(
       })
     }
 
+    await recordAdminAction({ actorId: payload.userId, action: 'role.update', targetType: 'role', targetId: params.id, summary: `Role "${updated.name}" changed`, before: { name: existing.name, baseRole: existing.baseRole, permissions: existing.permissions, isExternal: existing.isExternal }, after: { name: updated.name, baseRole: updated.baseRole, permissions: updated.permissions, isExternal: updated.isExternal } })
     return successResponse(updated)
   } catch (error) {
     console.error('[PATCH /api/admin/roles/[id]]', error)
@@ -107,6 +109,7 @@ export async function DELETE(
 
     await prisma.user.updateMany({ where: { customRoleId: params.id }, data: { customRoleId: null } })
     await prisma.customRole.delete({ where: { id: params.id } })
+    await recordAdminAction({ actorId: payload.userId, action: 'role.delete', targetType: 'role', targetId: params.id, summary: `Role "${existing.name}" deleted; its members lost it`, before: { name: existing.name, baseRole: existing.baseRole, permissions: existing.permissions } })
 
     return successResponse({ id: params.id })
   } catch (error) {

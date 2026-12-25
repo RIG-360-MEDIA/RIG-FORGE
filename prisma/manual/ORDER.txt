@@ -24,3 +24,4 @@
 !2026-12-08-redact-tool-results.sql
 2026-12-16-payment-phase-task.sql
 2026-12-17-task-checker.sql
+2026-12-09-admin-audit.sql
