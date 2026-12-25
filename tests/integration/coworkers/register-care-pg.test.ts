@@ -330,3 +330,24 @@ test('taking back a change a senior must agree to needs the same senior, and so 
   assert.equal((await yes(boss, forth)).status, 'done')
   assert.equal((await rows(id))[0]![1], 'Section')
 })
+
+test('a whole register is kept while anybody who wrote in it is on hold: a row, a change, or an older value alone', { skip }, async () => {
+  const id = await begin(boss, 'Drawings', 'project')
+  await fill(ravi, id, [['A-1', 'Plan', 1]])
+  await fill(asha, id, [['A-1', 'Section', 1]], 'change')
+  await fill(ravi, id, [['A-1', 'Roof', 1]], 'change')
+  const other = await begin(boss, 'Visitors', 'project')
+  await fill(asha, other, [['V-1', 'Gate', 1]])
+  const hold = async (target: string, ended: Date | null = null) => { await w.q(`DELETE FROM "CoworkerHold"`); await w.put('CoworkerHold', { id: `h-${target}`, organizationId: 'firm-a', scope: 'person', target, endedAt: ended, byUserId: 'boss' }) }
+  const go = async (ref: string) => { const a = await page.delete(boss, ref); return a.ok ? 'done' : a.why }
+  const before = await rows(id)
+  // Asha stands in the older values alone, Ravi in the row.
+  for (const who of ['asha', 'ravi']) { await hold(who); assert.equal(await go(id), 'on-hold', who) }
+  assert.deepEqual(await rows(id), before)
+  assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerRegisterChange" WHERE "registerId" = $1`, id)).length, 3)
+  // Whoever wrote nothing here holds nothing up, nor what they wrote in another one.
+  await hold('ravi')
+  assert.equal(await go(other), 'done')
+  await hold('meera')
+  assert.equal(await go(id), 'done')
+})

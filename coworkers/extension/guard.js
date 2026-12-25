@@ -8,9 +8,11 @@
  *   free -> hands (the person has the wheel: nothing of ours acts, their own presses are not stopped) -> free
  */
 import { ask, frameGone, isSilent, send } from './ask.js'
+import { onAnswer } from './files-in.js'
 import { isNever } from './never.js'
+import { isBornBy, keepInWindow, shutNewWindows, windowsAreGone, windowsMayCome } from './new-window.js'
 import { keeper } from './page-code.js'
-import { answered, answerIn, attempt, changedFields, fileName, landed, preflightYes } from './requests.js'
+import { answered, answerIn, attempt, changedFields, landed, preflightYes } from './requests.js'
 import { baseRules, DEAD_END, handsRule, ids, releaseRule, restoreSlot, sealRules, slotOf, workerRules } from './rules.js'
 import { POSTAL, SECRET_AUTOCOMPLETE, SECRET_WORDS } from './secret.js'
 
@@ -23,7 +25,6 @@ const SLOW_PRESS_MS = 1_000
 const DISCARD_SETTLE_MS = 1_000
 const LINGER = 'forge-linger-'
 const WORLD = 'forge-guard'
-const MOST_FILE = 20 * 1024 * 1024
 const KEEP = `(${keeper.toString()})(${[SECRET_WORDS, POSTAL, SECRET_AUTOCOMPLETE].map((x) => JSON.stringify(x)).join(',')})`
 
 /** Certain that nothing happened. */
@@ -136,6 +137,7 @@ async function attach(tabId, host) {
 export async function giveBack(tabId) {
   const t = need(tabId)
   if (t.state !== 'free') throw new Error('clear or approve the typed text first')
+  await windowsAreGone(tabId)
   await chrome.debugger.detach({ tabId }).catch(() => {})
   tabs.delete(tabId)
   await clear(tabId)
@@ -292,7 +294,14 @@ export async function fileInto(tabId, selector, { name, type, mark, parts }) {
 }
 
 /** Tells the page that a list was changed, as a person's own choice does. */
-const tell = (tabId, selector) => at(tabId, selector, `for (const k of ['input', 'change']) ${elementOf(selector)}.dispatchEvent(new Event(k, { bubbles: true }))`)
+const tell = (tabId, selector) => ourPress(tabId, selector, () => at(tabId, selector, `for (const k of ['input', 'change']) ${elementOf(selector)}.dispatchEvent(new Event(k, { bubbles: true }))`))
+/** Around every press: what the page may do with it in another window. The tab itself has its rules already. */
+async function ourPress(tabId, selector, go) {
+  const t = active(tabId)
+  await shutNewWindows(tabId, await hostsAround(tabId), (url) => { t.opened = t.opened.filter((u) => u !== url); t.blocked.push({ method: 'POST', url, type: 'Window', body: '' }) })
+  await keepInWindow(tabId, typeof selector === 'string' ? await mainFrame(tabId) : selector.frame, WORLD)
+  return go()
+}
 /** Presses something. Whatever it tries to send is stopped and returned as what needs a yes. */
 export async function press(tabId, selector, waitMs = 400, quickMs = SLOW_PRESS_MS, list = false) {
   const t = active(tabId)
@@ -480,34 +489,6 @@ async function onPaused(at, p) {
   await stop(at, p)
 }
 
-/** A page load whose answer is a file, not a page. Its bytes are taken here; nothing is written to a disk. */
-async function onAnswer(at, p, t) {
-  const head = (name) => p.responseHeaders?.find((h) => h.name.toLowerCase() === name)?.value ?? ''
-  const kind = head('content-type').split(';')[0].trim().toLowerCase()
-  const shows = kind === '' || kind === 'text/html' || kind === 'text/plain' || kind.startsWith('image/') || /^(application|text)\/([\w.+-]*\+)?(xml|json|javascript)$/.test(kind)
-  const good = p.responseStatusCode >= 200 && p.responseStatusCode < 300
-  if (!t || !good || (shows && !/^\s*attachment/i.test(head('content-disposition')))) { await send(at, 'Fetch.continueRequest', { requestId: p.requestId }); return }
-  const name = fileName(head('content-disposition'), p.request.url)
-  if (Number(head('content-length') || 0) > MOST_FILE) t.files.push({ name, why: 'too-big' })
-  else {
-    const { stream } = await send(at, 'Fetch.takeResponseBodyAsStream', { requestId: p.requestId })
-    const parts = []
-    let size = 0
-    for (;;) {
-      const got = await send(at, 'IO.read', { handle: stream, size: 512 * 1024 })
-      const bytes = got.base64Encoded ? Uint8Array.from(atob(got.data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(got.data)
-      size += bytes.length
-      if (size > MOST_FILE) break
-      parts.push(bytes)
-      if (got.eof) break
-    }
-    await send(at, 'IO.close', { handle: stream }).catch(() => {})
-    t.files.push(size > MOST_FILE ? { name, why: 'too-big' } : { name, size, parts })
-  }
-  // The page that was there stays there.
-  await send(at, 'Fetch.failRequest', { requestId: p.requestId, errorReason: 'Aborted' })
-}
-
 /** Every site shown in the tab gets the always-on rules for background helpers too. */
 async function noteHost(tabId, url) {
   const t = tabs.get(tabId)
@@ -643,7 +624,8 @@ export async function cornerOf(tabId, frame) {
  * One guarded press. Just before it, every frame is told what may be hit. When the page moved in between and the press
  * lands on something else, it is swallowed there and nothing on the page hears of it.
  */
-async function click(tabId, selector) {
+async function click(tabId, selector) { return ourPress(tabId, selector, () => clickAgain(tabId, selector)) }
+async function clickAgain(tabId, selector) {
   // After scrolling, Chrome itself may for a moment still think a part from elsewhere stands at its old place.
   const again = selector.frame?.at.sessionId ? [300, 800, 1_600] : []
   for (let i = 0; ; i++) {
@@ -742,8 +724,10 @@ async function onOpened(tabId, by, url) {
   const t = tabs.get(by)
   if (!t?.lasting || tabs.has(tabId)) return
   if (t.state === 'hands') { await adopt(t, tabId); return }
+  isBornBy(tabId, by)
   t.opened.push(url || '')
-  await pause(popupWait)
+  // It lives just long enough for Chrome to say that a send in it was stopped.
+  await pause(Math.max(popupWait, 400))
   await chrome.tabs.remove(tabId).catch(() => {})
 }
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId, url }) => void onOpened(tabId, sourceTabId, url))
@@ -769,7 +753,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   if (!t) return
   tabs.delete(tabId)
   frameSessions.delete(tabId)
-  if (t.state === 'free' || t.state === 'hands') void clear(tabId)
+  if ((t.state === 'free' || t.state === 'hands') && !windowsMayCome(tabId)) void clear(tabId)
   else void chrome.alarms.create(`${LINGER}${slotOf(tabId)}`, { delayInMinutes: 0.5 })
 })
 chrome.alarms.onAlarm.addListener(({ name }) => {

@@ -365,7 +365,7 @@ describe('a person leaves', { skip }, () => {
       await wipeAll()
       const [o] = await hands.forMe(asha)
       assert.deepEqual([o!.coworker, o!.ownCoworker], ['Tender helper', { does: 'Finds tenders', instructions: 'Look at the list first' }])
-      assert.deepEqual([o!.tools, o!.model, o!.watches], [['Search and read the web', 'Email, calendar and Drive'], 'Qwen', null], 'what it may use is read before the yes')
+      assert.deepEqual([o!.tools, o!.model, o!.watches], [['Search and read the web', 'Email, calendar, Drive and OneDrive'], 'Qwen', null], 'what it may use is read before the yes')
       const r = must(await hands.accept(asha, o!.id))
       const [c] = await w.q<{ name: string; userId: string }>(`SELECT m."name", m."userId" FROM "CoworkerMate" m JOIN "CoworkerSchedule" s ON s."coworkerId" = m."id" WHERE s."id" = $1`, r.scheduleId)
       assert.deepEqual(c, { name: 'Tender helper (2)', userId: 'asha' })

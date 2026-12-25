@@ -788,6 +788,7 @@ class Run {
 
   private async act(turn: number, reply: ModelReply): Promise<EngineResult | null> {
     this.empty = 0
+    this.watch.nextMessage()
     this.pieces = []
     const calls = reply.toolCalls.map((c, i) => ({ ...c, id: `t${turn}c${i}` }))
     this.push({ m: { role: 'assistant', text: reply.text, toolCalls: calls, ...(reply.thought ? { thought: reply.thought } : {}) } })

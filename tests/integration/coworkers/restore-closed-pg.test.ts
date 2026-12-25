@@ -85,7 +85,7 @@ describe('what was closed since the copy', { skip }, () => {
 
   test('emails that start jobs and repeating jobs wait until their person says go, and then begin from today', async () => {
     await start('m1', asha); await start('m2', asha, { from: 'x@tenders.example' }); await start('m3', asha, { from: 'y@tenders.example', status: 'paused' })
-    await repeat('s1'); await repeat('s2', { status: 'paused', statusReason: 'results-not-read', nextAt: null }); await repeat('s3', { rule: { every: 'once', on: '2026-12-22', time: '09:00' } })
+    await repeat('s1'); await repeat('s2', { status: 'paused', statusReason: 'results-not-read', nextAt: null }); await repeat('s3', { userId: 'ravi', rule: { every: 'once', on: '2026-12-22', time: '09:00' } })
     await repeat('w1', { kind: 'page', rule: { every: 'hours', hours: 2 }, watch: { what: 'page', address: 'https://tenders.example/', title: 'T', words: [], then: 'tell' } })
     const [mails, plans] = [new MailStarts({ db: w.db, now: w.now }), new Schedules({ db: w.db, now: w.now })]
     await restored(async () => { await mails.turn(asha, 'm1', false); await mails.remove(asha, 'm2'); await plans.turn(asha, 's1', false) })
@@ -95,6 +95,7 @@ describe('what was closed since the copy', { skip }, () => {
       { id: 's3', status: 'ended', statusReason: 'restored', nextAt: null }, { id: 'w1', status: 'paused', statusReason: 'restored', nextAt: null }])
     const b = await bells('asha')
     assert.equal(b.length, 1, 'said once, not once for each'); assert.match(b[0]!.body, /repeating jobs/i); assert.match(b[0]!.body, /email/)
+    assert.equal((await bells('ravi')).length, 0, 'one whose last turn is over has nothing to turn on')
     assert.deepEqual([await mails.turn(ravi, 'm1', true), await plans.turn(ravi, 's1', true)], [false, false], 'only its own person')
     assert.deepEqual([await mails.turn(asha, 'm1', true), await plans.turn(asha, 's1', true), await plans.turn(asha, 'w1', true)], [true, true, true])
     const [m, s] = [await one('CoworkerMailStart', 'm1'), await one('CoworkerSchedule', 's1')]

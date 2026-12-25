@@ -383,7 +383,8 @@ test('saying why while showing: the reason stands before what it explains, the s
   await ask.waitForFunction(() => /Thank you/.test(document.getElementById('said')!.textContent ?? ''))
   await ask.close()
   await popup.reload()
-  assert.equal(await popup.getByRole('button', { name: 'Show how on this tab' }).isVisible(), true)
+  // The popup asks how it stands before it shows its buttons.
+  await popup.getByRole('button', { name: 'Show how on this tab' }).waitFor({ state: 'visible', timeout: 10_000 })
   await page.close()
 })
 
@@ -452,6 +453,39 @@ test('working through a site in the person’s own Chrome: read, fill in, stoppe
   await new Promise((r) => setTimeout(r, 500))
   assert.match(why(await j.act('site', 'type', { page: again.page, values: { Find: 'x' } })), /person-is-using-it/)
   await tab.close()
+})
+
+test('a page that sends into a new window by a script: nothing goes out by a press, and what can be shown goes out with a yes', { skip, timeout: 180_000 }, async () => {
+  interface Seen { page: string; text: string; notes: string[] }
+  for (const name of ['window-form', 'window-asks', 'window-own'] as const) {
+    got = []
+    const j = await job({ goal: 'Hand it in, in my Chrome' })
+    const good = async (action: string, args: unknown): Promise<Seen> => { const a = await j.act('site', action, args); assert.equal(a.status, 'done', JSON.stringify(a)); return (a as { result: Seen }).result }
+    // The person filled it in before; the coworker types nothing, so nothing else shuts this page.
+    const p = await good('open', { address: `${at}/${name}`, browser: 'person' })
+    const n = (s: Seen): number => Number(/\[(\d+) button\] Hand in/.exec(s.text)![1])
+    const before = ctx.pages().length
+    const answer = await j.act('site', 'press', { page: p.page, n: n(p), name: 'Hand in' })
+    await new Promise((r) => setTimeout(r, 2_000))
+    assert.deepEqual(got, [], `${name}: a press alone sent something`)
+    assert.equal(answer.status, 'done', JSON.stringify(answer))
+    const pressed = (answer as { result: Seen }).result
+    assert.equal(ctx.pages().length, before, 'the new window is gone')
+    if (name === 'window-own') { assert.match(pressed.notes.join(' '), /new window/); continue }
+    assert.match(pressed.notes.join(' '), /Nothing was sent/)
+    const sent = await j.yes(await j.act('site', 'send', { page: pressed.page, n: n(pressed), name: 'Hand in' }))
+    assert.equal(sent.status, 'done', JSON.stringify(sent))
+    assert.deepEqual(got.map((g) => g.body), ['firm=Rao'], name)
+  }
+  // The person's own tabs send as before, also on this site, and also one they open now.
+  got.length = 0
+  const mine = await ctx.newPage()
+  await mine.goto(`${at}/window-form`)
+  await new Promise((r) => setTimeout(r, 6_000))
+  await mine.getByRole('button').click()
+  for (let i = 0; i < 40 && got.length === 0; i++) await mine.waitForTimeout(50)
+  assert.deepEqual(got.map((g) => g.body), ['firm=Rao'])
+  for (const x of ctx.pages()) if (x.url().includes('window-form') || x.url().includes('/send')) await x.close()
 })
 
 test('help on the page that is open: the coworker goes on in the same tab, what the person typed stays, and nothing gets out before the yes', { skip, timeout: 180_000 }, async () => {

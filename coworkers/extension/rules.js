@@ -12,7 +12,7 @@ const ALL_TYPES = [
 const CHANGING_METHODS = ['post', 'put', 'patch', 'delete', 'connect', 'other']
 const PER_TAB = 20
 /** Offsets inside a tab's block of rule numbers. */
-const OFFSET = { changes: 0, live: 1, workerChanges: 2, workerLive: 3, everything: 4, siteEverything: 5, release: 6, changesShown: 7, everythingShown: 8, deadEnd: 9, never: 10, neverShown: 11, neverPath: 12, hands: 13 }
+const OFFSET = { changes: 0, live: 1, workerChanges: 2, workerLive: 3, everything: 4, siteEverything: 5, release: 6, changesShown: 7, everythingShown: 8, deadEnd: 9, never: 10, neverShown: 11, neverPath: 12, hands: 13, newWindow: 14 }
 
 const PRIORITY = { block: 10, redirect: 15, allow: 20 }
 /** Above `allow`: not even an approved action may reach a forbidden site. */
@@ -80,6 +80,9 @@ export function baseRules(tabId, hosts) {
   ]
 }
 
+/** While a press of ours is under way: `before` are the tabs that were open already. They go on, all newer ones may only read. */
+export const newWindowRule = (tabId, hosts, before) => rule(tabId, 'newWindow', { initiatorDomains: hosts, excludedTabIds: before, resourceTypes: ALL_TYPES, requestMethods: CHANGING_METHODS })
+
 /** Background workers have no tab (-1), so they are matched by the site that started them. */
 export function workerRules(tabId, hosts) {
   const worker = { tabIds: [-1], initiatorDomains: hosts }
@@ -134,6 +137,7 @@ export const ids = {
   workers: (tabId) => ['workerChanges', 'workerLive'].map((n) => ruleId(tabId, n)),
   seal: (tabId) => ['everything', 'everythingShown', 'siteEverything'].map((n) => ruleId(tabId, n)),
   release: (tabId) => [ruleId(tabId, 'release')],
+  newWindow: (tabId) => [ruleId(tabId, 'newWindow')],
   ofSlot: (slot) => Object.keys(OFFSET).map((n) => idInSlot(slot, n)),
   all: (tabId) => Object.keys(OFFSET).map((n) => ruleId(tabId, n)),
 }
