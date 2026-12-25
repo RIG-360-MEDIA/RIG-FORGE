@@ -21,7 +21,7 @@ after(async () => { if (!skip) await app.stop() })
 
 const settings = async (page: Page, tab: string): Promise<void> => {
   await page.goto(`${app.origin}/dashboard/coworkers?open=devices`)
-  await page.getByRole('group', { name: 'Which settings' }).getByRole('button', { name: tab, exact: true }).click()
+  await page.getByRole('group', { name: tab === 'Tools' ? 'For admins' : 'Which settings' }).getByRole('button', { name: tab, exact: true }).click()
 }
 /** The sign-in page of Autodesk: the person says yes, or no. */
 const autodesk = (ctx: BrowserContext, answer: 'yes' | 'no') => ctx.route('https://developer.api.autodesk.com/**', (r) => {
@@ -61,6 +61,7 @@ test('an admin turns it on, a person connects, says no once, then yes, and disco
   const [there] = await Promise.all([asha.ctx.waitForEvent('page'), open.click()])
   await there.locator('#go').click()
   await there.getByText('Autodesk did not agree to the sign-in.').first().waitFor()
+  assert.equal(await there.getByText('Autodesk did not agree to the sign-in.').count(), 1, 'said once, not twice')
   assert.equal(new URL(there.url()).search, '', 'nothing of the sign-in stays in the address')
   await app.shot(there, 'autodesk-5-refused')
 

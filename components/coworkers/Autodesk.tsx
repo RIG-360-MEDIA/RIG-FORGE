@@ -32,7 +32,8 @@ export default function Autodesk({ said }: { said?: string }) {
     <section aria-label="Autodesk">
       <h3 className="font-medium">Autodesk</h3>
       <p className={`mt-1 ${SOFT}`}>Project files and issues in Autodesk Construction Cloud (Forma), with your own sign-in and only for your jobs.</p>
-      {said && said !== 'yes' && v.state !== 'signed-in' && <p role="status" className="mt-3 text-sm text-[color:var(--bad)]">{explain(said)}</p>}
+      {/* A sign-in that failed is told below; here only what left no trace there. */}
+      {said && said !== 'yes' && (v.state === 'none' || said === 'autodesk-wrong-answer') && <p role="status" className="mt-3 text-sm text-[color:var(--bad)]">{explain(said)}</p>}
       <div className="mt-3 flex flex-col items-start gap-3 text-sm" aria-live="polite">
         <p className={cn(v.state === 'failed' && 'text-[color:var(--bad)]')}>{v.words}{connected && v.since ? ` Since ${when(v.since)}.` : ''}</p>
         {connected && <p className={SOFT}>{v.comments ? 'Coworkers can read. They can write a comment on an issue after your yes.' : 'Coworkers can only read.'} When it is not used for 15 days, Autodesk ends it.</p>}
@@ -44,7 +45,7 @@ export default function Autodesk({ said }: { said?: string }) {
           </>
         ) : v.state !== 'finishing' && (
           <>
-            {!(connected && v.comments) && <label className="flex items-center gap-2"><input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />Also let coworkers write comments on issues. Each one asks you first</label>}
+            {!(connected && v.comments) && <label className="flex items-center gap-2"><input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />Also let coworkers write comments on issues. Each one asks you first.</label>}
             <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
               {(!connected || (comments && !v.comments)) && <button type="button" className={css.pill} disabled={busy} onClick={() => void begin()}>{connected ? 'Sign in again with comments' : 'Connect Autodesk'}</button>}
               {connected && <Small off={busy} label="Disconnect Autodesk" sure="Disconnect Autodesk? Your coworkers can no longer use it." onClick={() => void act(() => api('autodesk', { what: 'out' }))}>Disconnect</Small>}
