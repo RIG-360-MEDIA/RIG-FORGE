@@ -135,7 +135,7 @@ def test_an_old_paper_known_by_name_is_opened_once(one: Loader, tmp_path, monkey
     monkeypatch.setattr(read_there, "_kind", lambda job, data: job.entry.kind)  # as the reader of before did: by name only
     one.rules.append(("/partners", ["group:partners"]))
     one.put("/partners/old.rtf", b"not yet opened {\\rtf1}")
-    one.put("/partners/note.rtf", b"{\\rtf1 Parapet height to be checked on site before casting}")
+    one.put("/partners/note.rtf", b"{\\rtf1 Parapet height to be checked on site before the pour}")
     one.both()
     counts = run_old(one, tmp_path)
     assert counts["files", "opened"] == 1
