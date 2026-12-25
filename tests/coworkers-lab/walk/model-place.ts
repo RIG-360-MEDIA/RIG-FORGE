@@ -82,6 +82,8 @@ export class ModelPlace {
         const end = (v: unknown): void => { if (!s.destroyed) { s.setHeader('content-type', 'application/json'); s.end(JSON.stringify(v)) } }
         if (q.url!.startsWith('/search')) return end({ results: [FOUND] })
         if (q.url!.startsWith('/hear')) return end({ text: body.length > 0 ? this.spoken : '' })
+        // The worker asks now and then whether the machine is there and how much it reads. This one names no size.
+        if (q.method === 'GET') return end({ data: [] })
         void this.reply(JSON.parse(body.toString('utf8')) as Wire).then(end, (e: unknown) => { this.troubles.push(String(e)); s.statusCode = 500; s.end('{}') })
       })
     })
