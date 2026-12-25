@@ -146,6 +146,8 @@ async function mayTakeOut(q: Query, who: Person, userId: string): Promise<LeaveF
 /** The urgent part. Also used again after a restore, when nobody is there to press. Jobs are locked before what hangs on them. */
 export async function cutOff(q: Query, orgId: string, userId: string, o: { by: string; senior: string | null; handTo: Readonly<Record<string, string>>; now: Date }): Promise<void> {
   const [mine, at] = [[orgId, userId] as const, o.now.toISOString()]
+  // Before jobs and record: the worker that is just fetching a key holds these first too (lockAutodesk).
+  const autodesk = await endAutodesk(q, orgId, userId, 'signed-out', o.now)
   // Even while their Forge account is still open, nothing of theirs can start again. An admin can lift this, if they come back.
   await q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ($1,'person',$2,$3,$4::timestamptz) ON CONFLICT DO NOTHING`, orgId, userId, o.by, at)
 
@@ -169,7 +171,6 @@ export async function cutOff(q: Query, orgId: string, userId: string, o: { by: s
 
   const callers = await q<{ id: string }>(`UPDATE "CoworkerCaller" SET "status" = 'ended', "secret" = 'v1:gone', "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' RETURNING "id"`, ...mine, at)
   await q(`UPDATE "CoworkerCall" SET "state" = 'dropped', "why" = 'ended' WHERE "organizationId" = $1 AND "userId" = $2 AND "state" IN ('waits','held')`, ...mine)
-  const autodesk = await endAutodesk(q, orgId, userId, 'signed-out', o.now)
   const services = await q<{ id: string }>(`SELECT DISTINCT s."pluginId" AS "id" FROM "CoworkerSignIn" s WHERE s."organizationId" = $1 AND s."userId" = $2 AND s."status" IN ('asked','open','back','in')`, ...mine)
   for (const s of services) {
     await endSignIns(q, orgId, s.id, o.now)
