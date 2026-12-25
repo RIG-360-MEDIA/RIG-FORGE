@@ -76,6 +76,7 @@ class Library:
     by_words: dict[frozenset[str], set[str]] = field(default_factory=dict)
     cited: dict[tuple[Card, Card], str] = field(default_factory=dict)
     laws_said: dict[Card, list[tuple[int, int, str]]] = field(default_factory=dict)
+    settled: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # name of an instruction -> what reading it settled
 
     def of(self, paper: str, card: Card | None) -> tuple[tuple[str, int], Sequence[Piece]]:
         """The pieces of one part of a paper: behind a change of 2020 the whole rule of 2019 may be printed, and its "rule 8" is another one."""
@@ -370,7 +371,10 @@ def _tie(tie: Tie, card: Card, lib: Library) -> dict[str, Any]:
 
 
 def links_of(paper: str, lib: Library) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """All pointers of a paper, and for a changing paper what it alters."""
+    """All pointers of a paper, and for a changing paper what it alters. Places that were settled by reading come last and win."""
+    from .settle_ask import name_of  # both build on this module
+    from .settle_ties import put_on
+
     points, ties = [], []
     pieces = lib.pieces[paper]
     for piece in pieces:
@@ -379,7 +383,10 @@ def links_of(paper: str, lib: Library) -> tuple[list[dict[str, Any]], list[dict[
             found = pointers(piece, own_act=bool(card and ACT.search(card.family)), change=bool(card and card.role == "change"))
             points += [row for one in found if (row := _pointer(piece, one, paper, card, lib))]
     for card in lib.cards.get(paper, ()):
-        ties += _with_neighbours([_tie(tie, card, lib) for tie in lib.ties(card)]) if card.role == "change" else []
+        if card.role == "change":
+            mine = lib.ties(card)
+            made = _with_neighbours([_tie(tie, card, lib) for tie in mine])
+            ties += put_on(made, {n: name_of(paper, tie) for n, tie in enumerate(mine) if tie.action != "new_text"}, lib.settled, lib) if lib.settled else made
     return points, ties
 
 
@@ -414,6 +421,7 @@ def write(settings: Settings, database: str, only: Iterable[str] = ()) -> Counte
     with login(settings, database, "worker", autocommit=True) as con:
         lib = read_library(con)
         lib.families = _families(con, lib)
+        lib.settled = dict(con.execute("SELECT DISTINCT ON (name) name, result FROM tie_read WHERE NOT dropped ORDER BY name, id DESC").fetchall())
         start = tuple(only)
         for paper in sorted(p for p in lib.pieces if not start or p.startswith(start)):
             points, ties = links_of(paper, lib)
