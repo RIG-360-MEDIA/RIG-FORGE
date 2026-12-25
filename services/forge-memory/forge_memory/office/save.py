@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from ..read.save import language
 from . import identity
 from .batch import READER, READER_VERSION, Line
-from .listing import PICTURES, Entry
+from .listing import OTHERS, PICTURES, Entry
 from .pieces import Piece, heading_of, pieces_of
 from .readers import Page, Read
 from .rules import Rights, Rules, parts_of, strictest
@@ -167,7 +167,9 @@ def _is_identity(read: Read) -> bool:
 
 
 def _title(entry: Entry) -> str:
-    return f"Pictures in {entry.folders[-1]}"[:500] if entry.name == PICTURES and entry.folders else entry.name[:500]
+    if entry.name in (PICTURES, OTHERS) and entry.folders:
+        return f"{'Pictures' if entry.name == PICTURES else 'Other files'} in {entry.folders[-1]}"[:500]
+    return entry.name[:500]
 
 
 def _details(line: Line) -> dict:

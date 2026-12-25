@@ -1,6 +1,11 @@
 -- A card for every office file: what it is, its drawing details, its figures. Every value says where it came from and how sure it is.
 -- Below 0.8 a value is a guess and is never shown as a fact. Nothing here gives anyone a right: a card is read only by who may read the file.
 
+-- Files of kinds that are neither read nor told one by one are told in one entry of their folder.
+UPDATE prop_def SET choices = choices || '{list}'::text[] WHERE item_type = 'office.file' AND name = 'kind';
+
+INSERT INTO format (id, label, endings, state) VALUES ('list', 'Other files of a folder', '{}', 'store_only') ON CONFLICT DO NOTHING;
+
 CREATE TABLE office_card (
   item_id bigint PRIMARY KEY REFERENCES item ON DELETE CASCADE,
   hash text NOT NULL,
@@ -120,10 +125,100 @@ BEGIN
 END
 $$;
 
-REVOKE ALL ON office_card, office_field FROM PUBLIC;
+-- What a model on our own server said, kept apart so that writing the cards again does not lose it. Kept by fingerprint: copies share it.
+-- Every answer has the words it was taken from; a program checked that they stand in the file or its path.
+CREATE TABLE office_ai (
+  hash text NOT NULL,
+  name text NOT NULL,
+  value text NOT NULL,
+  quote text NOT NULL,
+  sure real NOT NULL CHECK (sure BETWEEN 0 AND 0.75),
+  PRIMARY KEY (hash, name)
+);
+
+CREATE TABLE office_ai_folder (
+  folder text NOT NULL,
+  name text NOT NULL,
+  value text NOT NULL,
+  sure real NOT NULL CHECK (sure BETWEEN 0 AND 0.75),
+  PRIMARY KEY (folder, name)
+);
+
+-- What has been asked, also when nothing came of it.
+CREATE TABLE office_ai_asked (
+  key text PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION ai_write (h text, fields jsonb)
+  RETURNS void
+  LANGUAGE sql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  INSERT INTO office_ai (hash, name, value, quote, sure)
+  SELECT h, f ->> 'name', f ->> 'value', f ->> 'quote', (f ->> 'sure')::real FROM jsonb_array_elements(fields) f
+  ON CONFLICT (hash, name) DO UPDATE SET value = excluded.value, quote = excluded.quote, sure = excluded.sure;
+  INSERT INTO office_ai_asked (key) VALUES (h) ON CONFLICT (key) DO UPDATE SET at = now()
+$$;
+
+CREATE FUNCTION ai_folder_write (f text, fields jsonb)
+  RETURNS void
+  LANGUAGE sql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  INSERT INTO office_ai_folder (folder, name, value, sure)
+  SELECT f, x ->> 'name', x ->> 'value', (x ->> 'sure')::real FROM jsonb_array_elements(fields) x
+  ON CONFLICT (folder, name) DO UPDATE SET value = excluded.value, sure = excluded.sure;
+  INSERT INTO office_ai_asked (key) VALUES (f) ON CONFLICT (key) DO UPDATE SET at = now()
+$$;
+
+CREATE FUNCTION ai_answers ()
+  RETURNS TABLE (hash text, name text, value text, sure real)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT a.hash, a.name, a.value, a.sure FROM office_ai a
+$$;
+
+CREATE FUNCTION ai_folders ()
+  RETURNS TABLE (folder text, name text, value text, sure real)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT a.folder, a.name, a.value, a.sure FROM office_ai_folder a
+$$;
+
+CREATE FUNCTION ai_asked ()
+  RETURNS TABLE (key text)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT a.key FROM office_ai_asked a
+$$;
+
+-- The small picture of a drawing or model, if we hold one; never of a private one.
+CREATE FUNCTION ai_picture (h text)
+  RETURNS bytea
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT p.small FROM picture p WHERE p.hash = h AND p.state <> 'private' AND p.small IS NOT NULL LIMIT 1
+$$;
+
+REVOKE ALL ON office_card, office_field, office_ai, office_ai_folder, office_ai_asked FROM PUBLIC;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION card_input, card_write, cards_purge TO forge_worker;
+GRANT EXECUTE ON FUNCTION card_input, card_write, cards_purge, ai_write, ai_folder_write, ai_answers, ai_folders, ai_asked, ai_picture TO forge_worker;
 
 GRANT EXECUTE ON FUNCTION office_card_of TO forge_chat;

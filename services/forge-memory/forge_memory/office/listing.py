@@ -36,6 +36,7 @@ BY_NAME = {
     "mail": ("msg", "eml"),
 }
 PICTURES = "Pictures in this folder"  # the name we give the entry of a folder; no file of the drive is called so without an ending
+OTHERS = "Other files in this folder"  # one entry for the files of kinds we neither read nor tell one by one
 KINDS.update({ending: kind for kind, endings in BY_NAME.items() for ending in endings})
 
 # Folders that come with programs, or that a computer makes for itself. One line per reason; the whole folder name must fit.
@@ -81,7 +82,7 @@ class Entry:
 
     @property
     def kind(self) -> str:
-        return "picture" if self.name == PICTURES else KINDS.get(self.ending, "other")
+        return "picture" if self.name == PICTURES else "list" if self.name == OTHERS else KINDS.get(self.ending, "other")
 
     @property
     def key(self) -> tuple[str, str, int, int]:

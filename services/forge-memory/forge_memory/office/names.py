@@ -21,7 +21,8 @@ import psycopg
 from ..config import Settings, kind_of
 from ..db import login
 from .batch import Line
-from .listing import BY_NAME, PICTURES, BadList, Entry, Job, plan, read_list, rights_of
+from . import identity
+from .listing import BY_NAME, OTHERS, PICTURES, BadList, Entry, Job, is_software, plan, read_list, rights_of
 from .readers import Page, Read
 from .read_there import table_of
 from .rules import Rules, RulesError
@@ -65,6 +66,36 @@ def told_of_pictures(folder: Sequence[str], pictures: Sequence[Entry]) -> str:
                       *([f"Names: {'; '.join(names)}"] if names else []), "Only names and days are known; the pictures themselves have not been looked at."))
 
 
+def told_of_others(folder: Sequence[str], files: Sequence[Entry]) -> str:
+    endings = Counter(entry.ending or "no ending" for entry in files)
+    names, letters = [], 0
+    for name in dict.fromkeys(entry.name for entry in sorted(files, key=lambda entry: -entry.modified)):
+        if len(names) == TELLING or letters + len(name) > LETTERS:
+            break
+        names.append(name)
+        letters += len(name)
+    return "\n".join((f"Other files: {len(files)} in this folder ({', '.join(f'{ending} {n}' for ending, n in endings.most_common(8))})",
+                      f"Folder: {' / '.join(folder) or 'top'}", f"Names: {'; '.join(names)}", "Only their names are known; they have not been opened."))
+
+
+def _others(entries: Iterable[Entry], rules: Rules) -> tuple[list[tuple[Entry, tuple[str, ...], str]], Counter]:
+    """One entry for each folder that holds files of other kinds, from those the readers of the folder may see."""
+    held: dict[tuple[str, str], list[Entry]] = {}
+    counts: Counter = Counter()
+    for entry in entries:
+        if entry.kind != "other" or not entry.size or is_software(entry):
+            continue
+        above = entry.path.rsplit("/", 1)[0]
+        who = rules.who(entry.server, f"{above}/{OTHERS}")
+        if not above or not who or identity.by_name(entry.path) or rules.who(entry.server, entry.path) != who:
+            counts["list", "other file left out"] += 1
+        else:
+            held.setdefault((entry.server, above), []).append(entry)
+            counts["list", "other file told in the entry of its folder"] += 1
+    return [(Entry(server, f"{above}/{OTHERS}", sum(e.size for e in files), max(e.modified for e in files)), rules.who(server, f"{above}/{OTHERS}"),
+             told_of_others([part for part in above.split("/") if part], files)) for (server, above), files in held.items()], counts
+
+
 def lines(entries: Sequence[Entry], rules: Rules, now: int) -> tuple[list[tuple[Line, str]], Counter]:
     """(what to save and its words, why the rest is left out)"""
     jobs, counts = plan(entries, rules, tuple(BY_NAME))
@@ -72,7 +103,8 @@ def lines(entries: Sequence[Entry], rules: Rules, now: int) -> tuple[list[tuple[
     ready = [(_line(job.entry, [(other.server, other.path) for other in job.others], job.who, now), told(job.entry)) for job in jobs if job.entry.kind != "picture"]
     folders, others = _folders(jobs, rules)
     counts += others
-    return ready + [(_line(entry, (), who, now), words) for entry, who, words in folders], counts
+    lists, more = _others(entries, rules)
+    return ready + [(_line(entry, (), who, now), words) for entry, who, words in (*folders, *lists)], counts + more
 
 
 def _folders(jobs: Iterable[Job], rules: Rules) -> tuple[list[tuple[Entry, tuple[str, ...], str]], Counter]:
@@ -99,7 +131,8 @@ def _line(entry: Entry, others: Sequence[tuple[str, str]], who: tuple[str, ...],
 
 def places_of_folders(entries: Iterable[Entry]) -> Iterator[str]:
     """The places of picture entries that stand for something on the drive: the loader must not think that they are gone."""
-    yield from {f"{entry.server}{entry.path.rsplit('/', 1)[0]}/{PICTURES}" for entry in entries if entry.kind == "picture" and entry.size}
+    yield from {f"{entry.server}{entry.path.rsplit('/', 1)[0]}/{PICTURES if entry.kind == 'picture' else OTHERS}"
+                for entry in entries if entry.kind in ("picture", "other") and entry.size}
 
 
 def save_names(settings: Settings, database: str, entries: Sequence[Entry], rules: Rules, tell=print) -> Counter:
