@@ -33,7 +33,26 @@ def facts_for(app: AppFacts | None, firm: str, picked: Picked, grant: str) -> tu
     return got, False
 
 
-def reply_with(facts: list[dict[str, Any]], failed: bool) -> dict[str, Any]:
+KIND = {1: "projects", 2: "one project", 3: "tasks", 4: "tickets", 5: "people", 6: "payments", 8: "your calendar", 9: "your mail"}
+STATE = {"TODO": "not started", "IN_PROGRESS": "in progress", "ON_HOLD": "on hold"}
+
+
+def understood(picked: Picked) -> str:
+    """Said when words of the message are unexplained: which fixed question was taken, so a wrong reading is seen at once."""
+    if not any(ask.unexplained for ask in picked.asks):
+        return HERE
+    said = []
+    for ask in picked.asks:
+        args = ask.args
+        more = [STATE.get(args["status"], args["status"].lower()) if "status" in args else "", f"{args['priority'].lower()} priority" if "priority" in args else "",
+                "late" if args.get("late") else "", f"due {args['due']}" if "due" in args else "", f"finished {args['done']}" if "done" in args else "",
+                {True: "working now", False: "not working now", None: ""}[args.get("working")], "yours" if args.get("mine") else ""]
+        extra = ", ".join(word for word in more if word)
+        said.append(f"{KIND.get(ask.number, 'the app')}{f' ({extra})' if extra else ''}")
+    return f"I understood this as a question about {' and '.join(said)}. If you meant something else, please say it differently."
+
+
+def reply_with(facts: list[dict[str, Any]], failed: bool, said: str = HERE) -> dict[str, Any]:
     """A reply that holds only app facts, in the shape of every other reply of the door."""
-    return {"answer": None, "status": "answered", "language": "en", "text": NOT_NOW if failed else HERE, "missing": "", "warnings": [], "note": "", "place": None,
+    return {"answer": None, "status": "answered", "language": "en", "text": NOT_NOW if failed else said, "missing": "", "warnings": [], "note": "", "place": None,
             "parts": [], "open": [], "looked": [], "closest": [], "seconds": {}, "pictures": [], "held": True, "facts": facts}

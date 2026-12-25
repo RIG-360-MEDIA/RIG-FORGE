@@ -32,3 +32,21 @@ def test_the_words_of_a_picture_are_read():
     image = Image.new("L", (900, 200), 255)
     ImageDraw.Draw(image).text((30, 60), "PLOT AREA 450 SQM", fill=0, font=ImageFont.load_default(size=64))
     assert "450" in words_of(sent(image))
+
+
+def test_only_two_pictures_are_read_at_once_and_each_has_a_time_limit(monkeypatch):
+    from forge_memory.door import words
+    from forge_memory.door.rooms import Busy
+
+    seen = {}
+
+    def read(image, **more):
+        seen.update(more)
+        return "words"
+
+    monkeypatch.setattr("pytesseract.image_to_string", read)
+    assert words.words_of(sent(Image.new("L", (20, 20), 255))) == "words"
+    assert 0 < seen["timeout"] <= 60
+    monkeypatch.setattr(words, "WAIT", 0.01)
+    with words.TURNS, words.TURNS, pytest.raises(Busy):
+        words.words_of(sent(Image.new("L", (20, 20), 255)))

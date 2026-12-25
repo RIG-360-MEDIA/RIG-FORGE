@@ -8,7 +8,7 @@ no such name instead of counting something else.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 PROJECTS, PROJECT, TASKS, TICKETS, PEOPLE, PAYMENTS = 1, 2, 3, 4, 5, 6
@@ -33,15 +33,15 @@ MINE = r"\b(?:my|mine|me|i|mera|mere|meri|mujhe)\b|मेरे|मेरी|म
 
 LATE = r"\b(?:late|over ?due|delayed|behind|pending past|missed)\b|देर|लेट"
 WHEN = {"tomorrow": r"\btomorrow\b", "today": r"\btoday\b|\baaj\b|आज", "week": r"\bthis week\b|\bis (?:week|hafte)\b|इस हफ्ते|इस सप्ताह", "month": r"\bthis month\b|\bis (?:month|mahine)\b|इस महीने"}
-PRIORITY = {"CRITICAL": r"\b(?:critical|urgent)\b", "HIGH": r"\bhigh(?: |-)?(?:priority)?\b", "MEDIUM": r"\bmedium\b", "LOW": r"\blow(?: |-)?(?:priority)?\b"}
+PRIORITY = {"CRITICAL": r"\bcritical\b", "HIGH": r"\bhigh(?: |-)?(?:priority)?\b", "MEDIUM": r"\bmedium\b", "LOW": r"\blow(?: |-)?(?:priority)?\b"}
 NOT_DONE = r"\bnot (?:yet )?(?:done|finished|completed|over)\b"
-TASK_STATUS = {"TODO": r"\bnot (?:yet )?started\b|\bto ?do status\b|\bshuru nahi\b", "IN_PROGRESS": r"\bin[ -]progress\b|\bongoing\b|\bunder ?way\b|\bchal (?:raha|rahe|rahi)\b|\bbeing worked\b",
+TASK_STATUS = {"TODO": r"\bnot (?:yet )?started\b|\btodo\b|\bto ?do status\b|\bshuru nahi\b", "IN_PROGRESS": r"\bin[ -]progress\b|\bongoing\b|\bunder ?way\b|\bchal (?:raha|rahe|rahi)\b|\bbeing worked\b",
                "DONE": r"\b(?:done|completed|finished|complete ho|khatam|ho ga(?:ye|ya|yi))\b|पूरे|पूरा",
                "OPEN": r"\b(?:pending|open|remaining|left|unfinished|incomplete|not done|not finished|not completed|outstanding|baki|baaki|bacha|bache)\b|बाकी|बचे"}
 PROJECT_STATUS = {"ON_HOLD": r"\bon[ -]hold\b|\bpaused\b|\bruke\b", "ARCHIVED": r"\barchived\b", "COMPLETED": r"\b(?:completed|finished|done|khatam)\b|पूरे",
                   "ACTIVE": r"\b(?:active|ongoing|running|current|chal (?:raha|rahe|rahi))\b|चालू"}
-TICKET_STATUS = {"ACCEPTED": r"\baccepted\b|\bpicked up\b", "CANCELLED": r"\bcancell?ed\b", "COMPLETED": r"\b(?:completed|resolved|closed|done|solved)\b",
-                 "PENDING": r"\b(?:pending|unresolved|unsolved|not resolved|not closed|baki|baaki)\b|बाकी", "OPEN": r"\bopen\b|\bnot (?:yet )?(?:accepted|picked)\b"}
+TICKET_STATUS = {"ACCEPTED": r"(?<!open or )(?<!open and )(?<!open ya )\baccepted\b|\bpicked up\b", "CANCELLED": r"\bcancell?ed\b", "COMPLETED": r"\b(?:completed|resolved|closed|done|solved|complete ho)\b",
+                 "PENDING": r"\b(?:open (?:or|and|ya) accepted|active|pending|unresolved|unsolved|not resolved|not closed|baki|baaki)\b|बाकी", "OPEN": r"\bopen\b|\bnot (?:yet )?(?:accepted|picked)\b"}
 
 # Words that say nothing about which project or person is meant.
 KNOWN = set("""
@@ -77,6 +77,7 @@ def unknown_words(question: str) -> list[str]:
 class Ask:
     number: int
     args: dict[str, Any] = field(default_factory=dict)
+    unexplained: tuple[str, ...] = ()  # words of the message that nothing accounts for: the answer then says what was understood
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,7 @@ def pick(question: str) -> Picked:
         return Picked()
     papers = _has(PAPERS, text)
     base = {"text": text, "unknown": unknown_words(text), "mine": _has(MINE, re.sub(r"\b(?:show|give|tell|send|let) me\b|\b(?:can i see|i can see)\b", "", text, flags=re.I))}
-    when, priority = _first(WHEN, text), _first(PRIORITY, text)
+    when, priority = _first(WHEN, text), _first(PRIORITY, text) or ("CRITICAL" if _has(r"\burgent\b", text) else None)  # a named priority beats "urgent"
     late = _has(LATE, text)
 
     def args(**more: Any) -> dict[str, Any]:
@@ -126,4 +127,4 @@ def pick(question: str) -> Picked:
                 asks.append(Ask(PEOPLE, person))
         elif _has(ONE_PROJECT, text) and _has(ABOUT_ONE, text) or _has(r"\bwho (?:leads|is leading|heads)\b|\bstatus of\b|\bprogress of\b", text):
             asks.append(Ask(PROJECT, args()))
-    return Picked(tuple(asks[:3]), papers)
+    return Picked(tuple(replace(ask, unexplained=tuple(base["unknown"])) for ask in asks[:3]), papers)

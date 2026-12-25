@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import logging
 import os
@@ -30,12 +31,12 @@ from ..search.found import Hit
 from ..search.office import Person
 from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
 from .appfacts import AppFacts
-from .facts import facts_for, picked_for, reply_with
+from .facts import facts_for, picked_for, reply_with, understood
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
 from .states import changes_of, rules_used, states_of
 from .words import words_of
-from .waiting import Tell, Told, TooMany, Waiting
+from .waiting import Show, Tell, Told, TooMany, Waiting
 
 log = logging.getLogger("forge.door")
 BIGGEST = 64 * 1024
@@ -146,6 +147,7 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
     place = reply.place
     return {"answer": number, "status": reply.status, "language": reply.language, "text": reply.text, "missing": reply.missing, "warnings": reply.warnings,
             "note": reply.note, "place": place and {"number": place.id, "name": place.name, "not_held": place.not_held},
+            "places": [{"number": one.id, "name": one.name, "not_held": one.not_held} for one in getattr(reply, "places", ())],  # all that a comparison answers for
             "parts": [{"text": part.text, "words": part.shown or part.words, "unclear": part.unclear, "source": _source(part.source),
                        "based_on": [_source(page) for page in part.based_on]} for part in reply.parts],
             "open": reply.open, "looked": reply.looked, "closest": [_source(hit) for hit in reply.closest], "seconds": reply.seconds}
@@ -168,12 +170,12 @@ class Door:
 
     def start(self, firm: str, asked: Question) -> str:
         """The question goes into the line, the ticket goes back at once."""
-        return self.waiting.start(firm, asked.readers[0].user, lambda tell: self._told(firm, asked, tell))
+        return self.waiting.start(firm, asked.readers[0].user, lambda tell, show: self._told(firm, asked, tell, show))
 
-    def _told(self, firm: str, asked: Question, tell: Tell) -> dict[str, Any]:
+    def _told(self, firm: str, asked: Question, tell: Tell, show: Show) -> dict[str, Any]:
         """The same answers to the same troubles as on the straight way in, for somebody who comes back later."""
         try:
-            return self._answer(firm, asked, tell)
+            return self._answer(firm, asked, tell, show)
         except Busy:
             raise Told(429, "busy, try again in a moment") from None
         except HTTPException as problem:
@@ -186,12 +188,12 @@ class Door:
         self.waiting.count(firm, asked.readers[0].user)
         return self._answer(firm, asked)
 
-    def _answer(self, firm: str, asked: Question, tell: Tell | None = None) -> dict[str, Any]:
+    def _answer(self, firm: str, asked: Question, tell: Tell | None = None, show: Show | None = None) -> dict[str, Any]:
         room = self.plan.firms[firm]
         picked = picked_for(self.app, self.model, asked.question, asked.grant)
         facts, failed = facts_for(self.app, firm, picked, asked.grant)
         if (facts or failed) and not picked.papers or failed and asked.app_only:
-            return reply_with(facts, failed)
+            return reply_with(facts, failed, understood(picked))
         if asked.app_only:  # the chat of the app goes on with it as always
             return {**reply_with([], False), "status": "no_model"}
         with self.law.desk() as law, self.firms[firm].desk() as own:
@@ -210,7 +212,8 @@ class Door:
                 number = own.save(asked.readers[0].names(), asked.question, reply, "pictures")
                 return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here), "facts": facts, "library": self._library(law)}
             answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
-            reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell,
+            early = _early(answerer.answer, show)
+            reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell, **early,
                                     before=[Turn(turn.question, turn.answer) for turn in asked.before])
             if pictures and reply.status == "not_found":
                 reply = replace(reply, text=say("pictures_too", reply.language), note=say("pictures_note", reply.language))
@@ -311,15 +314,28 @@ class Door:
 DRAWING = threading.Lock()
 
 
+def _early(answer: Callable[..., Any], show: Show | None) -> dict[str, Any]:
+    """Early pages, when the one who answers can give them: only pages of the library, never of the office."""
+    if show is None or "show" not in inspect.signature(answer).parameters:
+        return {}
+    return {"show": lambda hits: show([_source(hit) for hit in hits if hit.origin == "law"])}
+
+
 def create_app(door: Door) -> FastAPI:
     app = FastAPI(title="Forge door", docs_url=None, redoc_url=None, openapi_url=None)
 
     async def _let_in(request: Request, shape: type[Body], most: int = BIGGEST) -> tuple[str, Body]:
-        body = b""
+        said = request.headers.get("content-length", "")
+        if said.isdigit() and int(said) > most:
+            raise HTTPException(413, "too long")
+        if most > BIGGEST and not request.headers.get("x-forge-firm"):
+            raise HTTPException(401, "not let in")  # a big body is not even read without a signature to check it with
+        held = bytearray()
         async for chunk in request.stream():
-            body += chunk
-            if len(body) > most:
+            held += chunk
+            if len(held) > most:
                 raise HTTPException(413, "too long")
+        body = bytes(held)
         try:
             firm = door.gate.check(request.headers, request.url.path, body)
         except Refused:

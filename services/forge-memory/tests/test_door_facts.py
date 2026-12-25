@@ -128,3 +128,12 @@ def test_own_calendar_and_mail_are_two_fixed_questions():
     ask = pick_with(model, "unread mail from Asha").asks[0]
     assert (ask.number, ask.args["unknown"]) == (9, ["asha"])
     assert not pick_with(None, "send a mail to the client").asks
+
+
+def test_unexplained_words_make_the_answer_say_what_was_understood():
+    from forge_memory.door.facts import HERE, understood
+
+    assert understood(pick_with(None, "how many tasks are late")) == HERE
+    model = Says({"asks": [one(3, status="OPEN", mine=True)], "about_rules": False})
+    said = understood(pick_with(model, "meri assignment kis project pe hai"))
+    assert said.startswith("I understood this as a question about tasks (open, yours).")

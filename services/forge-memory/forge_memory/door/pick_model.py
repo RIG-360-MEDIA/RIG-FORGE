@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from ..read.ask import Model, NoAnswer
-from .pick import CALENDAR, CHANGE, MAIL, PAYMENTS, PEOPLE, PRIORITY, PROJECT, PROJECTS, TASKS, TICKETS, Ask, Picked, pick
+from .pick import CALENDAR, CHANGE, MAIL, PAYMENTS, PEOPLE, PRIORITY, PROJECT, PROJECTS, TASKS, TICKETS, Ask, Picked, pick, unknown_words
 
 log = logging.getLogger("forge.door")
 
@@ -82,7 +82,8 @@ def _ask(one: dict[str, Any], text: str) -> Ask | None:
     if args.get("late"):
         args.pop("status", None)
         args.pop("due", None)
-    return Ask(number, args)
+    # Words neither the program's list nor a name accounts for: the choice may rest on a wrong reading of them.
+    return Ask(number, args, tuple(word for word in unknown_words(text) if word not in names))
 
 
 def pick_with(model: Model | None, question: str) -> Picked:

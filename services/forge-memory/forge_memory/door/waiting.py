@@ -19,6 +19,7 @@ from .rooms import Busy
 log = logging.getLogger("forge.door")
 DAY = 86400
 Tell = Callable[[list[str]], None]
+Show = Callable[[list[dict[str, Any]]], None]  # pages that may fit, shown before the answer; a later list replaces the earlier
 
 
 class TooMany(RuntimeError):
@@ -38,6 +39,7 @@ class _One:
     owner: tuple[str, str]
     state: str = "waiting"
     steps: list[str] = field(default_factory=list)
+    pages: list[dict[str, Any]] = field(default_factory=list)
     more: dict[str, Any] = field(default_factory=dict)
     ended: float | None = None
 
@@ -66,7 +68,7 @@ class Waiting:
             raise TooMany("enough questions for today")
         self._asked[owner] = self._asked.get(owner, 0) + 1
 
-    def start(self, firm: str, person: str, work: Callable[[Tell], dict[str, Any]]) -> str:
+    def start(self, firm: str, person: str, work: Callable[[Tell, Show], dict[str, Any]]) -> str:
         owner, ticket = (firm, person), secrets.token_urlsafe(24)
         with self._lock:
             self._clean()
@@ -80,15 +82,19 @@ class Waiting:
         self._pool.submit(self._work, one, work)
         return ticket
 
-    def _work(self, one: _One, work: Callable[[Tell], dict[str, Any]]) -> None:
+    def _work(self, one: _One, work: Callable[[Tell, Show], dict[str, Any]]) -> None:
         def tell(steps: list[str]) -> None:
             with self._lock:
                 one.steps = list(steps)
 
+        def show(pages: list[dict[str, Any]]) -> None:
+            with self._lock:
+                one.pages = list(pages)
+
         with self._lock:
             one.state = "working"
         try:
-            state, more = "done", {"reply": work(tell)}
+            state, more = "done", {"reply": work(tell, show)}
         except Told as problem:
             state, more = "failed", {"code": problem.code, "why": problem.why}
         except Exception:
@@ -102,7 +108,7 @@ class Waiting:
         with self._lock:
             self._clean()
             one = self._all.get(ticket)
-            return {"state": one.state, "steps": list(one.steps), **one.more} if one and one.owner == (firm, person) else None
+            return {"state": one.state, "steps": list(one.steps), "pages": list(one.pages), **one.more} if one and one.owner == (firm, person) else None
 
     def _clean(self) -> None:
         old = self.now() - self.keep
