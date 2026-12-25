@@ -14,6 +14,7 @@ FIGURE = re.compile(r"\d+(?:[.,]\d+)*")
 PART = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+")
 RAISED = re.compile("[\u00b2\u00b3\u00b9\u2070-\u209c\u2460-\u24ff]")
 SQUARE = re.compile(r"\b(m|mt|mtr|ft|cm|mm|km)[23]\b", re.I)
+LOOSE = re.compile(r"(?<=\d) (,(?= ?\d{3}(?!\d))|\.(?= ?\d)) ?")
 GAP = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d]|[.,]\d{3})")
 WIDE = 0.28  # a gap wider than this share of the letter height parts two words
 
@@ -37,7 +38,7 @@ def figure(text: str) -> str:
 
 def parts(text: str) -> list[str]:
     """Figures and words, in order and in one spelling. "1 000" is one figure."""
-    whole = GAP.sub(lambda m: m[0].replace(" ", ""), plain(text))
+    whole = GAP.sub(lambda m: m[0].replace(" ", ""), LOOSE.sub(r"\1", plain(text)))
     return [figure(part) if part[0] in "0123456789" else part.lower() for part in PART.findall(whole)]
 
 

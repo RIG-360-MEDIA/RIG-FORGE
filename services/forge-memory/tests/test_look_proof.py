@@ -175,3 +175,9 @@ def test_a_lost_row_of_words_only_is_found_too():
     lines = (*ROWS[:2], ("Stairs lifts and open balconies", "as decided", "by council"), *ROWS[2:])
     got = prove(seen(), page(*lines))
     assert not got.good and not got.lost and got.lost_words >= 8
+
+
+def test_a_roman_one_read_as_a_figure_by_the_scan_reader_is_no_doubt_but_a_wrong_figure_is():
+    printed = (("Class", "Front"), ("1", "3.0"), ("11", "4.5"))
+    assert prove(seen((("Class", "Front"), ("I", "3.0"), ("II", "4.5"))), page(*printed)).good
+    assert not prove(seen((("Class", "Front"), ("I", "3.0"), ("7", "4.5"))), page(*printed)).good

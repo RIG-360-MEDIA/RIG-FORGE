@@ -13,12 +13,17 @@ def _said(line: Sequence[str]) -> list[list[str]]:
     return [parts(cell) for cell in line]
 
 
-def _own_rows(first: Seen, table: Seen) -> int:
+def own_rows(first: Seen, table: Seen) -> int:
     """How many rows at the top of a later page only repeat the headings."""
     again = [_said(line) for line in first.rows[:first.heads]]
     if again and [_said(line) for line in table.rows[:len(again)]] == again:
         return len(again)
     return 0
+
+
+def _figures(rows: Sequence[Sequence[str]]) -> bool:
+    """A row with figures at the top of a page is no heading, even when the reader took it for one."""
+    return any(text[0].isdigit() for line in rows for cell in line for text in parts(cell))
 
 
 def joined(halves: Sequence[Seen]) -> Seen | None:
@@ -28,8 +33,8 @@ def joined(halves: Sequence[Seen]) -> Seen | None:
     for half in rest:
         if half.width != first.width:
             return None
-        drop = _own_rows(first, half)
-        if half.heads and not drop and first.heads:
+        drop = own_rows(first, half)
+        if half.heads and not drop and first.heads and not _figures(half.rows[:half.heads]):
             return None
         most = max(n for line in groups for n in line) + 1
         rows += half.rows[drop:]

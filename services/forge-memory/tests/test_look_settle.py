@@ -1,0 +1,60 @@
+"""After the words and the lines: rows that are one, rows outside the frame, and blanks nobody can explain."""
+
+from forge_memory.read.lines import Grid
+from forge_memory.read.look.judge import judge
+from forge_memory.read.look.seen import Seen
+from forge_memory.read.look.settle import blanks, folded, framed, moved
+from test_look_proof import page
+
+HEAD = ("Plot", "Front", "Rear")
+XS = (0.08, 0.38, 0.58, 0.78)
+
+
+def verdict(*rows, box=None):
+    return judge(Seen("a", 1, (HEAD, *rows), 1, box=box), [page(HEAD, *rows)])
+
+
+def test_a_list_in_one_drawn_cell_is_one_row():
+    v = verdict(("House", "1.5", "a) garden"), ("", "", "b) shed"), ("Shop", "3.0", "none"))
+    got = folded(v, Grid(XS, (0.19, 0.22, 0.28, 0.31), ((0, 1, 2), (3, 4, 5), (6, 7, 8)), (False,) * 3))
+    assert got.table.rows[1:] == (("House", "1.5", "a) garden b) shed"), ("Shop", "3.0", "none"))
+
+
+def test_lines_of_a_loose_table_with_figures_of_their_own_stay_rows():
+    v = verdict(("House", "1.5", "1.0"), ("", "2.5", "2.0"), ("Shop", "3.0", "4.0"))
+    got = folded(v, Grid(XS, (0.19, 0.22, 0.28, 0.31), ((0, 1, 2), (3, 4, 5), (6, 7, 8)), (False,) * 3))
+    assert len(got.table.rows) == 4
+
+
+def test_without_lines_nothing_is_folded():
+    v = verdict(("House", "1.5", "a) garden"), ("", "", "b) shed"))
+    assert folded(v, None) is v
+
+
+def test_a_blank_in_a_drawn_cell_with_words_is_open():
+    v = verdict(("House", "1.5", "1.0"), ("", "2.5", "2.0"))
+    grid = Grid(XS, (0.19, 0.22, 0.28), ((0, 1, 2), (3, 4, 5)), (False,) * 3)
+    assert blanks(v, grid) == {(2, 0)}
+
+
+def test_a_blank_cell_drawn_for_itself_is_blank():
+    v = verdict(("House", "1.5", "1.0"), ("", "2.5", "2.0"))
+    grid = Grid(XS, (0.19, 0.22, 0.25, 0.28), ((0, 1, 2), (3, 4, 5), (6, 7, 8)), (False,) * 3)
+    assert not blanks(v, grid)
+
+
+def test_without_lines_a_blank_name_below_a_name_is_open():
+    v = verdict(("House", "1.5", ""), ("", "2.5", "2.0"))
+    assert blanks(v, None) == {(2, 0)}
+
+
+def test_rows_below_the_frame_belong_to_another_piece():
+    v = verdict(("House", "1.5", "1.0"), ("Shop", "2.5", "2.0"), box=(0.05, 0.18, 0.8, 0.245))
+    assert framed(v).table.rows == (HEAD, ("House", "1.5", "1.0"))
+
+
+def test_marks_move_with_their_rows():
+    v = judge(Seen("a", 1, (HEAD, ("(1)", "(2)", "(3)"), ("House", "1.5", "7.7")), 1), [page(HEAD, ("(1)", "(2)", "(3)"), ("House", "1.5", "1.0"))])
+    assert v.doubts == ((2, 2),)
+    got = moved(v, Seen("a", 1, (HEAD, ("House", "1.5", "7.7")), 1), {0: 0, 2: 1})
+    assert got.doubts == ((1, 2),)

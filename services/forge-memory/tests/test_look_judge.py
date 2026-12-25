@@ -39,3 +39,20 @@ def test_what_only_one_poor_source_has_too_much_is_no_loss():
 def test_no_words_at_all_leaves_every_figure_in_doubt():
     got = judge(seen(), [[]])
     assert not got.proved and (1, 1) in got.doubts
+
+
+def test_a_lost_figure_and_a_lost_line_are_told_at_their_cell():
+    from test_look_proof import ROWS, page, seen
+    rows = [list(row) for row in ROWS]
+    rows[2][2] = ""
+    got = judge(seen(rows), [page(*ROWS)])
+    assert got.beside == ((2, 2),) and got.blank == ()
+
+
+def test_two_long_cells_side_by_side_with_the_same_words_are_two():
+    from forge_memory.read.look.seen import Seen
+    from test_look_proof import page
+    long = "rules 1 a 2 b 3 c 4"
+    printed = (("Plot", "Homes", "Shops"), ("Small", "rules 1 a", "rules 1 a"), ("", "2 b 3 c 4", "2 b 3 c 4"))
+    got = judge(Seen("a", 1, (("Plot", "Homes", "Shops"), ("Small", long, long)), 1), [page(*printed, x=(0.1, 0.3, 0.55, 0.8))])
+    assert got.proved

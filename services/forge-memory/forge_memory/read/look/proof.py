@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from statistics import median
@@ -19,6 +19,8 @@ from .tidy import merged, without_empty
 from .words import PART, Box, Word, figure, hull, parts, plain, within
 
 THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:\d{3})* \d{3}(?:\.\d+)?")
+STROKES = str.maketrans("il|", "111")
+LONG = 6  # words of a cell that surely has several lines
 NARROW = 0.75  # of the letter height: "1 000" has a smaller gap than two figures of two columns
 TOUCH = 0.55  # of the letter height: so far two rows may reach into each other (letters below the line, a crooked page)
 WORDS_FOUND = 0.93  # share of the words (not figures) that must be found; figures must all be found
@@ -65,6 +67,7 @@ class Proof:
     spread: tuple[tuple[int, int], ...] = ()
     doubts: tuple[tuple[int, int], ...] = ()  # row and column of each cell with a figure that was not found, the first place of a merged one
     lost_at: tuple[tuple[str, Box], ...] = ()
+    lost_text_at: tuple[tuple[str, Box], ...] = ()
     pressed: tuple[int, ...] = ()  # columns that hold two columns of the page
 
     @property
@@ -217,6 +220,12 @@ def _recut(said: Sequence[tuple[int, str]], page: Sequence[Token]) -> list[list[
     return out
 
 
+def _look(texts: Iterable[str]) -> str | None:
+    """Roman numbers: a scan reader takes I for 1. Only for whole words of strokes; None when there is anything else."""
+    whole = [text.translate(STROKES) for text in texts]
+    return " ".join(whole) if all(set(text) == {"1"} for text in whole) else None
+
+
 def _match(cells: Sequence[_Cell], page: Sequence[Token]) -> tuple[dict[int, list[Token]], list[tuple[int, str]], list[Token]]:
     """One column from top to bottom. Returns the words of each cell on the page, the ones not found, and the words of the page nobody wanted."""
     said = [(one.number, text) for one in cells for text in one.said]
@@ -229,6 +238,9 @@ def _match(cells: Sequence[_Cell], page: Sequence[Token]) -> tuple[dict[int, lis
         elif (cut := _recut(said[a:b], page[c:d])) is not None:
             for (number, _), tokens in zip(said[a:b], cut, strict=True):
                 got.setdefault(number, []).extend(tokens)
+        elif b - a == d - c and (strokes := _look(text for _, text in said[a:b])) and strokes == _look(t.text for t in page[c:d]):
+            for (number, _), token in zip(said[a:b], page[c:d], strict=True):
+                got.setdefault(number, []).append(token)
         else:
             strange += said[a:b]
             lost += page[c:d]
@@ -299,9 +311,14 @@ def alike(table: Seen, sources: Sequence[Sequence[Word]]) -> Seen:
     """The table without empty columns, and what the page prints once written as one cell."""
     streams = [(stream, _starts(stream)) for words in sources for page in (tokens_of(words),) for stream in (page, _lines(page))]
 
+    bags = [Counter(token.text for token in stream) for stream, _ in streams]
+
     def printed(said: tuple[str, ...]) -> int:
         counts = [n for stream, starts in streams if (n := len(_runs(said, stream, starts)))]
-        return max(counts, default=0)
+        most = max(counts, default=0)
+        if most == 1 and len(said) >= LONG:  # two long cells side by side: their lines lie between each other, and the run is seen once by chance
+            most = max(min(bag[text] // times for text, times in Counter(said).items()) for bag in bags)
+        return max(most, min(1, len(counts)))
 
     return without_empty(merged(without_empty(table), printed))
 
@@ -373,8 +390,7 @@ def _columns(table: Seen, cells: Sequence[_Cell], page: Sequence[Token], runs: d
     for one in cells:  # whole phrases that stand on the page once, in their column: also headings that run upwards
         found = runs.get(one.number, [])
         if one.one_column and len(found) == 1 and len(found[0]) > 1 and not used & {id(t) for t in found[0]}:
-            place = hull([t.box for t in found[0]])
-            if sides[one.columns[0]] <= (place[0] + place[2]) / 2 < sides[one.columns[0] + 1]:
+            if all(sides[one.columns[0]] <= t.middle[0] < sides[one.columns[0] + 1] for t in found[0]):
                 got[one.number] = found[0]
                 used |= {id(t) for t in found[0]}
     strange = [(one.number, text) for one in cells if not one.one_column and one.number not in got for text in one.said]
@@ -404,6 +420,7 @@ def _columns(table: Seen, cells: Sequence[_Cell], page: Sequence[Token], runs: d
                  tuple(sorted(squeezed)), 1 - missing_words / words if words else 1.0, tuple(places.items()), sum(not t.is_figure and len(t.text) > 1 for t in lost), words,
                  tuple(where[one.number] for one in cells if one.rows[0] < one.rows[1] and one.rows[0] >= table.heads),
                  tuple(sorted({where[number] for number, text in strange if text[0].isdigit()})), tuple((t.text, t.box) for t in lost if t.is_figure),
+                 tuple((t.text, t.box) for t in lost if not t.is_figure and len(t.text) > 1),
                  _pressed(cells, got, table.heads))
 
 

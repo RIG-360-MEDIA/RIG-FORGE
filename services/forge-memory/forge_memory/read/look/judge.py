@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from .near import cells_at
 from .proof import AROUND, WORDS_FOUND, Proof, alike, lay
 from .seen import Seen
 from .words import Box, Word, within
 
 SAME_PLACE = 0.012  # share of the page
+LINE = 2  # words left out at one cell that make a line
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,14 @@ class Verdict:
     spread: tuple[tuple[int, int], ...]
     words_found: float
     text_lost: bool = False  # words of the page that are in no cell
+    places: tuple[tuple[int, Box], ...] = ()  # number of the cell -> where it stands on the page
+    blank: tuple[tuple[int, int], ...] = ()  # empty cells that may belong to a cell above or below
+    beside: tuple[tuple[int, int], ...] = ()  # cells that lie where the page has a figure or a line of words the table left out
+
+    @property
+    def sure(self) -> bool:
+        """Every figure in its place, and every merged cell with a figure as far as the lines let it reach."""
+        return self.proved and not self.spread
 
     @property
     def proved(self) -> bool:
@@ -34,10 +45,19 @@ def _near(a: Box, b: Box) -> bool:
     return abs(a[0] + a[2] - b[0] - b[2]) < 2 * SAME_PLACE and abs(a[1] + a[3] - b[1] - b[3]) < 2 * SAME_PLACE
 
 
-def _lost(proofs: Sequence[Proof]) -> tuple[str, ...]:
-    """A figure left out counts when every source has it there; a stamp or a speck is often seen by one reader only."""
-    first, *others = proofs
-    return tuple(text for text, box in first.lost_at if all(any(text == said and _near(box, there) for said, there in other.lost_at) for other in others))
+Left = tuple[tuple[str, Box], ...]
+
+
+def _in_all(lefts: Sequence[Left]) -> Left:
+    """What was left out counts when every source has it there; a stamp or a speck is often seen by one reader only."""
+    first, *others = lefts
+    return tuple((text, box) for text, box in first if all(any(text == said and _near(box, there) for said, there in other) for other in others))
+
+
+def _beside(table: Seen, places: dict[int, Box], figures: Left, words: Left) -> set[tuple[int, int]]:
+    """One word is a speck or a slip of a scan reader; two at the same cell are a line that is missing there."""
+    near = Counter(next(iter(cells_at(table, places, [box])), None) for _, box in words)
+    return cells_at(table, places, [box for _, box in figures]) | {spot for spot, times in near.items() if spot and times >= LINE}
 
 
 def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
@@ -50,7 +70,7 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
     proofs = [lay(table, words) for words in near if words] or [lay(table, [])]
     good = next((one for one in proofs if one.good), None)
     if good:
-        return Verdict(table, (), (), (), good.spread, good.words_found)
+        return Verdict(table, (), (), (), good.spread, good.words_found, places=good.places)
     if len(proofs) > 1:  # a source that has hardly any figure of the table in its place says nothing about it: a bad text layer behind a scan
         most = min(len(one.doubts) for one in proofs)
         proofs = [one for one in proofs if len(one.doubts) <= max(2 * most, 3)] or proofs
@@ -58,8 +78,10 @@ def judge(table: Seen, sources: Sequence[Sequence[Word]]) -> Verdict:
     pressed = set.intersection(*(set(one.pressed) for one in proofs))
     doubts |= {(r, c) for c in pressed for r in range(table.heads, len(table.rows)) if table.rows[r][c].strip()}
     crossed = set.intersection(*(set(one.crossed) for one in proofs))
-    return Verdict(table, tuple(sorted(doubts)), _lost(proofs), tuple(sorted(crossed)), proofs[0].spread, max(one.words_found for one in proofs),
-                   all(one.text_lost for one in proofs))
+    lost, words = _in_all([one.lost_at for one in proofs]), _in_all([one.lost_text_at for one in proofs])
+    beside = _beside(table, dict(proofs[0].places), lost, words)
+    return Verdict(table, tuple(sorted(doubts)), tuple(text for text, _ in lost), tuple(sorted(crossed)), proofs[0].spread, max(one.words_found for one in proofs),
+                   all(one.text_lost for one in proofs), proofs[0].places, beside=tuple(sorted(beside)))
 
 
 def without_doubts(verdict: Verdict, mark: str = "[?]") -> Seen:

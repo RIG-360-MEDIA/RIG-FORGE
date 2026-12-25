@@ -1,0 +1,98 @@
+"""One stored table from the answers of its readers to the decision: matched, judged by the words, settled by the lines, decided, and its halves joined."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Any
+
+from ..lines import Grid
+from .decide import DIFFERS, GOOD, PICTURE_ONLY, Decision, places_of, decide
+from .join import own_rows, heads_in_one, joined
+from .judge import Verdict
+from .match import best_of
+from .reach import grid_on, picture_of, reach
+from .seen import Seen
+from .settle import blanks, folded, framed, moved
+from .shape import shaped
+from .sources import PageWords, judged
+from .words import Box, parts
+
+STRANGE = 0.3  # share of the words found
+ORDER = (GOOD, DIFFERS, PICTURE_ONLY)
+
+
+def settled(verdict: Verdict, grid: Grid | None) -> Verdict:
+    """What the lines, the frame and the headings say about a judged table."""
+    verdict = framed(folded(reach(verdict, grid), grid))
+    table, kept = shaped(verdict.table)
+    verdict = moved(verdict, table, {old: new for new, old in enumerate(kept)})
+    return replace(verdict, blank=tuple(sorted(blanks(verdict, grid))))
+
+
+def elsewhere(verdict: Verdict) -> bool:
+    """Hardly a word or a figure of the table stands in this place of the page: it is another table with like words."""
+    cells = {number for line, numbers in zip(verdict.table.rows, verdict.table.groups, strict=True) for cell, number in zip(line, numbers, strict=True) if any(text[0].isdigit() for text in parts(cell))}
+    return verdict.words_found < STRANGE and len(verdict.doubts) >= max(2, len(cells) / 2)
+
+
+@dataclass
+class Page:
+    """One page with a stored table on it. box: frame of the stored piece, in shares of the page from its upper left corner."""
+
+    words: PageWords
+    sheet: Any
+    box: Box
+    body: str = ""
+    _grey: Any = None
+
+    def judge(self, table: Seen) -> Verdict:
+        verdict = judged(replace(table, box=self.box), self.words)
+        if self._grey is None:
+            self._grey = picture_of(self.sheet)
+        return settled(verdict, grid_on(self._grey, [box for _, box in verdict.places], self.box))
+
+    def find(self, tables: Sequence[Seen]) -> Seen | None:
+        first = next(self.words.ways(), None)
+        found = best_of(tables, self.box, [first] if first else [], self.body) if tables else None
+        return found or (best_of(tables, self.box, list(self.words.ways()), self.body) if tables else None)
+
+    def decide(self, tables: Sequence[Seen], stored: Seen | None, third: Sequence[Seen] = ()) -> Decision:
+        """tables: all that the second reader saw on this page. third: what one more look saw."""
+        looks = [self.judge(found) if (found := self.find(some)) else None for some in (tables, third)]
+        seen, again = (verdict if verdict and not elsewhere(verdict) else None for verdict in looks)
+        return decide(seen, self.judge(stored) if stored else None, third=again)
+
+
+def finished(pages: Sequence[Decision]) -> Decision:
+    """The decisions of the pages of one table as one."""
+    if len(pages) == 1:
+        return pages[0]
+    halves = [one.table for one in pages if one.table]
+    if not halves:
+        return Decision(PICTURE_ONLY, None, (), (), "no reader saw this table")
+    whole = joined(halves) if len(halves) == len(pages) else None
+    why = "; ".join(dict.fromkeys(one.why for one in pages if one.why))
+    if whole is None:
+        first = next(one for one in pages if one.table)
+        return Decision(PICTURE_ONLY, first.table, first.open, (), "; ".join(filter(None, ("the halves on the pages do not fit together", why))))
+    spots, at = [], 0
+    for n, (one, half) in enumerate(zip(pages, halves, strict=True)):
+        drop = own_rows(halves[0], half) if n else 0
+        spots += [(at + r - drop, c) for r, c in one.open if r >= drop]
+        at += len(half.rows) - drop
+    readers = tuple(name for name in pages[0].readers if all(name in one.readers for one in pages))
+    return Decision(max((one.state for one in pages), key=ORDER.index), whole, tuple(spots), readers, why)
+
+
+def for_ruler(name: str, got: Decision) -> dict[str, Any]:
+    """The form in which tables are compared with what was written down from the picture."""
+    out: dict[str, Any] = {"t": name, "title": "", "only_for": "", "unit": "", "heads": [], "rows": [], "notes": [], "unreadable": [], "not_a_table": False,
+                           "state": got.state, "readers": list(got.readers), "table_doubt": "" if got.state != PICTURE_ONLY else f"{got.state}: {got.why}"}
+    if got.table is None:
+        return out
+    table = got.table
+    cells = sorted({place for spot in got.open for place in places_of(table, spot) if place[0] >= table.heads})
+    return out | {"title": table.title, "only_for": table.only_for, "unit": table.unit, "notes": list(table.notes),
+                  "heads": [list(heads_in_one(table)) if table.heads else [""] * table.width], "rows": [list(line) for line in table.rows[table.heads:]],
+                  "unreadable": [f"row {r - table.heads + 1} column {c + 1}" for r, c in cells]}
