@@ -17,6 +17,7 @@ import type { GateAnswer } from './gate'
 import { onlyGoOn } from './go-on'
 import type { DoorAnswer, ModelAsk, ModelMessage, ModelReply } from './model-door'
 import type { Think } from './model-settings'
+import { namesForPeople } from './own-names'
 import { impossibleSteps, openSteps, planAfter, planNote, proofIn, type Plan } from './plan'
 import { beforeRepeats, likelyName, parseArgs, shapeArgs, shortSchema, tidyReply } from './repair'
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
@@ -722,7 +723,7 @@ class Run {
       }
     }
     const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
-    const answer = withNotDone(text, left, wrong, [waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(worthTelling(unproved.map((u) => u.what))), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
+    const answer = this.forReader(withNotDone(text, left, wrong, [waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(worthTelling(unproved.map((u) => u.what))), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null))
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     const beside = await this.beside(turn, answer)
     if (beside) return beside
@@ -763,6 +764,8 @@ class Run {
   private unproved = (): Array<{ line: number; what: string; kind: Kind | null }> => this.ends().filter((e) => e.step === null)
   private shownBy = (): Array<{ what: string; step: string }> => this.ends().flatMap(({ what, step }) => (step === null ? [] : [{ what, step }]))
 
+  /** A person reads names for people. A coworker that asked reads it as it is. */
+  private forReader = (answer: string): string => (this.input.from === 'coworker' ? answer : namesForPeople(answer, [...this.input.tools, ...this.byName.values()]))
   /** Tools that were never in reach. */
   private away = (): string | null => awayLine(this.steps, (tool) => [...this.byName.values(), ...this.input.tools].find((t) => t.gateName.startsWith(`${tool}.`))?.title ?? tool)
 
@@ -775,7 +778,7 @@ class Run {
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }
     const wrong = words ? await this.untrue(`c${turn}last`, words) : []
-    const answer = words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away(), nowhereLine(this.nowhere(words))].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
+    const answer = this.forReader(words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away(), nowhereLine(this.nowhere(words))].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine)))
     if (!(await this.willHear(turn, answer))) return (await this.beside(turn, answer)) ?? { state: 'stopped', why, answer, place: before(turn + 1) }
     this.own(answer)
     return null
