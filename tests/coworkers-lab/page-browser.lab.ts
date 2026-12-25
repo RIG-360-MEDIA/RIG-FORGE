@@ -33,7 +33,7 @@ before(async () => {
   const secret = randomBytes(32).toString('hex')
   const settings = { COWORKERS_BROWSER_URL: `http://127.0.0.1:${kit.program.port}`, COWORKERS_BROWSER_WEB_KEY: kit.keys.web, FIELD_ENCRYPTION_KEY: secret }
   app = new PageApp(4393, '.next-suite-dev-page-browser', settings, (db) => {
-    const hands = new BrowserHands(kit.door, noChrome, new SiteSignIns({ db, secret }))
+    const hands = new BrowserHands(kit.door, noChrome, new SiteSignIns({ db, secret }), db)
     return [...siteTools({ hands, db, forgeHosts: [FORGE] }), ...recipeTools({ hands, db, recipes: new Recipes({ db }), forgeHosts: [FORGE] })]
   })
   await app.start()

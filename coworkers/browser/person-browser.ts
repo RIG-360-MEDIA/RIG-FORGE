@@ -1,6 +1,6 @@
 /**
- * One person's own browser: one Chromium, one passing profile, one filter. Never shared with anyone else, in this firm or
- * another. Commands of one job run one after another; the same command asked twice is done once.
+ * The browser of one job of one person, and of its helpers: one Chromium, one passing profile, one filter. Never shared with
+ * anyone else, in this firm or another, nor with another job of the same person. Commands of one job run one after another; the same command asked twice is done once.
  */
 import { rmSync } from 'node:fs'
 import path from 'node:path'
@@ -43,6 +43,13 @@ export class PersonBrowser {
   private readonly forPerson = new Map<string, number>()
   /** Someone is or was signed in here, so what it shows may be private. */
   personal = false
+  /** The jobs that gave it a command and are not over. */
+  readonly jobs = new Set<string>()
+  /** How often a job was ended here. What was asked before that is not begun any more. */
+  private readonly ends = new Map<string, number>()
+  private heldBy = ''
+  private wentAway: (why: string) => void = () => {}
+  private readonly gone = new Promise<string>((r) => { this.wentAway = r })
   private readonly done = new Map<string, Promise<Outcome>>()
   private readonly lines = new Map<string, Promise<unknown>>()
   private watch: NodeJS.Timeout | null = null
@@ -95,7 +102,9 @@ export class PersonBrowser {
     this.lastUsed = Date.now()
     const before = this.done.get(c.id)
     if (before) return before
-    const mine = (this.lines.get(jobId) ?? Promise.resolve()).then(() => this.perform(jobId, c))
+    this.jobs.add(jobId)
+    const turn = this.ends.get(jobId) ?? 0
+    const mine = (this.lines.get(jobId) ?? Promise.resolve()).then((): Outcome | Promise<Outcome> => ((this.ends.get(jobId) ?? 0) === turn ? this.perform(jobId, c) : { status: 'failed', result: { why: 'job-ended' } }))
     const line = mine.catch(() => {}).then(() => { this.lastUsed = Date.now(); if (this.lines.get(jobId) === line) this.lines.delete(jobId) })
     this.lines.set(jobId, line)
     this.done.set(c.id, mine)
@@ -110,15 +119,24 @@ export class PersonBrowser {
     const work = this.guard.evaluate(([what, args, effect, job]) => (globalThis as unknown as { forgeOwn: { perform: (...a: unknown[]) => Promise<unknown> } }).forgeOwn.perform(what, args, effect, job), [c.what, c.args, c.hasEffect, jobId] as const)
       .then((o) => o as Outcome, () => lost(this.closed ?? 'browser-stopped'))
       .then((o) => { this.hold(jobId, c.what, o); return o })
-    return Promise.race([work, late])
+    return Promise.race([work, late, this.gone.then(lost)])
   }
 
   private hold(jobId: string, what: string, o: Outcome): void {
-    if (o.status === 'done' && what === 'site.ready') this.heldUntil = Date.now() + HOLD_MS
+    if (o.status === 'done' && what === 'site.ready') { this.heldUntil = Date.now() + HOLD_MS; this.heldBy = jobId }
     else if (what === 'site.send') this.heldUntil = 0
     const page = (o.result ?? {}) as { password?: unknown; code?: unknown; robot?: unknown }
     if (page.password === true || page.code === true || page.robot === true) this.forPerson.set(jobId, Date.now() + HOLD_MS)
     else if (typeof page.password === 'boolean' || what === 'site.close') this.forPerson.delete(jobId)
+  }
+
+  /** This job is over, others in here go on: its page closes, and a look or a press under way ends at once. */
+  async endJob(jobId: string): Promise<void> {
+    this.ends.set(jobId, (this.ends.get(jobId) ?? 0) + 1)
+    this.jobs.delete(jobId)
+    this.forPerson.delete(jobId)
+    if (this.heldBy === jobId) this.heldUntil = 0
+    await this.hands('close', { job: jobId })
   }
 
   /** Until when being quiet is no reason to close it. It still gives its place when another person needs one, unless a card waits. */
@@ -150,6 +168,7 @@ export class PersonBrowser {
   async close(why: string): Promise<void> {
     if (this.closed) return
     this.closed = why
+    this.wentAway(why)
     if (this.watch) clearInterval(this.watch)
     this.onClosed()
     await Promise.race([this.ctx.close().catch(() => {}), new Promise((r) => setTimeout(r, CLOSE_MS).unref())])

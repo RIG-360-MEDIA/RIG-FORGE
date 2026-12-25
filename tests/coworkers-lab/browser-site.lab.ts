@@ -25,7 +25,7 @@ afterEach(async () => { for (const close of opened.splice(0)) await close().catc
 
 /** One job in its own person's browser. */
 function worker(user = 'asha') {
-  const who: BrowserWho = { orgId: 'firm-a', userId: user, jobId: randomUUID() }
+  const who: BrowserWho = { orgId: 'firm-a', userId: user, jobId: randomUUID(), family: 'one-family' }
   const raw = async (what: string, args: Record<string, unknown> = {}, effect = false) => kit.run(who, `site.${what}`, { job: who.jobId, ...args }, effect)
   opened.push(() => raw('close'))
   let now: Page | null = null
