@@ -30,11 +30,20 @@ def _serve(line: Connection, limits: Limits) -> None:
         except (EOFError, OSError):
             return
         try:
-            answer = json.dumps(to_plain(read_file(kind, data, limits)))
+            answer = json.dumps(to_plain(_read(kind, data, limits)))
         except MemoryError:
             answer = json.dumps(to_plain(Read("too_big", problems=("the file needs too much memory",))))
         del data
         line.send_bytes(answer.encode())
+
+
+def _read(kind: str, data: bytes, limits: Limits) -> Read:
+    family, _, ending = kind.partition(":")
+    if not ending:
+        return read_file(family, data, limits)
+    from .archives import read_container
+
+    return read_container(ending, data, limits)
 
 
 class Reader:

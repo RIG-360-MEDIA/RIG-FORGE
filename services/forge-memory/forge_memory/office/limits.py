@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import json
 import os
 import shutil
 import sys
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -118,3 +121,64 @@ class Pause:
             if bool(short) != self.waiting:
                 self.waiting = bool(short)
                 self.tell(f"waiting: this computer is short of {short}" if short else "going on")
+
+
+# The connector keeps every file on the main disk while it sends it, and the live search shares that disk.
+SERVED_AT_ONCE = 1536 << 20  # of our files, over all programs of ours together
+ALONE = 300 << 20  # a file larger than this is asked for with nothing beside it
+LEAST_FREE = 16 << 30
+BOOK = "/dev/shm/forge-served.json"
+
+
+def may_ask(asked: dict[str, int], size: int, free: int) -> bool:
+    """`asked` is what our programs are being sent right now."""
+    if free - size - sum(asked.values()) < LEAST_FREE:
+        return False
+    if not asked:
+        return True
+    return size <= ALONE and max(asked.values()) <= ALONE and sum(asked.values()) + size <= SERVED_AT_ONCE
+
+
+@contextlib.contextmanager
+def room(size: int, book: str = BOOK, free: Callable[[], int] = lambda: shutil.disk_usage("/").free, step: float = 2) -> Iterator[None]:
+    """Waits until a file of this size may be asked for. Without Linux's file locks (a test on Windows) there is nothing to guard."""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    mine = f"{os.getpid()}:{threading.get_ident()}"
+
+    def alive(key: str) -> bool:
+        try:
+            os.kill(int(key.split(":")[0]), 0)
+        except (OSError, ValueError):
+            return False
+        return True
+
+    def change(update: Callable[[dict], bool]) -> bool:
+        with os.fdopen(os.open(book, os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                asked = json.load(handle)
+            except ValueError:
+                asked = {}
+            asked = {key: held for key, held in asked.items() if alive(key)}
+            done = update(asked)
+            handle.seek(0)
+            handle.truncate()
+            json.dump(asked, handle)
+        return done
+
+    def take(asked: dict) -> bool:
+        if not may_ask(asked, size, free()):
+            return False
+        asked[mine] = size
+        return True
+
+    while not change(take):
+        time.sleep(step)
+    try:
+        yield
+    finally:
+        change(lambda asked: asked.pop(mine, None) is not None)

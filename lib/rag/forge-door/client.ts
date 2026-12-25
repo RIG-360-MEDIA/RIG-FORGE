@@ -7,7 +7,7 @@ import { accessHeaders } from '@/lib/nas/client'
 
 import type { DoorAccess } from './config'
 import type { DoorReader } from './readers'
-import { parseReply, parseState, parseTicket, type DoorPlace, type DoorReply, type PageOrigin } from './reply'
+import { type DoorSource, parseChanges, parseReply, parseState, parseStates, parseTicket, type Change, type DoorPlace, type DoorReply, type PageOrigin, type StateRow } from './reply'
 import { signedHeaders } from './sign'
 
 export type DoorFetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -29,6 +29,10 @@ export interface DoorQuestion {
   question: string
   before: Spoken[]
   place?: DoorPlace
+  /** The app's permission slip for app facts (./facts/grant). The engine only hands it back. */
+  grant?: string
+  /** Answer only if app facts answer it; otherwise say "no_model" and the chat goes on as always. */
+  app_only?: boolean
 }
 
 export interface PageAsk { readers: DoorReader[]; origin: PageOrigin; piece: number; page?: number }
@@ -37,7 +41,7 @@ export interface MarkGiven { reader: DoorReader; answer: number; good: boolean; 
 
 export type StartResult = { kind: 'started'; ticket: string } | DoorTrouble
 /** lost: the door does not know this ticket (any more), for example after a restart. */
-export type LookResult = { kind: 'waiting'; steps: string[] } | { kind: 'done'; reply: DoorReply } | { kind: 'lost' } | Broken | DoorTrouble
+export type LookResult = { kind: 'waiting'; steps: string[]; pages?: DoorSource[] } | { kind: 'done'; reply: DoorReply } | { kind: 'lost' } | Broken | DoorTrouble
 /** file: the original stays on the office drive; the app opens it there, with its own rules for folders. */
 export type PageResult = { kind: 'page'; picture: ReadableStream<Uint8Array> } | { kind: 'file'; server: string; path: string; page: number | null } | { kind: 'missing' } | DoorTrouble
 export type MarkResult = { kind: 'kept' } | DoorTrouble
@@ -48,10 +52,14 @@ export interface Door {
   page(ask: PageAsk): Promise<PageResult>
   picture(ask: PictureAsk): Promise<PageResult>
   mark(given: MarkGiven): Promise<MarkResult>
+  /** The words on an attached picture; "" when it has none. */
+  words(picture: string): Promise<{ kind: 'words'; text: string } | DoorTrouble>
+  states(readers: DoorReader[]): Promise<{ kind: 'states'; states: StateRow[] } | DoorTrouble>
+  changed(readers: DoorReader[], pieces: number[]): Promise<{ kind: 'changes'; changes: Change[] } | DoorTrouble>
 }
 
 // Longest wait for one call. A page may have to be drawn first; the connector gives up after 90 s.
-const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000 } as const
+const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000, states: 20_000, changed: 30_000, words: 90_000 } as const
 const FAILED: DoorTrouble = { kind: 'failed' }
 
 function fileOf(raw: unknown): PageResult | null {
@@ -107,7 +115,7 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
       const state = parseState(await bodyOf(res))
       if (!state) return FAILED
       if (state.state === 'failed') return state.code === 'broken' ? { kind: 'broken' } : typeof state.code === 'number' ? troubleOf(state.code) : FAILED
-      if (state.state !== 'done') return { kind: 'waiting', steps: state.steps }
+      if (state.state !== 'done') return { kind: 'waiting', steps: state.steps, ...(state.pages.length ? { pages: state.pages } : {}) }
       const reply = parseReply(state.reply)
       return reply ? { kind: 'done', reply } : FAILED
     },
@@ -125,6 +133,27 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
       if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
       if (!res.body || !res.headers.get('content-type')?.startsWith('image/jpeg')) return FAILED
       return { kind: 'page', picture: res.body }
+    },
+
+    async words(picture) {
+      const res = await send('words', { picture })
+      if (!isResponse(res)) return res
+      const body = (await bodyOf(res)) as { text?: unknown } | null
+      return typeof body?.text === 'string' ? { kind: 'words', text: body.text.slice(0, 3000) } : FAILED
+    },
+
+    async states(readers) {
+      const res = await send('states', { readers })
+      if (!isResponse(res)) return res
+      const states = parseStates(await bodyOf(res))
+      return states ? { kind: 'states', states } : FAILED
+    },
+
+    async changed(readers, pieces) {
+      const res = await send('changed', { readers, pieces })
+      if (!isResponse(res)) return res
+      const changes = parseChanges(await bodyOf(res))
+      return changes ? { kind: 'changes', changes } : FAILED
     },
 
     async mark(given) {

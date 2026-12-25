@@ -4,6 +4,7 @@
  *   FORGE_DOOR        "on" = on for the organisations below; anything else = off
  *   FORGE_DOOR_FIRMS  {"<organizationId>": {"firm": "<key>", "key": "<secret>"}}
  *   FORGE_DOOR_URL    optional; default is the office connector + "/door"
+ *   FORGE_DOOR_LIBRARY  the name of the library that may answer; unset = any library that holds something
  *
  * An organisation without an entry never uses the door. A map that is broken
  * anywhere switches the door off for everybody: guessing which entry is right
@@ -18,6 +19,8 @@ export interface DoorAccess {
   readonly firm: string
   readonly key: string
   readonly base: string
+  /** Set: answers from any other library are not taken. */
+  readonly library?: string
 }
 
 const ENTRY = z.object({
@@ -63,5 +66,15 @@ export function doorFor(organizationId: string, env: Env = process.env): DoorAcc
   if (env.FORGE_DOOR?.trim() !== 'on') return null
   const entry = firmsOf(env.FORGE_DOOR_FIRMS?.trim() ?? '').get(organizationId)
   const base = baseUrl(env)
-  return entry && base ? { firm: entry.firm, key: entry.key, base } : null
+  const library = env.FORGE_DOOR_LIBRARY?.trim()
+  return entry && base ? { firm: entry.firm, key: entry.key, base, ...(library ? { library } : {}) } : null
+}
+
+/** For requests that come the other way (the engine asking for app facts): which organisation and key belong to this firm. */
+export function byFirm(firm: string, env: Env = process.env): { organizationId: string; key: string } | null {
+  if (env.FORGE_DOOR?.trim() !== 'on') return null
+  for (const [organizationId, entry] of firmsOf(env.FORGE_DOOR_FIRMS?.trim() ?? '')) {
+    if (entry.firm === firm) return { organizationId, key: entry.key }
+  }
+  return null
 }

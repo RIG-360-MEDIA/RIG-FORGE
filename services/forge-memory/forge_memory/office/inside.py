@@ -176,6 +176,9 @@ def dxf(data: bytes) -> dict:
 
 # --- Revit
 
+# said with every Revit file, so that nobody takes its words for a reading of the model
+REVIT_LIMIT = "Read without Revit: only the version, the preview picture and words. Rooms, schedules, sizes and quantities can not be told."
+
 def rvt(data: bytes) -> dict:
     import olefile
 
@@ -191,7 +194,7 @@ def rvt(data: bytes) -> dict:
         for entry in file.listdir():
             if entry[0] == "Partitions" or entry[0] == "Global" and entry[-1] == "Latest":
                 words += _wide_texts(_gunzipped(file.openstream(entry).read()))
-    return _found(preview(picture), words, (f"Revit {year[1]}" if year else "",))
+    return _found(preview(picture), words, (f"Revit {year[1]}" if year else "", REVIT_LIMIT))
 
 
 def _unzipped(data: bytes) -> str:

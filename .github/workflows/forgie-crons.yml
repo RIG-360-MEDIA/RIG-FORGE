@@ -6,7 +6,7 @@ name: Forgie crons
 # that it was never set up ("confirm it's configured, or the jobs silently
 # never fire").
 #
-# SCHEDULED: all six jobs. The four older ones (daily-log drafts, standup
+# SCHEDULED: all the jobs. The four older ones (daily-log drafts, standup
 # digest, project health, disappearing-message cleanup) were manual-only until
 # 14 Oct 2026 because they ran as the default company only; they now run once
 # per company (lib/cron.ts forEachActiveOrg), and Kavya asked for all four to
@@ -29,6 +29,7 @@ on:
     - cron: '0 4 * * *'     # project-health       — 9:30am IST
     - cron: '0 */4 * * *'   # disappearing-cleanup — every 4 hours
     - cron: '45 20 * * *'   # rag-retention        — 2:15am IST (RAG logs older than 1 year, gap A14)
+    - cron: '15 1 * * *'    # forge-rules-changed  — 6:45am IST (does nothing while FORGE_DOOR is off)
   workflow_dispatch:         # manual "Run workflow" from the Actions tab
     inputs:
       endpoint:
@@ -45,6 +46,7 @@ on:
           - project-health
           - disappearing-cleanup
           - rag-retention
+          - forge-rules-changed
 
 # Never let two runs of the same job overlap (the app also guards against it).
 concurrency:
@@ -69,6 +71,7 @@ jobs:
             '0 4 * * *')    echo "path=project-health" >> "$GITHUB_OUTPUT" ;;
             '0 */4 * * *')  echo "path=disappearing-cleanup" >> "$GITHUB_OUTPUT" ;;
             '45 20 * * *')  echo "path=rag-retention" >> "$GITHUB_OUTPUT" ;;
+            '15 1 * * *')   echo "path=forge-rules-changed" >> "$GITHUB_OUTPUT" ;;
             *) echo "No endpoint mapped for schedule '${{ github.event.schedule }}'" >&2; exit 1 ;;
           esac
 

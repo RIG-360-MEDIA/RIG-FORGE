@@ -332,7 +332,7 @@ export async function handleIncomingWhatsapp(
         data: {
           conversationId: conversation.id,
           role: 'ASSISTANT',
-          content: result.text,
+          content: viaDoor?.kept ?? result.text,
           provider: result.provider ?? undefined,
           model: result.model ?? undefined,
           inputTokens: result.inputTokens ?? undefined,

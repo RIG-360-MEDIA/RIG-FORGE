@@ -198,7 +198,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // sent: it can take minutes, and the person may have left the chat.
         const viaDoor = await answerThroughDoor({ userId: args.user.id, conversationId: args.conversationId, question: args.content, write: (frame) => write(controller, frame) })
         if (viaDoor) {
-          await persistAssistant(args.conversationId, viaDoor.text, viaDoor.saved)
+          await persistAssistant(args.conversationId, viaDoor.kept ?? viaDoor.text, viaDoor.saved)
           await maybeAutoTitle(args.conversationId, args.content, priorCount)
           write(controller, { type: 'text', delta: viaDoor.text })
           write(controller, viaDoor.done)

@@ -193,3 +193,23 @@ def test_identity_papers_inside_a_drawing_never_come_in():
 def test_a_picture_that_would_start_another_program_is_not_opened():
     eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 400 400\n%%EndComments\nshowpage\n"
     assert inside.preview(eps) is None and "problem" in inside.shrink(eps)
+
+
+def test_a_revit_file_says_what_can_not_be_told(monkeypatch) -> None:
+    import sys
+    import types
+
+    from forge_memory.office import inside
+
+    class Empty:
+        def __init__(self, _) -> None: ...
+        def __enter__(self) -> "Empty":
+            return self
+        def __exit__(self, *_) -> None: ...
+        def exists(self, _) -> bool:
+            return False
+        def listdir(self) -> list:
+            return []
+
+    monkeypatch.setitem(sys.modules, "olefile", types.SimpleNamespace(OleFileIO=Empty))
+    assert inside.rvt(b"")["facts"] == [inside.REVIT_LIMIT]
