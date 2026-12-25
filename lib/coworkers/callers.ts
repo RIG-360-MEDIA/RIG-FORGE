@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { encryptSecret } from '@/lib/secret-box'
 
 import { newCallKey } from './call-sign'
-import { begin, HELD_WORDS, type CallerRow, type CallRow, type Fit } from './calls'
+import { begin, HELD_WORDS, NO_KEY, type CallerRow, type CallRow, type Fit } from './calls'
 import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import { coworkerFor } from './mates'
@@ -16,8 +16,8 @@ import { isAdmin } from './staff'
 import { MAX_GOAL, mayWorkOn } from './start'
 
 export interface CallerInput { name: string; goal: string; coworkerId: string; /** Empty: the usual one, looked up at each call. */ modelId?: string | null; projectId: string | null; fits: Fit[]; thing: string | null; askMe: boolean }
-export type CallerFailure = 'empty' | 'holds-a-secret' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'too-many' | 'no-lock' | 'not-found' | 'not-allowed' | 'too-many-jobs' | 'already-answered'
-export interface CallerView { id: string; name: string; goal: string; person: string; mine: boolean; coworkerId: string; project: string | null; fits: Fit[]; thing: string | null; askMe: boolean; status: CallerRow['status']; path: string; since: Date; today: number; held: number }
+export type CallerFailure = 'empty' | 'holds-a-secret' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'too-many' | 'no-lock' | 'not-found' | 'not-allowed' | 'too-many-jobs' | 'already-answered' | 'needs-a-new-key' | 'paused-by-an-admin'
+export interface CallerView { id: string; name: string; goal: string; person: string; mine: boolean; coworkerId: string; project: string | null; fits: Fit[]; thing: string | null; askMe: boolean; status: CallerRow['status']; path: string; since: Date; today: number; held: number; /** Only an admin can switch it on again. */ pausedByAdmin: boolean; /** Its old key was made void. */ needsKey: boolean }
 export interface CallView { id: string; at: Date; state: CallRow['state']; words: string; about: string | null; jobId: string | null; /** Outside text. Null: kept no longer. */ sent: string | null }
 
 const [MOST_OF_ONE, MOST_OF_FIRM, MOST_FITS, SHOWN] = [10, 50, 5, 50]
@@ -40,7 +40,7 @@ export class Callers {
         `SELECT c.*, (SELECT u."name" FROM "User" u WHERE u."id" = c."userId" AND u."organizationId" = $1) AS "person", (SELECT p."name" FROM "Project" p WHERE p."id" = c."projectId" AND p."organizationId" = $1) AS "project",
            (SELECT count(*)::int FROM "CoworkerCall" x WHERE x."callerId" = c."id" AND x."at" > $4::timestamptz) AS "today", (SELECT count(*)::int FROM "CoworkerCall" x WHERE x."callerId" = c."id" AND x."state" = 'held') AS "held"
          FROM "CoworkerCaller" c WHERE c."organizationId" = $1 AND c."status" <> 'ended' AND (c."userId" = $2 OR $3::boolean) ORDER BY c."createdAt", c."id"`, who.orgId, who.userId, admin, new Date(this.now().getTime() - DAY).toISOString())
-      return { isAdmin: admin, callers: rows.map((r) => ({ id: r.id, name: r.name, goal: r.goal, person: r.person ?? 'Someone who left', mine: r.userId === who.userId, coworkerId: r.coworkerId, project: r.project, fits: r.fits, thing: r.thing, askMe: r.askMe, status: r.status, path: `/api/coworkers/calls/${r.id}`, since: r.createdAt, today: r.today, held: r.held })) }
+      return { isAdmin: admin, callers: rows.map((r) => ({ id: r.id, name: r.name, goal: r.goal, person: r.person ?? 'Someone who left', mine: r.userId === who.userId, coworkerId: r.coworkerId, project: r.project, fits: r.fits, thing: r.thing, askMe: r.askMe, status: r.status, path: `/api/coworkers/calls/${r.id}`, since: r.createdAt, today: r.today, held: r.held, pausedByAdmin: byAnAdmin(r), needsKey: r.secret === NO_KEY })) }
     })
   }
 
@@ -83,9 +83,14 @@ export class Callers {
   async accept(who: Person, id: string): Out {
     return this.turn(who, id, async (q, c) => (!(await isAdmin(q, who)) ? 'not-allowed' : c.status !== 'proposed' ? 'already-answered' : { status: 'on', acceptedBy: who.userId, event: 'caller-on' }))
   }
-  /** Its own person or an admin. */
+  /** Its own person or an admin. What an admin paused only an admin lifts, and nothing goes on with a key that was made void. */
   async pause(who: Person, id: string, on: boolean): Out {
-    return this.turn(who, id, async (_q, c) => (c.status !== (on ? 'paused' : 'on') ? 'already-answered' : { status: on ? 'on' : 'paused', event: on ? 'caller-on' : 'caller-paused' }))
+    return this.turn(who, id, async (q, c) => {
+      if (c.status !== (on ? 'paused' : 'on')) return 'already-answered'
+      if (!on) return { status: 'paused', event: 'caller-paused', pausedBy: who.userId }
+      if (byAnAdmin(c) && !(await isAdmin(q, who))) return 'paused-by-an-admin'
+      return c.secret === NO_KEY ? 'needs-a-new-key' : { status: 'on', event: 'caller-on', pausedBy: null }
+    })
   }
   /** What still waited is put aside with it. */
   async end(who: Person, id: string): Out {
@@ -120,7 +125,7 @@ export class Callers {
     })
   }
 
-  private async turn(who: Person, id: string, how: (q: Query, c: CallerRow) => Promise<CallerFailure | { status: CallerRow['status']; event: string; acceptedBy?: string; secret?: string }>): Out {
+  private async turn(who: Person, id: string, how: (q: Query, c: CallerRow) => Promise<CallerFailure | { status: CallerRow['status']; event: string; acceptedBy?: string; secret?: string; /** Left out: as it was. */ pausedBy?: string | null }>): Out {
     return this.cfg.db.tx(async (q) => {
       // The same lock as a call that comes in: it is either before this or after it.
       await q(`SELECT pg_advisory_xact_lock(7233, hashtext($1))::text`, id)
@@ -129,11 +134,13 @@ export class Callers {
       const to = await how(q, c)
       if (typeof to === 'string') return no(to)
       const at = this.now()
-      await q(`UPDATE "CoworkerCaller" SET "status" = $2, "acceptedBy" = COALESCE($3, "acceptedBy"), "secret" = COALESCE($4, "secret"), "changedAt" = $5::timestamptz WHERE "id" = $1`, c.id, to.status, to.acceptedBy ?? null, to.secret ?? null, at.toISOString())
+      await q(`UPDATE "CoworkerCaller" SET "status" = $2, "acceptedBy" = COALESCE($3, "acceptedBy"), "secret" = COALESCE($4, "secret"), "changedAt" = $5::timestamptz, "pausedBy" = CASE WHEN $6::boolean THEN $7 ELSE "pausedBy" END WHERE "id" = $1`, c.id, to.status, to.acceptedBy ?? null, to.secret ?? null, at.toISOString(), to.pausedBy !== undefined, to.pausedBy ?? null)
       await appendRecord(q, { orgId: who.orgId, event: to.event, jobId: null, actorId: who.userId, summary: c.name }, at)
       return { ok: true as const }
     })
   }
 }
 
+/** Only its own person and admins can pause it, so anybody else was one. */
+const byAnAdmin = (c: CallerRow): boolean => c.status === 'paused' && c.pausedBy !== null && c.pausedBy !== c.userId
 const mineOf = async (q: Query, who: Person, id: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, id)).length === 1

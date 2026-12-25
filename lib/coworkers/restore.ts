@@ -4,8 +4,6 @@
  * yes and every link is cancelled, what was on its way is "not sure", every job stands still until its person writes, and what
  * was deleted since is deleted again from the book. One small step at a time; cut off anywhere, the next start goes on.
  */
-import { randomUUID } from 'node:crypto'
-
 import { applyAgain } from './restore-again'
 import { beatOf, type Book, type FirmPlace, type Place } from './book'
 import { addMessage } from './chat'
@@ -13,11 +11,10 @@ import type { CoworkerDb, Query } from './db'
 import { lockAction, lockJob, setStatus } from './gate'
 import { dropLink } from './link'
 import { appendRecord } from './record'
-import { nextWithin } from './standing'
+import { ring, shutAgain } from './restore-closed'
 import { hasBell } from './take-away'
 import { FINISHED } from './wake'
 import { mondayOf } from './week-round'
-import { anyRuleSchema, lookSchema, nextLook } from './when'
 
 export interface RestoreConfig {
   db: CoworkerDb
@@ -120,12 +117,7 @@ export class Restorer {
     // It may have started a job already. The person looks and presses.
     await q(`UPDATE "CoworkerCall" SET "state" = 'held', "why" = 'restored', "tryAt" = NULL WHERE "organizationId" = $1 AND "state" = 'waits'`, org)
     await q(`UPDATE "CoworkerRigAccess" SET "endedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "endedAt" IS NULL`, org, at)
-    // Turns between the copy and now were taken already, or are over. The next one is the next one from today.
-    for (const s of await q<{ id: string; rule: unknown; endsOn: string | null }>(`SELECT "id","rule","endsOn" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "status" = 'on' FOR UPDATE`, org)) {
-      const [rule, look] = [anyRuleSchema.safeParse(s.rule), lookSchema.safeParse(s.rule)]
-      const next = rule.success ? nextWithin(rule.data, s.endsOn, now) : look.success ? nextLook(look.data, now) : null
-      await q(`UPDATE "CoworkerSchedule" SET "nextAt" = $3::timestamptz, "dueAt" = NULL, "retries" = 0, "status" = $4, "statusReason" = CASE WHEN $4 = 'ended' THEN 'restored' ELSE NULL END WHERE "organizationId" = $1 AND "id" = $2`, org, s.id, next?.toISOString() ?? null, next ? 'on' : 'ended')
-    }
+    await shutAgain(q, org, now)
     // What a watch found since the copy started its job then. So its next look is a first look again and starts nothing. One
     // that only tells keeps what it knew: hearing a thing twice is better than never.
     await q(`UPDATE "CoworkerSchedule" SET "state" = NULL WHERE "organizationId" = $1 AND "watch"->>'then' = 'job'`, org)
@@ -139,8 +131,7 @@ export class Restorer {
     if (waits.length > 0 && (await hasBell(q))) for (const w of waits) await ring(q, org, w.userId, 'A talk no longer waits for an email', 'An older copy of Forge was put back. A talk of yours should go on when an email comes, and it may have done so already. Look at it, and ask for it again if you still want it.', now)
     const boards = await q<{ userId: string }>(`WITH b AS (UPDATE "CoworkerBoard" SET "state" = 'paused' WHERE "organizationId" = $1 AND "state" = 'on' RETURNING "userId") SELECT DISTINCT "userId" FROM b ORDER BY 1`, org)
     if (boards.length > 0 && (await hasBell(q))) for (const b of boards) await ring(q, org, b.userId, 'Your work board is paused', 'An older copy of Forge was put back. Some of its cards may be done already. Look at them, then let it go on.', now)
-    // The same for emails that start jobs: only those from now on. And an answer to an older note must not go into its job a second time.
-    await q(`UPDATE "CoworkerMailStart" SET "since" = GREATEST("since", $2::timestamptz) WHERE "organizationId" = $1`, org, at)
+    // An answer to an older note must not go into its job a second time.
     await q(`DELETE FROM "CoworkerMailNote" WHERE "organizationId" = $1`, org)
     // What changed in a calendar or Drive since the copy started its job then. The next look begins anew.
     await q(`DELETE FROM "CoworkerGoogleLook" WHERE "organizationId" = $1`, org)
@@ -175,7 +166,7 @@ export class Restorer {
       const admins = await q<{ id: string }>(`SELECT "id" FROM "User" WHERE "organizationId" = $1 AND "isActive" AND "role"::text IN ('SUPER_ADMIN','ADMIN')`, org)
       const people = await q<{ id: string }>(`SELECT DISTINCT "userId" AS "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "status" = 'paused' AND "statusReason" = 'restored' AND "parentJobId" IS NULL`, org)
       const from = p.seen ? ` from ${india(p.seen)}` : ''
-      for (const a of admins) await ring(q, org, a.id, 'An older copy of Forge was put back', `Everything is as it was in the copy${from}. Rules, rights and settings you changed later are gone: look at them once. Computers must be linked again.${p.lost ? ' The list of what was deleted since is missing: talks and notes deleted later may be back.' : ''}`, now)
+      for (const a of admins) await ring(q, org, a.id, 'An older copy of Forge was put back', `Everything is as it was in the copy${from}. Rights, senior rules and settings you changed later are gone, and what you closed or paused after it may be open again: look at them once. Rules people made for themselves after it are gone too. Connected tools are off until you turn them on. Computers must be linked again.${p.lost ? ' The list of what was deleted since is missing: talks and notes deleted later may be back.' : ''}`, now)
       for (const u of people) await ring(q, org, u.id, 'Your coworkers stand still', `An older copy of Forge${from} was put back. Look into your sent mail first. Then write to a job, and it goes on.`, now)
     }
     const all = Object.keys(p.firms).sort()
@@ -192,8 +183,6 @@ export class Restorer {
 }
 
 async function nextFirm(q: Query, after: string): Promise<string | null> {
-  const [f] = await q<{ o: string | null }>(`SELECT min(o) AS o FROM (${['Job', 'Computer', 'Schedule', 'Caller', 'StepUp', 'SignIn', 'RigAccess', 'Passkey', 'Record'].map((t) => `SELECT min("organizationId") AS o FROM "Coworker${t}" WHERE "organizationId" > $1`).join(' UNION ALL ')}) x`, after)
+  const [f] = await q<{ o: string | null }>(`SELECT min(o) AS o FROM (${['Job', 'Computer', 'Schedule', 'Caller', 'StepUp', 'SignIn', 'RigAccess', 'Passkey', 'MailStart', 'SiteSignIn', 'Plugin', 'Recipe', 'OwnRule', 'Right', 'Rule', 'Board', 'Record'].map((t) => `SELECT min("organizationId") AS o FROM "Coworker${t}" WHERE "organizationId" > $1`).join(' UNION ALL ')}) x`, after)
   return f?.o ?? null
 }
-const ring = (q: Query, org: string, userId: string, title: string, body: string, now: Date): Promise<unknown> =>
-  q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ($1,$2,$3,'ADMIN_MESSAGE'::"NotificationType",$4,$5,'/dashboard/coworkers',$6::timestamptz AT TIME ZONE 'UTC')`, randomUUID(), org, userId, title, body, now.toISOString())

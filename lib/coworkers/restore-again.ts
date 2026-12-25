@@ -41,6 +41,7 @@ export async function applyAgain(q: Query, l: { org: string; kind: string; ref: 
       await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, org, id)
       return 'done'
     }
+    case 'recipe': return some(await q(`DELETE FROM "CoworkerRecipe" WHERE "organizationId" = $1 AND "id" = $2 RETURNING 1 AS x`, org, ref))
     case 'register': return some(await q(`DELETE FROM "CoworkerRegister" WHERE "organizationId" = $1 AND "id" = $2 RETURNING 1 AS x`, org, ref))
     case 'register-row': {
       await q(`DELETE FROM "CoworkerRegisterChange" WHERE "organizationId" = $1 AND "rowId" = $2`, org, ref)

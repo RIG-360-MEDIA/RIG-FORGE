@@ -77,12 +77,12 @@ describe('an older copy is put back', { skip }, () => {
     assert.deepEqual([await w.count('CoworkerComputer', 'firm-a', '"removedAt" IS NULL'), await w.count('CoworkerStepUp', 'firm-a'), await w.count('CoworkerPairing', 'firm-a'), await w.count('CoworkerRigAccess', 'firm-a', '"endedAt" IS NULL')], [0, 0, 0, 0])
     assert.deepEqual(await w.q(`SELECT "id","state","why","tryAt" FROM "CoworkerCall" ORDER BY "id"`), [{ id: 'dropped', state: 'dropped', why: null, tryAt: null }, { id: 'started', state: 'started', why: null, tryAt: null }, { id: 'waits', state: 'held', why: 'restored', tryAt: null }], 'a call that waited may have started its job already: the person looks')
     const [s1, s2] = await w.q<{ status: string; nextAt: Date | null }>(`SELECT "status","nextAt" FROM "CoworkerSchedule" ORDER BY "id"`)
-    assert.ok(s1!.status === 'on' && s1!.nextAt!.getTime() > w.now(), 'a turn that was missed is not made up for')
+    assert.deepEqual(s1, { status: 'paused', nextAt: null }, 'it may have been stopped since: its person says go')
     assert.deepEqual(s2, { status: 'ended', nextAt: null })
 
-    const bells = await w.q<{ userId: string; title: string; body: string }>(`SELECT "userId","title","body" FROM "Notification" ORDER BY "userId"`)
-    assert.deepEqual(bells.map((b) => [b.userId, b.title]), [['asha', 'Your coworkers stand still'], ['boss', 'An older copy of Forge was put back'], ['omar', 'Your coworkers stand still'], ['zoya', 'An older copy of Forge was put back']])
-    assert.match(bells[0]!.body, /from 23 December/)
+    const bells = await w.q<{ userId: string; title: string; body: string }>(`SELECT "userId","title","body" FROM "Notification" ORDER BY "userId","title"`)
+    assert.deepEqual(bells.map((b) => [b.userId, b.title]), [['asha', 'Some of your work is paused'], ['asha', 'Your coworkers stand still'], ['boss', 'An older copy of Forge was put back'], ['omar', 'Your coworkers stand still'], ['zoya', 'An older copy of Forge was put back']])
+    assert.match(bells[1]!.body, /from 23 December/)
     assert.match((await w.q<{ s: string }>(`SELECT "summary" AS s FROM "CoworkerRecord" WHERE "organizationId" = 'firm-a' AND "event" = 'restored' ORDER BY "seq" DESC LIMIT 1`))[0]!.s, /3 open requests cancelled, 2 steps not sure, 1 computers taken off, 1 jobs stand still, 0 deletions done again/)
     assert.equal((await firmChain(w.db, 'firm-a')).ok, true)
     // The person writes, and it goes on, with its helper.
@@ -106,9 +106,9 @@ describe('an older copy is put back', { skip }, () => {
     w.clock.ms += 32_000
     await house.beat()
     assert.equal(await house.mayWork(), true)
-    const rows = await w.q<{ id: string; status: string; state: unknown; nextAt: Date }>(`SELECT "id","status","state","nextAt" FROM "CoworkerSchedule" ORDER BY "id"`)
-    assert.deepEqual(rows.map((r) => [r.id, r.status, r.state]), [['w1', 'on', null], ['w2', 'on', { seen: ['old'] }]], 'the one that starts a job looks anew; the one that only tells keeps what it knew')
-    for (const r of rows) assert.equal(r.nextAt.getTime() - w.now(), 2 * 3_600_000)
+    const rows = await w.q<{ id: string; status: string; state: unknown; nextAt: Date | null }>(`SELECT "id","status","state","nextAt" FROM "CoworkerSchedule" ORDER BY "id"`)
+    assert.deepEqual(rows.map((r) => [r.id, r.status, r.state]), [['w1', 'paused', null], ['w2', 'paused', { seen: ['old'] }]], 'the one that starts a job looks anew; the one that only tells keeps what it knew')
+    for (const r of rows) assert.equal(r.nextAt, null)
     for (const m of await w.q<{ since: Date }>(`SELECT "since" FROM "CoworkerMailStart"`)) assert.ok(m.since.getTime() > w.now() - 60_000, 'an email from before starts nothing')
     assert.equal(await w.count('CoworkerMailNote', 'firm-a'), 0, 'an answer to an older note is not taken again')
   })
@@ -135,7 +135,7 @@ describe('an older copy is put back', { skip }, () => {
     await house.beat()
     assert.equal(await house.mayWork(), true)
     const [s1, s2] = await w.q<{ status: string; nextAt: Date | null; freshFrom: Date | null }>(`SELECT "status","nextAt","freshFrom" FROM "CoworkerSchedule" ORDER BY "id"`)
-    assert.equal(s1!.status, 'on'); assert.ok(s1!.nextAt!.getTime() > w.now()); assert.ok(s1!.freshFrom!.getTime() > w.now() - 60_000, 'a file from before starts no job')
+    assert.deepEqual([s1!.status, s1!.nextAt], ['paused', null]); assert.ok(s1!.freshFrom!.getTime() > w.now() - 60_000, 'a file from before starts no job')
     assert.deepEqual([s2!.status, s2!.nextAt], ['ended', null], 'its last day has come')
     assert.deepEqual(await w.q(`SELECT "id","state" FROM "CoworkerBoard" ORDER BY "id"`), ['b1', 'b2', 'b3'].map((id) => ({ id, state: 'paused' })))
     assert.deepEqual(await w.q(`SELECT "userId" FROM "Notification" WHERE "title" = 'Your work board is paused'`), [{ userId: 'asha' }], 'once, and only who had one going')
@@ -214,8 +214,8 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal(await w.count('CoworkerNote', 'firm-a', `"userId" = 'meera' AND "scope" = 'me'`), 1)
     assert.equal(await w.count('CoworkerRule', 'firm-a', `"kind" = 'senior' AND "revokedAt" IS NULL AND "seniorUserId" = 'ravi'`), 0)
     const now = await w.counts('firm-b')
-    // The hourly tidying takes what is over by itself, and what Google had to tell a month ago.
-    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote', 'CoworkerGoogleLook', 'CoworkerGoogleNews'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
+    // The hourly tidying takes what is over by itself, and what Google had to tell a month ago. Websites are signed out everywhere.
+    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote', 'CoworkerGoogleLook', 'CoworkerGoogleNews', 'CoworkerSiteSignIn'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
     assert.deepEqual(problems, [])
   })
 

@@ -287,6 +287,26 @@ test('who may make, let in, see and end an address', { skip }, async () => {
   assert.equal(must(await callers.add(boss, INPUT)).status, 'on')
 })
 
+test('what an admin paused, only an admin turns on again', { skip }, async () => {
+  const a = await made()
+  must(await callers.pause(boss, a.id, false))
+  const seen = async (who = asha) => { const [c] = (await callers.list(who)).callers; return [c!.status, c!.pausedByAdmin] }
+  assert.deepEqual([await seen(), await seen(boss)], [['paused', true], ['paused', true]])
+  assert.deepEqual(await callers.pause(asha, a.id, true), { ok: false, why: 'paused-by-an-admin' })
+  const { key } = must(await callers.newKey(asha, a.id))
+  assert.deepEqual(await callers.pause(asha, a.id, true), { ok: false, why: 'paused-by-an-admin' }, 'a new key is no way around it')
+  assert.equal(await call({ id: a.id, key }, {}), 'no')
+  must(await callers.pause(boss, a.id, true))
+  assert.deepEqual(await seen(), ['on', false])
+  assert.equal(await call({ id: a.id, key }, {}), 'taken')
+  // Their own pause they lift themselves, and so may an admin.
+  must(await callers.pause(asha, a.id, false)); assert.deepEqual(await seen(), ['paused', false]); must(await callers.pause(asha, a.id, true))
+  must(await callers.pause(asha, a.id, false)); must(await callers.pause(boss, a.id, true))
+  // The pause of an admin holds, also for somebody who is no longer one.
+  const own = await made({}, boss)
+  must(await callers.pause(boss, own.id, false)); must(await callers.pause(boss, own.id, true))
+})
+
 test('what an address may not be', { skip }, async () => {
   const bad: Array<[Partial<CallerInput>, string]> = [
     [{ name: ' ' }, 'empty'], [{ name: 'A "B"' }, 'empty'], [{ goal: '' }, 'empty'], [{ goal: 'password: Hunter2-secret' }, 'holds-a-secret'], [{ coworkerId: 'w99' }, 'no-such-coworker'], [{ modelId: 'x' }, 'no-such-model'],
