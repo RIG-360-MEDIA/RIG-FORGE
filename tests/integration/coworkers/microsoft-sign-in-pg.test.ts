@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from 'node:test'
 
 import { MicrosoftKeys } from '../../../lib/coworkers/microsoft-keys'
 import type { MicrosoftPart } from '../../../lib/coworkers/microsoft-parts'
-import { MicrosoftSignIns } from '../../../lib/coworkers/microsoft-signin'
+import { endMicrosoft, MicrosoftSignIns } from '../../../lib/coworkers/microsoft-signin'
 import { Leavers } from '../../../lib/coworkers/person-leaves'
 import { adminWorld, asha, boss, must, omar, ravi, zoya, type AdminWorld } from './admin-world'
 import { skip } from './harness'
@@ -281,4 +281,37 @@ test('someone leaves: the admin reads it before, and the sign-in ends in the sam
   await signIn(asha)
   assert.equal(await keys.tidy(async (_q, _org, id) => id !== 'asha'), 1, 'and whoever simply stopped working here')
   await refused(keys.key(asha, 'files'), 'microsoft-not-connected')
+})
+
+test('a sign-in the worker is writing at this moment does not survive signing out, the firm switch or leaving', { skip }, async () => {
+  const ends: Array<[string, () => Promise<unknown>]> = [
+    ['signing out', () => page.signOut(asha)], ['the switch of the firm', () => page.setFirm(boss, false)], ['a person who leaves', () => w.db.tx((q) => endMicrosoft(q, asha.orgId, asha.userId, new Date(w.now())))],
+  ]
+  for (const [name, end] of ends) {
+    must(await page.setFirm(boss, true))
+    must(await page.cameBack(asha, ms.approve(await address(asha, ['files']), MAIL)))
+    let [written, go] = [(): void => {}, (): void => {}]
+    const [isWritten, mayGo] = [new Promise<void>((r) => { written = r }), new Promise<void>((r) => { go = r })]
+    const worker = w.db.tx(async (q) => {
+      await q(`UPDATE "CoworkerMicrosoft" SET "ask" = NULL, "refresh" = 'v1:new', "access" = 'v1:new', "parts" = '{files}', "granted" = '{files}' WHERE "organizationId" = $1 AND "userId" = $2`, asha.orgId, asha.userId)
+      written()
+      await mayGo
+    })
+    await isWritten
+    const ending = end()
+    await new Promise((r) => setTimeout(r, 200))
+    go()
+    await Promise.all([worker, ending])
+    const r = await row()
+    assert.deepEqual([r.refresh, r.access, r.parts], [null, null, []], name)
+  }
+})
+
+test('an address that hides something is not shown as the account; opening the sign-in page alone changes nothing', { skip }, async () => {
+  await address(asha, ['files'])
+  assert.equal((await keys.use(asha)).since?.getTime(), 0, 'what waits for a yes still counts')
+  await signIn(asha, ['files'], 'boss\u202e@studio.example')
+  assert.deepEqual([(await page.view(asha)).state, (await page.view(asha)).account], ['in', null])
+  await signIn(asha, ['files'], `${'x'.repeat(300)}@studio.example`)
+  assert.equal((await page.view(asha)).account, null)
 })

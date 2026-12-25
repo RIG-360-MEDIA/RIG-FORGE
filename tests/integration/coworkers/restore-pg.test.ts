@@ -213,9 +213,10 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal(await w.count('CoworkerNote', 'firm-a', `"userId" = 'ravi' AND "scope" = 'me'`), 0)
     assert.equal(await w.count('CoworkerNote', 'firm-a', `"userId" = 'meera' AND "scope" = 'me'`), 1)
     assert.equal(await w.count('CoworkerRule', 'firm-a', `"kind" = 'senior' AND "revokedAt" IS NULL AND "seniorUserId" = 'ravi'`), 0)
+    assert.deepEqual([await w.count('CoworkerMicrosoft', 'firm-a', 'true'), await w.count('CoworkerMicrosoftFirm', 'firm-a', 'true')], [0, 0], 'Microsoft is off until an admin turns it on again')
     const now = await w.counts('firm-b')
     // The hourly tidying takes what is over by itself, and what Google had to tell a month ago. After a copy is put back everybody signs in at Microsoft again, in every firm.
-    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote', 'CoworkerGoogleLook', 'CoworkerGoogleNews', 'CoworkerMicrosoft'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
+    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote', 'CoworkerGoogleLook', 'CoworkerGoogleNews', 'CoworkerMicrosoft', 'CoworkerMicrosoftFirm'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
     assert.deepEqual(problems, [])
   })
 

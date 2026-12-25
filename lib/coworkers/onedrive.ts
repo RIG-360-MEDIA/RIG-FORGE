@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 
 import { GraphNo, records, seg, text, within, type Graph, type GraphWho } from './graph'
 import { MAX_FILE } from './file-kinds'
+import { noHidden } from './letters'
 import { NotDoneError } from './tools'
 
 const PART = 'files'
@@ -14,6 +15,8 @@ export interface DriveFile {
   /** Another content has another mark. Short, so that it can be copied without a mistake. */
   version: string | null
   cTag: string | null
+  /** The folders above it inside its drive, such as "/Reports/2027". */
+  above: string
 }
 export interface Version { id: string; at: string; by: string; bytes: number }
 export interface Listed { files: DriveFile[]; more: boolean }
@@ -27,6 +30,9 @@ const place = (id: string): string => {
 }
 export const markOfContent = (cTag: string | null): string | null => (cTag ? createHash('sha256').update(cTag).digest('hex').slice(0, 12) : null)
 
+/** Names in it stand percent-encoded: learn.microsoft.com/graph/api/resources/itemreference */
+const plainPath = (p: string): string => { try { return noHidden(decodeURIComponent(p)) } catch { return noHidden(p) } }
+
 function fileOf(r: Record<string, unknown>): DriveFile | null {
   const parent = within(r.parentReference)
   const [drive, item, folder] = [text(parent.driveId), text(r.id), text(parent.id)]
@@ -34,7 +40,7 @@ function fileOf(r: Record<string, unknown>): DriveFile | null {
   const cTag = text(r.cTag) || null
   return {
     id: `${drive}~${item}`, name: text(r.name), isFolder: r.folder !== undefined, bytes: typeof r.size === 'number' ? r.size : 0, changed: text(r.lastModifiedDateTime), created: text(r.createdDateTime),
-    by: text(within(within(r.lastModifiedBy).user).displayName), url: text(r.webUrl), folder: FILE_ID.test(`${drive}~${folder}`) ? `${drive}~${folder}` : null, version: markOfContent(cTag), cTag,
+    by: text(within(within(r.lastModifiedBy).user).displayName), url: text(r.webUrl), folder: FILE_ID.test(`${drive}~${folder}`) ? `${drive}~${folder}` : null, version: markOfContent(cTag), cTag, above: plainPath(text(parent.path).replace(/^.*?root:/, '')),
   }
 }
 const filesOf = (rows: ReadonlyArray<Record<string, unknown>>): DriveFile[] => rows.map(fileOf).filter((f) => f !== null)
@@ -58,6 +64,14 @@ export function oneDrive(g: Graph) {
   const inFolder = (folder: string | null, name: string): string => (folder === null ? `/me/drive/root:/${seg(name)}:` : `${place(folder)}:/${seg(name)}:`)
   return {
     get,
+    /** Two sites may have a library and a file of the same name, so the card shows the whole way: learn.microsoft.com/graph/api/drive-get */
+    async where(w: GraphWho, f: DriveFile): Promise<string> {
+      const { body } = await g.ask(w, PART, { path: `/drives/${seg(f.id.split('~')[0]!)}`, query: { $select: 'id,name,webUrl' } })
+      const url = URL.canParse(text(body.webUrl)) ? new URL(text(body.webUrl)) : null
+      const drive = url ? `${url.hostname}${plainPath(url.pathname).replace(/\/$/, '')}` : noHidden(text(body.name)) || 'a drive without a name'
+      const way = `${drive}${f.above}`.replace(/\s+/g, ' ')
+      return way.length > 300 ? `${way.slice(0, 150)} … ${way.slice(-145)}` : way
+    },
     /** learn.microsoft.com/graph/api/search-query and /graph/search-concept-files: everything this person may see, also in SharePoint. */
     async search(w: GraphWho, words: string, most = 25): Promise<Listed> {
       const r = await g.ask(w, PART, { method: 'POST', path: '/search/query', onlyAsks: true, body: { requests: [{ entityTypes: ['driveItem'], query: { queryString: words }, from: 0, size: most }] } })

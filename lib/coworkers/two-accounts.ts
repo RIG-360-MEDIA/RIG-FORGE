@@ -7,7 +7,7 @@ import type { CoworkerDb } from './db'
 import type { GoogleDoor, GoogleWho } from './google'
 import type { Graph, GraphWho } from './graph'
 import { markOf } from './mail-raw'
-import { sameAccount } from './microsoft-steady'
+import { accountOf, sameAccount } from './microsoft-steady'
 import { outlookCalendar } from './outlook-calendar'
 import { asMailDoor, outlookMail } from './outlook-mail'
 import { NotDoneError } from './tools'
@@ -45,6 +45,6 @@ export function twoAccounts(o: TwoAccounts): GoogleDoor {
     // Whole emails work at Outlook in any case. What this Forge may not read at Google is refused there, one by one.
     mail: { ...both('mail', o.google.mail), whole: true },
     calendar: both('calendar', o.google.calendar),
-    outlook, wholeMail: async (w) => o.google.mail.whole || outlook(w, 'mail'),
+    outlook, account: async (w, part) => { const use = await o.graph.use(w); return use.parts.includes(part) ? accountOf(use) : null }, wholeMail: async (w) => o.google.mail.whole || outlook(w, 'mail'),
   }
 }

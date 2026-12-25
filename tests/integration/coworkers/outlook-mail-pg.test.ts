@@ -101,6 +101,7 @@ it('no yes, no send; one yes, one send, with its file and our mark', async () =>
   assert.ok(k.ok)
   const w = await g.wish('mail.send', mail({ files: [{ id: `f${k.file.no}`, name: 'Rates.csv' }] }), s)
   assert.equal(w.status, 'waiting')
+  assert.match(await g.card(w.id), /Outlook mail of asha@studio\.example/)
   await g.gate.executeApproved('firm-a', w.id)
   assert.equal(m.out.length + drafts(), 0)
   assert.equal(g.ms.seen.filter((r) => r.method !== 'GET').length, 0)

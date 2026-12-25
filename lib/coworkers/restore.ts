@@ -117,6 +117,8 @@ export class Restorer {
     await q(`UPDATE "CoworkerSignIn" SET "status" = 'over', "why" = 'sign-in-too-late', "stateHash" = NULL, "address" = NULL, "verifier" = NULL, "code" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('asked','open','back')`, org, at)
     // Someone may have signed out since, or signed in with another account. An older key must not come back.
     await q(`DELETE FROM "CoworkerMicrosoft" WHERE "organizationId" = $1`, org)
+    // An admin may have turned it off since. It stays off until one turns it on again.
+    await q(`DELETE FROM "CoworkerMicrosoftFirm" WHERE "organizationId" = $1`, org)
     // It may have started a job already. The person looks and presses.
     await q(`UPDATE "CoworkerCall" SET "state" = 'held', "why" = 'restored', "tryAt" = NULL WHERE "organizationId" = $1 AND "state" = 'waits'`, org)
     await q(`UPDATE "CoworkerRigAccess" SET "endedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "endedAt" IS NULL`, org, at)
@@ -192,7 +194,7 @@ export class Restorer {
 }
 
 async function nextFirm(q: Query, after: string): Promise<string | null> {
-  const [f] = await q<{ o: string | null }>(`SELECT min(o) AS o FROM (${['Job', 'Computer', 'Schedule', 'Caller', 'StepUp', 'SignIn', 'Microsoft', 'RigAccess', 'Passkey', 'Record'].map((t) => `SELECT min("organizationId") AS o FROM "Coworker${t}" WHERE "organizationId" > $1`).join(' UNION ALL ')}) x`, after)
+  const [f] = await q<{ o: string | null }>(`SELECT min(o) AS o FROM (${['Job', 'Computer', 'Schedule', 'Caller', 'StepUp', 'SignIn', 'Microsoft', 'MicrosoftFirm', 'RigAccess', 'Passkey', 'Record'].map((t) => `SELECT min("organizationId") AS o FROM "Coworker${t}" WHERE "organizationId" > $1`).join(' UNION ALL ')}) x`, after)
   return f?.o ?? null
 }
 const ring = (q: Query, org: string, userId: string, title: string, body: string, now: Date): Promise<unknown> =>

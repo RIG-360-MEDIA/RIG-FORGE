@@ -88,6 +88,7 @@ it('adds an event after a yes, once, and takes it back while nobody has changed 
 
 it('invites only after a yes, tells the guests once, and gives a link for a call', async () => {
   const w = await g.wish('calendar.invite', meeting({ guests: [HIM], video: true }))
+  assert.match(await g.card(w.id), /Outlook calendar of asha@studio\.example/)
   assert.equal(c.told.length, 0)
   const r = await g.yes(w.id)
   assert.match(res(r).meetLink, /^https:\/\/teams\.microsoft\.com/)

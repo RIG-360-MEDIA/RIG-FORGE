@@ -102,6 +102,7 @@ it('saves a new file only after a yes, and once', async () => {
   assert.equal(w.status, 'waiting')
   assert.equal(d.named('Minutes.txt').length, 0)
   assert.equal(g.ms.seen.length, 0, 'nothing was asked of Microsoft before the yes')
+  assert.match(await g.card(w.id), /Microsoft account: asha@studio\.example/)
   const r = res(await g.yes(w.id))
   assert.equal(d.text(r.id), 'We met.')
   await g.gate.executeApproved('firm-a', w.id)
@@ -151,6 +152,24 @@ it('a file somebody changed since it was read is not written over', async () => 
   g.ms.next.push({ to: (r) => { if (!r.path.includes('/versions')) return false; d.write(f, 'Meera again'); return true }, how: { status: 200, body: { value: [] } } })
   failed(await g.did('onedrive.update', { target, version: v2, file: null, text: 'Mine' }), /^file-changed/)
   assert.equal(d.text(f), 'Meera again')
+})
+
+it('a card names only what was looked at just now, and says which site it is', async () => {
+  const folder = d.add('b!site', 'Reports', null)
+  const below = d.add('b!site', '2027', null, folder.split('~')[1])
+  const f = d.add('b!site', 'Plan.txt', 'First', below.split('~')[1])
+  const w = await g.wish('onedrive.create', { name: 'New.txt', folder: { id: below, name: '2027' }, file: null, text: 'x' })
+  assert.equal(w.status, 'waiting')
+  assert.match(await g.card(w.id), /Place: studio\.sharepoint\.com\/sites\/Baner\/Shared Documents\/Reports\/2027/)
+  const v = res(await g.wish('onedrive.read', { file: f })).version
+  assert.match(await g.card((await g.wish('onedrive.update', { target: { id: f, name: 'Plan.txt' }, version: v, file: null, text: 'y' })).id), /sites\/Baner\/Shared Documents\/Reports\/2027"/)
+  // A wrong name, a folder that is a file, an old version, or no answer: no card at all.
+  failed(await g.wish('onedrive.create', { name: 'New.txt', folder: { id: below, name: 'My private folder' }, file: null, text: 'x' }), /^changed-meanwhile/)
+  failed(await g.wish('onedrive.create', { name: 'New.txt', folder: { id: f, name: 'Plan.txt' }, file: null, text: 'x' }), /^changed-meanwhile/)
+  failed(await g.wish('onedrive.update', { target: { id: f, name: 'Other.txt' }, version: v, file: null, text: 'y' }), /^changed-meanwhile/)
+  failed(await g.wish('onedrive.restore', { file: { id: f, name: 'Other.txt' }, version: '1.0' }), /^changed-meanwhile/)
+  g.ms.hit('/items/', 'away', 'GET', 2)
+  failed(await g.wish('onedrive.restore', { file: { id: f, name: 'Plan.txt' }, version: '1.0' }), /^microsoft-not-answering/)
 })
 
 it('nothing is taken back once somebody has changed the file after us', async () => {

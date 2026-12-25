@@ -42,8 +42,9 @@ export class PretendDrive {
 
   private shape(i: Item): Record<string, unknown> {
     const top = i.versions[0]
-    return { id: i.id, name: i.name, size: top?.bytes.length ?? 0, eTag: `"{${i.id}},${i.tag + 100}"`, ...(i.folder ? { folder: { childCount: 1 } } : { file: { mimeType: 'x' }, cTag: `"c:{${i.id}},${i.tag}"` }), parentReference: { driveId: i.drive, id: i.parent }, createdDateTime: i.made, lastModifiedDateTime: top?.at ?? i.made, lastModifiedBy: { user: { displayName: top?.by ?? '' } }, webUrl: `https://${STORE}/${encodeURIComponent(i.name)}` }
+    return { id: i.id, name: i.name, size: top?.bytes.length ?? 0, eTag: `"{${i.id}},${i.tag + 100}"`, ...(i.folder ? { folder: { childCount: 1 } } : { file: { mimeType: 'x' }, cTag: `"c:{${i.id}},${i.tag}"` }), parentReference: { driveId: i.drive, id: i.parent, path: `/drives/${i.drive}/root:${this.way(i)}` }, createdDateTime: i.made, lastModifiedDateTime: top?.at ?? i.made, lastModifiedBy: { user: { displayName: top?.by ?? '' } }, webUrl: `https://${STORE}/${encodeURIComponent(i.name)}` }
   }
+  private way(i: Item): string { const p = this.items.get(`${i.drive}~${i.parent}`); return !p || p.id === 'root' ? '' : `${this.way(p)}/${encodeURIComponent(p.name)}` }
   private child(drive: string, parent: string, name: string): Item | undefined { return [...this.items.values()].find((i) => i.drive === drive && i.parent === parent && i.name.toLowerCase() === name.toLowerCase()) }
 
   private reply(r: Asked, account: string): Answer | null {
@@ -53,6 +54,8 @@ export class PretendDrive {
       const hits = [...this.items.values()].filter((i) => i.id !== 'root' && sees.includes(i.drive) && (i.name + (i.versions[0]?.bytes.toString('utf8') ?? '')).toLowerCase().includes(q.query.queryString.toLowerCase()))
       return { status: 200, body: { value: [{ searchTerms: [], hitsContainers: [{ total: hits.length, moreResultsAvailable: hits.length > q.size, ...(hits.length > 0 ? { hits: hits.slice(0, q.size).map((i, n) => ({ hitId: i.id, rank: n + 1, summary: 'x', resource: { '@odata.type': '#microsoft.graph.driveItem', ...this.shape(i) } })) } : {}) }] }] } }
     }
+    const lib = /^\/v1\.0\/drives\/([^/]+)$/.exec(r.path)
+    if (lib) return sees.includes(lib[1]!) ? { status: 200, body: { id: lib[1], name: 'Documents', webUrl: `https://${STORE}/${lib[1] === 'b!site' ? 'sites/Baner/Shared%20Documents' : `personal/${lib[1]!.slice(2)}/Documents`}` } } : no(404, 'itemNotFound')
     const path = r.path.replace('/v1.0/me/drive/root', `/v1.0/drives/${mine}/items/root`)
     const m = /^\/v1\.0\/drives\/([^/]+)\/items\/([^/:]+)(?::\/([^/:]+):?)?(?:\/(.*))?$/.exec(path)
     if (!m) return null

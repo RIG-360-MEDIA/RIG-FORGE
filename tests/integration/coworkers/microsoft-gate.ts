@@ -62,6 +62,8 @@ export async function microsoftGate() {
     t, ms, page, keys, graph, clock, now, waited, signIn, row, job, wish, yes, approvals,
     get gate() { return gate },
     use(tools: ToolDef[]) { gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(tools), keys: ticketKeys, now, stillHere: async () => true }) },
+    /** Everything that is kept with the card, as one text. */
+    card: async (id: string): Promise<string> => JSON.stringify(await row(id), (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v)),
     /** Asked for and said yes to. */
     did: async (what: string, args: unknown, s?: TicketSubject): Promise<Row> => yes((await wish(what, args, s)).id),
     undo: async (id: string, who: Name = 'asha'): Promise<Row> => { const u = await askUndo(t.db, { orgId: FIRM[who], userId: who }, id, new Date(now() + 60_000)); if (!u.ok) throw new Error(u.why); return row(u.id) },

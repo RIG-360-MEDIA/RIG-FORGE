@@ -45,9 +45,9 @@ export const firmHasMicrosoft = async (q: Query, orgId: string): Promise<boolean
 
 /** Signed out at once: every use reads the row afresh. Returns how many were signed in. `userId` null: the whole firm. */
 export async function endMicrosoft(q: Query, orgId: string, userId: string | null, now: Date): Promise<number> {
-  const rows = await q<{ was: boolean }>(
-    `WITH old AS (SELECT "userId", "refresh" IS NOT NULL AS "was" FROM "CoworkerMicrosoft" WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2) FOR UPDATE)
-     UPDATE "CoworkerMicrosoft" m SET ${SIGNED_OUT}, "since" = $3::timestamptz, "changedAt" = $3::timestamptz FROM old WHERE m."organizationId" = $1 AND m."userId" = old."userId" RETURNING old."was"`, orgId, userId, now.toISOString())
+  // First every row is held: a sign-in the worker is just finishing is waited for, and then ended like the others.
+  const rows = await q<{ was: boolean }>(`SELECT "refresh" IS NOT NULL AS "was" FROM "CoworkerMicrosoft" WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2) ORDER BY "userId" FOR UPDATE`, orgId, userId)
+  await q(`UPDATE "CoworkerMicrosoft" SET ${SIGNED_OUT}, "since" = $3::timestamptz, "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2)`, orgId, userId, now.toISOString())
   return rows.filter((r) => r.was).length
 }
 
@@ -77,7 +77,7 @@ export class MicrosoftSignIns {
       if (!own) return { ok: false, why: 'bad-tool' }
       const [state, verifier, back, now] = [randomBytes(32).toString('base64url'), randomBytes(48).toString('base64url'), `${own}${RETURN_PATH}`, this.now().toISOString()]
       await q(
-        `INSERT INTO "CoworkerMicrosoft" ("organizationId","userId","since","ask","askParts","askState","askVerifier","askReturn","askedAt","createdAt","changedAt") VALUES ($1,$2,$7::timestamptz,'open',$3::text[],$4,$5,$6,$7::timestamptz,$7::timestamptz,$7::timestamptz)
+        `INSERT INTO "CoworkerMicrosoft" ("organizationId","userId","since","ask","askParts","askState","askVerifier","askReturn","askedAt","createdAt","changedAt") VALUES ($1,$2,to_timestamp(0),'open',$3::text[],$4,$5,$6,$7::timestamptz,$7::timestamptz,$7::timestamptz)
          ON CONFLICT ("organizationId","userId") DO UPDATE SET "ask" = 'open', "askParts" = EXCLUDED."askParts", "askState" = EXCLUDED."askState", "askVerifier" = EXCLUDED."askVerifier", "askCode" = NULL, "askReturn" = EXCLUDED."askReturn", "askedAt" = EXCLUDED."askedAt", "askTries" = 0, "askBusyUntil" = NULL, "changedAt" = EXCLUDED."changedAt"`,
         who.orgId, who.userId, parts, stateHash(state), lockFor(this.cfg.lockSecret, who, 'microsoft:verifier', verifier), back, now)
       // learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow. The page of accounts comes each time, so nobody connects a wrong one unseen.

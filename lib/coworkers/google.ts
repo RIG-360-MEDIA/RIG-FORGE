@@ -112,6 +112,8 @@ export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
 export type GoogleDoor = ReturnType<typeof makeGoogleDoor> & {
   /** Is this part of the person's at Outlook? */
   outlook?: (w: GoogleWho, part: 'mail' | 'calendar') => Promise<boolean>
+  /** Which Outlook account this part goes through. null: Google. */
+  account?: (w: GoogleWho, part: 'mail' | 'calendar') => Promise<string | null>
   /** May this person's whole emails be read and searched? */
   wholeMail?: (w: GoogleWho) => Promise<boolean>
 }

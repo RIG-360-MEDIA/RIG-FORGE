@@ -3,6 +3,9 @@ import type { CoworkerDb } from './db'
 import type { MicrosoftUse } from './microsoft-keys'
 import { NotDoneError } from './tools'
 
+/** For the card: which account it is. Without a name from Microsoft that is said too. */
+export const accountOf = (use: MicrosoftUse): string => use.account ?? 'a Microsoft account that Microsoft did not name'
+
 /** `actionId` is there in every run of a tool. Without one (a round of the program itself) nothing is written anyway. */
 export async function sameAccount(db: CoworkerDb, w: { orgId: string; actionId?: string }, use: MicrosoftUse): Promise<void> {
   if (!use.since || !w.actionId) return

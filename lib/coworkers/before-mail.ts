@@ -26,6 +26,12 @@ export async function holds(...checks: Array<() => Promise<unknown>>): Promise<s
   return null
 }
 
+/** The person may have several accounts, so the card says from which one it goes. */
+export async function whoseAccount(g: GoogleDoor, c: BeforeContext, part: 'mail' | 'calendar'): Promise<CardNote[]> {
+  const account = (await g.account?.(c, part)) ?? null
+  return account === null ? [] : [{ kind: 'info', text: part === 'mail' ? `Outlook mail of ${account}.` : `Outlook calendar of ${account}.` }]
+}
+
 const peopleOf = (p: MailPart): Who[] => ['From', 'Reply-To', 'To', 'Cc'].flatMap((h) => addresses(header(p, h)))
 
 /** Each source by itself: one that fails is named, the others still count. */
@@ -90,7 +96,7 @@ export async function beforeSending(g: GoogleDoor, db: CoworkerDb, c: BeforeCont
   const secret = secretsIn(`${a.subject}\n${a.text}`, said)
   if (secret.stop) return { stop: 'a-secret-in-the-text: there is a password, code or key in it that the person did not write themselves. Take it out', notes: [] }
   const earlier = await sentBefore(db, c, a.to)
-  return { notes: [...secret.notes.filter((n) => n.kind === 'warn'), ...earlier.filter((n) => n.kind === 'warn'), ...whoNotes(a.to, await knownOf(g, db, c, said, a.to, answers)), ...[...earlier, ...secret.notes].filter((n) => n.kind === 'info')] }
+  return { notes: [...secret.notes.filter((n) => n.kind === 'warn'), ...earlier.filter((n) => n.kind === 'warn'), ...whoNotes(a.to, await knownOf(g, db, c, said, a.to, answers)), ...await whoseAccount(g, c, 'mail'), ...[...earlier, ...secret.notes].filter((n) => n.kind === 'info')] }
 }
 
 const clean = (s: string): string => s.replace(/\s+/g, ' ').trim()

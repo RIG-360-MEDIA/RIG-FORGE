@@ -37,7 +37,9 @@ const json = (res: OutboundResponse): unknown => { try { return JSON.parse(res.b
 export interface MicrosoftKeysConfig { db: CoworkerDb; fetcher: PluginFetcher; clientId: string; clientSecret: string; lockSecret: string; now?: () => number; pauseMs?: number }
 export interface MicrosoftKey { token: string; account: string | null }
 /** What a person has turned on. `since`: from when on this is so; `known`: they had something to do with Microsoft before. */
-export interface MicrosoftUse { parts: readonly MicrosoftPart[]; since: Date | null }
+export interface MicrosoftUse { parts: readonly MicrosoftPart[]; since: Date | null; /** Which account it is, for the person to see. */ account: string | null }
+/** An address as people write it: no spaces, no hidden letters, and not longer than an address can be. */
+const ADDRESS = /^[^\s@<>"\p{C}]{1,64}@[^\s@<>"\p{C}]{1,190}$/u
 
 export class MicrosoftKeys {
   private readonly now: () => number
@@ -105,7 +107,7 @@ export class MicrosoftKeys {
       const res = await this.cfg.fetcher(ME, { ...LIMITS, headers: { accept: 'application/json', authorization: `Bearer ${token}` } })
       const p = res.status === 200 ? person.safeParse(json(res)) : null
       const a = p?.success ? p.data.mail || p.data.userPrincipalName || '' : ''
-      return /^[^\s@]+@[^\s@]+$/.test(a) ? a : null
+      return ADDRESS.test(a) ? a : null
     } catch {
       return null
     }
@@ -119,8 +121,8 @@ export class MicrosoftKeys {
   /** What this person has on now. Nothing when it is off for the firm. */
   use(w: Owner): Promise<MicrosoftUse> {
     return this.cfg.db.tx(async (q) => {
-      const [r] = await q<{ parts: MicrosoftPart[]; since: Date; on: boolean }>(`SELECT m."parts", m."since", EXISTS (SELECT 1 FROM "CoworkerMicrosoftFirm" f WHERE f."organizationId" = $1 AND f."on") AS "on" FROM "CoworkerMicrosoft" m WHERE m."organizationId" = $1 AND m."userId" = $2`, w.orgId, w.userId)
-      return { parts: this.setUp && r?.on ? r.parts : [], since: r?.since ?? null }
+      const [r] = await q<{ parts: MicrosoftPart[]; since: Date; account: string | null; on: boolean }>(`SELECT m."parts", m."since", m."account", EXISTS (SELECT 1 FROM "CoworkerMicrosoftFirm" f WHERE f."organizationId" = $1 AND f."on") AS "on" FROM "CoworkerMicrosoft" m WHERE m."organizationId" = $1 AND m."userId" = $2`, w.orgId, w.userId)
+      return { parts: this.setUp && r?.on ? r.parts : [], since: r?.since ?? null, account: r?.account ?? null }
     })
   }
 
