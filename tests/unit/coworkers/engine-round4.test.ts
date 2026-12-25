@@ -300,3 +300,30 @@ test('a tick that is refused twice says how a step that sends nothing can be wri
   assert.doesNotMatch(refused[0]!, /in other words/)
   assert.match(refused[1]!, /sends nothing to anybody outside, write the plan again with that step in other words/)
 })
+
+// --- "Same" after the closing check ---------------------------------------------------------------------------------
+
+/** It sends, says what is not done, is asked to check, does `then`, and answers. */
+const twice = async (last: Record<string, unknown>, then?: [string, unknown]): Promise<string> => {
+  let ends = 0
+  const w = new World((a) => {
+    if (a.n === 1) return [['mail.send', { id: 'ravi' }]]
+    if (ends === 0) { ends = 1; return { text: 'Ravi has the message.', calls: [['job.finish', { state: 'done', notDone: 'The door count: the tool Stock list was taken away.' }]] } }
+    if (then && ends === 1) { ends = 2; return [then] }
+    return { text: '', calls: [['job.finish', { state: 'done', ...last }]] }
+  })
+  return done(await w.end())
+}
+
+test('"same" keeps what was said to be not done, and not only the answer', async () => {
+  const answer = await twice({ answer: 'same' })
+  assert.match(answer, /Ravi has the message/)
+  assert.match(answer, /Stock list was taken away/)
+  assert.match(await twice({ answer: 'same' }, ['web.read', { id: 'notice' }]), /Stock list was taken away/, 'also when it only looked once more')
+})
+
+test('what was not done is not said any more when it was done since, taken back, or a new answer came', async () => {
+  assert.doesNotMatch(await twice({ answer: 'same' }, ['mail.send', { id: 'sunita' }]), /Stock list was taken away/, 'something was done')
+  assert.doesNotMatch(await twice({ answer: 'same', notDone: '' }), /Stock list was taken away/, 'taken back')
+  assert.doesNotMatch(await twice({ answer: 'Ravi has the message, and there are 12 doors.' }), /Stock list was taken away/, 'a new answer')
+})
