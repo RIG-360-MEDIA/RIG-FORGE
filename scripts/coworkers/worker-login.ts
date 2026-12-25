@@ -10,7 +10,7 @@ import path from 'node:path'
 
 import { PrismaClient } from '@prisma/client'
 
-import { loginSteps, scram, type Column } from '../../lib/coworkers/worker-login'
+import { FORGE_RIGHTS, loginSteps, scram, type Column } from '../../lib/coworkers/worker-login'
 
 const ROLE = 'coworkers_worker'
 const args = process.argv.slice(2)
@@ -34,6 +34,14 @@ async function main(): Promise<void> {
     const strange = firms.filter((f) => !known.includes(f))
     if (strange.length > 0) stop(`no such firm: ${strange.join(', ')}`)
     const there = (await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM pg_roles WHERE rolname = $1`, ROLE)).length > 0
+    // The login sees one firm only because each table is locked by row, and because no older rule opens it to everybody.
+    const tables = [...Object.keys(FORGE_RIGHTS), ...new Set(columns.map((c) => c.table).filter((t) => t.startsWith('Coworker')))]
+    const open = await db.$queryRawUnsafe<{ t: string }[]>(
+      `SELECT c.relname::text AS t FROM pg_class c WHERE c.relnamespace = $1::regnamespace AND c.relname = ANY($2::text[])
+         AND (NOT c.relrowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND 0 = ANY(p.polroles)))`, to, tables)
+    if (open.length > 0) stop(`these tables are open to every login: ${open.map((o) => o.t).join(', ')}`)
+    const away = Object.keys(FORGE_RIGHTS).filter((t) => !columns.some((c) => c.table === t))
+    if (away.length > 0) console.log(`not in this database: ${away.join(', ')}`)
     const hand = opt('hand-to')
     if (!there && !hand && !has('look')) stop('a new login needs --hand-to, or nobody would have its password')
     const password = randomBytes(24).toString('hex')
