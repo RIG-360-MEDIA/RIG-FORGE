@@ -1,0 +1,45 @@
+"""Speech: the sound track is taken in memory, each sentence keeps its moment, and search finds it. The listener here is a stand-in."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import struct
+import wave
+
+import pytest
+
+pytest.importorskip("forge_ingest")
+
+from forge_memory.office.speech import NoSound, moment, reading_of, take_sound, whisper  # noqa: E402
+
+
+def test_each_sentence_keeps_its_moment() -> None:
+    read = reading_of([(5.2, "Good morning. "), (6.0, "Good morning. "), (3725.9, "The slab is cast on Monday.")])
+    assert [page.sheet for page in read.pages] == ["0:00:00", "1:02:00"]
+    assert "[0:00:05] Good morning." in read.pages[0].text and read.pages[0].text.count("Good morning") == 1
+    assert "[1:02:05] The slab is cast on Monday." in read.pages[1].text
+    assert moment(59.9) == "0:00:59"
+
+
+def test_silence_gives_no_words() -> None:
+    assert reading_of([]).state == "name_only" and reading_of([(1, "  ")]).state == "name_only"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg on this computer")
+def test_the_sound_track_is_taken() -> None:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as made:
+        made.setnchannels(2)
+        made.setsampwidth(2)
+        made.setframerate(44100)
+        made.writeframes(struct.pack("<hh", 1000, -1000) * 44100)
+    sound = take_sound(out.getvalue())
+    assert sound[:4] == b"OggS" and len(sound) < 20_000
+    with pytest.raises(NoSound):
+        take_sound(b"no film at all")
+
+
+def test_without_a_model_nothing_is_fetched(tmp_path) -> None:
+    with pytest.raises(FileNotFoundError):
+        whisper(str(tmp_path))

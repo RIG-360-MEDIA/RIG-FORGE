@@ -159,3 +159,24 @@ def test_useful_papers_are_read_first() -> None:
         ("sheet", "s/Projects/Tower/sheet.pdf", "2026-01-01"), ("noc", "s/Projects/Tower/fire NOC.pdf", "2025-01-01"),
         ("dead", "s/Projects/Shed/approval letter.pdf", "2019-01-01"))]
     assert [job[0] for job in scans.in_order(made)] == ["noc", "dead", "sheet", "catalog", "old"]
+
+
+@needs_reader
+def test_heard_words_are_found_with_their_moment_and_the_rights_of_the_film(one: Loader, tmp_path) -> None:
+    one.rules.append(("/partners", ["group:partners"]))
+    one.put("/partners/walk.pdf", b"stands in for a film")
+    one.files()
+    settings, database = one.firm.settings, one.firm.database
+    assert one.read("--kinds", "pdf") in (0, 1) and one.load() == 0
+    one.ask("UPDATE original SET media = 'mp4' WHERE place LIKE %s RETURNING hash", "%walk.pdf")
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        jobs = scans.sound_jobs(worker, loader, set())
+        assert len(jobs) == 1 and jobs[0][4] == "sound"
+        stream = io.BytesIO()
+        scans_there.write_frame(stream, {"hash": jobs[0][0], "pages": [], "how": "sound"}, [b"sound"])
+        stream.seek(0)
+        counts = scans.take(stream, scans.Taker(worker, loader, tmp_path / "done.jsonl"), 1, tell=lambda _: None,
+                            listen=lambda _: [(125.0, "Check the lift pit depth.")])
+    assert counts["files", "heard"] == 1 and "[0:02:05] Check the lift pit depth." in words(one, "walk.pdf")
+    assert one.who("walk.pdf") == ["group:partners"]
+    assert one.ask("SELECT p.sheet FROM piece c JOIN piece_place p ON p.piece_id = c.id WHERE c.body LIKE %s", "%lift pit%") == [("0:02:00",)]

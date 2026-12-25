@@ -36,6 +36,7 @@ from .pieces import Piece, heading_of, pieces_of
 from .read_there import without_identity
 from .readers import Page, Read, from_plain
 from .save import RECIPE, SAME_FILE
+from .speech import Transcriber, reading_of, whisper
 from .scans_there import AGAIN, DPI, LONGEST, QUICK, read_frame, read_many
 from .words import is_rubbish, tidy
 
@@ -229,6 +230,32 @@ class Taker:
             con.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, "old", "partial" if read.problems else "ok", "; ".join(read.problems)[:500] or None))
         return "opened"
 
+    def heard(self, file_hash: str, read: Read) -> str:
+        """What was said, beside what was known of the film before."""
+        read = without_identity(read)
+        if read is None:
+            return "identity paper"
+        if not read.pages:
+            return "no speech heard"
+        with self.worker.transaction():
+            con = self.worker
+            con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, file_hash))
+            old = con.execute("SELECT id, reader, pages_in_file FROM reading WHERE hash = %s AND live", (file_hash,)).fetchone()
+            entry = self._entry(file_hash)
+            if old is None or old[1] != FIRST_READER or entry is None:
+                return "nothing new"
+            reading = self._reading(file_hash, HEARD, len(read.pages))
+            for n in range(1, len(read.pages) + 1):
+                con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, %s)", (reading, n, "text"))
+            before = con.execute("SELECT c.kind, c.heading, c.body, p.page, p.sheet, p.cell_range FROM piece c JOIN piece_place p ON p.piece_id = c.id "
+                                 "WHERE c.reading_id = %s AND c.kind <> 'name' ORDER BY c.seq", (old[0],)).fetchall()
+            pieces = [(Piece(kind, body, page, sheet, cells), head) for kind, head, body, page, sheet, cells in before]
+            pieces += [(piece, heading_of(entry)) for piece in pieces_of(entry, read)]
+            self._pieces(reading, pieces)
+            con.execute("SELECT use_reading(%s)", (reading,))
+            con.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, "video", "ok", None))
+        return "heard"
+
     def _entry(self, file_hash: str) -> Entry | None:
         place = places(self.loader, [file_hash]).get(file_hash)
         if place is None:
@@ -286,7 +313,20 @@ def apply(texts: Path, taker: Taker) -> Counter:
     return counts
 
 
-def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=print) -> Counter:
+SOUNDS = ("mp4", "mov", "avi", "mkv", "wmv", "m4v", "3gp", "mts", "mp3", "wav", "m4a", "aac", "ogg", "opus", "amr")
+HEARD = "office-speech"
+
+
+def sound_jobs(worker: psycopg.Connection, loader: psycopg.Connection, done: set[str]) -> list[list]:
+    """Films and recordings not yet listened to: [fingerprint, server, path, bytes, "sound"]."""
+    rows = worker.execute("SELECT o.hash, o.bytes FROM reading r JOIN original o ON o.hash = r.hash WHERE r.live AND r.reader = %s AND o.media = ANY(%s) "
+                          "ORDER BY md5(o.hash)", (FIRST_READER, list(SOUNDS))).fetchall()
+    where = places(loader, [row[0] for row in rows])
+    return [[file_hash, server, "/" + path, size, "sound"] for file_hash, size in rows if file_hash in where and file_hash not in done
+            for server, _, path in (where[file_hash].partition("/"),)]
+
+
+def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=print, listen: Transcriber | None = None) -> Counter:
     """Pages are read side by side; files are saved in the order they came. The stream is read only as fast as the pages are."""
     counts, room = Counter(), BoundedSemaphore(workers * 3)
     waiting: deque[tuple[str, dict[int, Future]]] = deque()
@@ -318,6 +358,20 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
                 counts["pages", f"not sent: {head['why']}"] += len(head["pages"])
                 if head["why"] != "URLError":
                     taker.note(head["hash"], head["why"])
+                continue
+            if head["how"] == "sound":
+                if listen is None:
+                    counts["files", "failed: no speech model was given"] += 1
+                    continue
+                try:
+                    what = taker.heard(head["hash"], reading_of(listen(blobs[0])))
+                except psycopg.OperationalError:
+                    raise
+                except Exception as problem:  # noqa: BLE001  one film must not end the run
+                    what = f"failed: {type(problem).__name__}"
+                counts["files", what] += 1
+                if not what.startswith("failed"):
+                    taker.note(head["hash"], what)
                 continue
             if head["how"] == "file":
                 try:
@@ -361,11 +415,12 @@ def take(source: BinaryIO, taker: Taker, workers: int, hindi: bool = True, tell=
 
 def main(words: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scans", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("jobs", "old", "take", "apply"))
+    parser.add_argument("step", choices=("jobs", "old", "sound", "take", "apply"))
     parser.add_argument("database")
     parser.add_argument("--done", type=Path, required=True)
     parser.add_argument("--pages", type=int, default=0, help="jobs: a sample of about so many pages")
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--speech-model", help="take: the folder of the speech model, when sound comes")
     parser.add_argument("--no-hindi", action="store_true")
     parser.add_argument("--texts", type=Path, help="take: also keep the words here; apply: the words to put in")
     args = parser.parse_args(words)
@@ -375,6 +430,10 @@ def main(words: list[str] | None = None) -> int:
     settings = Settings.from_env()
     with login(settings, args.database, "loader", autocommit=True) as loader:
         with login(settings, args.database, "worker", autocommit=True) as worker:
+            if args.step == "sound":
+                for job in sound_jobs(worker, loader, done_before(args.done)):
+                    print(json.dumps(job))
+                return 0
             if args.step in ("jobs", "old"):
                 done = done_before(args.done)
                 for job in jobs(worker, loader, done, args.pages) if args.step == "jobs" else old_jobs(worker, loader, done):
@@ -383,7 +442,8 @@ def main(words: list[str] | None = None) -> int:
             if args.step == "apply":
                 counts = apply(args.texts, Taker(worker, loader, args.done))
             else:
-                counts = take(sys.stdin.buffer, Taker(worker, loader, args.done, args.texts), args.workers, not args.no_hindi, lambda line: print(line, flush=True))
+                counts = take(sys.stdin.buffer, Taker(worker, loader, args.done, args.texts), args.workers, not args.no_hindi, lambda line: print(line, flush=True),
+                              whisper(args.speech_model) if args.speech_model else None)
     for (of, what), n in sorted(counts.items()):
         print(f"{of:6} {what}: {n}")
     bad = sum(n for (of, what), n in counts.items() if of == "files" and what.startswith(("failed", "not sent")))
