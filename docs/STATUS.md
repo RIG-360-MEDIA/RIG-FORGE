@@ -44,7 +44,6 @@ Fewer than five pull requests stay open. A replaced one is closed with a word wh
 
 | Pull request | What | Waits for |
 |---|---|---|
-| 111 | safety, safe releases, one truth and the job list (holds the former 107 and 108) | the owner's yes: it goes live |
 | 109 | five finished features on one branch | the owner's choice |
 | 110 | the new library, connected behind the switch that is off | the exam |
 

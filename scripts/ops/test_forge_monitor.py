@@ -38,6 +38,36 @@ class JobChecks(unittest.TestCase):
         self.assertTrue(r.ok)
 
 
+class CopyIsAsOldAsItsData(unittest.TestCase):
+    def test_a_fresh_copy_of_an_old_backup_fails(self):
+        r = m.check_offbox({"ok": True, "at": iso(13), "stamp": "20261207-204502"}, AT)
+        self.assertFalse(r.ok)
+        self.assertIn("37.3 h", r.msg)
+
+    def test_last_nights_backup_passes_until_the_next_copy_is_due(self):
+        late = datetime(2026, 12, 9, 21, 19, tzinfo=timezone.utc)
+        self.assertTrue(m.check_offbox({"ok": True, "at": "2026-12-08T21:41:00+00:00", "stamp": "20261208-204502"}, late).ok)
+
+    def test_a_failed_or_nameless_copy_fails(self):
+        self.assertFalse(m.check_offbox({"ok": False, "at": iso(1), "stamp": "20261208-204502"}, AT).ok)
+        self.assertFalse(m.check_offbox({"ok": True, "at": iso(1)}, AT).ok)
+        self.assertFalse(m.check_offbox(None, AT).ok)
+
+
+class BackupHoldsWhatPeopleSearch(unittest.TestCase):
+    def names(self, *names):
+        return {"snapshots": [{"collection": n} for n in names]}
+
+    def test_every_index_named_in_boxes_must_be_there(self):
+        must = m.read_json(m.BOXES)["t3"]["mustBackUp"]
+        self.assertTrue(must)
+        self.assertTrue(m.check_backed_up(self.names(*must, "another")).ok)
+        r = m.check_backed_up(self.names(*must[1:]))
+        self.assertFalse(r.ok)
+        self.assertIn(must[0], r.msg)
+        self.assertFalse(m.check_backed_up(None).ok)
+
+
 class BoxChecks(unittest.TestCase):
     def test_heartbeat(self):
         self.assertTrue(m.check_heartbeat({"at": iso(0.25)}, AT).ok)

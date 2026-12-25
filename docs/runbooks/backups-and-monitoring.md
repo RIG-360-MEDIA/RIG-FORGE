@@ -7,6 +7,7 @@
 | t3 | 20:45 daily | `qdrant-backup.sh`: snapshots of both collections + `aliases.json` to `C:\forge-backups\qdrant` (7 days) | `/mnt/c/forge-backups/qdrant/status.json` |
 | t3 | 21:00 daily | `drift-check.sh`: connector files match the deploy | `~/forge-ops/drift.json` |
 | t3 | 21:20 daily | `offbox-sync.sh`: newest backup copied to t8, SHA-256 checked on t8 (7 days kept there) | `~/forge-ops/offbox-status.json` |
+| laptop | by hand, last 25 Dec 2026 | work files that existed in one place only (table answers, page readings, rulers, reports) locked with the backup keys to t8 `~/forge-backups/work-files`; each unlocked again and its checksum compared. The sealed exam folders are left out | `~/forge-backups/work-files/SHA256` |
 | t3 | every 15 min | `box_report.py`: disks, services, brain, ops-script drift; ships all result files to t8 | `~/forge-ops/box.json` |
 | t8 | 22:30 daily | `pg-backup.sh`: `pg_dump` of schema `public` + row counts (14 days) | `~/forge-ops/pg-status.json` |
 | t8 | Sun 23:30 | `pg-restore-drill.sh`: restore into a throwaway local Postgres 18, every table's rows checked | `~/forge-ops/pg-drill.json` |

@@ -14,7 +14,8 @@ Checks
   t7 / laptop      t7 answers on its page (box_page.py) with its services and the age of the new
                    library's backup; the laptop sends its report once a day
   backup           t3 nightly Qdrant backup ok and < 26 h old
-  offbox           off-box copy on t8 ok, checksums verified, < 26 h old
+  offbox           off-box copy on t8 ok, checksums verified, and the backup in it < 27 h old
+  holds live       the newest backup holds every index that people search (boxes.json, mustBackUp)
   pg backup        database dump on t8 ok and < 26 h old
   drills           Qdrant restore drill of the off-box copy < 35 d, database drill < 8 d
   drift            t3 connector files match the deploy (drift-check.sh), < 26 h old; t8 ops scripts match theirs
@@ -66,6 +67,7 @@ FULL_WITHIN_DAYS = 7
 TREND_MIN_DAYS = 2
 TREND_KEEP_DAYS = 10
 DAILY_H = 26
+OFFBOX_DATA_H = 27  # made 20:45, sent 21:20 UTC: just before the next one it is about 25 h old
 REALERT_H = {"crit": 6, "warn": 24}
 DIGEST_HOUR_UTC = 23  # 04:30 IST, after the nightly jobs
 RECALL_HOUR_UTC = 23
@@ -174,6 +176,36 @@ def check_disks(box: dict | None) -> list[Result]:
         except OSError:
             here[name] = {}
     return disks_of("t3", box) + disks_of("t8", {"disks": here})
+
+
+def stamp_time(stamp: object) -> datetime | None:
+    """When a backup folder was made: its name is the time, 20261224-204501 (UTC)."""
+    try:
+        return datetime.strptime(str(stamp), "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def check_offbox(data: dict | None, at: datetime) -> Result:
+    """The copy on t8 is as old as the backup in it, not as the moment it was sent (25 Dec 2026:
+    a failed backup, the one before sent again, and "ok, 16 h ago" for data two days old)."""
+    sent = check_job("offbox", data, DAILY_H, at, "off-box copy to t8")
+    made = stamp_time((data or {}).get("stamp"))
+    if not sent.ok or made is None:
+        return sent if not sent.ok else Result("offbox", False, "off-box copy to t8 does not say which backup it holds")
+    if at - made > timedelta(hours=OFFBOX_DATA_H):
+        return Result("offbox", False, f"off-box copy to t8 holds an old backup, made {age_text(made, at)} ago (limit {OFFBOX_DATA_H} h)")
+    return Result("offbox", True, f"off-box copy to t8 ok, its backup was made {age_text(made, at)} ago")
+
+
+def check_backed_up(data: dict | None) -> Result:
+    """Is every index that people search in the newest backup? Names: boxes.json, t3, mustBackUp."""
+    must = ((read_json(BOXES) or {}).get("t3") or {}).get("mustBackUp") or []
+    held = {s.get("collection") for s in (data or {}).get("snapshots") or []}
+    missing = [name for name in must if name not in held]
+    if missing:
+        return Result("backup_holds_live", False, f"the newest search backup lacks: {', '.join(missing)}")
+    return Result("backup_holds_live", True, "the newest search backup holds every index in use")
 
 
 def check_page(box: str, report: dict | None, at: datetime) -> list[Result]:
@@ -437,7 +469,8 @@ def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
     results = [check_heartbeat(box, at), *check_disks(box), *check_services(box), check_t7(), check_local_drift(),
                *check_page("t7", fetch_page(T7_PAGE), at), *check_page("laptop", read_json(OPS / "from-laptop" / "box.json"), at), *check_copies(at)]
     results.append(check_job("backup", read_json(FROM_T3 / "status.json"), DAILY_H, at, "t3 Qdrant backup", "lastSuccess"))
-    results.append(check_job("offbox", read_json(FROM_T3 / "offbox-status.json"), DAILY_H, at, "off-box copy to t8"))
+    results.append(check_offbox(read_json(FROM_T3 / "offbox-status.json"), at))
+    results.append(check_backed_up(read_json(FROM_T3 / "status.json")))
     results.append(check_job("pg_backup", read_json(OPS / "pg-status.json"), DAILY_H, at, "database dump", "lastSuccess"))
     results.append(check_job("drill_search", read_json(OPS / "restore-drill.json"), 35 * 24, at, "old search: restore drill on t8"))
     results.append(check_job("drill_pg", read_json(OPS / "pg-drill.json"), 8 * 24, at, "database restore drill"))
