@@ -21,6 +21,9 @@ const MORE = 6
 /** And for what was asked for together in one message: closing one of these before it was used would send the coworker in a circle. */
 const TOGETHER = 6
 export const OPEN_TOOL = 'tools.open'
+/** The list of groups grows with every tool that is added. Longer than this it says less about each group, but still names every one. */
+export const MOST_OPENER = 12_000
+const SHORT_ABOUT = 60
 
 /** Shown only once there is a reason for them. */
 export const LATER = ['person.withdraw', 'plan.tick', 'team.again', 'team.tell', 'team.stop', 'results.read', 'results.find'] as const
@@ -148,10 +151,15 @@ export class ToolShelf<T extends ShelfTool> {
   opener(toModelName: (n: string) => string): { name: string; description: string; parameters: Record<string, unknown> } | null {
     const none = this.hidden
     if (this.groups.size === 0) return null
-    const line = ([id, tools]: [string, readonly T[]]): string => `- ${id} (${tools.map((t) => (id in APART ? t.gateName : t.gateName.slice(id.length + 1))).join(', ')}): ${APART[id]?.about ?? this.shelf?.about[id]?.about ?? id}`
+    const aboutOf = (id: string): string => APART[id]?.about ?? this.shelf?.about[id]?.about ?? id
+    const line = ([id, tools]: [string, readonly T[]]): string => `- ${id} (${tools.map((t) => (id in APART ? t.gateName : t.gateName.slice(id.length + 1))).join(', ')}): ${aboutOf(id)}`
+    const all = [...this.groups]
+    // The names of all groups stand in the choices below as well, so even the shortest list hides none.
+    const lists = [() => all.map(line), () => all.map(([id]) => `- ${id}: ${aboutOf(id)}`), () => all.map(([id]) => `- ${id}: ${aboutOf(id).slice(0, SHORT_ABOUT)}`)].map((l) => () => l().join('\n'))
+    const list = (lists.find((l) => l().length <= MOST_OPENER) ?? (() => 'There are too many to describe here: choose by the name.'))()
     return {
       name: toModelName(OPEN_TOOL),
-      description: `You have more tools than you see here. Open a group to use it from your next step on. If a job needs a tool you do not see, look here before you say it cannot be done.\n${[...this.groups].map(line).join('\n')}${none.length > 0 ? `\nYours too, only not shown because there are too many: ${none.map(toModelName).join(', ')}. Call one by its name.` : ''}`,
+      description: `You have more tools than you see here. Open a group to use it from your next step on. If a job needs a tool you do not see, look here before you say it cannot be done.\n${list}${none.length > 0 ? `\nYours too, only not shown because there are too many: ${none.map(toModelName).join(', ')}. Call one by its name.` : ''}`,
       parameters: { type: 'object', additionalProperties: false, required: ['group'], properties: { group: { enum: [...this.groups.keys()] } } },
     }
   }
