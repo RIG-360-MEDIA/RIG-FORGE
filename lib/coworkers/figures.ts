@@ -135,7 +135,9 @@ export function unsourced(text: string, read: ReadFigures, strict: boolean): Uns
     }
     for (const f of good) above.set(place(f), [...(above.get(place(f)) ?? []), f])
     if (!wants) continue
-    for (const d of v.dates) if (!read.all.date(d) && from.get(d)!.length === 0) tell(dayName(d))
+    // "25 October to 25 December": whole months back from a day that is known.
+    const wholeMonths = (d: string): boolean => v.dates.some((x) => x !== d && x.slice(-2) === d.slice(-2) && read.all.date(x))
+    for (const d of v.dates) if (!read.all.date(d) && from.get(d)!.length === 0 && !wholeMonths(d)) tell(dayName(d))
     if (strict) for (const t of v.times) if (!read.all.time(t)) tell(t)
   }
   return found

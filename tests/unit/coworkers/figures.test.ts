@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NOWHERE, nowhereLine, outgoingText, plain, ReadFigures, unsourced } from '../../../lib/coworkers/figures'
+import { worthTelling } from '../../../lib/coworkers/words'
 
 const read = (...texts: unknown[]): ReadFigures => { const r = new ReadFigures(); texts.forEach((t) => r.add(t)); return r }
 const values = (text: string, r: ReadFigures, strict = true): string[] => unsourced(text, r, strict).map((f) => f.value)
@@ -93,4 +94,16 @@ test('an hour the person wrote without am or pm counts for both; a number of som
   assert.deepEqual(values('It is at 3 pm.', r), ['15:00'])
   assert.deepEqual(values('It is at 10:30 am.', r), ['10:30'])
   for (const other of ['It takes from 10 to 12 days.', 'Sheet 10 and 6.', 'by 10%', 'at 10.5 m']) assert.deepEqual(values('It is at 10 am.', read(other)), ['10:00'], other)
+})
+
+test('a period that ends on a known day may begin whole months before it, any other day is asked about', () => {
+  const r = new ReadFigures()
+  r.add('It is now 2026-12-25T10:00:00Z')
+  assert.deepEqual(values('Rule changes between 25 October and 25 December 2026.', r), [])
+  assert.deepEqual(values('Rule changes between 21 October and 25 December 2026.', r), ['21 October'])
+  assert.deepEqual(values('The order came on 25 October 2026.', r), ['25 October 2026'])
+})
+
+test('what the person sees in the answer itself is not called unproved', () => {
+  assert.deepEqual(worthTelling(['Three most important changes in 25 Oct-25 Dec 2026 identified', 'The drawing is saved in the project folder']), ['The drawing is saved in the project folder'])
 })

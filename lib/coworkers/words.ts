@@ -355,7 +355,9 @@ const FOR_ITSELF = /^\W*(?:no|nothing|nobody|never|without)\b.*\b(?:sent|e-?mail
 const NAMES_A_TOOL = /\b[a-z]+__[a-z]+\b/
 /** "Short list of the changes delivered", "Table with at least three sites": the person has it in front of them. */
 const HANDED_OVER = /^\W*(?:\p{L}+ ){0,3}(?:list|answer|table|reply|summary|comparison) (?:with|of|has|in|covering)\b|^\W*(?:\p{L}+ ){0,3}(?:list|answer|table|reply|summary|comparison|links?|sources?|quotes?)\b[^.;]*\b(?:delivered|given|provided|returned|written|ready)(?: with (?:links|sources))?\W*$/iu
-export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l) && !NAMES_A_TOOL.test(l) && !HANDED_OVER.test(l))
+/** "The three changes identified": they stand in the answer, or they do not, and both can be seen. */
+const IN_SIGHT = /^[^.;]*\b(?:identified|listed|selected|chosen|described|explained|summari[sz]ed|compared|named)\W*$/iu
+export const worthTelling = (lines: readonly string[]): string[] => lines.filter((l) => !FOR_ITSELF.test(l) && !NAMES_A_TOOL.test(l) && !HANDED_OVER.test(l) && !IN_SIGHT.test(l))
 /** Lines of "Finished when" that no step shows. Said by the program, whatever the coworker wrote. */
 export const unprovedLine = (lines: readonly string[]): string | null => (lines.length > 0 ? `Not proved by anything it did: ${lines.join('; ')}.` : null)
 
