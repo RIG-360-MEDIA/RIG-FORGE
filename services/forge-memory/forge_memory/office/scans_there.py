@@ -32,6 +32,7 @@ except ImportError:  # run as a program from a folder that holds limits.py besid
 DPI, LONGEST, QUALITY = 300, 5000, 40  # a smaller picture or a lower quality loses words; measured on office pages
 PAGE_BYTES = 137_000  # what one page costs as a picture, measured
 MOST_FILE = 300 << 20
+SOUND_FILE = 1 << 30  # films are large; only their sound travels on
 SURE = 30  # of 100: words the page reader itself doubts more than this are left out
 GOOD = 60  # a page whose middle mark is below this was read badly
 FIRST_DPI = 200  # the quick first reading; it finds as many sure words as 300 on office pages, at two thirds of the time
@@ -184,15 +185,17 @@ def prepare(job: list, connector: str, read: ThreadPoolExecutor | None = None) -
     """One file of the drive: (what it is, what travels)."""
     file_hash, server, path, size, pages = job
     head = {"hash": file_hash, "pages": pages}
-    if size > MOST_FILE:
+    most = SOUND_FILE if pages == "sound" else MOST_FILE
+    if size > most:
         return {**head, "how": "failed", "why": "too large"}, []
     try:
         question = urllib.parse.urlencode({"server": server, "path": path})
         with room(size), urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{connector}/download?{question}", timeout=300) as answer:
-            data = answer.read(MOST_FILE + 1)
-        if len(data) > MOST_FILE:
+            data = answer.read(most + 1)
+        if len(data) > most:
             return {**head, "how": "failed", "why": "too large"}, []
-        if hashlib.sha256(data).hexdigest() != file_hash:
+        # a film that was never opened is known by a mark of its name, size and date, not of what is in it: its size is what can be checked
+        if not (len(data) == size if pages == "sound" else hashlib.sha256(data).hexdigest() == file_hash):
             return {**head, "how": "failed", "why": "changed since it was listed"}, []
         if pages == "sound":
             from forge_memory.office.speech import take_sound  # beside the drive the package stands next to this file

@@ -25,6 +25,10 @@ class NoSound(RuntimeError):
     """There is no sound track, or it can not be taken out."""
 
 
+class NoAudio(NoSound):
+    """The file has pictures only."""
+
+
 def take_sound(data: bytes, seconds: int = 1800) -> bytes:
     """The sound track as Opus, one channel, 16 kHz. About 11 MB for an hour."""
     program = os.environ.get("FORGE_FFMPEG", "ffmpeg")
@@ -36,6 +40,8 @@ def take_sound(data: bytes, seconds: int = 1800) -> bytes:
             subprocess.run([program, "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", str(source), "-vn", "-ac", "1", "-ar", "16000",
                             "-t", str(MOST_SOUND), "-c:a", "libopus", "-b:a", "24k", str(target)], capture_output=True, timeout=seconds, check=True)
         except (OSError, subprocess.SubprocessError) as problem:
+            if b"does not contain any stream" in (getattr(problem, "stderr", None) or b""):
+                raise NoAudio("no sound track") from None
             raise NoSound(type(problem).__name__) from None
         if not target.exists() or target.stat().st_size < 200:
             raise NoSound("nothing came out")
@@ -55,10 +61,46 @@ def whisper(model_folder: str, device: str = "cuda", compute: str = "float16") -
 
         segments, _ = model.transcribe(io.BytesIO(sound), vad_filter=True, condition_on_previous_text=False)
         for segment in segments:
-            if segment.no_speech_prob < 0.6 and segment.avg_logprob > -1.0:
+            if is_sure(segment):
                 yield segment.start, segment.text
 
     return listen
+
+
+def heard_by(model_folder: str, device: str = "cuda", compute: str = "int8_float16", **how: object) -> Callable[[bytes], tuple[list[Sentence], dict]]:
+    """Like `whisper`, and also says what is needed to judge the result without reading it: length, language, what was thrown away."""
+    if not Path(model_folder, "model.bin").is_file():
+        raise FileNotFoundError("the speech model folder holds no model.bin; a model must be put there first")
+    from faster_whisper import WhisperModel
+
+    model = WhisperModel(model_folder, device=device, compute_type=compute, local_files_only=True)
+
+    def listen(sound: bytes) -> tuple[list[Sentence], dict]:
+        import io
+
+        ask = {"vad_filter": True, "condition_on_previous_text": False, **{k: v for k, v in how.items() if k != "multilingual"}}
+        segments, info = model.transcribe(io.BytesIO(sound), multilingual=how.get("multilingual", True), **ask)
+        if info.language == "ur":  # the offices are in India: Hindi as spoken there, not to be written in the Urdu script
+            segments, info = model.transcribe(io.BytesIO(sound), language="hi", **ask)
+        kept, dropped, repeated, words, last = [], 0, 0, 0, ""
+        for segment in segments:
+            text = " ".join(segment.text.split())
+            if not is_sure(segment):
+                dropped += 1
+                continue
+            repeated += text == last
+            last, words = text, words + len(text.split())
+            kept.append((segment.start, text))
+        facts = {"seconds": info.duration, "speech": info.duration_after_vad, "language": info.language, "sure": round(info.language_probability, 2),
+                 "lines": len(kept), "dropped": dropped, "repeated": repeated, "words": words}
+        return kept, facts
+
+    return listen
+
+
+def is_sure(segment: object) -> bool:
+    """A line made out of noise or silence has a poor mark, or repeats itself inside."""
+    return segment.no_speech_prob < 0.6 and segment.avg_logprob > -1.0 and segment.compression_ratio < 2.4
 
 
 def moment(seconds: float) -> str:
@@ -76,6 +118,6 @@ def reading_of(sentences: Iterable[Sentence]) -> Read:
             continue
         last = text
         stretches.setdefault(int(start // STRETCH), []).append(f"[{moment(start)}] {text}")
-    pages = tuple(Page(n, "typed", "What is said, written down by a machine:\n" + "\n".join(lines), moment(at * STRETCH))
+    pages = tuple(Page(n, "typed", "Heard by AI, not checked by a person:\n" + "\n".join(lines), moment(at * STRETCH))
                   for n, (at, lines) in enumerate(sorted(stretches.items()), 1))
     return Read("ok", pages) if pages else Read("name_only", problems=("no speech was heard",))

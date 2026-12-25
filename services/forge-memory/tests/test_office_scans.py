@@ -214,3 +214,21 @@ def test_a_place_in_the_book_is_given_back(tmp_path) -> None:
     with limits.room(1000, book=book, free=lambda: 1 << 40):
         assert list(json.loads(open(book).read()).values()) == [1000]
     assert json.loads(open(book).read()) == {}
+
+
+def test_a_better_reader_replaces_what_was_read_and_an_empty_page_keeps_it(one: Loader, tmp_path) -> None:
+    one.put("/work/letter.pdf", b"stands in for a scan")
+    one.files()
+    assert one.read("--kinds", "pdf") in (0, 1) and one.load() == 0
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        file_hash = worker.execute("SELECT r.hash FROM reading r JOIN original o ON o.hash = r.hash WHERE r.live AND o.place LIKE %s", ("%letter.pdf",)).fetchone()[0]
+        texts = tmp_path / "texts.jsonl"
+        texts.write_text(json.dumps({"hash": file_hash, "texts": {"1": "plinth levl of the shed"}}) + "\n", "utf8")
+        assert scans.apply(texts, scans.Taker(worker, loader, tmp_path / "done.jsonl"))["files", "read"] == 1
+        texts.write_text(json.dumps({"hash": file_hash, "texts": {"1": "plinth level of the shed"}}) + "\n", "utf8")
+        assert scans.apply(texts, scans.Taker(worker, loader, tmp_path / "done.jsonl"))["files", "nothing new"] == 1
+        assert scans.apply(texts, scans.Taker(worker, loader, tmp_path / "done.jsonl"), better=True)["files", "read"] == 1
+        texts.write_text(json.dumps({"hash": file_hash, "texts": {"1": ""}}) + "\n", "utf8")
+        scans.apply(texts, scans.Taker(worker, loader, tmp_path / "done.jsonl"), better=True)
+    assert "plinth level" in words(one, "letter.pdf") and "levl" not in words(one, "letter.pdf")
