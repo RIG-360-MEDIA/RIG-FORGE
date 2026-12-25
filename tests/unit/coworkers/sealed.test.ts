@@ -102,7 +102,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'own-names.ts', 'page-kind.ts', 'plan.ts', 'planted.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts', 'written-calls.ts']
+  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'own-names.ts', 'page-kind.ts', 'plan.ts', 'planted.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })

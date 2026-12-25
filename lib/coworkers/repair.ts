@@ -96,10 +96,20 @@ function typedCalls(text: string, names: ReadonlySet<string>, given: readonly st
   let rest = text
   rest = cutOut(rest, /<\|?tool_call\|?>/gi, /<\|?\/?tool_call\|?>/gi, true, take)
   rest = cutOut(rest, /<(?=function=[\w.-]+>)/gi, /<\/function>/gi, false, take)
+  rest = invoked(rest, take)
   // An answer that is nothing but one call in JSON.
   if (calls.length === 0 && take(unfenced(rest))) rest = ''
   // Made-up results after a typed call are the model's own words, not what a tool said.
   return { text: cutOut(rest, /<tool_response>/gi, /<\/tool_response>/gi, true, () => undefined).trim(), calls }
+}
+
+/** The way some models write it: `<invoke name="web__read"><parameter name="address">…</parameter></invoke>`, often in a frame and after a line of dashes. */
+function invoked(text: string, take: (body: string) => unknown): string {
+  if (!/<(?:\w+:)?invoke\s+name=/i.test(text)) return text
+  const whole = cutOut(text, /<(?=(?:\w+:)?invoke\s+name="[\w.-]+"\s*>)/gi, /<\/(?:\w+:)?invoke>/gi, false, (b) => void take(b))
+  // One that was cut off begins a line. It never runs, and nobody should read it.
+  const out = cutOut(whole, /(?:^|\n)[ \t]*<(?=(?:\w+:)?invoke\s+name="[\w.-]+"\s*>)/gi, /<\/(?:\w+:)?invoke>/gi, true, () => undefined)
+  return out === text ? text : out.replace(/^[ \t]*<\/?(?:\w+:)?(?:function|tool)_calls>[ \t]*$/gim, '').replace(/\n[ \t]*(?:---+|\*\*\*+)[ \t]*\s*$/, '')
 }
 
 /** Valid JSON in which one object holds the same name twice. A reader keeps the last one in silence. */
@@ -127,6 +137,12 @@ function asCall(body: string): { name: string; args: string } | null {
     // One detail named twice: which one was meant is a guess, and nothing runs on a guess.
     if (Object.keys(args).length < pairs.length) return null
     return { name: xml[1]!, args: JSON.stringify(args) }
+  }
+  const invoke = /^\s*(?:\w+:)?invoke\s+name="([\w.-]+)"\s*>([\s\S]*)$/i.exec(body)
+  if (invoke) {
+    const pairs = [...invoke[2]!.matchAll(/<(?:\w+:)?parameter\s+name="([\w.-]+)"[^<>]*>\s*([\s\S]*?)\s*<\/(?:\w+:)?parameter>/gi)].map((m) => [m[1]!, loose(m[2]!)] as const)
+    const args = Object.fromEntries(pairs)
+    return Object.keys(args).length < pairs.length ? null : { name: invoke[1]!, args: JSON.stringify(args) }
   }
   const v = parsed(unfenced(body))
   if (!isRecord(v) || namesTwice(unfenced(body))) return null
