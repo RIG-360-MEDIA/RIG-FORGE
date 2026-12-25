@@ -101,11 +101,13 @@ def _card(row: Mapping[str, Any]) -> Card:
     return Card(**{**row, **days, **lists})
 
 
-def store(settings: Settings, database: str, state: str, found: Mapping[str, Sequence[Card]], recipe: tuple[str, str, str, str]) -> int:
-    """Cards, places and search entries into the library. A paper whose card a person has decided is left alone."""
+def store(settings: Settings, database: str, state: str, found: Mapping[str, Sequence[Card]], recipe: tuple[str, str, str, str], *, names_are_clean: bool = False) -> int:
+    """Cards, places and search entries into the library. A paper whose card a person has decided is left alone.
+
+    names_are_clean: the cards already use one name per law, so nothing that only looks alike is taken as the same."""
     every = [card for some in found.values() for card in some if card.stage != "not_a_law"]
     mains = [card.rule_name for card in every if card.role in ("main", "consolidated") and card.rule_name]
-    names = family_names(mains, [card.rule_name for card in every] + [r["name"] for card in every for r in card.replaces])
+    names = {} if names_are_clean else family_names(mains, [card.rule_name for card in every] + [r["name"] for card in every for r in card.replaces])
     with login(settings, database, "loader", autocommit=True) as con:
         known = places.add_states(con)
         numbers, shown, left_out = {}, {}, {}

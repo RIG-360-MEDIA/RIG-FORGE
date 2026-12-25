@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from functools import partial
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -13,15 +14,20 @@ from ..db import login
 from ..index.embed import OwnEmbedder
 from ..index.run import open_store
 from ..read.ask import Model
+from ..search.along import came_along
 from ..search.find import Finder, Sorter
 from ..search.office import OfficeFinder, Person
 from ..search.pictures import BUILD, Eyes, PictureFinder
 from ..search.shelf import Shelf
+from ..search.unsettled import open_points
 from .agent import Agent, Limits
 from .engine import Answerer, OfficeLook, Place, Reply
+from .cuts import check_names
 from .known import Known
+from .talks import Timed
 
 EVERYONE = ("user:0", "group:everyone")  # the bylaw library is open to every signed-in person
+SIDE_BY_SIDE = int(os.environ.get("FORGE_SIDE_BY_SIDE", "3"))  # talks with our model at the same time for one question: as many as its server has places
 PASS_MINUTES = int(os.environ.get("FORGE_PASS_MINUTES", "5"))  # longer only where a slow model answers
 IN_HOUSE = "group:in-house"  # papers we may read ourselves but not hand out
 
@@ -35,11 +41,20 @@ def _alive(*lines: psycopg.Connection) -> bool:
     return True
 
 
+def _tested(chat: psycopg.Connection) -> list[str]:
+    """The states whose answers passed their last exam. A library without that list has tested none."""
+    try:
+        return [place for place, passed in chat.execute("SELECT place, passed FROM tested_places()") if passed]
+    except psycopg.errors.UndefinedFunction:
+        return []
+
+
 class Desk:
     """One worker's open connections. Not shared between threads."""
 
     def __init__(self, database: str, build: str, model: Model | None, *, embedder: OwnEmbedder | None = None, sorter: Sorter | None = None,
                  settings: Settings | None = None) -> None:
+        check_names()
         self.settings, self.database = settings or Settings.from_env(), database
         self.chat = login(self.settings, database, "chat", autocommit=True)
         self.app = login(self.settings, database, "app", autocommit=True)
@@ -50,7 +65,8 @@ class Desk:
         if self.embedder.name != chosen[0]:
             raise ValueError(f"build {build} needs the search model {chosen[0]}")
         self.finder = Finder(self.chat, self.store, self.embedder, sorter)
-        self.model, self.places = model, Known.read(self.chat)
+        self.model, self.places = model and Timed(model), Known.read(self.chat)
+        self.tested = _tested(self.chat)
 
     def seal(self, in_house: bool = False) -> str:
         return self.app.execute("SELECT make_pass(%s, %s)", ([*EVERYONE, *([IN_HOUSE] if in_house else [])], PASS_MINUTES)).fetchone()[0]
@@ -63,7 +79,8 @@ class Desk:
         shelf = Shelf(self.finder)
         gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
-                        said_places=self.places.said_in, extent=shelf.extent)
+                        said_places=self.places.said_in, extent=shelf.extent, at_once=SIDE_BY_SIDE, along=partial(came_along, self.finder), papers=shelf.papers, tested=self.tested,
+                        unsettled=partial(open_points, self.finder))
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)

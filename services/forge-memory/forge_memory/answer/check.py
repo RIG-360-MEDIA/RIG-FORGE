@@ -12,7 +12,11 @@ from rapidfuzz import fuzz
 
 from ..read.numbers import UNCLEAR, numbers
 from ..search.found import Hit
+from ..search.looked import DOUBTFUL
+from .digits import NUMBER_WORDS, in_digits as _in_digits  # noqa: F401  the marking of exams reads them here
+from .fits import Case, Fit, case_of, fit, ranges_in, says_itself
 from .measures import column_units, facts_of, filled_rows, meant, misfit, table_top, units_of
+from .words import say
 
 SAME = 90
 # "page 4" or "rule 5" in an answer is a pointer, not a figure that needs proof.
@@ -20,19 +24,6 @@ POINTER = re.compile(r"\b(?:page|rule|clause|table|byelaw|bye-law|regulation|sec
 NOT = re.compile(r"\b(?:not|no|unless|except|without|neither|nor|prohibited|नहीं|नही|न|बिना|सिवाय|छोड़कर)\b|(?<=\s)(?:नहीं|नही|न|बिना)(?=\s)", re.I)
 SOURCE = re.compile(r"\bsources?\s*\[?\d", re.I)
 LINK = re.compile(r"https?:|www\.|\]\(|<\w+", re.I)
-NUMBER_WORDS = {
-    "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10", "twelve": "12",
-    "fifteen": "15", "twenty": "20", "thirty": "30", "sixty": "60", "ninety": "90", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5",
-    "पांच": "5", "छह": "6", "सात": "7", "आठ": "8", "नौ": "9", "दस": "10", "half": "0.5", "one-third": "1/3",
-    "forty": "40", "fifty": "50", "seventy": "70", "eighty": "80",
-}
-TIMES = {"hundred": 100, "thousand": 1000, "lakh": 100000, "lakhs": 100000, "crore": 10000000, "hazaar": 1000, "hazar": 1000, "सौ": 100, "हजार": 1000,
-         "हज़ार": 1000, "लाख": 100000, "करोड़": 10000000}
-_COUNT = "|".join(sorted((re.escape(w) for w, n in NUMBER_WORDS.items() if n.isdigit()), key=len, reverse=True))
-_TENS = re.compile(r"\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-](one|two|three|four|five|six|seven|eight|nine)\b", re.I)
-_TIMES = re.compile(rf"(?<![\w.])({_COUNT}|\d[\d,]*(?:\.\d+)?)\s+({'|'.join(sorted(map(re.escape, TIMES), key=len, reverse=True))})(?!\w)", re.I)
-
-
 @dataclass(frozen=True)
 class Part:
     text: str
@@ -47,25 +38,13 @@ class Part:
     undecided: str = ""  # a fact the person did not say and that decides which of several figures counts
     held: bool = False  # held against the later papers, whatever came out
     change_seen: bool = False  # read together with the later papers that change its clause, and it stayed
+    unlooked: bool = False  # the second look was not made: the AI was away or too slow
+    beside: tuple[tuple[str, int], ...] = ()  # provisos, exceptions and bans that belong to the rule: the words of the page, and the page
+    only_if: tuple[tuple[str, str], ...] = ()  # what the rule asks for and the person did not say: kind and words
 
 
 def _plain(text: str) -> str:
     return re.sub(r"[^\w.]+|(?<!\d)\.|\.(?!\d)|_+", " ", text.lower()).strip()
-
-
-def _in_digits(text: str) -> str:
-    """"three thousand" as 3000 and "twenty-six" as 26, so that a figure in words is checked like any other."""
-    def tens(match: re.Match[str]) -> str:
-        return str(int(NUMBER_WORDS[match[1].lower()]) + int(NUMBER_WORDS[match[2].lower()]))
-
-    def times(match: re.Match[str]) -> str:
-        count = NUMBER_WORDS.get(match[1].lower(), match[1]).replace(",", "")
-        return f"{float(count) * TIMES[match[2].lower()]:.0f}"
-
-    text = _TENS.sub(tens, text)
-    for _ in range(2):  # "two hundred thousand"
-        text = _TIMES.sub(times, text)
-    return text
 
 
 def _figures(text: str) -> set[str]:
@@ -79,6 +58,11 @@ def _figures(text: str) -> set[str]:
     return out | {NUMBER_WORDS[w] for w in re.findall(r"[\w-]+", text.lower()) if w in NUMBER_WORDS}
 
 
+def _joined(text: str) -> str:
+    """"1 000" and "12 50 000" with gaps between the groups, as some papers print them. Read as one figure besides, never instead."""
+    return re.sub(r"(?<=\d)[ \u00a0\u2009](?=(?:\d{2}[ \u00a0\u2009])*\d{3}(?!\d))", "", text)
+
+
 def _found(words: str, body: str) -> tuple[int, int] | None:
     """Where these words stand in the plain text of the page. Small slips are allowed, other figures are not."""
     wanted, there = _plain(words), _plain(body)
@@ -89,7 +73,8 @@ def _found(words: str, body: str) -> tuple[int, int] | None:
     if len(there) < len(wanted):
         return None
     match = fuzz.partial_ratio_alignment(wanted, there, score_cutoff=SAME)
-    if match is None or not _figures(words) <= _figures(there[max(0, match.dest_start - 6):match.dest_end + 6]):
+    near = there[max(0, match.dest_start - 6):match.dest_end + 6] if match else ""
+    if match is None or not (_figures(words) <= _figures(near) or _figures(_joined(words)) <= _figures(_joined(near))):
         return None
     return match.dest_start, match.dest_end
 
@@ -103,8 +88,14 @@ def _sentences(body: str) -> list[str]:
     """A table row or a sentence at a time. A dot inside a figure, a clause number or a short form ends no sentence."""
     out: list[str] = []
     for line in body.split("\n"):
-        out += [line] if line.startswith("|") else re.split(r"(?<=[^\W\d_]{3}[.;।])\s+|(?<=\bm\.)\s+(?=[A-Z])|(?<=\d\.)\s+(?=[A-Z][a-z])", line)
-    return [s for s in out if s.strip()]
+        out += [line] if line.startswith("|") else re.split(r"(?<=[^\W\d_]{3}[.;।])\s+|(?<=\bm\.)\s+(?=[A-Z])|(?<=\d\.)\s+(?=[A-Z][a-z])|(?<=।)\s+|(?<=[.;])\s+(?=\([a-z]{1,4}\)\s+[A-Z])|(?<=[.;])\s+(?=\d{1,2}(?:\.\d{1,2})+\.?\s+[A-Z\u0900-\u097f])", line)
+    whole: list[str] = []
+    for part in out:  # "2." alone is the number of the sentence behind it
+        if whole and re.fullmatch(r"\W*(?:notes?\W+|टिप्पणी\W+)?(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})\)?\.?)?\s*", whole[-1], re.I) and whole[-1].strip() and not part.startswith("|"):
+            whole[-1] = f"{whole[-1].strip()} {part}"
+        else:
+            whole.append(part)
+    return [s for s in whole if s.strip()]
 
 
 def pieces(words: str) -> list[str]:
@@ -224,12 +215,19 @@ def _other_place(text: str, source: Hit, sources: Sequence[Hit]) -> str:
                  and own not in text.lower()), "")
 
 
+DECIDES = {"plot": "plot size", "road": "road width", "height": "height of the building"}
 dropped_log = logging.getLogger("forge.answer.dropped")  # only turned on for practice questions
 
 
-def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) -> tuple[list[Part], list[str]]:
-    """The parts that hold, and for the others what is wrong with them."""
+def _names(text: str, fits: Fit) -> bool:
+    """Does the point itself say for which measure it counts ("200 to 300: 3 m")?"""
+    return any(_figures(words) and _figures(words) <= _figures(text) for kind, words in fits.unsure if kind == fits.decides)
+
+
+def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, case: Case | None = None, language: str = "en") -> tuple[list[Part], list[str]]:
+    """The parts that hold, and for the others what is wrong with them. case: what the person said about the building, when more is known than these words."""
     good, wrong, facts = [], [], facts_of(question)
+    case = case or case_of(question)
     for part in raw:
         text, words, number = part["text"].strip(), part["words"].strip(), part["source"]
         if not text:
@@ -249,6 +247,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             wrong.append(f'"{text[:80]}": {problem}.')
             continue
         said, proof = _figures(POINTER.sub(" ", text)), _figures(words)
+        proof |= _figures(_joined(words)) if _joined(words) != words else set()
         backed = proof | _figures(meant(words, source.body)) | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
         missing = sorted(said - backed)
         if missing and source.kind == "sum":  # the model told the sum in its own words and got a figure wrong: the line that the code made is right
@@ -261,7 +260,19 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
         if said and proof and not said & proof:  # a figure from the question alone proves nothing
             wrong.append(f'"{text[:80]}": none of its figures is in the words you copied.')
             continue
-        good.append(Part(text, words, source, UNCLEAR.strip() in words or _unclear_nearby(words, source.body), shown=whole(words, source.body)))
+        if source.look in DOUBTFUL:  # its values were taken out before the model saw it: only where it stands may be said
+            text = say("table_not_sure", language, page=source.page, paper=source.paper)
+            good += [Part(text, words, source, shown=whole(words, source.body))] if all(part.text != text for part in good) else []
+            continue
+        shown = whole(words, source.body)
+        proof = _row(words, source.body) if "|" in words else shown
+        fits = fit(proof, source, case, sorted(said - _figures(question)))
+        itself = says_itself(text, fits, proof, source, case) if fits.against else ""
+        if fits.against and not itself:
+            wrong.append(f'"{text[:80]}": {fits.against}. Take the rule that fits this person, or say that there is none.')
+            continue
+        good.append(Part(text, words, source, UNCLEAR.strip() in words or _unclear_nearby(words, source.body), shown=shown, undecided=DECIDES.get(fits.decides, "") if not ranges_in(text) and not _names(text, fits) else "",
+                         only_if=fits.unsure + ((("other", fits.against),) if itself == "other" else ())))
     if wrong:
         dropped_log.debug("CODE question=%r %s words=%r", question, " ## ".join(wrong), [part["words"][:200] for part in raw])
     return good, wrong

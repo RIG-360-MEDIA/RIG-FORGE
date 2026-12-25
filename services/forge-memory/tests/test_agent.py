@@ -76,6 +76,10 @@ class Script:
             return {"plan": "", **(step if isinstance(step, dict) else {"calls": step})}
         if "looks" in keys:
             return {"looks": []}
+        if "sums" in keys:  # the quick way could work nothing out
+            return {"sums": []}
+        if "belongs" in keys:
+            return {"belongs": []}
         if "follows" in keys:
             return {"follows": self.follows}
         if "short" in keys:

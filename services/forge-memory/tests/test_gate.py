@@ -70,9 +70,10 @@ def test_a_second_look_drops_what_the_page_does_not_prove():
 
 def test_a_second_look_can_only_drop_and_never_blocks():
     both = [*gate("At least 3 m.", "front setback shall not be less than 3 m", 1)[0]]
-    assert proven(Look(NoAnswer("away")), both, "q") == both
+    away = proven(Look(NoAnswer("away")), both, "q")
+    assert [part.text for part in away] == [part.text for part in both] and all(part.unlooked for part in away), "it stays, and says that nobody looked twice"
     assert proven(Look(True, True, False), both, "q") == both  # more answers than parts: nothing is added
-    assert proven(Look(), both, "q") == both
+    assert [part.unlooked for part in proven(Look(), both, "q")] == [True], "a look that was not made is never taken for one"
 
 
 def test_the_second_look_sees_the_headings_of_a_table():
@@ -175,3 +176,46 @@ def test_a_row_filled_in_with_a_name_from_elsewhere_is_refused():
     source = hit(1, MERGED, kind="table")
     good, wrong = check([{"source": 1, "words": "1 | Flatted factory | 1001- above | 2.0 | 15", "text": "The height is 15 m."}], [source], "a factory on 1500 sq m")
     assert not good and "do not stand" in wrong[0]
+
+
+class Looks:
+    """A second look that says something else each time it is asked."""
+
+    def __init__(self, *rounds):
+        self.rounds, self.asked = list(rounds), 0
+
+    def ask(self, system, question, form, *, longest=1500):
+        self.asked += 1
+        return {"looks": self.rounds.pop(0), "missing": "", "undecided": ""}
+
+
+def no(why="another_thing"):
+    return {"says": "", "only_for": "", "case_left": "", "why": why, "holds": False}
+
+
+YES = {"says": "", "only_for": "", "case_left": "", "why": "", "holds": True}
+
+
+def test_one_doubt_alone_throws_nothing_out():
+    both = [*gate("At least 3 m in front.", "front setback shall not be less than 3 m", 1)[0], *gate("At least 4.5 m.", "front setback shall not be less than 4.5 m", 2)[0]]
+    look = Looks([no(), YES], [YES])
+    assert proven(look, both, "q") == both and look.asked == 2
+    assert [part.source.of_place for part in proven(Looks([no(), YES], [no()]), both, "q")] == ["Agartala"]
+
+
+def test_a_doubt_that_code_can_see_is_untrue_is_not_even_asked_again():
+    part = gate("At least 3 m in front.", "front setback shall not be less than 3 m", 1)[0]
+    look = Looks([no("figure_not_there")])
+    assert proven(look, part, "q") == part and look.asked == 1
+
+
+def test_columns_pressed_into_one_cell_do_not_lend_their_units_to_each_other():
+    squeezed = hit(1, "| Part | Least area (sq.m) Width (m) Height (m) |\n|---|---|\n| Bedroom | 7.5 2.1 2.75 |", kind="table")
+    raw = {"words": "| Bedroom | 7.5 2.1 2.75 |", "source": 1}
+    assert check([{**raw, "text": "A bedroom: 7.5 sq.m, 2.1 m wide, 2.75 m high."}], [squeezed], "How small may a bedroom be?")[0]
+    assert not check([{**raw, "text": "A bedroom: at least 2.1 sq.m."}], [squeezed], "How small may a bedroom be?")[0]
+
+
+def test_figures_with_gaps_are_the_same_figures():
+    fee = hit(1, "The fee shall be Rs. 1 000 for each case and Rs. 12 50 000 for a township.")
+    assert check([{"text": "The fee is Rs. 1000.", "words": "The fee shall be Rs. 1 000 for each case", "source": 1}], [fee], "What is the fee?")[0]

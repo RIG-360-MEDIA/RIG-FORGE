@@ -168,4 +168,4 @@ def written(above: str, headings: Sequence[Sequence[str]], rows: Sequence[Sequen
         return "| " + " | ".join(cells) + " |"
 
     head = [line(row) for row in headings] or [line([f"Column {n + 1}" for n in range(len(rows[0]))])]
-    return "\n".join([above, *head, "|" + "---|" * len(rows[0]), *(line(row) for row in rows)])
+    return "\n".join([above, *head, "|" + "---|" * len((rows or headings)[0]), *(line(row) for row in rows)])

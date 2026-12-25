@@ -9,7 +9,9 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.engine import Answerer, Place, _papers, _short, _source_text
+from forge_memory.answer.engine import Answerer, Place
+from forge_memory.answer.sources import source_text as _source_text
+from forge_memory.answer.tell import _papers, _short
 from forge_memory.read.ask import NoAnswer
 from forge_memory.search.found import Draft, Found, Hit
 
@@ -38,7 +40,7 @@ class StandModel:
     def __init__(self, *answers, **understood):
         self.answers = list(answers)
         self.understood = {"language": "en", "english": "", "other_words": [], "places": [], "asked_day": "", "same_case": True, **understood}
-        self.seen, self.holds = [], []
+        self.seen, self.holds, self.belongs = [], [], []
 
     def ask(self, system, question, form, *, longest=1500):
         self.seen.append(question)
@@ -46,7 +48,10 @@ class StandModel:
             return self.understood
         if "looks" in form["properties"]:  # the second look at every point
             self.seen.pop()
-            return {"looks": [{"says": "", "holds": one} for one in self.holds]}
+            return {"looks": [{"says": "", "holds": one} for one in self.holds or [True] * question.count("\nPoint: ")]}
+        if "belongs" in form["properties"]:  # which sentences beside the rule belong to it
+            self.seen.pop()
+            return {"belongs": self.belongs}
         given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(given, Exception):
             raise given
@@ -216,7 +221,7 @@ def test_what_was_noted_about_a_paper_is_told_to_the_reader():
 
 
 def test_the_proof_is_copied_before_the_verdict_is_given():
-    from forge_memory.answer.engine import ANSWER_FORM
+    from forge_memory.answer.sources import ANSWER_FORM
 
     assert list(ANSWER_FORM["properties"]) == ["where", "parts", "detail", "verdict"] and ANSWER_FORM["required"][-1] == "verdict"
 
