@@ -8,7 +8,9 @@ Description=Forge: nightly backup and compare
 Type=oneshot
 EnvironmentFile=%h/forge-next/etc/forge.env
 WorkingDirectory=%h/forge-next/current/services/forge-memory
-ExecStart=%h/forge-next/bin/python -m forge_memory.nightly
+# The sealed copy (FORGE_OFFSITE_DIR, FORGE_OFFSITE_RECIPIENT in forge.env) is what other machines keep.
+# FORGE_NIGHTLY_DATABASES names the databases in use; trial databases are not compared.
+ExecStart=/bin/bash -c 'exec %h/forge-next/bin/python -m forge_memory.nightly $FORGE_NIGHTLY_DATABASES'
 PrivateDevices=yes
 Nice=15
 MemoryMax=4G
