@@ -18,6 +18,7 @@ from ..index.words import sparse_question
 from ..read.leads import last_lines
 from ..read.numbers import UNCLEAR, numbers
 from .found import Ask, Draft, Found, Hit
+from .looked import states, with_states
 from .schemes import SCHEMES
 
 USABLE = ("latest", "change")
@@ -243,7 +244,7 @@ class Finder:
         tables = [piece for piece, hit in kept.items() if hit.kind == "table" and not NUMBERED.search(f"{hit.heading} {hit.body[:120]}")]
         for piece, caption in self.con.execute("SELECT piece_id, caption FROM captions(%s, %s)", (seal, tables)) if tables else ():
             kept[piece] = replace(kept[piece], heading=f"{kept[piece].heading} > {caption}".strip(" >"))
-        return kept
+        return {hit.piece: hit for hit in with_states(kept.values(), states(self.con, seal, every))}
 
     def _choose(self, ask: Ask, pool: list[Hit]) -> list[Hit]:
         first = pool[:ask.how_many]

@@ -42,6 +42,7 @@ class Hit:
     origin: str = "law"  # law | office | project
     project: str = ""
     state: str = ""  # office files: how good this copy is
+    look: str = ""  # a table: what its second look said (good | differs | picture only | no table). Empty: nobody looked yet
     lead: str = ""  # the sentence above a table, which often is the only one that says what the table is for
 
     @property

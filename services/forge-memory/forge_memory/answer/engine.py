@@ -30,7 +30,7 @@ from .measures import plot_from_sides
 from .place import Place
 from .quick_sum import quick_sums
 from .regions import land_said
-from .reading import CLOSE, TONGUE, Reader, speak_of_it
+from .reading import CLOSE, TONGUE, Reader, not_sure_tables, speak_of_it
 from .reply import Reply, Turn
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .side import side_by_side
@@ -211,8 +211,10 @@ class Answerer:
         if not parts and asked.village and place:
             return Reply("not_found", language, say("village", language, name=place.not_held, place=place.name), note=_note(place, files, language), seconds=seconds, place=place), used
         if not parts:
-            return Reply("not_found", language, self._nothing(asked, self.office is not None and not away), warnings=warnings + drafts,
-                         note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
+            maybe = not_sure_tables(full, asked.also, found.hits)
+            return Reply("not_found", language, self._nothing(asked, self.office is not None and not away),
+                         warnings=[say("table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe] + warnings + drafts,
+                         note=_note(place, files, language), closest=[*maybe, *(hit for hit in [*found.hits[:3], *files[:3]] if hit not in maybe)], seconds=seconds, place=place), used
         stop, pointers, sums = None, [], []
         if not once:
             found_parts, worked = parts, "sum" in asked.needs and not self._undecided(asked, parts)

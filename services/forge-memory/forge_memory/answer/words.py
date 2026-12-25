@@ -289,6 +289,21 @@ SAID = {
         "hi": "{paper} के बारे में ध्यान रखें: {words}",
         "hinglish": "{paper} ke baare me dhyan rakhein: {words}",
     },
+    "table_not_sure": {
+        "en": "This stands in the table on page {page} of {paper}. The table could not be read for certain, so no figure is given from it: please read it on the page itself.",
+        "hi": "यह {paper} के पन्ना {page} की तालिका में है। तालिका पक्के तौर पर पढ़ी नहीं जा सकी, इसलिए उससे कोई आँकड़ा नहीं दिया गया: कृपया पन्ने पर ख़ुद देखें।",
+        "hinglish": "Yeh {paper} ke page {page} ki table mein hai. Table pakke taur par padhi nahi ja saki, isliye us se koi figure nahi diya gaya: kripya page par khud dekhein.",
+    },
+    "table_maybe": {
+        "en": "It may stand in the table on page {page} of {paper}. That table could not be read for certain: please look at the page itself.",
+        "hi": "यह {paper} के पन्ना {page} की तालिका में हो सकता है। वह तालिका पक्के तौर पर पढ़ी नहीं जा सकी: कृपया पन्ना ख़ुद देखें।",
+        "hinglish": "Yeh {paper} ke page {page} ki table mein ho sakta hai. Woh table pakke taur par padhi nahi ja saki: kripya page khud dekhein.",
+    },
+    "table_unchecked": {
+        "en": "The figures of the table on page {page} of {paper} have not been checked against the page yet. Compare them with the page shown.",
+        "hi": "{paper} के पन्ना {page} की तालिका के आँकड़े अभी पन्ने से मिलाए नहीं गए हैं। दिखाए गए पन्ने से मिला लें।",
+        "hinglish": "{paper} ke page {page} ki table ke figures abhi page se milaye nahi gaye hain. Dikhaye gaye page se mila lein.",
+    },
     "unclear": {
         "en": "A figure on page {page} is hard to read in the scan. Check it on the page picture.",
         "hi": "पन्ना {page} का एक आँकड़ा स्कैन में साफ़ नहीं है। पन्ने की तस्वीर पर जाँचें।",

@@ -8,6 +8,7 @@ import re
 from unicodedata import normalize
 
 from ..search.found import Hit
+from ..search.looked import HIDDEN
 from .check import _figures, _found, _plain, _sentences
 from .fits import Case, fit
 
@@ -95,7 +96,7 @@ def stand_by(words: str, source: Hit, case: Case, told: str = "", question: str 
     prose = [n for n, line in enumerate(lines) if not line.lstrip().startswith("|")]  # a note under a table stands next to every row
     for n, line in enumerate(lines):
         after = sum(mine[-1] < k <= n for k in prose)  # so many sentences behind the rule
-        if n in taken or line.lstrip().startswith("|") or CHANGES.search(line) or len(re.sub(r"[\W\d_]+", "", line)) < 3:
+        if n in taken or HIDDEN in line or line.lstrip().startswith("|") or CHANGES.search(line) or len(re.sub(r"[\W\d_]+", "", line)) < 3:
             continue
         leans, bans = bool(LEANS.match(line)), bool(BANS.search(MEASURE.sub(" ", line)))
         close = n > mine[0] and (n - 1 in taken or after == 1)

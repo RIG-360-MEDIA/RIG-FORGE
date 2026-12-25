@@ -8,6 +8,7 @@ from functools import partial
 
 from ..read.ask import Model
 from ..search.found import Hit
+from ..search.looked import DOUBTFUL
 from . import cuts, diary
 from .beside import _shares, _topic
 from .check import Part, _sentences, check
@@ -31,6 +32,16 @@ def speak_of_it(question: str, hits: Sequence[Hit]) -> list[int]:
         return []
     best = {n: max((sum(_shares({word}, _topic(line)) for word in asked) / len(asked) for line in _sentences(f"{hit.heading}\n{hit.body}")), default=0) for n, hit in enumerate(hits) if hit.origin == "law"}
     return [n for n in sorted(best, key=lambda n: (-best[n], n)) if best[n] >= SPEAKS][:ALONE]
+
+
+def not_sure_tables(question: str, also: Sequence[str], hits: Sequence[Hit]) -> list[Hit]:
+    """Tables that speak of the thing asked for and could not be read for certain: when nothing was found, the person is told to look there."""
+    def share(hit: Hit) -> float:
+        there = _topic(f"{hit.above}\n{hit.body}")
+        return max((sum(_shares({word}, there) for word in asked) / len(asked) for asked in (_topic(ASKING.sub(" ", text)) for text in (question, *also)) if asked), default=0)
+
+    best = {n: share(hit) for n, hit in enumerate(hits) if hit.look in DOUBTFUL}
+    return [hits[n] for n in sorted(best, key=lambda n: (-best[n], n)) if best[n] >= SPEAKS][:2]
 
 
 class Reader:
@@ -70,11 +81,11 @@ class Reader:
         form = SHORT_FORM if cuts.on("short_notes") else ANSWER_FORM
         raw = self.model.ask(system, asked, form)
         read = {"question": question, "handed": [{"piece": hit.piece, "paper": hit.file, "page": hit.page, "letters": len(hit.body)} for hit in hits], "sources": sources}
-        parts, wrong = check(raw["parts"], hits, said, case)
+        parts, wrong = check(raw["parts"], hits, said, case, language)
         if wrong and not parts and repair:
             again = self.model.ask(system, f"{asked}\n\nYour last answer was refused:\n" + "\n".join(wrong[:4]), form)
             diary.note("refused", raw=raw, wrong=wrong)
-            raw, (parts, wrong) = again, check(again["parts"], hits, said, case)
+            raw, (parts, wrong) = again, check(again["parts"], hits, said, case, language)
         diary.note("read", **read, raw=raw, wrong=wrong, held=[part.text for part in parts])
         named = [n - 1 for n in (*(part["source"] for part in raw["parts"]), *map(int, re.findall(r"\[(\d{1,2})\]", raw.get("where", "")))) if 0 < n <= len(hits)]
         if raw["verdict"] == "not_there":
