@@ -15,7 +15,8 @@ test('people and groups of the firm are named, and nothing leaves the firm', () 
 })
 test('a guest, another firm, an invitation, everybody, or anybody with a link is outside', () => {
   const outside: Array<[string, Record<string, unknown>]> = [
-    ['Kim', person('Kim', 'kim_build.example#ext#@studio.onmicrosoft.example')], ['Kim', person('Kim', 'urn:spo:guest#kim@build.example')], ['Kim', person('Kim', 'kim@build.example')],
+    // A guest has a sign-in name of the firm that invited them.
+    ['Kim', person('Kim', 'kim_build.example#ext#@studio.example')], ['Kim', person('Kim', 'urn:spo:guest#kim@build.example')], ['Kim', person('Kim', 'kim@build.example')],
     ['kim@build.example', { roles: ['read'], invitation: { email: 'kim@build.example' } }], ['Everyone', group('Everyone', 'c:0(.s|true')],
     ['anybody who has the link', { roles: ['read'], link: { type: 'view', scope: 'anonymous' } }], ['anybody who has the link', { roles: ['read'], link: { type: 'view' } }],
     ['everybody in the company who has the link', { roles: ['read'], link: { type: 'edit', scope: 'organization' } }],
