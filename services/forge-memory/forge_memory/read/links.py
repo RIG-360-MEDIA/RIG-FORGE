@@ -66,23 +66,31 @@ class Card:
 class Library:
     cards: Mapping[str, Sequence[Card]]
     pieces: Mapping[str, Sequence[Piece]]
-    anchors: dict[str, Anchors]
+    anchors: dict[tuple[str, int], Anchors]
     families: Mapping[str, str]  # a law as a paper names it -> its short name here
     altered: dict[Card, list[Tie]] = field(default_factory=dict)
-    plain: dict[str, dict[int, str]] = field(default_factory=dict)
+    plain: dict[tuple[str, int], dict[int, str]] = field(default_factory=dict)
     said: dict[Card, str] = field(default_factory=dict)
     marks: dict[Card, tuple[set[str], set[date]]] = field(default_factory=dict)
     by_words: dict[frozenset[str], set[str]] = field(default_factory=dict)
     cited: dict[tuple[Card, Card], str] = field(default_factory=dict)
     laws_said: dict[Card, list[tuple[int, int, str]]] = field(default_factory=dict)
 
-    def holding(self, paper: str, words: Sequence[str]) -> list[Piece]:
+    def of(self, paper: str, card: Card | None) -> tuple[tuple[str, int], Sequence[Piece]]:
+        """The pieces of one part of a paper: behind a change of 2020 the whole rule of 2019 may be printed, and its "rule 8" is another one."""
+        pieces = self.pieces.get(paper, ())
+        if card is None or len(self.cards.get(paper, ())) < 2:
+            return (paper, 0), pieces
+        return (paper, card.first), [p for p in pieces if card.first <= p.page <= card.last]
+
+    def holding(self, card: Card, words: Sequence[str]) -> list[Piece]:
         """The passages of a paper in which one of these words stands, spaces and signs aside."""
-        if paper not in self.plain:
-            self.plain[paper] = {p.id: _bare(p.body) for p in self.pieces.get(paper, ()) if p.kind != "page"}
+        key, pieces = self.of(card.hash, card)
+        if key not in self.plain:
+            self.plain[key] = {p.id: _bare(p.body) for p in pieces if p.kind != "page"}
         wanted = [bare for one in words if len(bare := _bare(one)) >= SHORT_PROOF]
-        some = {i for i, body in self.plain[paper].items() if any(one in body for one in wanted)} if wanted else set()
-        return [p for p in self.pieces.get(paper, ()) if p.id in some]
+        some = {i for i, body in self.plain[key].items() if any(one in body for one in wanted)} if wanted else set()
+        return [p for p in pieces if p.id in some]
 
     def ties(self, card: Card) -> list[Tie]:
         """What a changing paper alters, worked out once."""
@@ -134,19 +142,26 @@ class Library:
         last = next((name for seq, start, name in reversed(self.laws_said[card]) if (seq, start) < here), "")
         words = frozenset(_law_words(last))
         same = self.by_words.get(words, set())
-        return next(iter(same)) if len(words) > 1 and len(same) == 1 and words != frozenset(_law_words(card.family)) else ""
+        if len(words) < 2 or len(same) != 1 or words == frozenset(_law_words(card.family)):
+            return ""
+        other = next(iter(same))  # a gazette may misprint the name once: the paper must cite that other rule by its number or day too
+        return other if any(self.cites(card, law) == "number" for law in self.mains(card, other)) else ""
 
-    def there(self, paper: str) -> Anchors:
-        if paper not in self.anchors:
-            self.anchors[paper] = anchors_of(self.pieces.get(paper, ()))
-        return self.anchors[paper]
+    def there(self, paper: str, card: Card | None) -> Anchors:
+        key, pieces = self.of(paper, card)
+        if key not in self.anchors:
+            self.anchors[key] = anchors_of(pieces)
+        return self.anchors[key]
 
     def card_at(self, paper: str, page: int) -> Card | None:
         return next((c for c in self.cards.get(paper, ()) if c.first <= page <= c.last), None)
 
     def mains(self, card: Card, family: str = "") -> list[Card]:
-        """The main texts a change belongs to: the one that counts today first, then the newest."""
-        same = [c for some in self.cards.values() for c in some if c.role in ("main", "consolidated") and c.family == (family or card.family) and c.place == card.place and c.hash != card.hash]
+        """The main texts a change belongs to: the one that counts today first, then the newest. A change of the rules of 2019 is no change of those of 2011, unless it cites them itself."""
+        same = [c for some in self.cards.values() for c in some if c.role in ("main", "consolidated") and c.family == (family or card.family) and c.place == card.place and c is not card]
+        if not family and card.edition and any(c.edition not in ("", card.edition) for c in same):
+            mine = [c for c in same if c.edition in ("", card.edition)]
+            same = mine or [c for c in same if self.cites(card, c) == "number"]
         return sorted(same, key=lambda c: (not c.latest, -(c.day or date.min).toordinal()))
 
     def earlier(self, card: Card) -> list[Card]:
@@ -187,10 +202,10 @@ def _pointer(piece: Piece, one: Pointer, paper: str, card: Card | None, lib: Lib
     row = {"piece": piece.id, "said": one.said, "label": str(one.label), "to": [], "other": False, "item": None}
     table = one.label.kind == "table"
     if not one.law:
-        found = [place for place in targets(piece, one.label, lib.there(paper)) if not (place.inside and one.label.kind == "clause" and RULE_WORD.search(one.said))]
+        found = [place for place in targets(piece, one.label, lib.there(paper, card)) if not (place.inside and one.label.kind == "clause" and RULE_WORD.search(one.said))]
         if found:
             return {**row, "to": _spread(found, table)}
-        if lib.there(paper).only_itself(one.label, piece.id):
+        if lib.there(paper, card).only_itself(one.label, piece.id):
             return None
     if one.law in UNNAMED:
         return None
@@ -199,7 +214,7 @@ def _pointer(piece: Piece, one: Pointer, paper: str, card: Card | None, lib: Lib
     else:
         laws = lib.named(one.law, card)[:1] if one.law else []
     for law in laws:
-        found = lib.there(law.hash).find(one.label)
+        found = lib.there(law.hash, law).find(one.label)
         if found:
             return {**row, "to": _spread(found, table), "other": True}
     if one.law and one.law != "the main rule":
@@ -221,18 +236,18 @@ def _alike(row: str, text: str) -> bool:
 
 def _proven(tie: Tie, law: Card, lib: Library) -> list[int]:
     """The rule by its number, checked by the old words the instruction quotes. The words win when they stand in one spot only and the number leads elsewhere."""
-    places = _of_main(tie, lib.there(law.hash))
+    places = _of_main(tie, lib.there(law.hash, law))
     if tie.row and tie.label.kind == "clause" and not re.match(r"\d+\.\d", tie.label.number):
         places = [place for place in places if _alike(tie.row, " ".join(p.body for p in lib.pieces[law.hash] if p.id in place.pieces))]
     by_number = [piece for place in places for piece in place.pieces]
-    holding = lib.holding(law.hash, tie.old) if tie.old else []
+    holding = lib.holding(law, tie.old) if tie.old else []
     if not holding:
         return by_number
     right = [piece for place in places if {p.id for p in holding} & set(place.pieces) for piece in place.pieces]
     if right:
         return right
     top = tie.label.number.split(".")[0]
-    long = lib.holding(law.hash, [one for one in tie.old if len(_bare(one)) >= LONG_PROOF])
+    long = lib.holding(law, [one for one in tie.old if len(_bare(one)) >= LONG_PROOF])
     near = [p for p in holding if tie.label.kind != "clause" or not p.key or tidy("clause", p.key).split(".")[0] == top]
     for some, most in ((near, 3), (long, 2)):
         if 0 < len(some) <= most:
@@ -289,24 +304,37 @@ def _of_earlier_change(tie: Tie, card: Card, lib: Library) -> list[int]:
     top = tie.label.number.split(".")[0] if tie.label.kind == "clause" and not re.search(r"\d\.\d", tie.said) else tie.label.number
     for law in lib.earlier(card):
         own = tie.label.kind != "clause" or top[-1:].isalpha()
-        if own and (places := lib.there(law.hash).at.get(Label(tie.label.kind, top), ())):
+        if own and (places := lib.there(law.hash, law).at.get(Label(tie.label.kind, top), ())):
             return [piece for place in places[:2] for piece in place.pieces]
         if put_in := _put_in(tie, law, lib):
             return put_in
         if same := [one.piece for one in lib.ties(law) if one.label.kind == tie.label.kind and one.label.number.split(".")[0] == top and one.action in ("replace", "insert", "new_text")]:
-            if own or not wanted or {p.id for p in lib.holding(law.hash, wanted)} & set(same):  # the old words are of another clause of that rule
+            if own or not wanted or {p.id for p in lib.holding(law, wanted)} & set(same):  # the old words are of another clause of that rule
                 return same[:MOST_OF_CHANGE]
+    return []
+
+
+def _written_anew(tie: Tie, card: Card, lib: Library, to: Sequence[int]) -> list[int]:
+    """The passages of an earlier change, later than the main text, that replaced this very rule or put something into it."""
+    top = tie.label.number.split(".")[0] if tie.label.kind == "clause" else tie.label.number
+    since = min((law.day for law in lib.mains(card) if law.day and any(lib.card_at(law.hash, p.page) is law and p.id in to for p in lib.pieces[law.hash])), default=None)
+    for law in lib.earlier(card):
+        if since and law.day and law.day <= since:
+            break
+        if same := [one.piece for one in lib.ties(law) if one.label.kind == tie.label.kind and (one.label.number.split(".")[0] if one.label.kind == "clause" else one.label.number) == top
+                    and one.action in ("replace", "insert", "new_text")]:
+            return list(dict.fromkeys(same))[:MOST_OF_CHANGE]
     return []
 
 
 def _stand_there(tie: Tie, to: Sequence[int], card: Card, lib: Library) -> bool:
     """Do the quoted old words stand in the passages the instruction is tied to?"""
-    return any({p.id for p in lib.holding(law.hash, tie.old)} & set(to) for law in (*lib.mains(card)[:3], *lib.earlier(card)))
+    return any({p.id for p in lib.holding(law, tie.old)} & set(to) for law in (*lib.mains(card)[:3], *lib.earlier(card)))
 
 
 def _spot(tie: Tie, law: Card, to: Sequence[int], lib: Library) -> str:
     """How sure the place in the main rule is: the quoted old words stand there, exactly one place has the number, or it is a guess."""
-    there = lib.there(law.hash)
+    there = lib.there(law.hash, law)
     places = [place for place in there.at.get(tie.label, ()) if not place.inside]
     hit = [place for place in places if set(place.pieces) & set(to)]
     if not in_the_named_part(tie.said, tie.label, " ".join(p.heading for p in lib.pieces[law.hash] if p.id in to)):
@@ -314,7 +342,7 @@ def _spot(tie: Tie, law: Card, to: Sequence[int], lib: Library) -> str:
     if any(starts_again(place, tie.label, there) for place in hit):
         return "starts again"
     if tie.old:
-        holding = {p.id for p in lib.holding(law.hash, tie.old)}
+        holding = {p.id for p in lib.holding(law, tie.old)}
         if not holding & set(to):
             return "missing"
         inside = holding & {piece for place in hit for piece in place.pieces}
@@ -329,8 +357,12 @@ def _tie(tie: Tie, card: Card, lib: Library) -> dict[str, Any]:
             found.append((lib.cites(card, law), _spot(tie, law, to, lib), to))
     if any(cited for cited, _, _ in found):  # the edition that the paper names, and no other
         found = [one for one in found if one[0]]
-    to = [piece for _, _, some in found for piece in some] or _of_earlier_change(tie, card, lib)
-    certain = bool(found) and all(is_certain(cited, spot) for cited, spot, _ in found)
+    to = [piece for _, _, some in found for piece in some]
+    later = _written_anew(tie, card, lib, to) if to and not all(spot == "words" for _, spot, _ in found) else []
+    if later:  # an earlier change wrote this rule anew, or put a part into it: its text comes first, and nobody can say for certain which one is meant
+        found, to = [(cited, "changed before", some) for cited, _, some in found], [*later, *to]
+    to = to or _of_earlier_change(tie, card, lib)
+    certain = bool(found) and not tie.vague and all(is_certain(cited, spot) for cited, spot, _ in found)
     how = "/".join(sorted({f"{cited or '-'}|{spot}" for cited, spot, _ in found})) or ("-|earlier" if to else "")
     return {"piece": tie.piece, "kind": tie.label.kind, "number": tie.label.number, "action": tie.action, "said": tie.said, "to": to, "certain": certain, "how": how,
             "proof": _stand_there(tie, to, card, lib) if tie.old and to else None}
@@ -346,8 +378,14 @@ def links_of(paper: str, lib: Library) -> tuple[list[dict[str, Any]], list[dict[
             found = pointers(piece, own_act=bool(card and ACT.search(card.family)), change=bool(card and card.role == "change"))
             points += [row for one in found if (row := _pointer(piece, one, paper, card, lib))]
     for card in lib.cards.get(paper, ()):
-        ties += [_tie(tie, card, lib) for tie in lib.ties(card)] if card.role == "change" else []
+        ties += _with_neighbours([_tie(tie, card, lib) for tie in lib.ties(card)]) if card.role == "change" else []
     return points, ties
+
+
+def _with_neighbours(ties: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """ "Amendment to bye-law 6.0, deviations: Table 2A": where the rule has no title "Table 2A", bye-law 6.0 of the same sentence is the place, though not a certain one."""
+    known = {(tie["piece"], tie["said"]): tie["to"] for tie in ties if tie["to"]}
+    return [{**tie, "to": to, "how": "-|same sentence"} if not tie["to"] and tie["action"] != "new_text" and (to := known.get((tie["piece"], tie["said"]))) else tie for tie in ties]
 
 
 def read_library(con: psycopg.Connection) -> Library:
@@ -360,7 +398,7 @@ def read_library(con: psycopg.Connection) -> Library:
     cards: dict[str, list[Card]] = defaultdict(list)
     for row in con.execute(
             "SELECT p.hash, p.page_from, p.page_to, COALESCE(p.family, ''), p.place_id, p.role, COALESCE(p.text_date, p.dated, p.starts), s.code = 'latest', p.stage = 'final', "
-            "(SELECT min(v.item_id) FROM item_version v WHERE v.hash = p.hash), COALESCE(p.number, ''), COALESCE(substring(p.title from '(?:19|20)\\d\\d'), ''), array_remove(ARRAY[p.dated, p.starts], NULL) FROM paper_part p CROSS JOIN LATERAL part_standing(p.id) s WHERE p.newer IS NULL"):
+            "(SELECT min(v.item_id) FROM item_version v WHERE v.hash = p.hash), CASE WHEN p.proof @> '[{\"field\": \"number not proven\"}]' THEN '' ELSE COALESCE(p.number, '') END, COALESCE(substring(split_part(p.title, ': ' || p.role, 1) from '(?:19|20)\\d\\d(?!-\\d\\d-\\d\\d)'), ''), array_remove(ARRAY[p.dated, p.starts], NULL) FROM paper_part p CROSS JOIN LATERAL part_standing(p.id) s WHERE p.newer IS NULL"):
         cards[row[0]].append(Card(*row[:-1], tuple(row[-1])))
     return Library(cards, pieces, {}, {})
 

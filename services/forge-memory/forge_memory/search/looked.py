@@ -15,7 +15,8 @@ from ..read.numbers import UNCLEAR
 if TYPE_CHECKING:
     from .found import Hit
 
-GOOD, DOUBTFUL, NO_TABLE = "good", ("differs", "picture only"), "no table"
+BROKEN = "broken"  # law 0032: typed text of a broken font, of any kind of passage
+GOOD, DOUBTFUL, NO_TABLE = "good", ("differs", "picture only", BROKEN), "no table"
 HIDDEN = "(only on the page)"
 _FIGURE = re.compile(r"[\d०-९][\d०-९.,/]*(?: or [^|\n]{1,40}?(?=" + re.escape(UNCLEAR) + r"))?(?:" + re.escape(UNCLEAR) + ")?")
 _NUMBER = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|crores?|half|one-third)\b"
@@ -76,3 +77,19 @@ def _cell(cell: str, under_the_titles: bool) -> str:
     if not cell or not under_the_titles:
         return _plain(cell)
     return cell if _LABEL.search(cell) and not _VALUE.match(cell) and _plain(cell) == cell else HIDDEN
+
+
+def broken(con: psycopg.Connection, seal: str, pieces: Sequence[int]) -> set[int]:
+    """The passages whose stored words came out of a broken font."""
+    if not pieces:
+        return set()
+    try:
+        return {piece for piece, _ in con.execute("SELECT piece_id, kind FROM broken_texts(%s, %s)", (seal, list(pieces)))}
+    except psycopg.errors.UndefinedFunction:  # a library from before these marks
+        return set()
+
+
+def without_broken(hits: Iterable[Hit], marked: set[int]) -> list[Hit]:
+    """Such a passage does not count as typed text: no figure of it is shown to anybody, only where it stands."""
+    return [replace(hit, look=BROKEN, how="scan_read", body=without_values(hit.body), heading=_plain(hit.heading), lead=_plain(hit.lead))
+            if hit.piece in marked else hit for hit in hits]

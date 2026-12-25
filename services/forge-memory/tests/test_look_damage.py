@@ -3,7 +3,7 @@
 import pytest
 from test_look_proof import page
 
-from forge_memory.read.look.damage import damage
+from forge_memory.read.look.damage import damage, unlike
 from forge_memory.read.look.judge import judge
 from forge_memory.read.look.seen import Seen
 
@@ -84,3 +84,17 @@ def test_the_second_reading_says_what_is_wrong_with_the_first_one():
     assert faults([right], Decision(NO_TABLE, None, (), (), "")) == ["running text, no table"]
     assert faults([pressed, pressed], Decision(GOOD, right, (), (), "")) == ["torn in 2 pieces"]
     assert "not borne out" in faults([right], Decision(PICTURE_ONLY, right, (), (), "why"))[0]
+
+
+def test_another_spelling_of_the_same_words_is_no_damage_but_another_figure_is():
+    page = Seen("model", 1, (("Section", "Subject", "Fine"), ("201", "Resistance to the Commissioner of drainage works", "100")), 1)
+    typo = Seen("first", 1, (("TABLE", "TABLE", "TABLE"), ("Section", "Subject", "Fine"), ("201", "Resistance to the Commisioner of drainage works", "100")), 2)  # a stored table does not say which cells are merged
+    assert unlike(typo, page) == []
+    assert unlike(Seen("first", 1, (page.rows[0], ("201", "Resistance to the Commissioner of drainage works", "1000")), 1), page)
+    assert unlike(Seen("first", 1, (page.rows[0], ("201", "Resistance to the Commissioner", "100")), 1), page)
+    assert unlike(Seen("first", 1, (("Section", "Subject Fine", ""), page.rows[1]), 1), page) == ["other headings than the page"]
+
+
+def test_a_condition_read_into_every_heading_is_damage():
+    page = Seen("model", 1, (("Use", "Tank"), ("Shops", "5000")), 1, only_for="up to 15 metres")
+    assert unlike(Seen("first", 1, (("Up to 15 metres",) * 2, ("Use", "Tank"), ("Shops", "5000")), 2), page) == ["other headings than the page"]

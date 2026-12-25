@@ -1,5 +1,7 @@
 """What is written down of a second look, and how pieces of one table find each other."""
 
+import json
+
 import pytest
 
 from forge_memory.read.lines import cells_of
@@ -15,6 +17,7 @@ from forge_memory.read.look.seen import Seen
 from forge_memory.read.look.store import (
     BROKE,
     Look,
+    answers,
     body_of,
     chained,
     in_groups,
@@ -160,3 +163,18 @@ def test_a_table_that_can_not_be_written_down_does_not_stop_the_paper(monkeypatc
     monkeypatch.setattr(store, "body_of", lambda *_: [][0])
     row = row_of(Look(11, good(TOP)))
     assert row["state"] == PICTURE_ONLY and row["why"] == BROKE and row["body"] == ""
+
+
+def test_a_page_read_only_from_a_small_picture_is_remembered(tmp_path):
+    lines = [{"file": "a.pdf", "page": 1, "said": "large", "dpi": 170}, {"file": "a.pdf", "page": 1, "said": "tiny", "dpi": 120},
+             {"file": "a.pdf", "page": 2, "said": "tiny", "dpi": 120}, {"file": "a.pdf", "page": 3, "said": "tiny", "dpi": 120}, {"file": "a.pdf", "page": 3, "said": "large", "dpi": 150}]
+    path = tmp_path / "answers.jsonl"
+    path.write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+    assert answers(path) == ({"a.pdf": {1: "large", 2: "tiny", 3: "large"}}, {"a.pdf": {2}})
+
+
+def test_items_after_the_page_turn_get_the_name_of_their_group():
+    top = Seen("model", 4, (("Use", "Load"), ("Shops: a) street floor", "3.0"), ("b) upper floor", "6.0")), 1, "Table 3")
+    rest = Seen("model", 5, (("c) stores", "20.0"), ("Offices", "10.0")), 0, goes_on=True)
+    first, later = chained([(1, 4, 4, good(top)), (2, 5, 5, good(rest))])
+    assert later.part_of == 1 and [row[0] for row in later.decision.table.body] == ["Shops: c) stores", "Offices"]

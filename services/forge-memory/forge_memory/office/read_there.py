@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import signal
 import sys
 import threading
@@ -21,10 +22,10 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
-from .batch import READER_VERSION, Writer, write_line
+from .batch import OPENED_KINDS, READER_VERSION, Writer, write_line
 from .child import Reader
 from .identity import look
-from .limits import MB, Limits, Pause, go_gently
+from .limits import MB, Limits, Pause, go_gently, room
 from .listing import ALL_KINDS, BadList, Entry, Job, plan, read_list
 from .readers import Page, Read
 from .rules import Rules, RulesError
@@ -36,6 +37,8 @@ LOCAL = ("127.0.0.1", "localhost", "::1")
 
 class NotFetched(RuntimeError):
     """The drive did not give the file; it is tried again in the next run."""
+
+MOST_FETCHED = 1 << 30
 
 
 class Drive:
@@ -52,7 +55,7 @@ class Drive:
         """(fingerprint, bytes). A file over the limit only gets its fingerprint; nothing is ever written to the disk here."""
         question = urllib.parse.urlencode({"server": entry.server, "path": entry.path})
         seal, kept, size = hashlib.sha256(), bytearray(), 0
-        with self.turn:
+        with self.turn, room(entry.size):
             try:
                 with self.open(f"{self.address}/download?{question}", timeout=self.wait) as answer:
                     said = answer.headers.get("Content-Length")
@@ -183,6 +186,11 @@ class Run:
         return self._read(job, reader)
 
     def _read(self, job: Job, reader: Reader) -> None:
+        largest = int(os.environ.get("FORGE_MOST_FETCH_MB", "0")) << 20
+        if largest and job.entry.size > largest:
+            return self._count(job, "left for later: large")
+        if job.entry.size > max(self.limits.bytes, MOST_FETCHED):  # the connector keeps a file on its disk while it sends it
+            return self._count(job, "not fetched: far over the size limit")
         try:
             file_hash, data = self.drive.fetch(job.entry, self.limits.bytes)
         except NotFetched:
@@ -214,9 +222,20 @@ class Run:
 
 
 def _kind(job: Job, data: bytes) -> str:
-    """Some files with an old ending are new inside."""
+    """Some files with an old ending are new inside. What is opened by archives.py goes with its ending: "archive:zip"."""
     new = {"doc": "word", "xls": "excel", "ppt": "slides"}.get(job.entry.ending)
-    return new if new and data.startswith(b"PK\x03\x04") else job.entry.kind
+    if new and data.startswith(b"PK\x03\x04"):
+        return new
+    return f"{job.entry.kind}:{job.entry.ending}" if job.entry.kind in ("old", *OPENED_KINDS) else job.entry.kind
+
+
+def mixed(jobs: list[Job], each: int) -> list[Job]:
+    """A random "each" files of every kind."""
+    kinds: dict[str, list[Job]] = {}
+    for job in sorted(jobs, key=lambda job: job.entry.place):
+        kinds.setdefault(job.entry.kind, []).append(job)
+    pick = random.Random(41)
+    return [job for _, some in sorted(kinds.items()) for job in pick.sample(some, min(each, len(some)))]
 
 
 def table_of(counts: Counter, first: str = "kind") -> str:
@@ -243,6 +262,7 @@ def _arguments(words: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--memory-mb", type=int, default=2000, help="for one file")
     parser.add_argument("--free-memory-mb", type=int, default=6000, help="wait while less than this is free")
     parser.add_argument("--free-disk-mb", type=int, default=8000)
+    parser.add_argument("--sample", type=int, default=0, help="only so many files of each kind, picked at random")
     parser.add_argument("--plan-only", action="store_true", help="count what would be read, fetch nothing")
     return parser.parse_args(words)
 
@@ -250,8 +270,8 @@ def _arguments(words: list[str] | None) -> argparse.Namespace:
 def main(words: list[str] | None = None) -> int:
     args = _arguments(words)
     kinds = args.kinds.split(",")
-    if not set(kinds) <= set(ALL_KINDS):
-        print(f"kinds are: {', '.join(ALL_KINDS)}")
+    if not set(kinds) <= {*ALL_KINDS, *OPENED_KINDS}:
+        print(f"kinds are: {', '.join((*ALL_KINDS, *OPENED_KINDS))}")
         return 2
     try:
         rules, (entries, bad) = Rules.read(args.rules), read_list(args.list)
@@ -266,6 +286,8 @@ def main(words: list[str] | None = None) -> int:
     print(table_of(left_out, "left out"), flush=True)
     if args.plan_only:
         return 0
+    if args.sample:  # a mixed trial: so many of each kind, the same ones every time
+        jobs = mixed(jobs, args.sample)
     go_gently()
     limits = Limits(bytes=args.file_mb * MB, seconds=args.seconds, memory=args.memory_mb * MB)
     args.out.mkdir(parents=True, exist_ok=True)

@@ -12,7 +12,7 @@ from rapidfuzz import fuzz
 
 from ..read.numbers import UNCLEAR, numbers
 from ..search.found import Hit
-from ..search.looked import DOUBTFUL
+from ..search.looked import BROKEN, DOUBTFUL
 from .digits import NUMBER_WORDS, in_digits as _in_digits  # noqa: F401  the marking of exams reads them here
 from .fits import Case, Fit, case_of, fit, ranges_in, says_itself
 from .measures import column_units, facts_of, filled_rows, meant, misfit, table_top, units_of
@@ -261,7 +261,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, 
             wrong.append(f'"{text[:80]}": none of its figures is in the words you copied.')
             continue
         if source.look in DOUBTFUL:  # its values were taken out before the model saw it: only where it stands may be said
-            text = say("table_not_sure", language, page=source.page, paper=source.paper)
+            text = say("text_broken" if source.look == BROKEN else "table_not_sure", language, page=source.page, paper=source.paper)
             good += [Part(text, words, source, shown=whole(words, source.body))] if all(part.text != text for part in good) else []
             continue
         shown = whole(words, source.body)

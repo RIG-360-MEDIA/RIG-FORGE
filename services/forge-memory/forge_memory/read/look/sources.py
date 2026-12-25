@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .fresh import fresh_words
 from .judge import Verdict, judge
-from .old_fonts import words_of
 from .seen import Seen
-from .words import Word, of_page
+from .words import Word
 
 DPI = 300
 CLOSE, STRIPS, LAP = 300, 4, 0.03
@@ -94,7 +94,7 @@ class PageWords:
 
     def ways(self) -> Iterator[list[Word]]:
         self._got = self._got or {}
-        for name, make in (("file", lambda: of_page(self.sheet()) if self.typed else self._kept("old font", lambda: words_of(self.file, self.page, self.sheet()))), ("picture", lambda: self._kept(f"picture {DPI}", self._picture_reader)),
+        for name, make in (("file", lambda: self._kept("fresh file" if self.typed else "fresh old font", lambda: fresh_words(self.file, self.page, typed=self.typed))), ("picture", lambda: self._kept(f"picture {DPI}", self._picture_reader)),
                            ("tesseract", lambda: self._kept(f"tesseract {self.languages} 11 {DPI}", self._tesseract)),
                            ("close", lambda: self._kept(f"picture {CLOSE} in {STRIPS}", self._close))):
             if name not in self._got:
