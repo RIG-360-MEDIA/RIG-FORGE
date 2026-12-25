@@ -31,13 +31,13 @@ test('every label and model combination: private never goes outside, identity go
 test('every policy combination: nothing risky is allowed without a yes', () => {
   let n = 0
   for (const risk of RISKS) for (const refusal of [null, 'N01', 'N06'] as const) for (const label of LABELS) for (const sawOutsideText of bool)
-    for (const outsideFirm of bool) for (const ownWords of bool) for (const [unknownOutgoing, unknownPlaces] of [[0, 0], [1, 0], [1, 1]] as const) for (const allowRule of bool) for (const seniorUserId of [null, 'meera']) for (const repeat of bool) {
+    for (const outsideFirm of bool) for (const ownWords of bool) for (const nothingPrivate of bool) for (const [unknownOutgoing, unknownPlaces] of [[0, 0], [1, 0], [1, 1]] as const) for (const allowRule of bool) for (const seniorUserId of [null, 'meera']) for (const repeat of bool) {
       n += 1
-      const i: PolicyInput = { risk, refusal, label, sawOutsideText, outsideFirm, unknownOutgoing, unknownPlaces, ownWords, allowRule, seniorUserId, repeat }
+      const i: PolicyInput = { risk, refusal, label, sawOutsideText, outsideFirm, unknownOutgoing, unknownPlaces, ownWords, nothingPrivate, allowRule, seniorUserId, repeat }
       const d = decide(i)
       const at = JSON.stringify(i)
       if (refusal) { assert.equal(d.kind, 'refuse', at); continue }
-      const leaving = sawOutsideText && ((labelRank(label) >= 2 && unknownOutgoing > 0 && !(ownWords && risk === 'R' && label === 'private')) || (labelRank(label) >= 1 && unknownPlaces > 0))
+      const leaving = sawOutsideText && ((labelRank(label) >= 2 && unknownOutgoing > 0 && !((ownWords || nothingPrivate) && risk === 'R' && label === 'private')) || (labelRank(label) >= 1 && unknownPlaces > 0))
       if (risk === 'S' || risk === 'X' || (risk === 'C' && outsideFirm)) assert.ok(d.kind === 'ask' && d.needsStepUp, at)
       if (repeat && (risk === 'S' || risk === 'X' || risk === 'C') && !(risk === 'C' && !outsideFirm && (leaving || seniorUserId))) assert.ok(d.kind === 'ask' && d.why === 'repeat', at)
       if (seniorUserId) assert.ok(d.kind === 'ask' && d.seniorUserId === 'meera', at)
@@ -45,7 +45,7 @@ test('every policy combination: nothing risky is allowed without a yes', () => {
       if (d.kind === 'allow') assert.ok(risk === 'R' || risk === 'D' || (risk === 'C' && allowRule && !sawOutsideText && !outsideFirm && !repeat), at)
       if ((risk === 'R' || risk === 'D') && !leaving && !seniorUserId) assert.equal(d.kind, 'allow', at)
     }
-  assert.equal(n, 11520)
+  assert.equal(n, 23040)
   assert.equal(decide({ risk: 'Z' as never, refusal: null, label: 'public', sawOutsideText: false, outsideFirm: false, unknownOutgoing: 0, unknownPlaces: 0, allowRule: true, seniorUserId: null, repeat: false }).kind, 'refuse')
 })
 

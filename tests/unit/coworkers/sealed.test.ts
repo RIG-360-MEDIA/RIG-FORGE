@@ -48,7 +48,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   // What the worker's database login may open. It only writes the words of the steps, and what the database keeps of a password.
   'worker-login.ts': ['node:crypto'],
   // The only file that may open a connection: the model door and web tools go through its address checks.
-  'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
+  'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net', 'node:tls'],
+  // Looks at the certificate of a site that left out a part of it. It sends nothing; the parts come through outbound.ts.
+  'cert-chain.ts': ['node:crypto', 'node:net', 'node:tls'],
 }
 /** Names that reach the world, run code from text, or read settings. */
 const REACH = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'eval', 'Function', 'require', 'process', 'globalThis', 'global'])

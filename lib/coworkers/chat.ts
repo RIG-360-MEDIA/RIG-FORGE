@@ -4,14 +4,14 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import type { CoworkerDb, Query } from './db'
+import { quick, type CoworkerDb, type Query } from './db'
 import type { Said } from './engine'
 import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import { isOff } from './off'
 import { noHidden } from './letters'
-import { lookAgain } from './memory-again'
+import { lookAgain, NOT_THESE, READ_SOMETHING } from './memory-again'
 import { atMessage, momentNote } from './memory-moment'
 import { partsOf } from './memory-typed'
 import type { Person } from './passkeys'
@@ -154,11 +154,20 @@ export async function unread(q: Query, orgId: string, jobId: string): Promise<bo
   return (await q<{ is: boolean }>(`SELECT ${UNREAD('$1', '$2')} AS "is"`, orgId, jobId))[0]?.is ?? false
 }
 
+/** Mostly nobody wrote and nothing was read that memory could know more of: then the place is marked in one trip. A message of this very moment is read at the next place. */
+async function nothingNew(q: Query, orgId: string, jobId: string, place: number): Promise<boolean> {
+  return (await q(
+    `UPDATE "CoworkerJob" j SET "heard" = $3::int WHERE j."organizationId" = $1 AND j."id" = $2 AND j."heard" < $3::int AND NOT ${UNREAD('$1', '$2')} AND NOT ${READ_SOMETHING}
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."asideAt" IS NOT NULL AND a."asideTold" IS NULL AND a."status" NOT IN ('waiting','approved','running')) RETURNING 1 AS x`,
+    orgId, jobId, place, NOT_THESE)).length > 0
+}
+
 /**
  * The messages to read at this place of the talk (see `before` and `between` in engine.ts). `answer` is set (it may be empty) when the job was about to end: then an empty
  * outcome settles nothing, so a message that comes later still finds this place open.
  */
 export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: number, answer: string | null, now = new Date()): Promise<Said[]> {
+  if (answer === null && (await nothingNew(quick(db), orgId, jobId, place))) return []
   return db.tx(async (q) => {
     const [job] = await q<{ heard: number }>(`SELECT "heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, orgId, jobId)
     if (!job) return []

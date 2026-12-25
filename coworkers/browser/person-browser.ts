@@ -17,6 +17,8 @@ export interface Outcome { status: 'done' | 'failed' | 'unsure'; result: unknown
 export interface BrowserDeps extends FilterDeps {
   /** Tests only: more words for Chromium's start line. */
   extraArgs?: readonly string[]
+  /** Told when a command broke for a reason nobody foresaw. It may log what kind and where, never the message: that can hold words of a page. */
+  onError?: (part: string, e: unknown) => void
 }
 
 const REMEMBER = 500

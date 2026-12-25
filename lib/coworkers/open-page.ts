@@ -1,4 +1,5 @@
-/** Opens one public page as text: web pages, plain text and PDFs. No sign-ins and nothing is run. Every way to open a page goes through here. */
+/** Opens one public page as text: web pages, plain text, PDFs and Office files. No sign-ins and nothing is run. Every way to open a page goes through here. */
+import { hasWords, typeOf, type FileType } from './file-kinds'
 import { OutboundError, type OutboundRequest, type OutboundResponse } from './outbound'
 import { kindNote, pageKind, type PageKind } from './page-kind'
 import { pageText } from './page-text'
@@ -8,14 +9,14 @@ import { NotDoneError } from './tools'
 export type Fetcher = (address: string, req?: OutboundRequest) => Promise<OutboundResponse>
 export interface PageLink { n: number; text: string; address: string }
 export interface Opened { address: string; title: string; text: string; links: PageLink[]; notes: string[]; kind: PageKind }
-/** Reads a PDF in the locked box. `why` is a fixed word. */
-export type PdfReader = (bytes: Buffer, signal: AbortSignal) => Promise<{ ok: true; text: string; notes: string[] } | { ok: false; why: string }>
+/** Reads a PDF or an Office file in the locked box. `why` is a fixed word. */
+export type PdfReader = (bytes: Buffer, signal: AbortSignal, type?: FileType) => Promise<{ ok: true; text: string; notes: string[] } | { ok: false; why: string }>
 /** 401: the page is for people with a sign-in. Said like any other refusal, but no copy of it is ever looked for. */
 export class LoginWanted extends NotDoneError { constructor() { super('page-refused-us') } }
 export type PageOpener = (address: string, signal: AbortSignal) => Promise<Opened>
 
 const MAX_PAGE = 5 * 1024 * 1024
-const MAX_PDF = 15 * 1024 * 1024
+const MAX_PDF = 40 * 1024 * 1024
 const WHY: Partial<Record<OutboundError['why'], string>> = { 'not-found': 'no-such-site', 'too-large': 'page-too-large', timeout: 'page-too-slow', 'inside-address': 'inside-address' }
 
 export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean; /** The address is one of a service that keeps copies: which page is this a copy of? null: of none we may show. */ copyOf?: (final: string) => string | null }): PageOpener {
@@ -37,6 +38,12 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
     const type = (res.headers['content-type'] ?? 'text/html').toLowerCase()
     if (o.readPdf && (/^application\/pdf/.test(type) || res.body.subarray(0, 5).toString('latin1') === '%PDF-')) {
       const r = await o.readPdf(res.body, signal)
+      if (!r.ok) throw new NotDoneError(r.why)
+      return { address: res.url, title: lastPart(itself), text: r.text, links: [], notes: r.notes, kind: 'page' }
+    }
+    const office = o.readPdf ? officeKind(res.body) : null
+    if (o.readPdf && office) {
+      const r = await o.readPdf(res.body, signal, office)
       if (!r.ok) throw new NotDoneError(r.why)
       return { address: res.url, title: lastPart(itself), text: r.text, links: [], notes: r.notes, kind: 'page' }
     }
@@ -65,6 +72,12 @@ function clean(p: Opened): Opened {
 
 function readable(html: string, address: string, calm?: boolean): ReturnType<typeof pageText> {
   try { return pageText(html, address, calm) } catch (e) { throw e instanceof Error && e.message === 'page-too-deep' ? new NotDoneError('page-broken') : e }
+}
+/** Word, Excel or PowerPoint, by what is inside and never by what the server says. A ZIP file or a picture is none of them. */
+function officeKind(body: Buffer): FileType | null {
+  if (body[0] !== 0x50 && body[0] !== 0xd0) return null
+  const t = typeOf('', body)
+  return 'type' in t && t.type !== 'txt' && hasWords(t.type) ? t.type : null
 }
 /** The page itself says that nobody may keep or show copies of it. */
 const saysNoCopies = (rules: string): boolean => /\b(?:noarchive|nocache|none)\b/i.test(rules)

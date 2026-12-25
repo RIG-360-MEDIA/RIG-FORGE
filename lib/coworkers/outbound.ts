@@ -7,6 +7,9 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
 import { BlockList, isIP } from 'node:net'
+import { rootCertificates } from 'node:tls'
+
+import { missingParts, partMissing } from './cert-chain'
 
 export type OutboundFailure =
   | 'bad-address' | 'not-secure' | 'inside-address' | 'not-found' | 'too-many-redirects' | 'too-large' | 'timeout' | 'connection-failed'
@@ -42,6 +45,8 @@ export interface OutboundDeps {
   resolve?: (host: string) => Promise<string[]>
   /** Tests only: lets a local fake site stand in for the internet. */
   allowAddress?: (ip: string) => boolean
+  /** Tests only: the roots that are trusted. */
+  roots?: readonly string[]
 }
 
 const V4_BLOCKED: ReadonlyArray<[string, number]> = [
@@ -98,16 +103,17 @@ async function checkedAddress(url: URL, deps: OutboundDeps): Promise<string> {
 }
 
 const DEFAULTS = { timeoutMs: 20_000, maxBytes: 5 * 1024 * 1024, maxRedirects: 5 }
+const [PART_MS, PART_BYTES] = [8000, 64 * 1024]
 const REDIRECTS = [301, 302, 303, 307, 308]
 
 export async function outboundFetch(rawUrl: string, req: OutboundRequest = {}, deps: OutboundDeps = {}): Promise<OutboundResponse> {
   const timeout = AbortSignal.timeout(req.timeoutMs ?? DEFAULTS.timeoutMs)
   const signal = req.signal ? AbortSignal.any([timeout, req.signal]) : timeout
   let url = parseOutsideUrl(rawUrl, req.httpsOnly)
-  let current: OutboundRequest = { ...req, signal }
+  let current: OutboundRequest & { signal: AbortSignal } = { ...req, signal }
   for (let hop = 0; hop <= (req.maxRedirects ?? DEFAULTS.maxRedirects); hop++) {
     const ip = await raced(checkedAddress(url, deps), signal)
-    const res = await once(url, ip, current)
+    const res = await withWholeChain(url, ip, current, deps)
     const to = res.headers.location
     if (req.manual || !REDIRECTS.includes(res.status) || !to) return res
     let target: URL
@@ -134,7 +140,25 @@ function raced<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
-function once(url: URL, ip: string, req: OutboundRequest): Promise<OutboundResponse> {
+/** When the site leaves out a part of its certificate, that part is fetched and the whole chain is checked again. Until a chain is right, nothing of the request has left. */
+async function withWholeChain(url: URL, ip: string, req: OutboundRequest & { signal: AbortSignal }, deps: OutboundDeps): Promise<OutboundResponse> {
+  let missing = false
+  try {
+    return await once(url, ip, req, deps.roots, (e) => { missing = partMissing(e) })
+  } catch (e) {
+    if (!missing) throw e
+    const get = async (address: string): Promise<Buffer> => {
+      const r = await outboundFetch(address, { signal: req.signal, timeoutMs: PART_MS, maxBytes: PART_BYTES, maxRedirects: 1 }, deps)
+      if (r.status !== 200) throw new OutboundError('connection-failed', 'certificate part')
+      return r.body
+    }
+    const parts = await missingParts({ host: hostOf(url), port: Number(url.port || 443), ip, signal: req.signal, get })
+    if (parts.length === 0) throw e
+    return once(url, ip, req, [...(deps.roots ?? rootCertificates), ...parts])
+  }
+}
+
+function once(url: URL, ip: string, req: OutboundRequest, ca?: readonly string[], onError?: (e: unknown) => void): Promise<OutboundResponse> {
   const max = req.maxBytes ?? DEFAULTS.maxBytes
   return new Promise((resolve, reject) => {
     const fail = (e: unknown): void => reject(e instanceof OutboundError ? e : new OutboundError(req.signal?.aborted ? 'timeout' : 'connection-failed', (e as Error)?.message))
@@ -151,6 +175,7 @@ function once(url: URL, ip: string, req: OutboundRequest): Promise<OutboundRespo
         headers: { 'user-agent': 'RIG-Forge-Coworker', 'accept-encoding': 'identity', ...req.headers },
         signal: req.signal,
         agent: false,
+        ...(ca ? { ca: [...ca] } : {}),
         // The connection may only go to the address that was checked.
         lookup: (_host, opts, cb) => {
           const family = isIP(ip)
@@ -177,7 +202,7 @@ function once(url: URL, ip: string, req: OutboundRequest): Promise<OutboundRespo
         res.on('end', done)
       },
     )
-    r.on('error', fail)
+    r.on('error', (e) => { onError?.(e); fail(e) })
     r.on('close', () => clearTimeout(clock))
     wait(req.pace?.firstMs)
     r.end(req.body)

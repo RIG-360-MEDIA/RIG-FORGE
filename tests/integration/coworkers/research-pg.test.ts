@@ -319,7 +319,7 @@ test('the whole way: search, read, check, answer; the program writes the list of
   assert.ok(j!.answer.startsWith(answer))
   assert.match(j!.answer, /Sources\n- P1: Tender click 14 of 2026, http:\/\/tenders\.example:\d+\/a \(read on 23 December 2026\)\n- P9: no page with this name was read/)
   assert.ok(!/bad\.example|P2:/.test(j!.answer), 'the title cannot bring a link, and unused pages are not listed')
-  assert.match(j!.answer, /Named here but not opened by Forge: http:\/\/tenders\.example:\d+\/never/)
+  assert.match(j!.answer, /Named here, but not read by Forge: http:\/\/tenders\.example:\d+\/never/)
   for (const m of /Sources\n([^]*?)\n\n/.exec(j!.answer)![1]!.matchAll(/http\S+/g)) assert.equal((await site.fetcher(m[0])).status, 200)
   const [m] = await t.q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'coworker' ORDER BY "seq" DESC LIMIT 1`, job)
   assert.equal(m!.text, j!.answer, 'the talk shows the same')
