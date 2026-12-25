@@ -10,7 +10,9 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
+from forge_memory.answer.beside import beside, forbids
 from forge_memory.answer.check import check
+from forge_memory.answer.fits import case_of
 from forge_memory.search.found import Hit
 
 CASES = Path(__file__).parent / "cases"
@@ -42,3 +44,15 @@ def test_rules_for_this_case_go_through():
 def test_a_condition_nobody_spoke_of_is_seen():
     out = [outcome(case) for case in rows("fits.jsonl") if case["verdict"] == "unsaid"]
     assert len(out) == 18 and out.count("condition") >= 17
+
+
+@pytest.mark.parametrize("name", ["beside.jsonl", "beside2.jsonl"])
+def test_provisos_exceptions_and_bans_come_along(name):
+    """Finish line: 47 of 50 complete, and no ban left out."""
+    complete = 0
+    for case in rows(name):
+        told = " ".join(beside(case["main"], page(case), case_of(case["question"]), "", case["question"]))
+        left = [line for line in case["must"] if " ".join(line.split()) not in told]
+        assert not any(forbids(line) for line in left), left
+        complete += not left
+    assert complete >= 47

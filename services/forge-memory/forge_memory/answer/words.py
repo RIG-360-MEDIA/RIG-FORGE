@@ -63,6 +63,22 @@ SAID = {
         "hi": "यह AI ने आपकी फ़ाइलों से पढ़ा है। किसी आँकड़े पर भरोसा करने से पहले पन्ना खोलकर देखें।",
         "hinglish": "Yeh AI ne aapki files se padha hai. Figure par bharosa karne se pehle page khol kar dekhein.",
     },
+    "beside": {
+        "en": "This belongs to the rule:",
+        "hi": "इस नियम के साथ यह भी है:",
+        "hinglish": "Is niyam ke saath yeh bhi hai:",
+    },
+    "page_short": {"en": "page {page}", "hi": "पन्ना {page}", "hinglish": "page {page}"},
+    "points_nowhere": {
+        "en": "The rule on page {page} points to {said}, which I could not find in our papers.",
+        "hi": "पन्ना {page} का नियम {said} की ओर इशारा करता है, जो हमारे काग़ज़ों में नहीं मिला।",
+        "hinglish": "Page {page} ka niyam {said} ka zikr karta hai, jo hamare papers me nahi mila.",
+    },
+    "points_to_several": {
+        "en": "The rule on page {page} points to {said}. That number stands more than once in the paper (pages {pages}): please look which one is meant.",
+        "hi": "पन्ना {page} का नियम {said} की ओर इशारा करता है। यह नंबर काग़ज़ में एक से ज़्यादा बार है (पन्ने {pages}): कृपया देखें कौन-सा मतलब है।",
+        "hinglish": "Page {page} ka niyam {said} ka zikr karta hai. Yeh number paper me ek se zyada baar hai (pages {pages}): please dekh lein kaunsa matlab hai.",
+    },
     "only_if": {
         "en": "Only if this is your case, {words}: ",
         "hi": "केवल तभी, जब आपका मामला यह हो, {words}: ",

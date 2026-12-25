@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from functools import partial
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -13,6 +14,7 @@ from ..db import login
 from ..index.embed import OwnEmbedder
 from ..index.run import open_store
 from ..read.ask import Model
+from ..search.along import came_along
 from ..search.find import Finder, Sorter
 from ..search.office import OfficeFinder, Person
 from ..search.pictures import BUILD, Eyes, PictureFinder
@@ -63,7 +65,7 @@ class Desk:
         shelf = Shelf(self.finder)
         gear = Agent(self.model, shelf, known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near,
-                        said_places=self.places.said_in, extent=shelf.extent)
+                        said_places=self.places.said_in, extent=shelf.extent, along=partial(came_along, self.finder))
 
     def alive(self) -> bool:
         return _alive(self.chat, self.app)

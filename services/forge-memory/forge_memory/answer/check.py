@@ -37,6 +37,7 @@ class Part:
     held: bool = False  # held against the later papers, whatever came out
     change_seen: bool = False  # read together with the later papers that change its clause, and it stayed
     unlooked: bool = False  # the second look was not made: the AI was away or too slow
+    beside: tuple[tuple[str, int], ...] = ()  # provisos, exceptions and bans that belong to the rule: the words of the page, and the page
     only_if: tuple[tuple[str, str], ...] = ()  # what the rule asks for and the person did not say: kind and words
 
 
@@ -85,7 +86,7 @@ def _sentences(body: str) -> list[str]:
     """A table row or a sentence at a time. A dot inside a figure, a clause number or a short form ends no sentence."""
     out: list[str] = []
     for line in body.split("\n"):
-        out += [line] if line.startswith("|") else re.split(r"(?<=[^\W\d_]{3}[.;।])\s+|(?<=\bm\.)\s+(?=[A-Z])|(?<=\d\.)\s+(?=[A-Z][a-z])", line)
+        out += [line] if line.startswith("|") else re.split(r"(?<=[^\W\d_]{3}[.;।])\s+|(?<=\bm\.)\s+(?=[A-Z])|(?<=\d\.)\s+(?=[A-Z][a-z])|(?<=।)\s+|(?<=[.;])\s+(?=\([a-z]{1,4}\)\s+[A-Z])|(?<=[.;])\s+(?=\d{1,2}(?:\.\d{1,2})+\.?\s+[A-Z\u0900-\u097f])", line)
     return [s for s in out if s.strip()]
 
 

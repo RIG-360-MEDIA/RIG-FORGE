@@ -211,14 +211,14 @@ def _column_fit(row: str, top: str, figures: Sequence[str], case: Case) -> tuple
     if not titles or len(columns) < 3:
         return "", []
     subject = next((what for what, words in (("plot", r"plot|site|भूख"), ("road", r"road|street|सड़क|मार्ग"), ("height", r"height|ऊँचाई|ऊंचाई")) if re.search(words, top, re.I)), "")
-    held = {title: parse_range(title) for title in columns}
+    held = {title: parse_range(title) if not (own := {what for what, words in SUBJECT.items() if words.search(title)}) or subject in own and len(own) == 1 else None for title in columns}
     if subject in case.measures and all(held[title] for title in titles if title in held):
         factor = _in_own_unit(subject, " ".join(columns)) or 1.0
         fits = {title for title, bounds in held.items() if bounds and bounds[0] * factor - 0.01 <= case.measures[subject] <= bounds[1] * factor + 0.01}
         if fits and not fits & set(titles):
             return f'this figure stands in the column "{titles[0][:60]}", the person\'s {subject} belongs in "{sorted(fits)[0][:60]}"', []
     named = {title: for_uses(title) for title in columns}
-    if all(any(named[title]) for title in titles) and case.uses:
+    if all(any(named[title]) for title in titles) and case.uses and not any(for_uses(cell)[0] for cell in _cells(row) if len(cell) <= 90):
         suited = [suits(case.uses, *named[title]) for title in titles]
         if all(one == "no" for one in suited):
             return f'this figure stands in the column "{titles[0][:60]}", which is for another use than {_said(case.uses)}', []

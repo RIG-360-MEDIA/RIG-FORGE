@@ -129,6 +129,12 @@ def _grouped(parts: Sequence[Part], language: str) -> str:
     return "\n\n".join("\n".join([say(f"from_{origin}", language), *dict.fromkeys(texts)]) for origin, texts in groups.items() if texts)
 
 
+def beside_lines(parts: Sequence[Part], language: str) -> str:
+    """The provisos, exceptions and bans that stand with the rule, in the words of the page."""
+    lines = [f"“{words}” ({say('page_short', language, page=page)})" for words, page in dict.fromkeys(line for part in parts for line in part.beside)]
+    return "\n".join([say("beside", language), *lines]) if lines else ""
+
+
 def _still_open(open_: Sequence[str], language: str) -> str:
     return say("open", language, things="; ".join(open_)) if open_ else ""
 

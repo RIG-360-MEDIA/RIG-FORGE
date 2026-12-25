@@ -17,13 +17,14 @@ from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
 from .cases import classes_of, really_differ
 from .check import Part, check
-from .fits import case_of
+from .companions import Companions, ComesAlong
+from .fits import Case, case_of
 from .measures import facts_of, plot_from_sides
 from .place import Place
 from .proof import proven
 from .reply import Reply, Turn
 from .sources import ANSWER, ANSWER_FORM, OFFICE_SOURCES, all_sources
-from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, for_another
+from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, for_another
 from .understand import SEVERAL, understand
 from .where import Where
 from .words import say
@@ -83,8 +84,9 @@ class Answerer:
     def __init__(self, finder: CanFind, model: Model, known_place: Callable[[str], Place | None], office: OfficeLook | None = None,
                  agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
                  said_places: Callable[[str], Sequence[str]] | None = None,
-                 extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None) -> None:
+                 extent: Callable[[str, int, Sequence[str], str | None], Sequence[Hit]] | None = None, along: ComesAlong | None = None) -> None:
         self.where = Where(known_place, near_place, said_places, agent is not None)
+        self.companions = Companions(along)  # what belongs to a rule and stands somewhere else
         self.extent = extent  # finds what a paper says about where it counts
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.office, self.agent = finder, model, office, agent
@@ -164,7 +166,8 @@ class Answerer:
             return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
                          closest=[stop.page], seconds=seconds, place=place, stopped=True), used
-        warnings = warnings + about(parts, used, language, asked.said) + drafts
+        parts, pointers = self._with_them(asked, ask, parts, language) if not once else (parts, [])
+        warnings = warnings + about(parts, used, language, asked.said) + pointers + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
@@ -173,13 +176,20 @@ class Answerer:
             return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases, open_fact, warnings, note, seconds=seconds, place=place), used
         special = for_another(parts) if not once else ("", "")
         if special[0] == "special":  # code has seen in the title that all of it is made for one kind of project
-            text = "\n\n".join([say("special_case", language, words=special[1]), _grouped(parts, language)])
+            text = "\n\n".join([say("special_case", language, words=special[1]), _grouped(parts, language), *([rest] if (rest := beside_lines(parts, language)) else [])])
             return Reply("ask", language, text, parts, special[1], warnings, note, seconds=seconds, place=place), used
         if verdict == "depends" and really_differ(parts) and not OF_PAPERS.search(detail):
             return Reply("ask", language, say("ask", language, detail=detail.rstrip(" .।")), parts, detail, warnings, note, seconds=seconds, place=place), used
         left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
-        text = "\n\n".join(t for t in (_grouped(parts, language), _still_open(left[:1], language)) if t)
+        text = "\n\n".join(t for t in (_grouped(parts, language), beside_lines(parts, language), _still_open(left[:1], language)) if t)
         return Reply("answered", language, text, parts, "", warnings, note, seconds=seconds, place=place, open=left[:1]), used
+
+    def _case(self, asked: _Asked) -> Case:
+        return case_of(asked.said, " ".join([asked.full, *asked.also]))
+
+    def _with_them(self, asked: _Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
+        with self._finding:
+            return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
 
     @staticmethod
     def _undecided(asked: _Asked, parts: Sequence[Part]) -> str:
@@ -330,7 +340,9 @@ class Answerer:
                 return _broken(first, language)
             same = {part.words for part in parts} == {part.words for part in work.parts}
             work = replace(work, parts=parts, hits=list(pages), short=work.short if same else "")  # the short answer may hold the old figure
-        lines = [*warnings, *about(work.parts, [*work.hits, *seen], language, asked.said),
+        parts, pointers = self._with_them(asked, Ask(asked.full, asked.place.id if asked.place else None, asked.day), work.parts, language)
+        work = replace(work, parts=parts)
+        lines = [*warnings, *pointers, *about(work.parts, [*work.hits, *seen], language, asked.said),
                  *dict.fromkeys(say("draft", language, paper=_name(draft)) for draft in drafts[:2])]
         if asked.rule and not any(part.source.origin == "law" or part.based_on for part in work.parts):
             lines.append(say("only_office", language))
@@ -340,7 +352,7 @@ class Answerer:
         need = say(f"need_{work.ask}", language) if work.ask else ""  # what is proven is shown together with what is still needed
         points = _grouped(work.parts, language)
         bare = any(kind != "other" for part in work.parts for kind, _ in part.only_if)  # a short reply would say the figure without its condition
-        text = "\n\n".join(t for t in ("" if bare else _short(work.short, points), points, _still_open(work.open, language), need) if t)
+        text = "\n\n".join(t for t in ("" if bare else _short(work.short, points), points, beside_lines(work.parts, language), _still_open(work.open, language), need) if t)
         return Reply("ask" if need else "answered", language, text, work.parts, DETAILS[work.ask] if need else "", list(dict.fromkeys(lines)),
                      say("note", language), seconds=seconds, place=asked.place, open=work.open, looked=work.trail)
 
@@ -357,6 +369,8 @@ class Answerer:
                 ask = replace(ask, day=None)
                 found = self.finder.find(seal, ask)
         found = replace(found, hits=without_replaced(found.hits))
+        with self._finding:
+            found = replace(found, hits=[*found.hits, *self.companions.named(seal, ask, found.hits)])
         if village:
             found = replace(found, hits=[hit for hit in found.hits if FOR_VILLAGES.search(f"{hit.paper} {hit.heading} {hit.only_in}")])
         return ask, found
