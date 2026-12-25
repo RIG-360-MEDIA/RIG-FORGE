@@ -1,19 +1,31 @@
 name: Post-deploy check
 
-# After a push to main, Render builds and deploys it. This waits until
-# production reports the new commit (/api/version), then checks that the app,
-# the database and search all work on it. A failure e-mails the repository
-# owner; roll back from the Render dashboard (Deploys > the previous one >
-# Rollback) and see docs/runbooks/deploy-and-rollback.md.
+# Called by release.yml and way-back.yml after they move the live branch, and by
+# hand. It waits until production reports the released commit (/api/version),
+# then checks that the app, the database and search all work on it. A failure
+# e-mails the repository owner: press "Way back" (Actions > Way back > Run
+# workflow) and see docs/runbooks/deploy-and-rollback.md.
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      sha:
+        description: The commit production must report
+        type: string
+        required: true
+    secrets:
+      CRON_SECRET:
+        required: false
   workflow_dispatch:
+    inputs:
+      sha:
+        description: The commit production must report (empty = this one)
+        type: string
+        required: false
 
 concurrency:
   group: post-deploy
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +37,7 @@ jobs:
     env:
       APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
-      WANT: ${{ github.sha }}
+      WANT: ${{ inputs.sha || github.sha }}
     steps:
       - name: Wait for production to run this commit
         run: |

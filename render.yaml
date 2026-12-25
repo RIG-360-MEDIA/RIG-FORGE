@@ -11,6 +11,8 @@ services:
     buildCommand: pnpm install && pnpm db:generate && pnpm build
     startCommand: pnpm start
     healthCheckPath: /api/health
+    # Only what passed every check: release.yml moves this branch, nobody pushes to it.
+    branch: live
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
