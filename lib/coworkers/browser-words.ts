@@ -33,6 +33,7 @@ export const SITE_NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^entry-needs-a-yes/, 'This entry only goes to the site after a yes. Put it in with site__type. If the site waits for it, use site__send with the number of the list.'],
   [/^is-off/, 'This button is off. Something on the page must be filled in first.'],
   [/^(?:nothing-would-be-sent|it-only-went-on)/, 'This button sends nothing. Look at the page and go on with site__press.'],
+  [/^new-window-only/, 'This button sends from a new window of its own, and what is in it cannot be shown to the person first. Ask the person with person__help to press it.'],
   [/^more-than-one/, 'This button sends several things at once, and one yes cannot cover them. Ask the person with person__help to press it.'],
   [/^nothing-was-sent/, 'Nothing went out this time. Look at the page: something may still be missing on it, or the site did not allow it.'],
   [/^use-attach/, 'Use site__attach for a file field.'],
