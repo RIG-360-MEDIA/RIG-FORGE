@@ -25,7 +25,7 @@ const OPEN = [
 test('names of key and password files are closed, whatever their case; ordinary ones are open', () => {
   for (const n of SHUT) assert.equal(isClosed(W(n)), true, n)
   for (const n of OPEN) assert.equal(isClosed(W(n)), false, n)
-  for (const p of ['D:/Projects/.env', 'D:\\Projects\\.env ', 'D:\\Projects\\server.pem.', 'D:\\.hidden\\plan.pdf']) assert.equal(isClosed(p), true, p)
+  for (const p of ['D:/Projects/.env', 'D:/Projects/.ssh/config', 'D:/Projects/id_rsa', 'D:\\Projects\\.env ', 'D:\\Projects\\server.pem.', 'D:\\.hidden\\plan.pdf']) assert.equal(isClosed(p), true, p)
 })
 
 test('a folder is judged by its place, not as a file', () => {
