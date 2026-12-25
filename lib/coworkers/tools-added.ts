@@ -107,8 +107,8 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
           // A word that few tools have says more than one they all have.
           const weight = new Map(want.map((w) => [w, Math.log(1 + all.length / (1 + all.filter((t) => t.text.includes(w)).length))]))
           const best = all.map((t) => ({ ...t, n: want.reduce((n, w) => n + (t.text.includes(w) ? weight.get(w)! : 0), 0) })).filter((t) => want.length === 0 || t.n > 0).sort((m, n) => n.n - m.n).slice(0, 8)
-          const gone = await takenAway(o.db, c, await usable(c))
-          return { result: { ...(gone.length > 0 ? { note: `This job used ${gone.map((n) => `"${n}"`).join(' and ')} before. It can no longer be used: an admin took it away, switched it off or closed it. Do not look for it in other places and do not ask a coworker to. Finish with what you have, and say what you could not do without it and how old its last answer is.` } : {}), tools: best.map(({ p, x }) => ({ tool: { id: p.id, name: p.name }, action: x.name, does: x.describe, use: `added.${verbOf(x.risk)}`, details: x.schema, ...(x.gives ? { gives: x.gives } : {}) })) }, label: 'work', outsideText: false }
+          const gone = (await takenAway(o.db, c, await usable(c))).filter((g) => g.here || best.length === 0 || want.some((w) => g.name.toLowerCase().includes(w)))
+          return { result: { ...(gone.length > 0 ? { note: `${goneWords(gone)} It can no longer be used: an admin took it away, switched it off or closed it. Do not look for it in other places and do not ask a coworker to. Finish with what you have, and say what you could not do without it and how old its last answer is. That is a whole answer: finish the job as done, not as stuck.` } : {}), tools: best.map(({ p, x }) => ({ tool: { id: p.id, name: p.name }, action: x.name, does: x.describe, use: `added.${verbOf(x.risk)}`, details: x.schema, ...(x.gives ? { gives: x.gives } : {}) })) }, label: 'work', outsideText: false }
         },
       }),
       read: use('R', 'Get something with an added tool. Find it first.'),
@@ -119,11 +119,26 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
   }]
 }
 
-/** Added tools this job got an answer from, and that are not there any more. Only its own: what else is closed is nobody's business here. */
-async function takenAway(db: CoworkerDb, c: ToolContext, now: readonly Plugin[]): Promise<string[]> {
-  const used = await db.tx((q) => q<{ id: string; name: string }>(
-    `SELECT DISTINCT "args"->'tool'->>'id' AS id, "args"->'tool'->>'name' AS name FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'added' AND "action" <> 'find' AND "status" = 'done' ORDER BY 2`, c.orgId, c.jobId))
-  return used.filter((u) => u.id && u.name && !now.some((p) => p.id === u.id)).map((u) => u.name)
+interface Gone { name: string; /** Used in this very job. */ here: boolean }
+const goneWords = (gone: readonly Gone[]): string => {
+  const names = (g: readonly Gone[]): string => g.map((x) => `"${x.name}"`).join(' and ')
+  const [here, before] = [gone.filter((g) => g.here), gone.filter((g) => !g.here)]
+  return [...(here.length > 0 ? [`This job used ${names(here)} before.`] : []), ...(before.length > 0 ? [`${names(before)} was used in an earlier job.`] : [])].join(' ')
+}
+const GONE_DAYS = 90
+/**
+ * Added tools this person's jobs got an answer from, and that are not there any more. Only their own: what else is closed is
+ * nobody's business here. Asked again in a new job, a coworker that hears nothing looks everywhere for it.
+ */
+async function takenAway(db: CoworkerDb, c: ToolContext, now: readonly Plugin[]): Promise<Gone[]> {
+  const used = await db.tx((q) => q<{ id: string; name: string; here: boolean }>(
+    `SELECT a."args"->'tool'->>'id' AS id, a."args"->'tool'->>'name' AS name, bool_or(a."jobId" = $2) AS here FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+     WHERE a."organizationId" = $1 AND a."tool" = 'added' AND a."action" <> 'find' AND a."status" = 'done'
+       AND (a."jobId" = $2 OR (j."userId" = $3 AND ($4::text IS NULL OR j."projectId" = $4) AND a."createdAt" > (SELECT x."createdAt" FROM "CoworkerJob" x WHERE x."organizationId" = $1 AND x."id" = $2) - make_interval(days => $5::int)))
+     GROUP BY 1, 2 ORDER BY 2`, c.orgId, c.jobId, c.userId, c.projectId, GONE_DAYS))
+  const names = new Map<string, boolean>()
+  for (const u of used) if (u.id && u.name && !now.some((p) => p.id === u.id || p.name === u.name)) names.set(u.name, (names.get(u.name) ?? false) || u.here)
+  return [...names].map(([name, here]) => ({ name, here }))
 }
 
 /** So many are named; the rest is only counted. */

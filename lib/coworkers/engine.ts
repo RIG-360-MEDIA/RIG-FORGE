@@ -237,6 +237,8 @@ class Run {
   private pieces: string[] = []
   /** The newest text meant for the person, in case the model only says "finished" after the check. */
   private answer = ''
+  /** What it said was not done, beside that text, and how much it had done by then. */
+  private lacked = { words: '', did: 0 }
   private kept: { facts: string[]; said: string[]; skills: string[]; /** Figures an account made up. */ strange: string[] } = { facts: [], said: [], skills: [], strange: [] }
   private told: number
   /** What was asked, in the asker's own words, newest last. */
@@ -538,6 +540,7 @@ class Run {
     this.reads = 0
     this.longer = 0
     this.answer = ''
+    this.lacked = { words: '', did: 0 }
     this.pieces = []
     this.rounds = this.left = this.input.maxTurns ?? MAX_TURNS
     return true
@@ -610,6 +613,9 @@ class Run {
     return open.some((s) => s.why === 'rejected') && open.every((s) => REFUSED.has(s.why ?? '')) && !words.includes('?')
   }
 
+  /** Asked to check once more, it says that its answer stands as it is. */
+  private staysSame = (given: unknown): boolean => typeof given === 'string' && /^["']?same["'.]*$/i.test(given.trim()) && this.checks > 0 && this.answer !== '' && !isPromise(this.answer)
+
   /** The model says it is finished, by the call made for that. */
   private async finished(turn: number, text: string, call: Call, thought?: string): Promise<EngineResult | null> {
     const args = parseArgs(call.args)
@@ -617,13 +623,17 @@ class Run {
     const values = this.values(said.values)
     // A coworker that was asked for values may give just those: they are its answer.
     for (const [line, step] of proofIn(said.proof)) this.proof.set(line, step)
-    const notDone = typeof said.notDone === 'string' ? said.notDone.trim().slice(0, 1000) : ''
+    const open = typeof said.notDone === 'string' ? said.notDone.trim().slice(0, 1000) : null
+    const didNow = this.steps.filter((s) => s.state === 'done' && hasEffect(s)).length
+    // "Same" means all of it, also what it said was not done. Unless something was done since: that may have been it.
+    const notDone = open ?? (this.staysSame(said.answer) && this.lacked.did === didNow ? this.lacked.words : '')
+    this.lacked = { words: notDone, did: didNow }
     const giveUp = said.state === 'stuck' && !this.onlyRefused(`${notDone}\n${typeof said.answer === 'string' ? said.answer : ''}\n${text}`) ? 'stuck' as const : said.state === 'not-mine' && this.input.from === 'coworker' ? 'not-mine' as const : null
     // Some write the answer beside the call, some in it, and beside one in the call stands at most a remark ("all right,
     // closing now"), unless it is far longer: then the call holds only a summary.
     const [given, beside] = [typeof said.answer === 'string' ? said.answer.trim() : '', [...this.pieces, text].join('').trim()]
     const word = /^["']?(?:same|new|above)["'.]*$/i.test(given)
-    const stays = word && /same/i.test(given) && this.checks > 0 && this.answer !== '' && !isPromise(this.answer)
+    const stays = this.staysSame(given)
     const answer = (stays ? '' : word || beside.length > Math.max(400, given.length * 2) ? beside : given || beside) || this.answer || (giveUp ? notDone : '') || Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n')
     this.pieces = []
     const reply = (words: string): void => this.push({ m: { role: 'assistant', text, toolCalls: [{ ...call, id: `t${turn}c0` }], ...(thought ? { thought } : {}) } }, { m: { role: 'tool', callId: `t${turn}c0`, text: words } })

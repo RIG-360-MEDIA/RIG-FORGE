@@ -201,6 +201,23 @@ test('a tool this job used and that is gone now is said to be gone; nobody hears
   assert.equal(await look(await ticketFor(ravi)), undefined)
 })
 
+test('a new job of the same person hears it too when it looks for that tool, and only then', { skip }, async () => {
+  const tool = await accepted()
+  const find = async (who: typeof asha, words: string): Promise<string | undefined> => ((await (await ticketFor(who)).act('added', 'find', { words })) as { result: { note?: string } }).result.note
+  assert.equal((await (await ticketFor(asha)).act('added', 'read', { tool, action: 'get_rate', details: { item: 'sand' } })).status, 'done')
+  assert.equal(await find(asha, 'materials'), undefined, 'it is still there')
+  must(await plugins().remove(boss, tool.id))
+  assert.match((await find(asha, 'materials'))!, /"Materials" was used in an earlier job\. It can no longer be used/)
+  assert.match((await find(asha, 'price of cement'))!, /"Materials" was used/, 'nothing else fits either')
+  assert.equal(await find(ravi, 'materials'), undefined, 'a colleague never used it')
+  const again = await accepted()
+  assert.equal(await find(asha, 'materials'), undefined, 'the same tool was added again')
+  assert.equal(await find(asha, 'price of cement'), undefined)
+  must(await plugins().remove(boss, again.id))
+  await t.q(`UPDATE "CoworkerAction" SET "createdAt" = "createdAt" - interval '91 days' WHERE "tool" = 'added'`)
+  assert.equal(await find(asha, 'materials'), undefined, 'long ago')
+})
+
 test('answers as a stream work the same', { skip }, async () => {
   out.stream = true
   const tool = await accepted()
