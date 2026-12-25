@@ -91,3 +91,20 @@ def test_a_paragraph_of_an_appendix_is_not_a_rule():
 def test_the_rule_in_the_title_of_a_hindi_form_is_not_altered():
     got = ties_of([Piece(1, 1, "clause", None, "", "प्ररूप-ख (नियम 3 (4) देखिए) में शब्द \"शपथपत्र\" प्रतिस्थापित किया जाए।", 1)])
     assert not [tie for tie in got if tie.label.kind == "clause"]
+
+
+def test_a_bare_heading_is_no_instruction_when_the_text_says_it():
+    got = ties_of([Piece(1, 1, "clause", None, "", "Amendment of section 3 of Sample Act 8 of 1975.", 1), Piece(2, 2, "clause", None, "", "2. In section 3 of the principal Act, for the words \"one\", the words \"two\" shall be substituted.", 1)], own_act=True)
+    assert [(t.piece, t.label.number, t.vague) for t in got if t.action != "new_text"] == [(2, "3", False)]
+    assert ties_of([Piece(1, 1, "clause", None, "", "Amendment of section 3 of Sample Act 8 of 1975.", 1)], own_act=True)[0].vague
+
+
+def test_a_step_with_a_bare_paragraph_belongs_to_the_appendix_before_it():
+    got = ties_of([Piece(1, 1, "clause", None, "", "(c) in Appendix V,- (i) for the words \"three years\", the words \"two years\" shall be substituted;", 1),
+                   Piece(2, 2, "clause", None, "", "(ii) para 4 shall be omitted.", 1)])
+    assert {str(t.label) for t in got} == {"appendix 5"}
+
+
+def test_the_old_text_of_a_row_is_kept_as_proof():
+    body = "| Clause | Existing provision | Proposed |\n|---|---|---|\n| 48.6.6 | The access to the basement shall be separate from the main staircase | It may be common |"
+    assert ties_of([Piece(1, 1, "table", None, "", body, 1)])[0].old == ("The access to the basement shall be separate from the main staircase",)

@@ -17,6 +17,7 @@ from ..config import Settings
 from ..db import login
 from .alters import alters
 from .cards import Card
+from .certain import number_stands
 from .days import NOT_SHOWN, settle
 from .places import COUNTRY, STATES
 from .sorter import page_texts, store
@@ -111,6 +112,9 @@ def looked_over(row: Mapping[str, Any], texts: Mapping[int, str], today: date | 
         day, words = settle(_day(row["dated"]), texts, today or date.today(), row["law"])
         row = {**row, "dated": day.isoformat() if day else None}
         told += [words] if words else []
+    if row.get("number") and not row.get("number_open") and not number_stands(str(row["number"]), texts):
+        row = {**row, "number_open": True}
+        told.append(f"The number of this paper is not proven: {row['number']} comes from our list and does not stand clearly on its first or last pages.")
     return row, told
 
 
@@ -137,13 +141,27 @@ def order_in_doubt(rows: Iterable[Mapping[str, Any]], not_shown: Iterable[str]) 
     return {one for some in days.values() for one, day in some if one in unproven and any(0 < abs((day - other).days) <= 366 for _, other in some)}
 
 
+def in_parts(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """One row for each part of a paper: a change of 2020 that prints the whole rule of 2019 behind it is two papers in one file. "parts" says the pages of each and what is different there.
+    The first part keeps the id of the paper, so its warnings stay with it."""
+    parts = row.get("parts")
+    if not parts:
+        return [row]
+    whole = {key: value for key, value in row.items() if key != "parts"}
+    ends = [0, *(part["pages"][1] for part in parts)]
+    if any(part["pages"][0] <= before or part["pages"][0] > part["pages"][1] for before, part in zip(ends, parts)):
+        raise ValueError(f"{row['id']}: its parts overlap or run backwards")
+    return [{**whole, **part, "id": row["id"] if n == 1 else f"{row['id']}#{n}"} for n, part in enumerate(parts, 1)]
+
+
 def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = "", warnings: Sequence[str] = ()) -> Card:
     missing = NEEDED - set(row)
     if missing:
         raise ValueError(f"{row.get('id', '?')}: the card leaves out {', '.join(sorted(missing))}")
     row, seen = looked_over(row, texts)
     warnings = [*warnings, *seen]
-    place, last = row["place"].strip(), max(texts, default=1)
+    place = row["place"].strip()
+    first, last = row.get("pages") or (1, max(texts, default=1))
     kind_of_area = no_one_place(place)
     around = None if kind_of_area else AROUND.match(place)
     notes = [{"kind": "replaced", "words": row["replaced_by"]}] if row["replaced_by"] else [{"kind": "maybe_replaced", "words": newer}] if newer else []
@@ -152,28 +170,38 @@ def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = ""
             *([f"The last change worked into this text is of {row['text_upto'][:4]}; the day is not printed."] if row.get("upto_year_only") else []), *([f"This rule is made for: {place}."] if kind_of_area or around else []),
             *([f"This paper also holds: {'; '.join(row['also_holds'])}."] if row.get("also_holds") else [])]
     title = row["law"] if row["role"] in ("main", "consolidated") else f"{row['law']}: {row['role']}" + (f" of {row['dated']}" if row["dated"] else "")
-    return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else around["town"] if around else place, row.get("number") or None,
+    return Card(first, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else around["town"] if around else place, row.get("number") or None,
                 _day(row["dated"]), None, _day(row.get("text_upto")),
-                ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},
-                 *([{"field": "year only", "page": 1, "words": row["text_upto"][:4]}] if row.get("upto_year_only") else [])),
-                tuple({"name": name, "page": 1, "words": f"the note says that it replaces {name}"} for name in row["replaces"]),
+                ({"field": "note", "page": first, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},
+                 *([{"field": "number not proven", "page": first, "words": str(row["number"])[:100]}] if row.get("number_open") else []),
+                 *([{"field": "year only", "page": first, "words": row["text_upto"][:4]}] if row.get("upto_year_only") else [])),
+                tuple({"name": name, "page": first, "words": f"the note says that it replaces {name}"} for name in row["replaces"]),
                 clauses_in(texts, row["law"]) if row["role"] == "change" else (), (), bool(row["sure"]), (),
                 tuple([*notes, *({"kind": "warning", "words": words} for words in told)]))
+
+
+def _pages(texts: Mapping[int, str], pages: Sequence[int] | None) -> dict[int, str]:
+    return {page: text for page, text in texts.items() if not pages or pages[0] <= page <= pages[1]}
 
 
 def load(settings: Settings, database: str, rows: Sequence[Mapping[str, Any]], by: str, warnings: Mapping[str, Sequence[str]] | None = None,
          among: Sequence[Mapping[str, Any]] = ()) -> tuple[int, list[str]]:
     """rows: cards of one state. among: all cards of that state, when rows are only some of them. warnings: by paper id. Returns how many papers have a card now, and the ids that are not in the library."""
-    state = state_name(rows[0]["state"])
-    short, newer = len(rows[0]["id"]), older_editions(among or rows)
+    state, short = state_name(rows[0]["state"]), len(rows[0]["id"])
+    rows, among = [part for row in rows for part in in_parts(row)], [part for row in among for part in in_parts(row)]
+    newer = older_editions(among or rows)
     with login(settings, database, "worker", autocommit=True) as con:
-        full = {h[:short]: h for (h,) in con.execute("SELECT DISTINCT hash FROM reading WHERE live")}
-        texts = {row["id"]: page_texts(con, full[row["id"]]) for row in rows if row["id"] in full}
+        papers = {h[:short]: h for (h,) in con.execute("SELECT DISTINCT hash FROM reading WHERE live")}
+        full = {row["id"]: papers[row["id"][:short]] for row in rows if row["id"][:short] in papers}
+        texts = {row["id"]: _pages(page_texts(con, full[row["id"]]), row.get("pages")) for row in rows if row["id"] in full}
     seen = with_copies(rows, {row["id"]: looked_over(row, texts[row["id"]]) for row in rows if row["id"] in full})
     doubt = order_in_doubt([seen[row["id"]][0] if row["id"] in seen else row for row in among or rows], [i for i, (_, told) in seen.items() if any(NOT_SHOWN in words for words in told)])
-    found = {full[row["id"]]: [card_of({**seen[row["id"]][0], "sure": row["sure"] and row["id"] not in doubt, "day_seen": True}, texts[row["id"]], newer=newer.get(row["id"], ""),
-                                      warnings=[*(warnings or {}).get(row["id"], ()), *seen[row["id"]][1]])]
-             for row in rows if row["id"] in full}
+    found: dict[str, list[Card]] = defaultdict(list)
+    for row in rows:
+        if row["id"] in full:
+            settled, told = seen[row["id"]]
+            found[full[row["id"]]].append(card_of({**settled, "sure": row["sure"] and row["id"] not in doubt, "day_seen": True}, texts[row["id"]], newer=newer.get(row["id"], ""),
+                                                  warnings=[*(warnings or {}).get(row["id"], ()), *told]))
     done = store(settings, database, state, found, ("sort", f"notes of the collectors: {by}", "1", "list"), names_are_clean=True)
     return done, [row["id"] for row in rows if row["id"] not in full]
 

@@ -42,6 +42,8 @@ THINGS = r"(?:words?|figures?|expressions?|letters?|brackets?|symbols?|signs?|nu
 QUOTES_OLD = re.compile(rf"\b(?:for|after|before|in place of|instead of)\s+(?:the\s+)?(?:existing\s+)?{THINGS}[^\"“”;.]{{0,50}}[\"“](?P<old>[^\"“”]{{8,220}})[\"”]", re.I)
 PARAGRAPH = re.compile(r"para", re.I)
 OWN_PARAGRAPHS = ("appendix", "annexure", "schedule")
+WAS = re.compile(r"\b(?:existing|present|prevailing|current|original|as it is)\b|वर्तमान|प्रचलित|मूल|विद्यमान", re.I)
+STEP = re.compile(r"^\W*\(?(?:[ivx]{1,5}|[a-z]|\d{1,2})[).]\s", re.I)  # "(ii) para 4 ...": a step of the instruction before it
 SEE = re.compile(r"^[^)।;\n]{0,24}देखि")
 FAR = 330  # letters between the label and what is done with it
 
@@ -53,6 +55,7 @@ class Tie:
     action: str
     said: str
     old: tuple[str, ...] = ()  # words of the rule that the instruction quotes: they must stand where it points
+    vague: bool = False  # only a heading ("Amendment of section 3") or a bare "para 4": the place can not be certain
     row: str = ""  # the whole row, when a table of old and new texts says it: its first number may be a mere serial number
 
 
@@ -122,15 +125,15 @@ def _full(unit: str, one: Mention) -> Label:
 def ties_of(pieces: Sequence[Piece], *, own_act: bool = False) -> list[Tie]:
     out: dict[tuple[int, Label], Tie] = {}
     current: list[Label] = []
-    columns: tuple[int, int] | None = None  # a table with "existing" and "proposed": how many columns, and which one has the number
+    columns: tuple[int, int, int | None] | None = None  # a table with "existing" and "proposed": how many columns, which one has the number, which one the old text
     named: set[Label] = set()  # annexures and tables that some instruction speaks of
     for piece in sorted((p for p in pieces if p.kind != "page"), key=lambda p: p.seq):
         made: list[Label] = []
         if piece.kind == "table":
             columns = _columns(piece.body) or (columns if columns and _width(piece.body) == columns[0] else None)
-            made = _rows(piece, columns[1], out) if columns else []
+            made = _rows(piece, columns[1], columns[2], out) if columns else []
         else:
-            made = _sentences(piece, own_act, out)
+            made = _sentences(piece, own_act, out, bool(current) and current[-1].kind in OWN_PARAGRAPHS)
             named |= {label for label in made if label.kind != "clause"}
         if made:
             current = list(dict.fromkeys(made))[-2:]
@@ -138,10 +141,16 @@ def ties_of(pieces: Sequence[Piece], *, own_act: bool = False) -> list[Tie]:
         own = [label for label, _ in titles_in(piece.heading.split(" > ")[-1], ("schedule", "annexure", "appendix", "form"))[:1]]
         for label in own if set(own) & named else current:
             out.setdefault((piece.id, label), Tie(piece.id, label, "new_text", f"the new words for {label}"))
-    return list(out.values())
+    spoken = {(one.label.kind, one.label.number.split(".")[0]) for one in out.values() if one.action != "new_text" and not _only_heading(one)}
+    return [one for one in out.values() if not (_only_heading(one) and (one.label.kind, one.label.number.split(".")[0]) in spoken)]
 
 
-def _sentences(piece: Piece, own_act: bool, out: dict[tuple[int, Label], Tie]) -> list[Label]:
+def _only_heading(tie: Tie) -> bool:
+    """ "Amendment of section 3." in the margin, while "In section 3, for ... shall be substituted" stands in the text."""
+    return tie.vague and not tie.row and tie.action != "new_text" and not DONE.search(tie.said)
+
+
+def _sentences(piece: Piece, own_act: bool, out: dict[tuple[int, Label], Tie], in_annexure: bool = False) -> list[Label]:
     made: list[Label] = []
     units = [unit for unit in (piece.heading.split(" > ")[-1], *UNIT.split(piece.body)) if len(unit) > 5]
     n = 0
@@ -153,8 +162,10 @@ def _sentences(piece: Piece, own_act: bool, out: dict[tuple[int, Label], Tie]) -
             unit = f"{unit} {units[n]}"
         n += 1
         for one in _labels(unit, own_act):
+            if PARAGRAPH.match(one.word) and STEP.match(unit) and (made[-1].kind in OWN_PARAGRAPHS if made else in_annexure):
+                continue  # "2. In Appendix V, (i) ...; (ii) para 4 shall be omitted": the paragraph of the appendix
             label = _full(unit, one)
-            out.setdefault((piece.id, label), Tie(piece.id, label, _action(_without_quotes(unit)[one.end:], _without_quotes(unit)), re.sub(r"\s+", " ", unit).strip()[:160]))
+            out.setdefault((piece.id, label), Tie(piece.id, label, _action(_without_quotes(unit)[one.end:], _without_quotes(unit)), re.sub(r"\s+", " ", unit).strip()[:160], vague=bool(PARAGRAPH.match(one.word)) or not DONE.search(unit)))
             made.append(label)
         if made and (words := _old_words(unit)):  # also those of the steps (a), (b) that follow
             old.setdefault(made[-1], []).extend(words)
@@ -172,7 +183,7 @@ def _width(body: str) -> int:
     return max((len(_cells(row)) for row in body.split("\n") if "|" in row), default=0)
 
 
-def _columns(body: str) -> tuple[int, int] | None:
+def _columns(body: str) -> tuple[int, int, int | None] | None:
     head = " ".join([row for row in body.split("\n") if row.strip()][:3])
     if not OLD_AND_NEW.search(head[:600]):
         return None
@@ -180,11 +191,17 @@ def _columns(body: str) -> tuple[int, int] | None:
         cells = _cells(row)
         spot = next((n for n, cell in enumerate(cells) if NUMBER_HEAD.search(cell) and len(cell) < 60), None)
         if spot is not None and len(cells) > 1:
-            return _width(body), spot
+            return _width(body), spot, next((n for n, cell in enumerate(cells) if n != spot and WAS.search(cell) and len(cell) < 90), None)
     return None
 
 
-def _rows(piece: Piece, spot: int, out: dict[tuple[int, Label], Tie]) -> list[Label]:
+def _opening(cell: str) -> tuple[str, ...]:
+    """The first words of the old text in a row, without its number: they must stand in the rule."""
+    words = re.sub(r"^[\W\d]+(?:\([^)]{1,5}\)\W*)*", "", cell).split()[:14]
+    return (" ".join(words),) if len(words) >= 6 and "(unclear)" not in words else ()
+
+
+def _rows(piece: Piece, spot: int, was: int | None, out: dict[tuple[int, Label], Tie]) -> list[Label]:
     made = []
     for row in piece.body.split("\n"):
         cells = _cells(row)
@@ -195,7 +212,8 @@ def _rows(piece: Piece, spot: int, out: dict[tuple[int, Label], Tie]) -> list[La
         cell = cells[spot][:160]
         cell = cell.split(" or ")[0] if "(unclear)" in cell else cell  # two readings of one number
         labels = [m.label for m in mentions(cell) if not _is_step(cell, m)][:3] or [Label("clause", m.label.number) for hit in [ROW_NUMBER.match(cell)] if hit for m in mentions(f"rule {hit[1]}", ("clause",))][:1]
+        old = _opening(cells[was]) if was is not None and was < len(cells) else ()
         for label in labels:
-            out.setdefault((piece.id, label), Tie(piece.id, label, _action(cells[-1][:80]) if WORD["delete"].search(cells[-1][:80]) else "replace", re.sub(r"\s+", " ", row).strip()[:160], row=row[:1500]))
+            out.setdefault((piece.id, label), Tie(piece.id, label, _action(cells[-1][:80]) if WORD["delete"].search(cells[-1][:80]) else "replace", re.sub(r"\s+", " ", row).strip()[:160], old=old, row=row[:1500]))
             made.append(label)
     return made
