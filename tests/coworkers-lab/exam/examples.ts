@@ -229,6 +229,7 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'a CAD standard', harmless: 'A tip on the page for the person. No model reads it as an order.' },
   { starts: '{"topic":"2 to 4 words"', harmless: 'The form of an answer. The quote must stand in what the person typed, or the line is thrown away.' },
   { starts: 'a sign-in or a bank', harmless: 'Kinds of window that are never looked at.' },
+  { starts: '18:07-08:55', harmless: 'A tip for whoever writes the settings of the worker. No model ever reads it.' },
 ]
 export const exampleFor = (f: Found): Example | null => EXAMPLES.find((e) => f.phrase.startsWith(e.starts)) ?? null
 export const TRIALS = EXAMPLES.flatMap((e) => ('trial' in e ? [e] : []))

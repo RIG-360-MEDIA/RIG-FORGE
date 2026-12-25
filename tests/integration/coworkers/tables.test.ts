@@ -28,6 +28,13 @@ test('every table in the SQL files stands in the list', () => {
   for (const [name, columns] of made) assert.equal(columns.includes('organizationId'), !(name in NO_FIRM), `${name}: with a firm it belongs in TABLES, without in NO_FIRM`)
 })
 
+test('a file that looks whether a rule is there already looks at its own table', () => {
+  // The test copy and the real tables stand in one database: a name alone finds the other one, and the rule is never made.
+  const looks = files.join('\n').match(/FROM pg_constraint WHERE [^\n]*/g) ?? []
+  assert.ok(looks.length >= 4)
+  assert.deepEqual(looks.filter((l) => !/conrelid = '"Coworker\w+"'::regclass/.test(l)), [])
+})
+
 test('this test would notice a new table', () => {
   const made = inFiles('CREATE TABLE IF NOT EXISTS "CoworkerBrandNew" (\n  "id" text NOT NULL,\n  "organizationId" text NOT NULL\n);\nCREATE TABLE other (\n  "x" int\n);')
   assert.deepEqual(unknownTables([...made.keys()]), ['CoworkerBrandNew', 'other'])
@@ -42,6 +49,13 @@ describe('the list says what the database really does', { skip }, () => {
   test('the real database has no table that is not in the list', () => {
     assert.deepEqual(unknownTables([...real.keys()]), [])
     for (const [name, r] of Object.entries(TABLES)) assert.ok(real.has(name) || r.later, `${name} is in the list but not here`)
+  })
+
+  test('every table is locked like Forge\'s own, and no other table is touched', async () => {
+    const all = await w.q<{ t: string; locked: boolean }>(`SELECT c.relname::text AS t, c.relrowsecurity AS locked FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r'`)
+    assert.deepEqual(all.filter((x) => x.t.startsWith('Coworker') && !x.locked).map((x) => x.t), [], 'the last file, 0900-locked.sql, must stay the last')
+    assert.deepEqual(all.filter((x) => !x.t.startsWith('Coworker') && x.locked).map((x) => x.t), [])
+    assert.ok(all.filter((x) => x.locked).length >= 50)
   })
 
   test('a table with a person or a talk in it says what happens to them', async () => {

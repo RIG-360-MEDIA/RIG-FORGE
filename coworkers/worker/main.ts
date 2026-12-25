@@ -9,6 +9,7 @@ import path from 'node:path'
 import * as React from 'react'
 
 import type { Book } from '../../lib/coworkers/book'
+import { listOwnModels, ownModels } from '../../lib/coworkers/own-model-list'
 import { readSettings } from '../../lib/coworkers/worker-settings'
 import { fileBook } from './book-file'
 import { programVersion } from './version'
@@ -40,6 +41,11 @@ async function main(): Promise<void> {
   ])
   // The number of the release, and a mark of the program itself: a number somebody forgot to raise would hide a change.
   const version = `${(process.env.COWORKERS_VERSION || await ownVersion()).slice(0, 40)} ${programVersion()}`
+  // First: without a model on the list nobody can start a job.
+  const own = ownModels(process.env)
+  for (const p of own.problems) log('own model left out', { problem: p })
+  const listed = await listOwnModels(prismaCoworkerDb(prisma as never), own.models).catch((e: unknown) => { log('problem', { part: 'own models', kind: e instanceof Error ? e.name : 'unknown' }); return [] })
+  if (listed.length > 0) log('own models on the list', { models: listed })
   const keyFor = modelKeys({ db: prismaCoworkerDb(prisma as never), ofRig: s.modelKey })
   const crew = assemble({
     version,
