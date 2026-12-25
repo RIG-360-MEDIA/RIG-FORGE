@@ -2,6 +2,7 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
+from forge_memory.read.cards import same_rule
 from forge_memory.read.places import find_place, short_name
 from forge_memory.read.sorter import family_names, label
 
@@ -50,3 +51,13 @@ def test_a_rule_whose_name_holds_another_name_never_replaces_it():
     names = family_names(mains, ["Sample Building Rules, 2017 (Amendment)", "Sample Building Rules"])
     assert names[mains[0]] == names[mains[2]] != names[mains[1]]
     assert names["Sample Building Rules"] == names["Sample Building Rules, 2017 (Amendment)"] == names[mains[0]]
+
+
+@pytest.mark.parametrize(("one", "two"), [
+    ("Oldpur Development Authority Act, 2009", "Odlhpur Development Authority Act, 1982"), ("Sample Urban Areas Rules, 1976", "Sample Urban Areas Act, 1975"),
+    ("Bengaluru City Corporation Building Bye-Laws, 2003", "Mangaluru City Corporation Building Bye-Laws, 2025"), ("Sample Layout Rules, 2017", "Sample Layout in Hill Areas Rules, 2020"),
+    ("Sample Fire Safety Rules, 2014", "Sample Fire Safety Regulations, 2023")])
+def test_names_that_only_look_alike_are_two_laws(one, two):
+    names = family_names([one, two], [])
+    assert names[one] != names[two]
+    assert same_rule(one, two) is False and same_rule(one, one.replace("Building Bye-Laws", "Building Byelaws")) is True

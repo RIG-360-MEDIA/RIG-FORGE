@@ -280,16 +280,34 @@ def _core(name: str) -> str:
     return " ".join(re.sub(r"\b(?:19|20)\d\d\b|\b(?:the|draft|amendment|amended|of|and)\b|[\W_]+", " ", name).split())
 
 
+KIND_OF_LAW = re.compile(r"act|adhiniyam|rules?|niyam|regulations?|byelaws?|code|policy|ordinance|orders?|scheme|guidelines|plan")
+SPELLING = 88  # so alike are two spellings of one word; Jaipur and Jodhpur, Bengaluru and Mangaluru are not
+
+
+def _differ(first: str, second: str) -> tuple[set[str], set[str]]:
+    """The words that only one of the two names has, other spellings of the same word aside."""
+    mine, his = set(first.split()) - set(second.split()), set(second.split()) - set(first.split())
+    twins = {(a, b) for a in mine for b in his if fuzz.ratio(a, b) >= SPELLING}
+    return mine - {a for a, _ in twins}, his - {b for _, b in twins}
+
+
+def _kinds(name: str) -> set[str]:
+    return {word.rstrip("s") for word in name.split() if KIND_OF_LAW.fullmatch(word)}
+
+
 def same_rule(one: str, two: str) -> bool:
-    """Two editions of one rule. A name with more words is another rule: "Energy Code Building Rules" never replaces "Building Rules"."""
+    """Two editions of one rule. One word more is another rule: "Energy Code Building Rules" never replaces "Building Rules", the Rules never replace their Act."""
     first, second = _core(one), _core(two)
-    return bool(first and second) and (first == second or fuzz.token_sort_ratio(first, second) >= 92)
+    return bool(first and second) and (first == second or (_differ(first, second) == (set(), set()) and _kinds(first) == _kinds(second)))
 
 
 def same_name(one: str, two: str) -> bool:
     """Could these two names mean the same rule? One may be written shorter than the other."""
     first, second = _core(one), _core(two)
-    return bool(first and second) and (first == second or fuzz.token_set_ratio(first, second) >= 92)
+    if not (first and second):
+        return False
+    mine, his = _differ(first, second)
+    return first == second or (not (mine and his) and (not _kinds(first) or not _kinds(second) or _kinds(first) == _kinds(second)))
 
 
 def _both(one: Reading, two: Reading, pages: Mapping[int, str]) -> tuple[Card, list[str]]:
