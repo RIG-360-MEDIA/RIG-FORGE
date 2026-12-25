@@ -1,0 +1,773 @@
+# Every scheduled or long-running job of RIG Forge, on every machine. Format: rig-engineering/standards/jobs-yaml.md (v1).
+# Added here: `found_by`, the words by which scripts/ops/jobs_check.py finds the job on the machine.
+# A new job starts here. `python scripts/ops/jobs_check.py` names every job that runs but is not listed, and the other way round.
+# Times are UTC (India = +5:30). Boxes: t3, t7, t8, laptop, render, github.
+version: 1
+product: rig-forge
+pools:
+  t7-gpu: {size: 1}
+  t3-gpu: {size: 1}
+classes:
+  light: {cpu_quota: "100%", memory_max: "1G"}
+  heavy: {cpu_quota: "400%", memory_max: "24G"}
+jobs:
+  - id: app
+    purpose: "The app people use"
+    owner: app
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: render
+    schedule: null
+    run: {argv: ["next start"]}
+    found_by: "render:rig-forge"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 15m, alert: crit}
+    data: {writes: [supabase]}
+    review_by: null
+  - id: whatsapp-bridge
+    purpose: "WhatsApp messages to and from the app"
+    owner: whatsapp
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: render
+    schedule: null
+    run: {argv: ["whatsapp-bridge"]}
+    found_by: "render:whatsapp"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 15m, alert: warn}
+    data: {writes: [supabase]}
+    review_by: null
+  - id: media-worker
+    purpose: "Chat pictures and files"
+    owner: chat
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: cloudflare
+    schedule: null
+    run: {argv: ["worker"]}
+    found_by: "cloudflare:worker"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: [r2]}
+    review_by: null
+  - id: app-crons
+    purpose: "Daily jobs of the app: digests, reminders, clean-up, repeat of failed answers"
+    owner: app
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: github
+    schedule: "see .github/workflows/forgie-crons.yml"
+    run: {argv: ["forgie-crons.yml"]}
+    found_by: "github:forgie-crons.yml"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: [supabase]}
+    review_by: null
+  - id: keepalive
+    purpose: "Keeps the free web host awake"
+    owner: app
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live, goes when the app has a paid host"
+    placement: github
+    schedule: "*:0/10"
+    run: {argv: ["keepalive.yml"]}
+    found_by: "github:keepalive.yml"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 1h, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: search-monitor
+    purpose: "Asks the live search one question an hour"
+    owner: old-search
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live, goes with the old search"
+    placement: github
+    schedule: "*:10"
+    run: {argv: ["search-monitor.yml"]}
+    found_by: "github:search-monitor.yml"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 2h, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: nas-connector
+    purpose: "Door to the office drive and the old search"
+    owner: old-search
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "each minute, starts it when down"
+    run: {argv: ["nas-connector/ensure-running.sh"]}
+    found_by: "nas-connector/ensure-running.sh"
+    gate: none
+    class: heavy
+    pools: [t3-gpu]
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 15m, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: old-qdrant
+    purpose: "Index of the old bylaw library and the office files"
+    owner: old-search
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "each minute, starts it when down"
+    run: {argv: ["qdrant/start-qdrant.sh"]}
+    found_by: "qdrant/start-qdrant.sh"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 15m, alert: crit}
+    data: {writes: [qdrant-t3]}
+    review_by: null
+  - id: tunnel
+    purpose: "Way from the internet to the connector"
+    owner: old-search
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "each minute, starts it when down"
+    run: {argv: ["cloudflared/ensure-tunnel.sh"]}
+    found_by: "cloudflared/ensure-tunnel.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 15m, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: office-indexer
+    purpose: "Reads new and changed office files into the old index"
+    owner: old-search
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "*:0/5"
+    run: {argv: ["nas-connector/run-indexer.sh"]}
+    found_by: "nas-connector/run-indexer.sh"
+    gate: none
+    class: heavy
+    pools: [t3-gpu]
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: [qdrant-t3]}
+    review_by: null
+  - id: old-bylaws-job
+    purpose: "Loads papers into the old bylaw library when asked"
+    owner: old-search
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "*:0/5"
+    run: {argv: ["nas-connector/run-bylaws-job.sh"]}
+    found_by: "nas-connector/run-bylaws-job.sh"
+    gate: none
+    class: heavy
+    pools: [t3-gpu]
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: [qdrant-t3]}
+    review_by: null
+  - id: rag-core
+    purpose: "Search core of the old library"
+    owner: old-search
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "each minute, starts it when down"
+    run: {argv: ["forge-rag-core/ensure-running.sh"]}
+    found_by: "forge-rag-core/ensure-running.sh"
+    gate: none
+    class: heavy
+    pools: [t3-gpu]
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 15m, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: old-build-8dec
+    purpose: "Keeps an unfinished build of the old library going"
+    owner: old-search
+    kind: timer
+    state: paused
+    state_since: 2026-12-25
+    state_reason: "the build is not used by anyone; the owner decides on its deletion"
+    placement: t3
+    schedule: "*:0/10"
+    run: {argv: ["forge-ingest ensure-build.sh"]}
+    found_by: "forge-ingest/current/deploy/ensure-build.sh"
+    gate: none
+    class: heavy
+    pools: [t3-gpu]
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: [qdrant-t3]}
+    review_by: 2027-01-24
+  - id: old-bylaws-daily
+    purpose: "Daily look for new papers, old way"
+    owner: old-search
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "daily"
+    run: {argv: ["forge-bylaws-daily.timer"]}
+    found_by: "forge-bylaws-daily.timer"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: source-watch-check
+    purpose: "Looks at the sources of the bylaws for new papers"
+    owner: source-watcher
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "01:30"
+    run: {argv: ["bylaws-watch/run.sh check"]}
+    found_by: "bylaws-watch/run.sh check"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: source-watch-promote
+    purpose: "Puts checked new papers in place"
+    owner: source-watcher
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "0/2:15"
+    run: {argv: ["bylaws-watch/run.sh promote"]}
+    found_by: "bylaws-watch/run.sh promote"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: [vault]}
+    review_by: null
+  - id: source-watch-monitor
+    purpose: "Says when the source watcher has stopped"
+    owner: source-watcher
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t8
+    schedule: "*:40"
+    run: {argv: ["bylaws-watch/run.sh monitor"]}
+    found_by: "bylaws-watch/run.sh monitor"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 2h, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: drift-check
+    purpose: "Files on t3 are the same as in the code"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "21:00"
+    run: {argv: ["drift-check.sh"]}
+    found_by: "ops/drift-check.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: gpu-monitor
+    purpose: "Writes down the use of the graphics card"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "each minute"
+    run: {argv: ["gpu-monitor.sh"]}
+    found_by: "ops/gpu-monitor.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: deletes-check
+    purpose: "Takes files deleted in the office out of the old index"
+    owner: old-search
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "21:30"
+    run: {argv: ["nas-deletes-check.py"]}
+    found_by: "ops/nas-deletes-check.py"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: warn}
+    data: {writes: [qdrant-t3]}
+    review_by: null
+  - id: failure-report
+    purpose: "Weekly list of office files that could not be read"
+    owner: old-search
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "Sun 22:00"
+    run: {argv: ["nas-failure-report.py"]}
+    found_by: "ops/nas-failure-report.py"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: box-report
+    purpose: "What t3 says about itself, sent to t8"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "*:0/15"
+    run: {argv: ["box_report.py"]}
+    found_by: "ops/box_report.py"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 45m, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: qdrant-backup
+    purpose: "Backup of the old library and the office index"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "20:45"
+    run: {argv: ["qdrant-backup.sh"]}
+    found_by: "ops/qdrant-backup.sh"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: qdrant-backup-catchup
+    purpose: "Runs the backup again when it was missed"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "*:47"
+    run: {argv: ["backup-catchup.sh qdrant"]}
+    found_by: "ops/backup-catchup.sh qdrant"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: offbox-sync
+    purpose: "Copies the newest backup to t8"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t3
+    schedule: "21:20"
+    run: {argv: ["offbox-sync.sh"]}
+    found_by: "ops/offbox-sync.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: pg-backup
+    purpose: "Backup of the live database"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t8
+    schedule: "22:30"
+    run: {argv: ["pg-backup.sh"]}
+    found_by: "ops/pg-backup.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 26h, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: pg-backup-catchup
+    purpose: "Runs the backup again when it was missed"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t8
+    schedule: "*:17"
+    run: {argv: ["backup-catchup.sh pg"]}
+    found_by: "ops/backup-catchup.sh pg"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: pg-restore-drill
+    purpose: "Weekly test: the database backup can be put back"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t8
+    schedule: "Sun 23:30"
+    run: {argv: ["pg-restore-drill.sh"]}
+    found_by: "ops/pg-restore-drill.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 8d, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: search-restore-drill
+    purpose: "Monthly test: the old library backup can be put back"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t8
+    schedule: "2nd 01:00"
+    run: {argv: ["search-restore-drill.sh"]}
+    found_by: "ops/search-restore-drill.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 35d, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: monitor
+    purpose: "All alarms, by Telegram"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t8
+    schedule: "*:2/15"
+    run: {argv: ["forge_monitor.py"]}
+    found_by: "ops/forge_monitor.py"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 1h, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: laptop-daily
+    purpose: "Free space of the laptop to t8; once a week the sealed copy of the new library from t7 to t8"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: laptop
+    schedule: "07:30"
+    run: {argv: ["laptop-daily.ps1"]}
+    found_by: "RIG Forge laptop daily"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 4d, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: box-page
+    purpose: "What t7 says about itself"
+    owner: ops
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "live"
+    placement: t7
+    schedule: null
+    run: {argv: ["box_page.py t7"]}
+    found_by: "forge-box-page.service"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 45m, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: new-postgres
+    purpose: "The new library: the one place of truth"
+    owner: new-library
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "in use for building, not live"
+    placement: t7
+    schedule: null
+    run: {argv: ["postgres"]}
+    found_by: "forge-next-pg.service"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 45m, alert: crit}
+    data: {writes: [forge_law]}
+    review_by: null
+  - id: new-qdrant
+    purpose: "Search index of the new library"
+    owner: new-library
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "in use for building, not live"
+    placement: t7
+    schedule: null
+    run: {argv: ["qdrant"]}
+    found_by: "forge-next-qdrant.service"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 45m, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: door
+    purpose: "The one door to the new library"
+    owner: new-library
+    kind: service
+    state: active
+    state_since: 2026-12-25
+    state_reason: "in use for building, not live"
+    placement: t7
+    schedule: null
+    run: {argv: ["forge_memory.door"]}
+    found_by: "forge-door.service"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 45m, alert: warn}
+    data: {writes: []}
+    review_by: null
+  - id: new-backup
+    purpose: "Nightly backup and checks of the new library"
+    owner: new-library
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "in use for building"
+    placement: t7
+    schedule: "nightly"
+    run: {argv: ["forge-nightly.timer"]}
+    found_by: "forge-nightly.timer"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 30h, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: new-restore-drill
+    purpose: "Monthly test: the backup of the new library can be put back"
+    owner: new-library
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "in use for building"
+    placement: t7
+    schedule: "3rd 02:00"
+    run: {argv: ["forge-restore-drill.timer"]}
+    found_by: "forge-restore-drill.timer"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 35d, alert: crit}
+    data: {writes: []}
+    review_by: null
+  - id: new-papers-read
+    purpose: "Reads papers that newly arrive"
+    owner: new-library
+    kind: timer
+    state: active
+    state_since: 2026-12-25
+    state_reason: "in use for building"
+    placement: t7
+    schedule: "see unit"
+    run: {argv: ["forge-bylaws-read.timer"]}
+    found_by: "forge-bylaws-read.timer"
+    gate: none
+    class: heavy
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: [forge_law]}
+    review_by: null
+  - id: reading-campaign
+    purpose: "Reads all papers again with one reader version, and tables a second time"
+    owner: new-library
+    kind: manual
+    state: active
+    state_since: 2026-12-25
+    state_reason: "ends when all papers are read; does not come back after a restart by itself"
+    placement: t7
+    schedule: null
+    run: {argv: ["forge-readchain4, forge-read-*, forge-tables-eyes"]}
+    found_by: "forge-read|forge-tables|forge-ocr-|forge-control.service|forge-diskguard.service|forge-card-night|forge-hold-end"
+    gate: none
+    class: heavy
+    pools: [t7-gpu]
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: [forge_law]}
+    review_by: null
+  - id: try-door
+    purpose: "Door and test database for trying things"
+    owner: new-library
+    kind: manual
+    state: active
+    state_since: 2026-12-25
+    state_reason: "only while building"
+    placement: t7
+    schedule: null
+    run: {argv: ["forge-try, forge-testpg"]}
+    found_by: "forge-try.service|forge-testpg.service"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: []}
+    review_by: null
