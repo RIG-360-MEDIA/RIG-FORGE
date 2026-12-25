@@ -65,14 +65,16 @@ export class PersonWipe {
   }
 
   private steps(tables: Tables): Step[] {
+    // Also what they never passed on to who decides: nobody else knows of it.
+    const THEIRS_ALONE = `("scope" = 'me' OR ("status" = 'proposed' AND NOT "passedOn"))`
     const { forget } = this.cfg
     const notes: Bite = forget ? async (q, orgId, userId) => {
-      const [n] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' ORDER BY "status" = 'old', "changedAt" DESC, "id" LIMIT 1`, orgId, userId)
+      const [n] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND ${THEIRS_ALONE} ORDER BY "status" = 'old', "changedAt" DESC, "id" LIMIT 1`, orgId, userId)
       if (!n) return 0
       await forget(q, orgId, n.id, this.now())
       await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, orgId, n.id)
       return 1
-    } : gone('CoworkerNote', `AND "scope" = 'me'`)
+    } : gone('CoworkerNote', `AND ${THEIRS_ALONE}`)
     return [
       { name: 'notes', go: notes },
       // Their own coworkers keep only a name, so old talks still say who did them.

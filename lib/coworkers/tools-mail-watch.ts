@@ -42,6 +42,8 @@ export function mailWatchTools(o: WatchConfig): ToolDef[] {
     const there = new RegExp(`(?<![\\w.+-])${clean.from.startsWith('@') ? '(?<![\\w.+-]@)' : ''}${part}(?![\\w-]|\\.[\\w-])`, 'i')
     return (await said(c)).some((w) => there.test(w)) ? null : 'not-in-the-persons-words: only the person can name this sender. Ask them for the address'
   }
+  /** Forge looks for new emails by itself only at Google, where somebody vouches for the sender. */
+  const atOutlook = async (c: { orgId: string; userId: string }): Promise<string | null> => ((await o.google.outlook?.(c, 'mail')) ? 'outlook-cannot-be-watched' : null)
   return [{
     id: 'mailwatch', name: 'Waiting for emails', about: 'tell when somebody answers; start a job when an email comes',
     actions: {
@@ -59,6 +61,8 @@ export function mailWatchTools(o: WatchConfig): ToolDef[] {
         }),
         summary: (a) => `Wait for ${a.name}'s answer about ${a.about}`,
         run: async (a, c) => {
+          const away = await atOutlook(c)
+          if (away) throw new NotDoneError(away)
           const own = await said(c)
           const known = await knownOf(o.google, o.db, { ...c, now: new Date(now()) }, own, [a.address], null)
           const fits = nameFits(known, a.name, a.address)
@@ -74,9 +78,9 @@ export function mailWatchTools(o: WatchConfig): ToolDef[] {
         risk: 'C', describe: 'Start a job each time an email from this sender comes. Only for senders the person named. The job still asks before anything is sent or changed.',
         args: z.strictObject({ from: z.string().max(254).describe('One address, or @firm.example for everybody of a firm'), words: line(200).nullable().describe('Only emails with these words in the subject, or null'), goal: z.string().min(1).max(4000).describe('The full task, as if said new each time') }),
         summary: (a) => `When an email from ${a.from}${a.words ? ` with "${a.words}" in the subject` : ''} comes: ${a.goal.slice(0, 200)}`,
-        before: async (a, c) => { const stop = await named(c, a.from); return stop ? { stop, notes: [] } : { notes: a.from.startsWith('@') ? [{ kind: 'warn', text: `Everybody at ${a.from.slice(1)} can start this job with an email.` }] : [] } },
+        before: async (a, c) => { const stop = (await atOutlook(c)) ?? (await named(c, a.from)); return stop ? { stop, notes: [] } : { notes: a.from.startsWith('@') ? [{ kind: 'warn', text: `Everybody at ${a.from.slice(1)} can start this job with an email.` }] : [] } },
         run: async (a, c) => {
-          const no = await named(c, a.from)
+          const no = (await atOutlook(c)) ?? (await named(c, a.from))
           if (no) throw new NotDoneError(no)
           const [job] = await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId))
           const r = await o.starts.create(c, { from: a.from, words: a.words, goal: a.goal, coworkerId: c.coworkerId, modelId: job?.modelId ?? '', projectId: c.projectId })

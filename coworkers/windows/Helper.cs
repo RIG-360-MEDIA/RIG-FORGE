@@ -148,17 +148,22 @@ class Link {
       try { got = Post(origin, "pair", json.Serialize(new { code = code, kind = "windows", name = name, publicKey = pub }), null); }
       catch (Refused401) { throw new Exception("That code did not work. Get a new one in Forge."); }
       Import((string)got["commandKey"]).Dispose(); // checked now, so a wrong answer never replaces a working link
-      Forget();
+      Forget("");
       s.link = new LinkInfo { origin = origin, computerId = (string)got["computerId"], commandKey = (string)got["commandKey"], name = name, keyName = keyName };
       s.done = new List<string>(); s.counter = 0;
       Save();
     } catch { key.Delete(); throw; }
     key.Dispose();
   }
-  public void Forget() {
-    if (s.link != null && CngKey.Exists(s.link.keyName)) CngKey.Open(s.link.keyName).Delete();
+  /// Why this PC is not connected any more, and how far work was that was going on. For the window.
+  public string left = "";
+  /// Without a link nobody can stop what goes on here, so it ends now. The link goes first: a command that is just beginning looks for it.
+  public void Forget(string why) {
+    var was = s.link;
     s.link = null;
-    Save();
+    Thread.MemoryBarrier();
+    left = why + work.StopAll();
+    try { if (was != null && CngKey.Exists(was.keyName)) CngKey.Open(was.keyName).Delete(); } finally { Save(); }
   }
 
   /// Learning by watching: started and ended by the person here. Kept until Forge has it, so a lost connection loses nothing.
@@ -218,7 +223,7 @@ class Link {
     var list = allowed ?? s.offered.ToArray();
     var firm = s.ticked.Where(x => list.Any(y => Firm.Same(x, y)) && Firm.Wrong(x) == null);
     p = p.Concat(firm.Select(x => new Program_ { id = x.id, path = x.path, level = "full", free = Catalog.None, never = Catalog.None, drawn = x.drawn })).ToArray();
-    return new Config { programs = p, folders = s.folders.ToArray(), home = home };
+    return new Config { programs = p, folders = s.folders.Where(x => Folders.Why(x, home) == null).ToArray(), home = home };
   }
 
   /// What Forge offers. Kept, so the window shows it also without a connection. A program that changed has to be ticked anew.
@@ -249,15 +254,16 @@ class Link {
     }
   }
 
-  object Perform(Dictionary<string, object> c, string session) {
+  object Perform(LinkInfo l, Dictionary<string, object> c, string session) {
     var effect = true.Equals(c["hasEffect"]);
     var id = (string)c["id"]; var what = (string)c["what"]; var job = c["jobId"] as string ?? "";
     object by; c.TryGetValue("by", out by);
-    var far = new HowFar();
+    var far = new HowFar { job = job };
     object result = null; string status = null, why = null;
     var t = new Thread(() => {
       try {
         if (paused) throw new Refused("paused-by-person");
+        if (s.link != l) throw new Refused("stopped-by-person");
         if (s.stopped.Contains(job)) throw new Refused("stopped-by-person");
         Present.MustBeOpen();
         if (effect && work.Busy) throw new Refused("still-busy-with-the-last-one");
@@ -271,13 +277,16 @@ class Link {
       catch (Exception e) { status = effect ? "unsure" : "failed"; why = e is TimeoutException ? "took-too-long" : "not-answering"; }
     }) { IsBackground = true };
     t.SetApartmentState(ApartmentState.MTA);
-    t.Start();
     var slow = effect && PcFiles.MayTakeLong(what);
+    if (slow) work.first = far;
+    t.Start();
     if (!t.Join(slow ? work.soonMs : LongestMs)) {
       if (!slow) return new { session = session, commandId = id, status = effect ? "unsure" : "failed", result = (object)new { why = "took-too-long" } };
       var first = work.Begin(id, job, what, far, () => { t.Join(); return Tuple.Create(status, why == null ? result : new { why = why }); });
+      work.first = null; // it is in the list now
       return new { session = session, commandId = id, status = "going", result = first };
     }
+    work.first = null;
     return new { session = session, commandId = id, status = status, result = why == null ? result : new { why = why } };
   }
 
@@ -286,7 +295,7 @@ class Link {
     var pause = 1000;
     for (LinkInfo l; (l = s.link) != null;) {
       try {
-        var hi = Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = s.folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() });
+        var hi = Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = Rules().folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() });
         var session = (string)hi["session"];
         Offer(hi);
         onStatus("Connected");
@@ -300,14 +309,19 @@ class Link {
           var c = Check(l, cmd, Convert.ToInt64(got["now"]));
           if (c == null) continue;
           onStatus("Working");
-          var done = Perform(c, session);
+          var done = Perform(l, c, session);
           Ask(l, "result", done);
           onStatus("Connected");
         }
       } catch (Exception e) {
         if (s.link != l) continue;
-        // A second "no" to a plain hello means this PC was removed, not just that an older link ended.
-        if (e is Refused401 && !Known(l)) { Forget(); onStatus("Removed in Forge"); return; }
+        if (e is Refused401) {
+          // A second "no" to a plain hello means this PC was removed, not just that an older link ended.
+          var known = Known(l);
+          if (known == false) { Forget("This PC was removed in Forge."); onStatus("Removed in Forge"); return; }
+          // Refused, and no answer to the second question: long work goes on only when Forge says that this PC is still connected.
+          if (known == null) work.StopAll();
+        }
         onStatus("Forge cannot be reached. Trying again.");
         Thread.Sleep(pause);
         pause = Math.Min(pause * 2, 60000);
@@ -315,7 +329,8 @@ class Link {
     }
     onStatus("Not connected");
   }
-  bool Known(LinkInfo l) { try { Ask(l, "hello", new { }); return true; } catch (Refused401) { return false; } catch { return true; } }
+  /// null: no answer.
+  bool? Known(LinkInfo l) { try { Ask(l, "hello", new { }); return true; } catch (Refused401) { return false; } catch { return null; } }
 }
 
 /// The small window: connect, tick programs and folders, pause.
@@ -357,6 +372,7 @@ class Screen_ : Form {
   }
   void Join() {
     page.Tag = "off";
+    if (link.left != "") Say(link.left);
     Say("Connect this PC to Forge", true);
     Say("In Forge, open Coworkers, choose \"Your computers\" and get a code.");
     Say("Forge address", false, 2);
@@ -403,16 +419,16 @@ class Screen_ : Form {
       }
     }
     Say("Folders they may look in and save to", true, 4).Margin = new Padding(0, 16, 0, 4);
-    foreach (var f in link.s.folders.ToArray()) { var dir = f; Say(dir, false, 2); Press_("Remove", () => { link.s.folders = link.s.folders.Where(x => x != dir).ToList(); link.Save(); Fill(); }); }
+    foreach (var f in link.s.folders.ToArray()) { var dir = f; var why = Folders.Why(dir, link.home); Say(why == null ? dir : dir + "\n" + why, false, 2); Press_("Remove", () => { link.s.folders = link.s.folders.Where(x => x != dir).ToList(); link.Save(); Fill(); }); }
     Press_("Add a folder", () => {
-      using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK && Path.GetPathRoot(d.SelectedPath) != d.SelectedPath) { link.s.folders = link.s.folders.Concat(new[] { d.SelectedPath }).Distinct().ToList(); link.Save(); Fill(); }
+      using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK) { var no = Folders.Why(d.SelectedPath, link.home); if (no != null) { MessageBox.Show(this, no, "Forge Helper"); return; } link.s.folders = link.s.folders.Concat(new[] { d.SelectedPath }).Distinct().ToList(); link.Save(); Fill(); }
     });
     Say("Old versions", true, 4).Margin = new Padding(0, 16, 0, 4);
     Say("Before a coworker writes over a file, the old one is kept here for 30 days. " + Copies.Sum(link.home));
     Press_("Delete the old versions", () => { if (MessageBox.Show(this, "Delete all old versions that are kept here? They cannot be put back after that.", "Forge Helper", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes) { Copies.Empty(link.home); Fill(); } });
     Button p = null;
     p = Press_(link.paused ? "Go on" : "Pause everything", () => { link.paused = !link.paused; p.Text = link.paused ? "Go on" : "Pause everything"; });
-    Press_("Disconnect", () => { link.Forget(); Fill(); });
+    Press_("Disconnect", () => { link.Forget("This PC is no longer connected."); Fill(); });
   }
 }
 
@@ -440,7 +456,7 @@ static class Start {
         if (r["do"] == "watch") lab.Show_(r["program"], "Mail");
         if (r["do"] == "point") { var h = new IntPtr(int.Parse(r["window"])); var e = new UIA.CUIAutomation8().ElementFromHandle(h).FindFirst(UIA.TreeScope.TreeScope_Subtree, new UIA.CUIAutomation8().CreatePropertyCondition(Fact.Name, r["name"])); var b = e.CurrentBoundingRectangle; lab.watch.PressAt((b.left + b.right) / 2, (b.top + b.bottom) / 2); }
         if (r["do"] == "finish" || r["do"] == "drop") Console.WriteLine(j.Serialize(new { said = lab.Finish(r["do"] == "finish") }));
-        if (r["do"] == "forget") lab.Forget();
+        if (r["do"] == "forget") { lab.Forget("This PC is no longer connected."); Console.WriteLine(j.Serialize(new { said = lab.left })); }
         Console.WriteLine(j.Serialize(new { ok = true }));
       } catch (Exception e) { Console.WriteLine(j.Serialize(new { ok = false, why = e.Message })); }
     }

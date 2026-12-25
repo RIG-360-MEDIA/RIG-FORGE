@@ -32,3 +32,12 @@ const OUTSIDE = keys(`
   chitthi patra jawab sandesh nivida prastav grahak चिट्ठी पत्र जवाब संदेश ईमेल मेल निविदा प्रस्ताव टेंडर ग्राहक क्लाइंट पोस्ट`)
 /** Is this a job whose result people outside the firm will read? Said too often is the safe side: then a personal note is left out. */
 export const goesOut = (coworkerId: string, task: string): boolean => WRITE_OUT.includes(coworkerId) || some(task, OUTSIDE)
+
+/** Something that looks like a web or mail address. */
+const ADDRESS = /https?:|www\.|\S@\S|\b[a-z\d-]+\.(?:com|net|org|in|io|co|dev|app|info|biz|site|xyz)\b/i
+/**
+ * Whether a note counts as text from outside for this reader. Who leads the project accepted what a colleague wrote, but an
+ * address in it may lead somewhere the reader never meant.
+ */
+export const leadsOut = (n: { fromOutside: boolean; userId: string; scope: string; topic: string; text: string }, reader: string): boolean =>
+  n.fromOutside || (n.userId !== reader && n.scope === 'project' && ADDRESS.test(`${n.topic} ${n.text}`))

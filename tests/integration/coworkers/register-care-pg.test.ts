@@ -18,6 +18,7 @@ import { offerSkills } from '../../../lib/coworkers/skill-offer'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { registerTools } from '../../../lib/coworkers/tools-registers'
+import { askUndo } from '../../../lib/coworkers/undo'
 import { adminWorld, asha, boss, meera, ravi, zoya, type AdminWorld } from './admin-world'
 import { fakeVerify, keys, oddResult, skip } from './harness'
 
@@ -282,4 +283,50 @@ test('a row is kept while anybody who wrote in it is on hold, also one who stand
   assert.deepEqual([await go(), await history()], ['on-hold', 3])
   await w.q(`UPDATE "CoworkerHold" SET "endedAt" = now()`)
   assert.deepEqual([await go(), await history()], ['done', 0])
+})
+
+const SENIOR = { id: 'senior', organizationId: 'firm-a', kind: 'senior', userId: null, place: null, seniorUserId: 'boss', expiresAt: null, revokedAt: null, tool: 'registers', action: 'putshared' }
+
+test('where a senior must agree to changes, nobody deletes the whole shared register alone; their own one they may', { skip }, async () => {
+  const id = await begin(ravi, 'Drawings', 'project')
+  await fill(ravi, id, [['A-1', 'Plan', 1]])
+  const own = await begin(ravi, 'My list')
+  await w.put('CoworkerRule', SENIOR)
+  const [row] = await w.q<{ id: string; ver: number }>(`SELECT * FROM "CoworkerRegisterRow"`)
+  for (const did of [await page.delete(ravi, id), await page.deleteRow(ravi, id, { rowId: row!.id, ver: row!.ver })]) {
+    assert.equal(!did.ok && did.why, 'needs-senior')
+    // No coworker can delete one, so they are not sent there.
+    assert.match(did.ok ? '' : did.say, /Ask the senior/)
+    assert.doesNotMatch(did.ok ? '' : did.say, /coworker/)
+  }
+  assert.deepEqual(await rows(id), [['A-1', 'Plan', 1, 'open']])
+  assert.equal((await page.delete(meera, id)).ok, false)
+  assert.ok((await page.delete(ravi, own)).ok, 'nobody else reads it')
+  assert.ok((await page.delete(boss, id)).ok, 'the senior may')
+  assert.deepEqual(await page.list(ravi), [])
+})
+
+test('taking back a change a senior must agree to needs the same senior, and so does putting it back again', { skip }, async () => {
+  const id = await begin(ravi, 'Drawings', 'project')
+  await fill(ravi, id, [['A-1', 'Plan', 1]])
+  const first = await yes(asha, (await card(asha, await job(asha), 'putshared', put(id, [['A-1', 'Section', 1]], 'change'))).id)
+  assert.equal(first.status, 'done')
+  const undo = async (stepId: string): Promise<string> => { const u = await askUndo(w.db, asha, stepId, new Date(w.now())); assert.ok(u.ok, JSON.stringify(u)); return u.id }
+  const alone = async (cardId: string) => { const [r] = await w.q<{ hash: string }>(`SELECT "hash" FROM "CoworkerAction" WHERE "id" = $1`, cardId); const s = await approvals.beginStepUp('firm-a', 'asha', [{ id: cardId, hash: r!.hash }]).catch(() => null); return s === null ? false : (await approvals.approve('firm-a', 'asha', [{ id: cardId, hash: r!.hash }], { stepUpId: s.stepUpId, assertion: `signed:asha:${s.challenge}` })).ok }
+  // The rule comes while the card is up: a yes of her own is no yes any more.
+  const early = await undo(first.id)
+  await w.put('CoworkerRule', SENIOR)
+  const late = await yes(asha, early)
+  assert.deepEqual([late.status, late.reason, (await rows(id))[0]![1]], ['cancelled', 'rule-changed', 'Section'])
+  // The rule stands already: the card is for the senior from the start.
+  const back = await undo(first.id)
+  assert.equal(await alone(back), false)
+  assert.equal((await rows(id))[0]![1], 'Section')
+  assert.equal((await yes(boss, back)).status, 'done')
+  assert.equal((await rows(id))[0]![1], 'Plan')
+  // "Put it back" does the change once more.
+  const forth = await undo(back)
+  assert.equal(await alone(forth), false)
+  assert.equal((await yes(boss, forth)).status, 'done')
+  assert.equal((await rows(id))[0]![1], 'Section')
 })

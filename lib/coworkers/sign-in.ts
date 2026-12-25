@@ -36,7 +36,7 @@ export type SignInFailure = 'not-allowed' | 'not-found' | 'bad-tool' | 'no-lock'
 export type SignInResult = { ok: true; pluginId: string } | { ok: false; why: SignInFailure }
 
 /** Where the other side may send the person back to: Forge itself, over a safe line (or this very PC, while developing). */
-const ownOrigin = (origin: string): string | null => {
+export const ownOrigin = (origin: string): string | null => {
   if (!URL.canParse(origin)) return null
   const u = new URL(origin)
   return u.origin === origin && (u.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(u.hostname)) ? u.origin : null

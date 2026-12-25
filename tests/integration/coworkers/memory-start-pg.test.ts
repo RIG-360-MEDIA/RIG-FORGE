@@ -69,6 +69,25 @@ test('the spelling does not matter: Hindi, English letters and English find the 
   for (const goal of ['khidkee ka schedule', 'खिड़की की सूची बनाओ', 'window schedule']) assert.match((await told(goal)).remembered, /aluminium/, goal)
 })
 
+test('a colleague’s note for the project is told as theirs, and one with an address counts as text from outside', { skip }, async () => {
+  await wipe()
+  await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ('nila','firm-a','Nila','nila@start.test','x','EMPLOYEE',false,now()) ON CONFLICT DO NOTHING`)
+  await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('pool','firm-a','Pool House','ACTIVE','MEDIUM','nila',now())`)
+  await t.q(`INSERT INTO "ProjectMember" ("id","organizationId","userId","projectId") VALUES ('pool-a','firm-a','asha','pool')`)
+  const theirs = (topic: string, text: string) => notes().write({ orgId: 'firm-a', userId: 'nila' }, { scope: 'project', projectId: 'pool', topic, text })
+  assert.ok((await theirs('Marble samples', 'Marble samples stay in the shed')).ok)
+  const plain = await told('Where do the marble samples stay?', { projectId: 'pool' })
+  assert.match(plain.lines.join(), /Marble samples stay in the shed \[a colleague wrote this for the project, /)
+  assert.equal(plain.sawOutsideText, false)
+  assert.ok((await theirs('Marble letters', 'Marble letters go to stone@supplier.test')).ok)
+  const led = await told('Write the marble letters', { projectId: 'pool' })
+  assert.match(led.lines.join(), /stone@supplier\.test/)
+  assert.equal(led.sawOutsideText, true)
+  const self = await told('Write the marble letters', { projectId: 'pool', userId: 'nila' })
+  assert.match(self.lines.join(), /stone@supplier\.test \[the person said this/)
+  assert.equal(self.sawOutsideText, false)
+})
+
 test('at most one note from outside text, and then the job counts as having seen outside text', { skip }, async () => {
   await wipe()
   for (const n of ['a', 'b', 'c']) await me(`Tender ${n}`, `Tender opening ${n}`)

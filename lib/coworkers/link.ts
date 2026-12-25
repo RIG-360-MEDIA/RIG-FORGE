@@ -13,6 +13,8 @@ import { namesFor } from './mates'
 import { jobsToPick, type JobToPick } from './offered-page'
 import { programsOf, type FirmProgram } from './programs'
 import { appendRecord } from './record'
+import { mustBeOpen, onlyOpen } from './key-files'
+import { isClosed, switchedOff } from './rights'
 import { keepShown, type ShownIn } from './shown'
 import { NotDoneError, StillGoing, type ToolContext } from './tools'
 
@@ -153,17 +155,19 @@ export class Link {
     return got && { ...got, ...programs }
   }
 
-  /** 'going': the computer has begun and tells how far it is. The end comes later, also over a new link. `stop`: nobody wants it any more. */
+  /**
+   * 'going': the computer has begun and tells how far it is. The end comes later, also over a new link. `stop`: it must not go
+   * on, because the job was stopped, an admin closed the tool or the person, or this computer is no longer connected.
+   */
   async result(r: SignedRequest, session: string, commandId: string, out: { status: 'done' | 'failed' | 'unsure' | 'going'; result: unknown }): Promise<{ kept: boolean; stop?: true } | null> {
     return this.signed(r, async (q, c, now) => {
       if (c.session === null || c.session !== session) return null
       if (out.status === 'going') {
-        const [k] = await q<{ jobId: string }>(
-          `UPDATE "CoworkerCommand" SET "status" = 'going', "result" = $3::jsonb, "goingAt" = COALESCE("goingAt", $4::timestamptz), "heardAt" = $4::timestamptz WHERE "id" = $1 AND "computerId" = $2 AND "hasEffect" AND "status" IN ('sent','going') RETURNING "jobId"`,
+        const [k] = await q<Going>(
+          `UPDATE "CoworkerCommand" SET "status" = 'going', "result" = $3::jsonb, "goingAt" = COALESCE("goingAt", $4::timestamptz), "heardAt" = $4::timestamptz WHERE "id" = $1 AND "computerId" = $2 AND "hasEffect" AND "status" IN ('sent','going') RETURNING "jobId","actionId"`,
           commandId, c.id, canonicalJson(out.result ?? null), now.toISOString(),
         )
-        const [job] = k ? await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.organizationId, k.jobId) : []
-        return { kept: k !== undefined, ...(job?.status === 'stopped' ? { stop: true as const } : {}) }
+        return { kept: k !== undefined, ...(k && (await mustStop(q, c.organizationId, k)) ? { stop: true as const } : {}) }
       }
       const rows = await q(
         `UPDATE "CoworkerCommand" SET "status" = $3, "result" = $4::jsonb, "finishedAt" = $5::timestamptz WHERE "id" = $1 AND "computerId" = $2 AND "status" IN ('sent','going') RETURNING "id"`,
@@ -172,7 +176,7 @@ export class Link {
       // Its step may have been given up as "not sure" meanwhile: Forge looks once more, now that the end is known.
       if (rows.length === 1) await q(`UPDATE "CoworkerAction" a SET "lookAt" = $3::timestamptz FROM "CoworkerCommand" c WHERE c."id" = $1 AND c."goingAt" IS NOT NULL AND a."organizationId" = c."organizationId" AND a."id" = c."actionId" AND a."organizationId" = $2 AND a."status" = 'unsure'`, commandId, c.organizationId, now.toISOString())
       return { kept: rows.length === 1 }
-    })
+    }, out.status === 'going' ? { kept: false, stop: true } : null)
   }
 
   /** Is this request really from a connected computer? For sound that is only turned into text. */
@@ -190,15 +194,18 @@ export class Link {
     return this.signed(r, async (q, c, now) => ({ kept: (await keepShown(q, { orgId: c.organizationId, userId: c.userId, computerId: c.id }, s, now)) !== null }))
   }
 
-  /** Null = refused, always for the same unexplained reason. */
-  private async signed<T>(r: SignedRequest, fn: (q: Query, c: ComputerRow, now: Date) => Promise<T | null>): Promise<T | null> {
+  /**
+   * Null = refused, always for the same unexplained reason. `gone`: what a computer hears instead that was removed, or whose
+   * person left. Only one that signs with its own key hears it, and nothing is written down.
+   */
+  private async signed<T>(r: SignedRequest, fn: (q: Query, c: ComputerRow, now: Date) => Promise<T | null>, gone: T | null = null): Promise<T | null> {
     if (!Number.isSafeInteger(r.counter) || r.counter <= 0 || r.counter >= MAX_COUNTER) return null
     return this.cfg.db.tx(async (q) => {
-      const [c] = await q<ComputerRow>(`SELECT * FROM "CoworkerComputer" WHERE "id" = $1 AND "removedAt" IS NULL FOR UPDATE`, r.computerId)
+      const [c] = await q<ComputerRow>(`SELECT * FROM "CoworkerComputer" WHERE "id" = $1 FOR UPDATE`, r.computerId)
       if (!c || BigInt(r.counter) <= c.counter) return null
       const { signature, ...rest } = r
       if (!verify('sha256', Buffer.from(requestText(rest)), { key: publicKeyOf(c.publicKey), dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64'))) return null
-      if (!(await this.cfg.stillHere(q, c.organizationId, c.userId))) return null
+      if (c.removedAt || !(await this.cfg.stillHere(q, c.organizationId, c.userId))) return gone
       const now = new Date(this.now())
       // The number is used up whatever the answer is, so the same request can never be tried again.
       await q(`UPDATE "CoworkerComputer" SET "counter" = $2::bigint, "seenAt" = $3::timestamptz WHERE "id" = $1`, c.id, String(r.counter), now.toISOString())
@@ -208,6 +215,15 @@ export class Link {
 }
 
 const bodyOf = (r: SignedRequest): unknown => { try { return JSON.parse(r.body || '{}') } catch { return null } }
+
+type Going = { jobId: string; actionId: string }
+/** The same questions the gate asks before a step, asked again while its work goes on. */
+async function mustStop(q: Query, orgId: string, k: Going): Promise<boolean> {
+  const [j] = await q<{ status: string; organizationId: string; userId: string; coworkerId: string; tool: string }>(
+    `SELECT j."status", j."organizationId", j."userId", j."coworkerId", a."tool" FROM "CoworkerJob" j JOIN "CoworkerAction" a ON a."organizationId" = $1 AND a."id" = $3 WHERE j."organizationId" = $1 AND j."id" = $2`,
+    orgId, k.jobId, k.actionId)
+  return j !== undefined && (j.status === 'stopped' || (await isClosed(q, j, j.tool)) || (await switchedOff(q, j, j.tool)))
+}
 
 /** What the person may tick there. It is only shown: what counts is the list the worker signs into each command. */
 const offered = async (q: Query, c: { kind: ComputerKind; version: number; organizationId: string }): Promise<{ programs?: FirmProgram[] }> =>
@@ -254,6 +270,8 @@ export class CommandSender {
 
   async send(ctx: Pick<ToolContext, 'orgId' | 'userId' | 'jobId' | 'actionId' | 'signal'> & { coworkerId?: string; computerId?: string }, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
     const id = randomUUID()
+    // For every tool alike, whatever helper runs there.
+    if (kind === 'windows') mustBeOpen(args)
     await this.cfg.db.tx(async (q) => {
       const now = this.now()
       const c = await computerFor(q, ctx, kind, what, now)
@@ -273,7 +291,7 @@ export class CommandSender {
     for (;;) {
       const [row] = await this.cfg.db.tx((q) => q<{ status: string; result: unknown; expiresAt: Date }>(`SELECT "status","result","expiresAt" FROM "CoworkerCommand" WHERE "id" = $1`, id))
       const why = String((row?.result as { why?: unknown } | null)?.why ?? 'failed-on-computer').slice(0, 100)
-      if (row?.status === 'done') return row.result
+      if (row?.status === 'done') return kind === 'windows' ? onlyOpen(what, row.result) : row.result
       if (row?.status === 'going') throw new StillGoing()
       if (row?.status === 'failed' || row?.status === 'cancelled') throw new NotDoneError(why)
       if (!row || row.status === 'unsure') throw new Error(why)

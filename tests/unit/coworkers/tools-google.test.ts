@@ -17,6 +17,7 @@ import { appTools } from '../../../lib/coworkers/tools-apps'
 import { windowActions } from '../../../lib/coworkers/tools-window'
 import { computerTools } from '../../../lib/coworkers/tools-computers'
 import { tableTools } from '../../../lib/coworkers/tools-tables'
+import { oneDriveTools } from '../../../lib/coworkers/tools-onedrive'
 import { undoTools } from '../../../lib/coworkers/tools-undo'
 import { dayTools } from '../../../lib/coworkers/tools-day'
 import { autodeskTools } from '../../../lib/coworkers/tools-autodesk'
@@ -67,6 +68,14 @@ test('calendar: the event on the card must still be the same one, and end after 
   assert.deepEqual(did, [])
 })
 
+test('names in the contacts can come from strangers, so they count as outside words', async () => {
+  const reg = new ToolRegistry(googleTools({ ...door, contacts: { search: async () => ({ contacts: [{ name: 'Rao', email: 'rao@x.test', phone: null }] }) } } as unknown as GoogleDoor, db))
+  const find = reg.find('contacts', 'search')!
+  const got = await find.run(find.args.parse({ words: 'Rao' }), ctx)
+  assert.equal(got.outsideText, true)
+  assert.match(JSON.stringify(got.result), /rao@x\.test/)
+})
+
 test('free times: Indian hours, gaps between meetings, and people who cannot be seen are named', async () => {
   const day = { from: '2027-01-15T00:00:00+05:30', to: '2027-01-16T00:00:00+05:30', minutes: 60, dayStart: 9.5, dayEnd: 18 }
   const busy = [{ start: '2027-01-15T05:30:00Z', end: '2027-01-15T06:30:00Z' }, { start: '2027-01-15T06:00:00Z', end: '2027-01-15T08:30:00Z' }, { start: '2027-01-15T09:00:00Z', end: '2027-01-15T12:00:00Z' }]
@@ -81,7 +90,7 @@ test('free times: Indian hours, gaps between meetings, and people who cannot be 
 
 test('every action that can ask has plain words, and every coworker’s tools exist', () => {
   const none = {} as never
-  const all = [...googleTools(door, db), ...autodeskTools(none, db), ...forgeTools(none, db), ...pcTools({ db, sender: none }), ...fileTools({ db, office: none }), ...appTools(none, windowActions(none)), ...undoTools(none), ...computerTools(none), ...dayTools(none), ...mailWatchTools(none), ...tableTools(none), ...libraryTools(db), ...boardTools(db), ...registerTools({ db, office: none }),
+  const all = [...googleTools(door, db), ...autodeskTools(none, db), ...forgeTools(none, db), ...pcTools({ db, sender: none }), ...fileTools({ db, office: none }), ...appTools(none, windowActions(none)), ...undoTools(none), ...computerTools(none), ...dayTools(none), ...mailWatchTools(none), ...tableTools(none), ...libraryTools(db), ...boardTools(db), ...registerTools({ db, office: none }), ...oneDriveTools({ drive: none, graph: none, db, office: none }),
     ...watchTools({ watches: none, schedules: none, db, forgeHosts: [], eyes: { opener: none, manners: none, folder: async () => ({ files: [], more: false }), mail: async () => [] } })]
   const asks = all.flatMap((t) => Object.entries(t.actions).filter(([, a]) => ['C', 'S', 'X'].includes((a as { risk: string }).risk)).map(([n]) => [t.id, n] as const))
   assert.deepEqual(asks.filter(([t, a]) => actionName(t, a).includes('(')), [])

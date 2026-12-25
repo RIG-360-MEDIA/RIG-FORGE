@@ -1,12 +1,12 @@
 /** What a job was given to remember, with the reason, and what it left behind: for "Used 3 things I remember" (SY10, R10). */
 import type { CoworkerDb, Query } from './db'
-import { MINE, type Scope } from './notes'
+import { MINE, TO_SHARE, type Scope } from './notes'
 import type { Person } from './passkeys'
 
 /** rule: given to every job. firm: a rule of the firm. words: fits the words of the job. phrase: one of its phrases was said. read: it came up in what the coworker read. asked: the coworker looked it up. */
 export type WhyUsed = 'rule' | 'firm' | 'words' | 'phrase' | 'read' | 'asked'
 export interface UsedNote { id: string; scope: Scope; topic: string; text: string; why: WhyUsed; at: Date }
-export interface JobMemory { given: UsedNote[]; learned: Array<{ id: string; scope: Scope; topic: string; text: string; status: 'kept' | 'proposed' }> }
+export interface JobMemory { given: UsedNote[]; learned: Array<{ id: string; scope: Scope; topic: string; text: string; status: 'kept' | 'proposed'; /** For others too, and only its person may let them see it. */ toShare: boolean }> }
 
 /** Remembers which job was given which note: the page shows it, and forgetting follows it. */
 export async function usedBy(q: Query, orgId: string, jobId: string, notes: ReadonlyArray<{ id: string; why: WhyUsed }>, place: 'start' | 'search', now: Date): Promise<void> {
@@ -25,7 +25,7 @@ export async function usedIn(db: CoworkerDb, who: Person, jobId: string): Promis
       `SELECT DISTINCT ON (n."id") n."id", n."scope", n."topic", n."text", COALESCE(u."why", CASE WHEN u."place" = 'search' THEN 'asked' ELSE 'words' END) AS why, u."at" FROM "CoworkerNoteUse" u JOIN "CoworkerNote" n ON n."id" = u."noteId"
        WHERE ${MINE} AND u."organizationId" = $1 AND u."jobId" = ANY($3::text[]) AND n."kind" = 'fact' ORDER BY n."id", u."at"`, who.orgId, who.userId, tree)
     const learned = await q<JobMemory['learned'][number]>(
-      `SELECT n."id", n."scope", n."topic", n."text", n."status" FROM "CoworkerNote" n WHERE ${MINE} AND n."jobId" = ANY($3::text[]) AND n."kind" = 'fact' AND n."status" IN ('kept','proposed') AND n."writtenBy" IN ('coworker','learned') ORDER BY n."createdAt", n."id" LIMIT 50`, who.orgId, who.userId, tree)
+      `SELECT n."id", n."scope", n."topic", n."text", n."status", ${TO_SHARE} AS "toShare" FROM "CoworkerNote" n WHERE ${MINE} AND n."jobId" = ANY($3::text[]) AND n."kind" = 'fact' AND n."status" IN ('kept','proposed') AND n."writtenBy" IN ('coworker','learned') ORDER BY n."createdAt", n."id" LIMIT 50`, who.orgId, who.userId, tree)
     return { given: [...given].sort((a, b) => a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1)), learned }
   })
 }

@@ -27,6 +27,7 @@ export function openedBy(search: string): Opened {
   if (at.get('register')) return { view: 'knows', job: null, tab: 'lists', id: at.get('register')! }
   if (at.get('models')) return { view: 'settings', job: null, tab: 'models' }
   if (at.get('signed-in')) return { view: 'settings', job: null, tab: 'tools', said: at.get('signed-in')! }
+  if (at.get('microsoft')) return { view: 'settings', job: null, tab: 'devices', said: at.get('microsoft')! }
   // Anybody can write such an address, so only a reason of ours is shown, never words out of it.
   if (at.get('autodesk')) return { view: 'settings', job: null, tab: 'devices', said: /^(?:yes|autodesk-[a-z-]{1,40})$/.test(at.get('autodesk')!) ? at.get('autodesk')! : 'autodesk-cut-off' }
   const place = at.get('open') ?? ''
