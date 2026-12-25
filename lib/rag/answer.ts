@@ -5,7 +5,7 @@
  * bylaws_search / nas_semantic_search, and wrote its own short query when it
  * did. The tools were only offered when the message happened to contain a
  * trigger word, the small local model mostly answered from memory instead,
- * and Gemini looped on the tool (docs/RAG_CHANGES_OCT_2026.md, open issue 2).
+ * and Gemini looped on the tool (docs/archive/RAG_CHANGES_OCT_2026.md, open issue 2).
  *
  * Here retrieval is not optional: the user's whole message (merged with the
  * previous question for a follow-up) is embedded and searched, and the
@@ -447,7 +447,7 @@ export const ANSWER_MAX_OUTPUT_TOKENS = Number(process.env.RAG_ANSWER_MAX_OUTPUT
  * road" became "12 - 24 m from the road"), and a wrong figure about a
  * regulation is worse than none; with no cloud model available the
  * matching passages are shown instead. RAG_ANSWER_LOCAL_FIRST=true keeps
- * document text on the local model (docs/RAG_CHANGES_OCT_2026.md, issue 3).
+ * document text on the local model (docs/archive/RAG_CHANGES_OCT_2026.md, issue 3).
  */
 export function answerProviders(): { exclude?: ProviderName[] } {
   return process.env.RAG_ANSWER_LOCAL_FIRST === 'true' ? {} : { exclude: ['local'] }

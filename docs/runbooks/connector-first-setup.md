@@ -2,7 +2,7 @@
 
 **Why this doc exists:** the connector (`scripts/nas-connector/connector.py`)
 gained text extraction endpoints (`POST /extract/jobs`, `GET /extract/jobs/{id}`) (large-PDF text extraction
-+ OCR fallback — see `docs/RAG_BACKLOG_CHANGES.md`, items C/D). It needs
++ OCR fallback — see `docs/archive/RAG_BACKLOG_CHANGES.md`, items C/D). It needs
 deploying to TRIJYA-3 before it does anything. **This can't be done from a
 coding session like this one** — there's no SSH/VPN path to TRIJYA-3 from
 here, and `TRIJYA_NAS_BASE_URL` is unset in this environment's `.env`, so
@@ -70,7 +70,7 @@ there's no existing deploy script or service file in this repo to go on).
    ```
    A real large PDF to test against: any file under the `NBCs/` or
    `ARCHITECTURAL STANDARDS/` subfolders listed in
-   `docs/NAS_RAG_REVIEW.md`'s "Real bylaws folder contents" section — those
+   `docs/archive/NAS_RAG_REVIEW.md`'s "Real bylaws folder contents" section — those
    are exactly the files that have been failing with `skippedTooLarge` until
    now. When done, expect
    `"result": {"ok": true, "text": "...", "method": "text"|"ocr", "truncated": false}`.
@@ -82,7 +82,7 @@ there's no existing deploy script or service file in this repo to go on).
 
 5. **Run the real backfill** once this is deployed and the production DB
    has the `BylawsReindexRun`/`lastSeenAt`/`NasReindexRun` additions (see
-   `docs/RAG_BACKLOG_CHANGES.md`'s "Not done" section):
+   `docs/archive/RAG_BACKLOG_CHANGES.md`'s "Not done" section):
    ```bash
    curl -X POST -H "Authorization: Bearer <admin JWT>" \
      https://rig-forge.onrender.com/api/nas/bylaws/reindex

@@ -317,7 +317,7 @@ Three services need to be deployed independently.
 
 Endpoints under `/api/cron/*` are triggered externally by cron-job.org or GitHub Actions. All requests must include the header `x-cron-secret: $CRON_SECRET`.
 
-Additional deployment details are documented in `docs/FORGIE_DEPLOYMENT.md`.
+Additional deployment details are documented in `docs/runbooks/forgie-setup.md`.
 
 ## Security
 

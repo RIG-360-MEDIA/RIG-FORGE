@@ -19,7 +19,7 @@ The fee is set one of three ways:
 - **Fixed fee**.
 - **% of construction cost**: a new cost estimate moves the fee by that percent of the difference.
 
-**GST** is set per project (18% by default) and added to every stage: the client pays fee + GST, and payments count against stage totals including GST. **TDS**: when the client deducts TDS, record it with the payment; it counts as paid. An accepted proposal (Proposals tab, see `docs/PROPOSALS.md`) sets all of this up from its fee table.
+**GST** is set per project (18% by default) and added to every stage: the client pays fee + GST, and payments count against stage totals including GST. **TDS**: when the client deducts TDS, record it with the payment; it counts as paid. An accepted proposal (Proposals tab, see `docs/features/proposals.md`) sets all of this up from its fee table.
 
 **Who can see it**: only ADMIN and SUPER_ADMIN (their base role), checked on the server for every request. Project leads, employees and external (client) users get no tab and a 403 from the API, even on projects they lead.
 
@@ -35,7 +35,7 @@ The fee is set one of three ways:
 
 ## Go-live checklist
 
-1. Apply the task list SQL first (see `docs/TASK_LISTS_AND_TEMPLATES.md`), then, before deploying, apply to the **production** database:
+1. Apply the task list SQL first (see `docs/features/task-lists-and-templates.md`), then, before deploying, apply to the **production** database:
    - `prisma/manual/2026-11-12-project-payments.sql`
    - `prisma/manual/2026-11-14-proposals.sql` (the Proposals tab)
 

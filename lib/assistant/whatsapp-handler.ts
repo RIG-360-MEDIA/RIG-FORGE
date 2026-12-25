@@ -96,7 +96,7 @@ export interface IncomingWaMessage {
 // in the long-running main-app process (a different service from the bridge),
 // so it catches restart-replays and prevents a second AI reply + LLM charge.
 // Best-effort by design: single-instance memory; a multi-instance deploy would
-// need a persisted dedupe key (tracked in SECURITY_TODO.md).
+// need a persisted dedupe key (tracked in docs/archive/SECURITY_TODO.md).
 const recentMsgIds = new Set<string>()
 const MAX_SEEN_IDS = 1000
 
