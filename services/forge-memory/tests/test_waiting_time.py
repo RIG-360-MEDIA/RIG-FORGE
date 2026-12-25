@@ -63,8 +63,9 @@ def test_an_answer_is_the_same_whether_its_checks_go_side_by_side_or_not():
 
 
 def test_the_bench_lets_all_start_together_and_counts_failures():
-    rows = crowd(lambda question, hear: (hear([]), time.sleep(0.05), question["status"])[-1], [{"status": "answered"}, {"status": "no_model"}], people=3, each=2)
+    rows = crowd(lambda question, hear: (hear([]), time.sleep(0.05), {"status": question["status"], "mark": "right", "talks": {"where": [2, 4.0]}})[-1], [{"status": "answered"}, {"status": "no_model"}], people=3, each=2, keep=(kept := []).append)
     got = summary(rows)
+    assert len(kept) == 6 and got["right"] == 6 and got["talks_each"] == 2 and got["seconds_by_talk"] == {"where": 4.0}
     assert got["asked"] == 6 and got["failed"] == 3 and not got["passed"] and got["pages_95"] <= 0.1
     assert summary([{"pages": 1.0, "answer": 20.0, "status": "answered"}] * 20)["passed"]
     assert not summary([{"pages": 1.0, "answer": 31.0, "status": "answered"}] * 20)["passed"]
