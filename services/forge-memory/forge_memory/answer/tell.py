@@ -112,7 +112,7 @@ def with_cases(parts: Sequence[Part], language: str) -> list[Part]:
 def for_another(parts: Sequence[Part]) -> tuple[str, str]:
     """Nothing here is the rule for this person: "special" with the name of the special case that code has seen, "other" when every point says itself that it is for somebody else."""
     law = [part for part in parts if part.source.origin == "law"]
-    if not law or len(law) < len(parts):
+    if not law or len(law) < sum(part.source.kind != "sum" for part in parts):
         return "", ""
     schemes = [next((words for kind, words in part.only_if if kind == "scheme"), "") for part in law]
     if all(schemes):

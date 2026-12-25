@@ -149,6 +149,16 @@ SAID = {
         "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: आपके डिज़ाइन के माप (प्लॉट, खुली जगह, मंज़िलें, ऊँचाई)।",
         "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: aapke design ke measures (plot, open space, floors, height).",
     },
+    "land_taken": {
+        "en": "I took {said} as {size} sq m, the usual size in {state}. If your deed says otherwise, tell me the plot in sq m.",
+        "hi": "मैंने {said} को {size} वर्ग मीटर माना है, जो {state} में आम नाप है। काग़ज़ में कुछ और लिखा हो तो प्लॉट वर्ग मीटर में बताएँ।",
+        "hinglish": "Maine {said} ko {size} sq m maana hai, jo {state} me aam naap hai. Registry me kuch aur likha ho to plot sq m me batayein.",
+    },
+    "land_unknown": {
+        "en": "{said} is not the same size everywhere, so I did not use it. Tell me the plot in sq m to get the rule for exactly this size.",
+        "hi": "{said} हर जगह एक जैसा नहीं होता, इसलिए मैंने इसे नहीं लिया। ठीक इसी आकार का नियम पाने के लिए प्लॉट वर्ग मीटर में बताएँ।",
+        "hinglish": "{said} har jagah ek jaisa nahi hota, isliye maine ise nahi liya. Theek isi size ka niyam paane ke liye plot sq m me batayein.",
+    },
     "from_before": {
         "en": "I used from before: {things}. Tell me if this is another building.",
         "hi": "पहले की बात से लिया: {things}। अगर यह दूसरी इमारत है तो बताएँ।",

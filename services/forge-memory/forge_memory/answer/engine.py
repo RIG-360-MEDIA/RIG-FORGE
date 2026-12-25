@@ -25,6 +25,8 @@ from .fits import Case, case_of
 from .measures import facts_of, plot_from_sides
 from .place import Place
 from .proof import proven
+from .quick_sum import quick_sums
+from .regions import Land, land_said
 from .reply import Reply, Turn
 from .sources import ANSWER, ANSWER_FORM, OFFICE_SOURCES, all_sources
 from .tell import _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, for_another
@@ -73,6 +75,11 @@ class _Asked:
     village: bool = False  # a village we hold no paper for: rules made for towns do not count there
     tell: Callable[[list[str]], None] | None = None  # hears the steps while they are made
 
+    @property
+    def one_sum(self) -> bool:
+        """One rule in one place and a figure worked out from it: the quick way can do that."""
+        return "sum" in self.needs and set(self.needs) <= {"one_rule", "sum"} and len(self.places) <= 1 and self.place is not None
+
 
 _Read = tuple[str, list[Part], str, Sequence[Hit]]  # verdict, proven points, what it depends on, passages read
 
@@ -84,6 +91,12 @@ def _speak_of_it(question: str, hits: Sequence[Hit]) -> list[int]:
         return []
     best = {n: max((sum(_shares({word}, _topic(line)) for word in asked) / len(asked) for line in _sentences(f"{hit.heading}\n{hit.body}")), default=0) for n, hit in enumerate(hits) if hit.origin == "law"}
     return [n for n in sorted(best, key=lambda n: (-best[n], n)) if best[n] >= SPEAKS][:ALONE]
+
+
+def _land(land: Land, place: Place | None, language: str) -> str:
+    if land.square_metres is None:
+        return say("land_unknown", language, said=land.said)
+    return say("land_taken", language, said=land.said, size=f"{land.square_metres:g}", state=(place.state or place.name) if place else "")
 
 
 def _broken(reply: Reply, language: str) -> Reply:
@@ -136,7 +149,10 @@ class Answerer:
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
         plot = plot_from_sides(said)  # the rules speak of the size of a plot, people often of its sides
+        land = land_said(said, place) if not plot else None
+        plot = plot or (land.square_metres if land else None)
         sides = f" (plot of {plot:g} sq m)" if plot else ""
+        warnings += [_land(land, place, language)] if land else []
         asked = _Asked(seal, question, full + sides, said + sides, language, place,
                        day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
                        tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell)
@@ -144,10 +160,12 @@ class Answerer:
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
         warnings += [say("from_before", language, things=carried)] if carried else []
-        if (asked.several or place is None and named) and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
+        if (asked.several and not asked.one_sum or place is None and named) and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
             with ThreadPoolExecutor(1) as beside:
                 return self._deep(asked, beside.submit(copy_context().run, self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
+        if asked.one_sum and self.agent and reply.status == "answered" and not any(part.source.kind == "sum" for part in reply.parts):
+            return self._deep(asked, lambda: (reply, seen), warnings, started)  # the figure was not worked out: step by step then
         if self.agent is None or reply.status == "no_model":
             return reply
         if self.agent.limits.second_look and asked.rule and not asked.village and (reply.open or reply.status == "not_found" and not reply.stopped):
@@ -185,6 +203,8 @@ class Answerer:
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
                          closest=[stop.page], seconds=seconds, place=place, stopped=True), used
         parts, pointers = self._with_them(asked, ask, parts, language) if not once else (parts, [])
+        if "sum" in asked.needs and not once and not self._undecided(asked, parts):
+            parts = [*parts, *quick_sums(self.model, parts, full, asked.said)]
         warnings = warnings + about(parts, used, language, asked.said) + pointers + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))

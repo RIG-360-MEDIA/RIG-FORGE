@@ -17,7 +17,8 @@ from ..read.numbers import UNCLEAR
 from ..search.found import Hit
 from .check import _figures, _row, _unclear_nearby, from_body, pieces, quoted, whole
 from .fits import case_of, fit
-from .measures import column_units, facts_of, misfit, table_top, titles_of, units_of
+from .floor_parts import RATIOS, ROLES, in_parts
+from .measures import COUNTRY_UNITS, column_units, facts_of, misfit, table_top, titles_of, units_of
 
 Dims = tuple[tuple[str, int], ...]
 FREE = {1, 2}  # figures a formula may hold by itself: "both sides", "one more"
@@ -56,6 +57,7 @@ LEAST = re.compile(r"not\s+be\s+less|not\s+less|minimum|at\s*least|\bmin\b|not\s
 MOST = re.compile(r"not\s+(?:be\s+)?(?:more|exceed|higher|greater)|not\s+be\s+exceed|maximum|at\s*most|up\s?to|\bmax\b|permissible|अधिकतम|से\s*अधिक\s*न", re.I)
 KINDS: dict[str, Kind] = {
     "floor_area": Kind("plot * ratio", "sqm", ("ratio",), ("ratio", RATIO_WORDS, "floor area ratio")),
+    "floor_parts": Kind("", "sqm", RATIOS),  # floor_parts.py: a part for what the plot has by itself, and one for each extra
     "ground_cover": Kind("plot * share", "sqm", ("share",), ("share", COVER_WORDS, "ground cover")),
     "left_after": Kind("whole - takes"),
     "buildable": Kind("(width - left - right) * (depth - front - back)", "sqm", ("left", "right", "front", "back")),
@@ -155,8 +157,8 @@ def _full_row(words: str, figure: str, body: str, said: str) -> str | None:
 
 def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> tuple[Amount, str]:
     name, text, unit, number = given["name"], str(given["value"]).strip(), given["unit"].strip().lower(), given["source"]
-    if "bigha" in unit or "katha" in unit:
-        raise CannotSum("a bigha or katha is not the same size everywhere: ask the person for square metres")
+    if any(name in unit for name in COUNTRY_UNITS):
+        raise CannotSum(f"a {unit} is not the same size everywhere: use the square metres that stand in what the person said, or ask for them")
     if unit != "date" and unit not in UNITS:
         raise CannotSum(f'"{given["unit"]}" is no unit I know. Units: {", ".join(UNIT_NAMES)}')
     if number:
@@ -325,6 +327,8 @@ def _over_time(known: dict[str, tuple[Amount, str]], rate: Mapping[str, Any], so
 
 def calculate(call: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> Sum:
     """source: the numbered evidence. said: the person's own words; only there a figure needs no page."""
+    if call["kind"] == "floor_parts":
+        return _floor_parts(call, source, said)
     kind, formula, inputs = _made(call)
     note = _right_page(kind, inputs, source) if call["kind"] != "own" else OWN
     known = {given["name"]: _input(given, source, said) for given in inputs}
@@ -336,6 +340,19 @@ def calculate(call: Mapping[str, Any], source: Callable[[int], Hit | None], said
         raise CannotSum("nothing is left of the plot inside these open spaces: check width, depth and the gaps")
     done = _calculated({**call, "formula": formula, "inputs": inputs, "unit": call.get("unit") or kind.unit}, known)
     return Sum(done.line + note, done.sources)
+
+
+def _floor_parts(call: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> Sum:
+    """What may be built altogether, one step for each part, every ratio from a page that speaks of ratios."""
+    inputs, notes = list(call["inputs"]), []
+    if strange := {given["name"] for given in inputs} - ROLES:
+        raise CannotSum(f"floor_parts takes only {', '.join(sorted(ROLES))}, not {', '.join(sorted(strange))}")
+    known: dict[str, list[tuple[Amount, str]]] = {}
+    for given in inputs:
+        notes.append(_right_page(Kind("", "", RATIOS, (given["name"], RATIO_WORDS, "floor area ratio") if given["name"] in RATIOS else None), [given], source))
+        known.setdefault(given["name"], []).append(_input(given, source, said))
+    line = in_parts(call, known, CannotSum)
+    return Sum(f"{call['what'].replace('_', ' ').strip() or 'Floor area'}: {line}{next((n for n in notes if n), '')}", tuple(dict.fromkeys(given["source"] for given in inputs if given["source"])))
 
 
 def _calculated(call: Mapping[str, Any], known: Mapping[str, tuple[Amount, str]]) -> Sum:

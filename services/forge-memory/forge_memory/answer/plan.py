@@ -61,7 +61,7 @@ contents: the headings of a paper with their pages. paper is the number shown as
 open_pages: read up to {most} pages of a paper.
 exact_words: passages that hold all of these words exactly as written.
 {office_tool}sum: every calculation, difference, comparison with a limit and last day; never do one yourself. what: a short name for the result, in the language of the answer. kind and the names of its inputs:
-  floor_area: plot, ratio. ground_cover: plot, share. left_after: whole, takes (one input for each thing taken away). total: takes (one for each, at least two).
+  floor_area: plot, ratio. ground_cover: plot, share. floor_parts: plot, base (the ratio every plot has), and any of paid, transit, green, extra (a ratio, or a percent of the base, each from its own page), and most (the highest ratio altogether, where a rule gives one). left_after: whole, takes (one input for each thing taken away). total: takes (one for each, at least two).
   buildable: width, depth, front, back, left, right (what one floor can be inside the open spaces of a plot; give left and right each, also when one rule speaks for both sides). difference: a, b.
   is_enough: kept, least (for a rule that says at least). is_within: kept, most (for a rule that says at most). how_many: amount, per (rounded up, such as car spaces).
   share_of: part, whole. fee: amount (an area, a number, or the years of a yearly fee), rate. last_day: start, period. change_unit: value, and unit is the unit wanted.
