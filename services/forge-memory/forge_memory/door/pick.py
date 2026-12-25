@@ -84,6 +84,7 @@ class Ask:
 class Picked:
     asks: tuple[Ask, ...] = ()
     papers: bool = False  # it also asks about rules or files: answer those as always too
+    unsure: tuple[Ask, ...] = ()  # read by the rules from words that are not plain: ask the person, look nothing up
 
 
 def pick(question: str) -> Picked:

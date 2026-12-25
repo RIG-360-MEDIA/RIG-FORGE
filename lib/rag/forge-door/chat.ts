@@ -124,10 +124,12 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
     }
     if (got.kind !== 'done') return goBack(`${got.kind}${got.code ? ` (${got.code})` : ''}`)
     const { reply } = got
-    const wrong = libraryTrouble(reply, access.library)
+    // The picker without its model asks which question is meant: nothing was looked up, so no library is involved.
+    const askedBack = reply.status === 'ask' && reply.answer === null && reply.parts.length === 0 && reply.facts.length === 0
+    const wrong = askedBack ? null : libraryTrouble(reply, access.library)
     if (wrong) return goBack(wrong)
     // Asked only for what the app holds: any other kind of answer is left to the chat of the app.
-    if (plan.app && reply.facts.length === 0) return goBack('it has no app fact for this')
+    if (plan.app && reply.facts.length === 0 && !askedBack) return goBack('it has no app fact for this')
     if (!reply.held) return goBack('the library does not hold this state yet')
     if (reply.status === 'no_model') return goBack(plan.app ? 'it has no app fact for this' : 'its answer writer is away')
     return {

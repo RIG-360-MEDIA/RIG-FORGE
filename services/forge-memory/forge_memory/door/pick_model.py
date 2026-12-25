@@ -13,6 +13,7 @@ from typing import Any
 
 from ..read.ask import Model, NoAnswer
 from .pick import CALENDAR, CHANGE, MAIL, PAYMENTS, PEOPLE, PRIORITY, PROJECT, PROJECTS, TASKS, TICKETS, Ask, Picked, pick, unknown_words
+from .pick_plain import plain
 
 log = logging.getLogger("forge.door")
 
@@ -86,16 +87,21 @@ def _ask(one: dict[str, Any], text: str) -> Ask | None:
     return Ask(number, args, tuple(word for word in unknown_words(text) if word not in names))
 
 
+def _by_rules(text: str) -> Picked:
+    got = pick(text)
+    return got if not got.asks or plain(text) else Picked((), got.papers, got.asks)
+
+
 def pick_with(model: Model | None, question: str) -> Picked:
     text = re.sub(r"\s+", " ", question).strip()
     if not text or len(text) > 600 or re.search(CHANGE, text, re.I) or not MAY_BE.search(text):
         return Picked()
     if model is None:
-        return pick(text)
+        return _by_rules(text)
     try:
         said = model.ask(SYSTEM, text, FORM, longest=400)
         asks = tuple(ask for ask in (_ask(one, text) for one in said["asks"]) if ask)[:3]
         return Picked(asks, bool(said["about_rules"]))
     except (NoAnswer, KeyError, TypeError, AttributeError) as problem:
         log.warning("the rules chose the app question: %s", type(problem).__name__)
-        return pick(text)
+        return _by_rules(text)

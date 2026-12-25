@@ -31,7 +31,7 @@ from ..search.found import Hit
 from ..search.office import Person
 from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
 from .appfacts import AppFacts
-from .facts import facts_for, picked_for, reply_with, understood
+from .facts import ask_back, facts_for, picked_for, reply_with, understood
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
 from .states import changes_of, rules_used, states_of
@@ -191,6 +191,8 @@ class Door:
     def _answer(self, firm: str, asked: Question, tell: Tell | None = None, show: Show | None = None) -> dict[str, Any]:
         room = self.plan.firms[firm]
         picked = picked_for(self.app, self.model, asked.question, asked.grant)
+        if picked.unsure and not picked.papers:
+            return ask_back(picked)
         facts, failed = facts_for(self.app, firm, picked, asked.grant)
         if (facts or failed) and not picked.papers or failed and asked.app_only:
             return reply_with(facts, failed, understood(picked))

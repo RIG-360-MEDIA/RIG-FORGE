@@ -9,6 +9,7 @@ from .appfacts import AppFacts, NoFacts
 from ..read.ask import Model
 from .pick import Picked
 from .pick_model import pick_with
+from .pick_plain import suggestion
 
 log = logging.getLogger("forge.door")
 
@@ -50,6 +51,12 @@ def understood(picked: Picked) -> str:
         extra = ", ".join(word for word in more if word)
         said.append(f"{KIND.get(ask.number, 'the app')}{f' ({extra})' if extra else ''}")
     return f"I understood this as a question about {' and '.join(said)}. If you meant something else, please say it differently."
+
+
+def ask_back(picked: Picked) -> dict[str, Any]:
+    """The person is asked, nothing is looked up."""
+    said = " or ".join(f'"{suggestion(ask)}"' for ask in picked.unsure)
+    return {**reply_with([], False, f"I am not sure I read that right, so I have not looked it up. Did you mean: {said}? If so, type it like that."), "status": "ask"}
 
 
 def reply_with(facts: list[dict[str, Any]], failed: bool, said: str = HERE) -> dict[str, Any]:
