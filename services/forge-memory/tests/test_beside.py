@@ -89,3 +89,10 @@ def test_broken_links_never_stop_an_answer():
         raise RuntimeError("no links")
 
     assert ask(StandFinder([BALCONY]), StandModel(says("Up to 1.2 m.", "A balcony may project up to 1.2 m into the setback.")), along=broken).status == "answered"
+
+
+def test_the_program_that_counts_complete_answers():
+    from forge_memory.exam.together import tried
+
+    case = {"question": "How high may a shed be?", "heading": "Sheds", "body": MANY.body, "main": "(a) A shed may be 3 m high.", "must": ["(b) Its roof is of tin."], "need_not": ["(c) Lamps are lit at dusk."]}
+    assert tried([case], None) == {"cases": 1, "complete": 1, "bans_left_out": 0, "lines": 2, "lines_not_needed": 1}

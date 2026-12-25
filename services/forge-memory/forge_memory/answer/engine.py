@@ -158,7 +158,10 @@ class Answerer:
         if show is None or place is None:
             return 0.0
         try:
-            show(self._rules(seal, Ask(question, place.id, day, (), FIRST_PAGES, bool(place.not_held)))[1].hits[:FIRST_PAGES])
+            with self._finding:
+                ask = Ask(question, place.id, day, (), FIRST_PAGES, bool(place.not_held))
+                pages = self.finder.first(seal, ask) if hasattr(self.finder, "first") else self.finder.find(seal, ask).hits
+            show(list(pages)[:FIRST_PAGES])
         except Exception:
             log.exception("the first pages could not be shown")
             return 0.0
