@@ -64,11 +64,11 @@ export async function planOf(q: Query, orgId: string, userId: string): Promise<L
        (SELECT count(*)::int FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."seniorUserId" = $2 AND j."userId" <> $2 AND a.${OPEN_CARD}) AS "others",
        (SELECT count(*)::int FROM "CoworkerRule" WHERE "organizationId" = $1 AND "kind" = 'senior' AND "seniorUserId" = $2 AND "revokedAt" IS NULL) AS "senior",
        (SELECT count(*)::int FROM "CoworkerPasskey" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL) AS "devices",
-       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old') AS "notes",
+       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND ("scope" = 'me' OR ("status" = 'proposed' AND NOT "passedOn")) AND "status" <> 'old') AS "notes",
        (SELECT count(*)::int FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL) AS "mates",
        (SELECT count(*)::int FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL) AS "keptJobs",
        (SELECT count(*)::int FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NOT NULL) AS "files",
-       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old') AS "shared",
+       (SELECT count(*)::int FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" <> 'me' AND "status" <> 'old' AND ("status" <> 'proposed' OR "passedOn")) AS "shared",
        (SELECT count(*)::int FROM "CoworkerMailStart" WHERE "organizationId" = $1 AND "userId" = $2) AS "mails",
        (SELECT count(*)::int FROM "CoworkerReminderDate" WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" IS NOT NULL) + (SELECT count(*)::int FROM "CoworkerAgain" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'open') AS "reminders",
        (SELECT count(*)::int FROM "CoworkerBoard" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" NOT IN ('done','stopped')) AS "boards"`, orgId, userId, FINISHED)
