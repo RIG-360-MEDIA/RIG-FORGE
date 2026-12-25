@@ -136,7 +136,7 @@ export const CARDS: Scene = {
       await s.talk.getByText(/Taken back/).first().waitFor({ state: 'attached' })
     } },
     { n: 'C14', needs: 'ShownBy.tsx', way: 'A second card for the same person in one job', act: 'Read it, then press "Send it"', must: 'It warns that this person already got something; the first card does not', fresh: true, go: async (s) => {
-      const warns = /Something was already prepared.*same person in this job/
+      const warns = /Something was already prepared for, or sent to, the same person or on the same page in this job\./
       await s.begin('Tell Ravi about the lift of Cedar Eight', 'Projects')
       await card(s).getByText('The lift is booked.').first().waitFor()
       assert.equal(await card(s).getByText(warns).count(), 0)
