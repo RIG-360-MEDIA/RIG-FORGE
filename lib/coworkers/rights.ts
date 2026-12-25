@@ -85,6 +85,15 @@ export async function isClosed(q: Query, job: { organizationId: string; userId: 
   return without.includes(`coworker:${job.coworkerId}`) || closedTools(without).has(tool)
 }
 
+/** Is there an off switch of the firm, or of RIG for every firm, on this tool, this coworker, this person or everything? */
+export async function switchedOff(q: Query, job: { organizationId: string; userId: string; coworkerId: string }, tool: string): Promise<boolean> {
+  return (await q(
+    `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
+       AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+    job.organizationId, tool, job.coworkerId, job.userId,
+  )).length > 0
+}
+
 export type ForWhom = { kind: 'everyone' } | { kind: 'role' | 'custom-role' | 'person'; id: string }
 export interface RightAsk { for: ForWhom; what: string; except?: readonly string[] }
 export type RightFailure = 'not-allowed' | 'not-found' | 'already-there' | 'too-many'
