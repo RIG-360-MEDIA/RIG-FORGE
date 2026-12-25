@@ -110,6 +110,16 @@ def test_none_twice_takes_the_certainty_and_leaves_the_tie(lib, town, tmp_path):
     assert {n: to for n, (_, to) in after.items()} == {n: to for n, (_, to) in before.items()} and not any(certain for certain, _ in after.values())
 
 
+def test_an_answer_that_proves_nothing_needs_no_second_question(lib, town, tmp_path):
+    questions, ids = tmp_path / "questions.jsonl", tmp_path / "ids.txt"
+    with lib.login("worker") as con:
+        con.execute("UPDATE tie_read SET dropped = TRUE")
+        settle_ties.ask(con, questions, [town.change[:12]], 0, "all")
+        for said, wanted in ((GOOD, {"7", "8"}), ({**GOOD, "7": ("7stairs", "words that stand nowhere", "")}, {"8"})):
+            assert settle_ties.second(con, questions, answers(questions, said), ids)[1] == 2
+            assert wanted == {line.split("|")[2] for line in ids.read_text(encoding="utf8").splitlines()}
+
+
 def test_a_new_reading_keeps_what_was_settled(lib, town, tmp_path):
     keep(lib, run(lib, town, tmp_path, GOOD), "reader three")
     with lib.login("worker") as con, con.transaction():

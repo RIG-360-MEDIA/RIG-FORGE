@@ -1,7 +1,9 @@
 """Settle the place of instructions that code alone could not place for certain. A reading model proposes, words on the pages decide.
 
     python -m forge_memory.read.settle_ties ask forge_law questions.jsonl [--only ab12 ...] [--sample 60] [--sure all|only|no]
-    (a model answers questions.jsonl into answers.jsonl: one line per question and order, {"id", "cond", "said": {...}})
+    (a model answers the first order of each question into answers.jsonl: one line each, {"id", "cond", "said": {...}})
+    python -m forge_memory.read.settle_ties second forge_law questions.jsonl answers.jsonl ids.txt
+    (and the second order of those that can still settle something)
     python -m forge_memory.read.settle_ties judge forge_law questions.jsonl answers.jsonl settled.jsonl
     python -m forge_memory.read.settle_ties keep forge_law settled.jsonl --by "own model, words checked by code"
     python -m forge_memory.read.settle_ties undo forge_law --by "own model, words checked by code"
@@ -29,7 +31,7 @@ from ..db import login
 from .labels import Label
 from .letters import whole_words
 from .links import EMPTY, LONG_PROOF, SHORT_PROOF, Card, Library, _bare, _of_main, _put_in, _tie, read_library
-from .settle_ask import ASKED, FORM, SYSTEM, Words, name_of, question
+from .settle_ask import ASKED, FORM, SYSTEM, Words, inner_marks, name_of, question
 from .ties import Tie
 
 FIGURES = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -39,22 +41,42 @@ Verdict = tuple[str, str]  # (how, why)
 
 
 def _plain(text: str) -> str:
-    return _bare(text.translate(FIGURES))
+    """Only letters and figures; the reader's mark for a doubtful figure is no word of the page."""
+    return _bare(text.replace("(unclear)", "").translate(FIGURES))
 
 
 def chosen(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]]) -> int | None:
     """The passage that both rounds chose: its place in the list, -1 for "none" twice, None when they differ or one is missing."""
-    picks = []
-    for cond in ASKED:
-        said = str(answers.get(cond, {}).get("answer", "")).strip().strip(".()\"'").upper()
-        order = asked["orders"][cond]
-        if said == "NONE":
-            picks.append(-1)
-        elif len(said) == 1 and 0 <= ord(said) - 65 < len(order):
-            picks.append(order[ord(said) - 65])
-        else:
-            return None
-    return picks[0] if len(picks) == 2 and picks[0] == picks[1] else None
+    picks = [_pick(asked, answers, cond) for cond in ASKED]
+    return picks[0] if picks[0] == picks[1] else None
+
+
+def _pick(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]], cond: str) -> int | None:
+    said = str(answers.get(cond, {}).get("answer", "")).strip().strip(".()\"'").upper()
+    order = asked["orders"][cond]
+    if said == "NONE":
+        return -1
+    return order[ord(said) - 65] if len(said) == 1 and 0 <= ord(said) - 65 < len(order) else None
+
+
+def second_needed(asked: Mapping[str, Any], first: Mapping[str, Any], tie: Tie, card: Card, lib: Library) -> bool:
+    """Only when the first answer could settle something. One that proves nothing, or agrees with a certain tie, needs no second question."""
+    pick = _pick(asked, {ASKED[0]: first}, ASKED[0])
+    was = _tie(tie, card, lib)
+    if pick is None or pick == -1:
+        return pick == -1 and was["certain"]
+    spot = asked["passages"][pick]
+    if was["certain"] and not _all_pieces(spot) & set(was["to"]):
+        return True
+    return bool(verdict(tie, card, _law(spot, lib), spot["pieces"], [first], lib)[0])
+
+
+def _law(spot: Mapping[str, Any], lib: Library) -> Card:
+    return next(c for c in lib.cards[spot["paper"]] if c.first == spot["first"])
+
+
+def _all_pieces(spot: Mapping[str, Any]) -> set[int]:
+    return {i for one in (spot, *spot.get("twins", ())) for i in one["pieces"]}
 
 
 def _text(lib: Library, law: Card, pieces: Iterable[int]) -> str:
@@ -66,14 +88,20 @@ def _named_well(said: str, card: Card, law: Card, lib: Library) -> bool:
     """The rule as the paper itself names it must be this rule, in this edition."""
     if not said.strip():
         return bool(lib.cites(card, law))
-    if _plain(said) not in _plain(lib.text(card)):
-        return False
-    years = set(YEAR.findall(said.translate(FIGURES)))
+    read = set(YEAR.findall(said.translate(FIGURES)))
+    years = {year for year in read if not card.day or int(year) <= card.day.year}  # "rules of 2072" in a paper of 2017 is a misread figure
+    if _plain(said) not in _plain(lib.text(card)) or read and not years:  # nothing readable quoted: the numbers and days by which the paper cites it must do
+        return bool(lib.cites(card, law))
     if law.edition and years and law.edition not in years:
         return False
     words = {w for w in whole_words(said, 4) if w not in EMPTY and w.isascii()}
     known = set(whole_words(law.family, 3))
     return not words or sum(w in known for w in words) >= SAME_LAW * len(words) or bool(lib.cites(card, law))
+
+
+def _doubtful(tie: Tie) -> bool:
+    top = re.escape(tie.label.number.split(".")[0])
+    return bool(re.search(rf"(?<!\d){top}\s*\(unclear\)", tie.said.translate(FIGURES), re.I))
 
 
 def _by_number(tie: Tie, law: Card, pieces: Sequence[int], lib: Library) -> int:
@@ -82,6 +110,21 @@ def _by_number(tie: Tie, law: Card, pieces: Sequence[int], lib: Library) -> int:
     top = Label(tie.label.kind, tie.label.number.split(".")[0])
     places = [place for place in _of_main(tie, there)] or [place for place in there.at.get(top, ()) if not place.inside]
     return len(places) if any(set(place.pieces) & set(pieces) for place in places) else 0
+
+
+def _in_brackets(said: str) -> set[str]:
+    return {re.sub(r"\s", "", one) for one in inner_marks(said.translate(FIGURES).replace("(unclear)", ""))}
+
+
+def _in_change(tie: Tie, law: Card, pieces: Sequence[int], named: str, held: bool, lib: Library) -> Verdict:
+    """An earlier change is the place when it wrote these old words, or the very same clause down to its inner number."""
+    of_rule = [one for one in lib.ties(law) if one.label.kind == tie.label.kind and one.label.number.split(".")[0] == tie.label.number.split(".")[0] and one.piece in pieces]
+    put_in = set(_put_in(tie, law, lib)) & set(pieces)
+    if held and (of_rule or put_in):
+        return "read|words", ""
+    if put_in or any(one.label == tie.label and one.action != "delete" and _in_brackets(named) <= _in_brackets(one.said) and (_in_brackets(named) or not _in_brackets(one.said)) for one in of_rule):
+        return "read|number", ""
+    return "", "an earlier change, and nothing proves that it holds the words that count"
 
 
 def verdict(tie: Tie, card: Card, law: Card, pieces: Sequence[int], rounds: Sequence[Mapping[str, Any]], lib: Library) -> Verdict:
@@ -101,14 +144,13 @@ def verdict(tie: Tie, card: Card, law: Card, pieces: Sequence[int], rounds: Sequ
     if quoted and not held:
         return "", "the quoted old words do not stand there"
     if law.role == "change":
-        same = {one.piece for one in lib.ties(law) if one.label.kind == tie.label.kind and one.label.number.split(".")[0] == tie.label.number.split(".")[0]} | set(_put_in(tie, law, lib))
-        return ("read|words", "") if held and same & set(pieces) else ("", "an earlier change, and nothing proves that it holds the words that count")
+        return _in_change(tie, law, pieces, str(rounds[0]["place_words"]), bool(held), lib)
     count = _by_number(tie, law, pieces, lib)
     holding = {p.id for p in lib.holding(law, tie.old)} if held else set()
     if held and (count or any(len(one) >= LONG_PROOF for one in held) and len(holding) == 1):
         return "read|words", ""
     if count == 1 and not tie.vague:
-        return "read|number", ""
+        return ("", "only its number speaks for it, and that is not clearly printed") if _doubtful(tie) else ("read|number", "")
     return "", "several places have this number" if count else "the number does not stand there"
 
 
@@ -118,14 +160,16 @@ def judge(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]], ti
     line = {"id": asked["id"], "paper": card.hash, "first": card.first, "kind": tie.label.kind, "number": tie.label.number, "said": tie.said,
             "was": {"certain": was["certain"], "how": was["how"], "to": [{"paper": p.hash, "page": p.page} for p in _named(lib, was["to"])]}}
     pick = chosen(asked, answers)
+    if ASKED[1] not in answers and answers.get(ASKED[0]):
+        return {**line, "how": "", "why": f"the first answer {'agrees' if was['certain'] else 'proves nothing'}, the second question was not needed"}
     if pick is None:
         return {**line, "how": "", "why": "two answers"}
     if pick == -1:
         return {**line, "how": "read|doubted" if was["certain"] else "", "why": "twice no passage"}
     spot = asked["passages"][pick]
-    law = next(c for c in lib.cards[spot["paper"]] if c.first == spot["first"])
+    law = _law(spot, lib)
     how, why = verdict(tie, card, law, spot["pieces"], [answers[cond] for cond in ASKED], lib)
-    if was["certain"] and not set(spot["pieces"]) & set(was["to"]):
+    if was["certain"] and not _all_pieces(spot) & set(was["to"]):
         how, why = ("read|doubted", "twice another place") if not how else (how, why)
     elif was["certain"] and not how:
         return {**line, "how": "", "why": f"stays certain; the answer was not proven: {why}"}
@@ -133,7 +177,17 @@ def judge(asked: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]], ti
         return {**line, "how": how, "why": why}
     said = answers[ASKED[0]]
     return {**line, "how": how, "why": str(said.get("why", ""))[:200], "action": tie.action, "old": str(said["old_words"])[:300], "new": str(said.get("new_words", ""))[:300],
-            "to": {"paper": law.hash, "first": law.first, "page": spot["page"], "opens": spot["opens"], "pieces": len(spot["pieces"])}}
+            "to": _kept(spot), "twins": [_kept(one) for one in spot.get("twins", ())]}
+
+
+def _kept(spot: Mapping[str, Any]) -> dict[str, Any]:
+    return {**{key: spot[key] for key in ("paper", "first", "page", "opens")}, "pieces": len(spot["pieces"])}
+
+
+def places_now(line: Mapping[str, Any], lib: Library) -> list[int]:
+    """The settled place in the reading of today, with the same place in the other printings of that edition."""
+    to = found_again(line["to"], line["old"], lib)
+    return [*to, *(i for twin in line.get("twins", ()) for i in found_again(twin, twin["opens"][:40], lib))] if to else []
 
 
 class _At:
@@ -167,7 +221,7 @@ def put_on(ties: list[dict[str, Any]], names: Mapping[int, str], kept: Mapping[s
             out.append(tie)
         elif one["how"] == "read|doubted":
             out.append({**tie, "certain": False, "how": one["how"]})
-        elif to := found_again(one["to"], one["old"], lib):
+        elif to := places_now(one, lib):
             out.append({**tie, "to": to, "certain": True, "how": one["how"]})
         else:
             out.append(tie)
@@ -215,28 +269,45 @@ def _lines(path: Path) -> Iterable[dict[str, Any]]:
         yield from (json.loads(line) for line in file if line.strip())
 
 
-def judge_all(con: psycopg.Connection, questions: Path, answers: Path, out: Path) -> Counter[str]:
+def _met(con: psycopg.Connection, questions: Path, answers: Path) -> tuple[Library, list[tuple[dict[str, Any], dict[str, Any], Tie, Card]], int]:
+    """(question, its answers, instruction, paper) for every question whose instruction is still there, and how many are gone."""
     lib = read_library(con)
     said: dict[str, dict[str, Any]] = {}
     for one in _lines(answers):
         if isinstance(one.get("said"), dict):
             said.setdefault(one["id"], {})[one["cond"]] = one["said"]
     asked = {one["id"]: one for one in _lines(questions)}
+    met = []
+    for card, tie in _instructions(lib, sorted({name.split("|")[0] for name in asked})):
+        one = asked.get(name_of(card.hash, tie))
+        if one and one["piece"] == tie.piece:
+            met.append((asked.pop(one["id"]), said.get(one["id"], {}), tie, card))
+    return lib, met, len(asked)
+
+
+def second(con: psycopg.Connection, questions: Path, answers: Path, out: Path) -> tuple[int, int]:
+    """The ids that need the second question, one per line."""
+    lib, met, _ = _met(con, questions, answers)
+    needed = [asked["id"] for asked, said, tie, card in met if ASKED[0] in said and second_needed(asked, said[ASKED[0]], tie, card, lib)]
+    out.write_text("".join(f"{one}\n" for one in needed), encoding="utf8")
+    return len(needed), len(met)
+
+
+def judge_all(con: psycopg.Connection, questions: Path, answers: Path, out: Path) -> Counter[str]:
+    lib, met, gone = _met(con, questions, answers)
     count: Counter[str] = Counter()
     with out.open("w", encoding="utf8") as file:
-        for card, tie in _instructions(lib, [name.split("|")[0] for name in asked]):
-            one = asked.pop(name_of(card.hash, tie), None)
-            if one and one["piece"] == tie.piece:
-                line = judge(one, said.get(one["id"], {}), tie, card, lib)
-                count["was certain: " * line["was"]["certain"] + (line["how"] or line["why"].split(":")[0])] += 1
-                print(json.dumps(line, ensure_ascii=False), file=file)
-    count["questions whose instruction is not there any more"] = len(asked)
+        for asked, said, tie, card in met:
+            line = judge(asked, said, tie, card, lib)
+            count["was certain: " * line["was"]["certain"] + (line["how"] or line["why"].split(":")[0])] += 1
+            print(json.dumps(line, ensure_ascii=False), file=file)
+    count["questions whose instruction is not there any more"] = gone
     return count
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("ask", "judge", "keep", "undo"))
+    parser.add_argument("step", choices=("ask", "second", "judge", "keep", "undo"))
     parser.add_argument("database")
     parser.add_argument("files", nargs="*", type=Path)
     parser.add_argument("--only", nargs="*", default=(), help="beginnings of fingerprints")
@@ -244,11 +315,13 @@ def main() -> int:
     parser.add_argument("--sure", choices=("all", "only", "no"), default="all")
     parser.add_argument("--by", default="")
     args = parser.parse_args()
-    if len(args.files) != {"ask": 1, "judge": 3, "keep": 1, "undo": 0}[args.step] or args.step in ("keep", "undo") and not args.by:
+    if len(args.files) != {"ask": 1, "second": 3, "judge": 3, "keep": 1, "undo": 0}[args.step] or args.step in ("keep", "undo") and not args.by:
         parser.error("the files or --by are missing, see the first lines of --help")
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
         if args.step == "ask":
             print(f"ASKED {ask(con, args.files[0], args.only, args.sample, args.sure)} instructions, each {len(ASKED)} times")
+        elif args.step == "second":
+            print("SECOND question needed for {} of {}".format(*second(con, *args.files)))
         elif args.step == "judge":
             print("JUDGED " + "; ".join(f"{name} {n}" for name, n in judge_all(con, *args.files).most_common()))
         elif args.step == "keep":

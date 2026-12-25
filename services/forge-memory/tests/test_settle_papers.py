@@ -2,7 +2,7 @@
 
 import pytest
 
-from forge_memory.read.settle_papers import decide, names_near, question
+from forge_memory.read.settle_papers import _law_proven, decide, names_near, question
 
 ROW = {"id": "ab12cd34ef", "state": "Goa", "law": "Sample Town Building Rules, 2011", "place": "Sample Town", "role": "main", "stage": "final", "dated": None, "number": "", "replaces": [], "replaced_by": "", "sure": False, "note": "", "why": "no day"}
 OTHERS = [{**ROW, "id": "1", "sure": True}, {**ROW, "id": "2", "law": "Sample Town Fire Rules, 2015", "sure": True}, {**ROW, "id": "3", "law": "Other Coast Rules, 2001", "state": "Kerala", "sure": True}]
@@ -33,6 +33,21 @@ def test_a_paper_is_settled_by_its_own_words():
 ])
 def test_what_the_words_do_not_prove_stays_open_and_is_named(more, missing):
     assert settled(more) == (None, missing)
+
+
+def test_a_hindi_paper_names_a_law_we_know_in_english():
+    quote = "मॉडल राजस्थान नगरीय क्षेत्र भवन विनियम-2025 में संशोधन"
+    assert _law_proven("Model Rajasthan Building Regulations, 2025", quote, {1: quote}) and not _law_proven("Model Rajasthan Building Regulations, 2020", quote, {1: quote})
+    assert not _law_proven("Uttar Pradesh Building Regulations, 2025", "राजस्थान भवन विनियम-2025", {1: "राजस्थान भवन विनियम-2025"})
+
+
+def test_a_day_with_a_gap_in_it_is_still_read_and_one_good_quote_is_enough():
+    pages = {**PAGES, 1: PAGES[1].replace("5th March, 2016", "5 th March of 2016")}
+    assert settled({"day_words": "Sample Town, dated the 5 th March of 2016"}, second={"day_words": "dated the 5th"}, pages=pages)[0]["dated"] == "2016-03-05"
+
+
+def test_the_same_law_in_capitals_is_the_law_we_know():
+    assert settled(second={"law": "new: THE SAMPLE TOWN BUILDING RULES, 2011"})[0]["law"] == "Sample Town Building Rules, 2011"
 
 
 def test_two_rounds_that_differ_settle_nothing():

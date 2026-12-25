@@ -9,7 +9,7 @@ import random
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Any
 
@@ -34,7 +34,7 @@ place_words: the words of the INSTRUCTION that name the place (copied)
 old_words: the words of the chosen PASSAGE that are altered, or that name the place there: its number and title (copied, at most 25 words)
 action: replace | insert | delete | change
 new_words: the first words of the new text, copied from the instruction, or ""
-rule_named: how the amending paper names the rule it alters, with its year (copied), or ""
+rule_named: how the TEXT of the amending paper names the rule it alters, with its year, copied in the paper's own language and not from the title line "AMENDING PAPER", or ""
 why: one short sentence"""
 
 FORM: Mapping[str, Any] = {"type": "object", "properties": {name: {"type": "string"} for name in ("answer", "place_words", "old_words", "action", "new_words", "rule_named", "why")},
@@ -47,6 +47,7 @@ class Passage:
     pieces: tuple[int, ...]
     page: int
     text: str
+    twins: tuple["Passage", ...] = ()  # the same place in other printings of the same edition; the model sees only one of them
 
 
 def said_key(said: str) -> str:
@@ -56,6 +57,23 @@ def said_key(said: str) -> str:
 
 def name_of(paper: str, tie: Tie) -> str:
     return "|".join((paper[:16], tie.label.kind, tie.label.number, said_key(tie.said)))
+
+
+def inner_marks(said: str) -> list[str]:
+    """ "clause (41) of rule 2", "sub-rule (3)": the numbers in brackets say where in a long rule the place is."""
+    return list(dict.fromkeys(re.findall(r"\(\s?\d{1,3}\s?\)|\(\s?[a-zivx]{1,5}\s?\)", said.lower())))
+
+
+def _nearest(place: Sequence[int], by_id: Mapping[int, tuple[Card, Piece]], tie: Tie) -> list[int]:
+    """At most three passages of a rule: its first one, and those where the old words or the inner number stand."""
+    some = [i for i in place if i in by_id]
+    marks = [re.sub(r"\s", "", one) for one in inner_marks(tie.said)]
+    def worth(i: int) -> int:
+        body = by_id[i][1].body
+        opens = re.sub(r"\s", "", body[:12].lower())
+        return 4 * any(_bare(old) in _bare(body) for old in tie.old if len(_bare(old)) > 5) + 2 * any(opens.startswith(mark) for mark in marks) + any(re.search(rf"(?:^|\n)\W{{0,2}}{re.escape(mark)}", body, re.I) for mark in marks)
+    best = sorted(some[1:], key=lambda i: -worth(i))[:2]
+    return [i for i in some if i == some[0] or i in best]
 
 
 def window(text: str, marks: Iterable[str], most: int = SHOWN) -> str:
@@ -101,25 +119,42 @@ def passages(tie: Tie, card: Card, lib: Library, words: Words, more: str = "") -
     now = _tie(tie, card, lib)["to"]
     for law in laws:
         there = lib.there(law.hash, law)
-        found = [list(place.pieces[:3]) for place in _of_main(tie, there)]
+        found = [_nearest(place.pieces, by_id, tie) for place in _of_main(tie, there)]
         found += [[p.id] for p in lib.holding(law, tie.old)[:2]]
         top = Label(tie.label.kind, tie.label.number.split(".")[0])
-        found += [list(place.pieces[:3]) for label in (tie.label, top) for place in there.at.get(label, ())[:2]]
+        found += [_nearest(place.pieces, by_id, tie) for label in (tie.label, top) for place in there.at.get(label, ())[:2]]
         groups += [some for some in found if set(some) & set(now)] + [some for some in found if not set(some) & set(now)]
     anew = _written_anew(tie, card, lib, now) or _of_earlier_change(tie, card, lib)
     groups = groups[:MOST - 1] + ([list(anew[:3])] if anew else []) + groups[MOST - 1:]
     groups += [[i] for i in now]
     for law in laws[:1]:
         groups += [[p.id] for p in words.best(law, f"{tie.said} {' '.join(tie.old)} {more}", 4)]
+    marks = (*tie.old, *(f"\n{one}" for one in inner_marks(tie.said)))
     out: list[Passage] = []
     taken: set[int] = set()
     for some in groups:
-        if len(out) == MOST or not some or some[0] not in by_id or set(some) & taken:
+        if not some or some[0] not in by_id or set(some) & taken:
             continue
         taken |= set(some)
         law, first = by_id[some[0]]
-        out.append(Passage(law, tuple(some), first.page, _joined([by_id[i][1] for i in some if i in by_id], tie.old)))
+        here = Passage(law, tuple(some), first.page, _joined([by_id[i][1] for i in some if i in by_id], marks))
+        twin = next((n for n, one in enumerate(out) if _same_place(one, here, lib)), None)
+        if twin is not None:
+            out[twin] = replace(out[twin], twins=(*out[twin].twins, here))
+        elif len(out) < MOST:
+            out.append(here)
     return out
+
+
+def _numbers_of(one: Passage, lib: Library) -> set[Label]:
+    return {label for label, places in lib.there(one.law.hash, one.law).at.items() if any(place.pieces[0] == one.pieces[0] and not place.inside for place in places)}
+
+
+def _same_place(one: Passage, other: Passage, lib: Library) -> bool:
+    """The same rule of the same edition, printed in another paper: a copy, or the other language."""
+    if one.law.hash == other.law.hash or one.law.role == "change" or other.law.role == "change" or (one.law.family, one.law.edition) != (other.law.family, other.law.edition):
+        return False
+    return bool(_numbers_of(one, lib) & _numbers_of(other, lib)) or _bare(one.text)[:300] == _bare(other.text)[:300]
 
 
 def around(tie: Tie, paper: str, lib: Library) -> tuple[str, str, str]:
@@ -149,4 +184,8 @@ def question(tie: Tie, card: Card, lib: Library, words: Words, titles: Mapping[t
         texts[asked] = (f"AMENDING PAPER: {titles.get((card.hash, card.first), card.family)}\nIts start:\n{start}\n\nTEXT BEFORE THE INSTRUCTION:\n{before}\n\n"
                         f"THE INSTRUCTION: {tie.said}\nin this passage:\n{own}\n\nTEXT BEHIND IT:\n{behind}\n\n{shown}")
     return {"id": name, "paper": card.hash, "first": card.first, "piece": tie.piece, "kind": tie.label.kind, "number": tie.label.number, "said": tie.said, "orders": orders, "texts": texts,
-            "passages": [{"paper": p.law.hash, "first": p.law.first, "pieces": list(p.pieces), "page": p.page, "opens": _bare(p.text)[:80]} for p in found]}
+            "passages": [{**_spot(p), "twins": [_spot(one) for one in p.twins]} for p in found]}
+
+
+def _spot(one: Passage) -> dict[str, Any]:
+    return {"paper": one.law.hash, "first": one.law.first, "pieces": list(one.pieces), "page": one.page, "opens": _bare(one.text)[:80]}
