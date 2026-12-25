@@ -30,3 +30,17 @@ test('the person ticks two of three: stored once, told to the coworker, refused 
   assert.match(heard[1]!, /Plan; फोटो|"फोटो"/)
   assert.equal((await w.row(jobId)).status, 'done')
 })
+
+test('one choice only is a suggestion: the question stands at once, and own words answer it', { skip }, async () => {
+  const heard: string[] = []
+  const w = await makeWorld(r.t, (h) => { if (h.coworker === 'aside') return 'Engineer'; heard.push(h.all); return heard.length === 1 ? [['person.ask', { questions: [{ question: 'Who is the site engineer?', choices: [{ choice: 'The same as last time', best: true }] }] }]] : 'Noted.' }, { more: () => [personTool()] })
+  const { jobId } = await w.job('Hand in the registration')
+  await w.drain()
+  const [a] = await r.t.q<{ id: string; hash: string }>(`SELECT "id", "hash" FROM "CoworkerAction" WHERE "jobId" = $1 AND "status" = 'waiting'`, jobId)
+  assert.ok(a, 'it was not turned down')
+  assert.equal(heard.length, 1)
+  await r.ok(r.post('asha', 'answer', { id: a.id, hash: a.hash, answers: ['Farhan Shaikh'] }))
+  await w.drain()
+  assert.match(heard[1]!, /Farhan Shaikh/)
+  assert.equal((await w.row(jobId)).status, 'done')
+})

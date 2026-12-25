@@ -238,7 +238,7 @@ export async function setField(tabId, selector, value, openly = false) {
     if (e.type === 'checkbox' || e.type === 'radio') return e.checked === (v === 'yes') ? 'done' : 'click';
     if (e.tagName === 'SELECT') { const o = [...e.options].find((x) => x.text.trim() === v) ?? [...e.options].find((x) => x.value === v); if (!o || o.disabled) return 'no'; e.value = o.value; told(); return 'done' }
     if (e.isContentEditable && !('value' in e)) { e.textContent = ''; return 'type' }
-    if (['date','time','month','week','datetime-local','number','color','range'].includes(e.type)) { e.value = v; if (e.value !== v) return 'no'; told(); return 'done' }
+    if (['date','time','month','week','datetime-local','number','color','range'].includes(e.type)) { const was = e.value; e.value = v; if (e.value !== v) { e.value = was; return 'no' } told(); return 'done' }
     e.value = ''; return 'type' })()`)
   if (how === 'no') throw new Error('this value does not fit this field')
   if (how === 'click') await click(tabId, selector)
