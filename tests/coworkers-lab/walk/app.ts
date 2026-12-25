@@ -123,7 +123,8 @@ export class WalkApp {
     ctx.setDefaultTimeout(30_000)
     ctx.setDefaultNavigationTimeout(SLOW)
     await ctx.exposeBinding(tell, (_s, json: string) => onSaw(json))
-    await ctx.addInitScript(WATCH)
+    // The built app has no such door for it, and would not start with it.
+    if (!BUILT()) await ctx.addInitScript(WATCH)
     await ctx.addInitScript(PRETEND)
     const page = await ctx.newPage()
     ctx.on('requestfinished', (r) => {
