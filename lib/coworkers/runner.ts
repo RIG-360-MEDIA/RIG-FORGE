@@ -29,7 +29,7 @@ import { appendRecord } from './record'
 import { withOpenParts } from './turns'
 import { personName, whoseNote } from './whose'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
-import { setAsideLate } from './card-aside'
+import { closeReads, setAsideLate } from './card-aside'
 import { CAN_GO_ON, FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { limitWords, standsFor, standStill, tellNear, type Stands } from './stand-still'
@@ -327,7 +327,7 @@ export class Runner {
     return text
   }
 
-  private async finish(job: Job, claim: string, r: EngineResult, stands: Stands | null): Promise<void> {
+  private async finish(job: Job, claim: string, came: EngineResult, stands: Stands | null): Promise<void> {
     await this.cfg.db.tx(async (q) => {
       // Always the asking job before its helper: Stop and messages lock them in this order too.
       if (job.parentJobId) await lockAbove(q, job.organizationId, job.id)
@@ -337,6 +337,8 @@ export class Runner {
         job.organizationId, job.id, claim,
       )
       if (!mine) return
+      const at = new Date(this.now())
+      const r = came.state === 'waiting' && came.instead && mine.parentJobId && !(await unread(q, mine.organizationId, mine.id)) && (await closeReads(q, { orgId: mine.organizationId, jobId: mine.id, by: mine.coworkerId }, at)) ? came.instead : came
       // Written while it was finishing: it goes on instead of ending.
       if ((r.state === 'done' || r.state === 'stopped') && (await unread(q, mine.organizationId, mine.id))) {
         await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id)
@@ -349,7 +351,6 @@ export class Runner {
       }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        const at = new Date(this.now())
         const { answer: said, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
         const mend = await mender(q, mine.organizationId, mine.id)
         const own = mend(said)

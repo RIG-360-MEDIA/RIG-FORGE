@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
-import { ASIDE_AFTER_MS, withdrawAction } from '../../../lib/coworkers/card-aside'
+import { ASIDE_AFTER_MS, READ_ASIDE_AFTER_MS, withdrawAction } from '../../../lib/coworkers/card-aside'
 import { say } from '../../../lib/coworkers/chat'
 import { Desk } from '../../../lib/coworkers/desk'
 import type { EngineTool } from '../../../lib/coworkers/engine'
@@ -22,7 +22,7 @@ type Turn = { said: string[]; turn: number; last: string; results: string[] }
 type Out = string | Array<[string, unknown]>
 const MAIL = { to: 'client@example.com', text: 'hello' }
 const OTHER = { to: 'office@example.com', text: 'other' }
-const tool = (gateName: string): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object' } })
+const tool = (gateName: string): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object' }, ...(gateName === 'web.open' ? { risk: 'R' as const } : {}) })
 const isNote = (m: { text: string }): boolean => /^(?:Keep in mind\.|Before this goes to the person)/.test(m.text)
 
 /** The real mail tool says to whom it goes; the pretend one does not. */
@@ -50,7 +50,7 @@ async function world(script: (h: Turn) => Out) {
     },
   })
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','q','q','http://x',true,1000000,4000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
-  const runner = new Runner({ db: t.db, gate, door, keys, now, coworker: async (_o, id) => ({ id, instructions: 'x', tools: ['web.search', 'mail.send', 'files.list', 'person.ask', 'person.withdraw'].map(tool) }), onError: (_j, e) => { throw e } })
+  const runner = new Runner({ db: t.db, gate, door, keys, now, coworker: async (_o, id) => ({ id, instructions: 'x', tools: ['web.search', 'web.open', 'mail.send', 'files.list', 'person.ask', 'person.withdraw'].map(tool) }), onError: (_j, e) => { throw e } })
   const desk = new Desk({ db: t.db, now })
   const j = await s.job({ status: 'queued' })
   await t.q(`UPDATE "CoworkerJob" SET "goal" = 'do it', "modelId" = 'qwen' WHERE "id" = $1`, j.jobId)
@@ -207,4 +207,53 @@ test('killed anywhere: two mails set aside, a message in between, each goes out 
     for (const to of ['client', 'office']) assert.ok(count([...last.said, ...last.results], new RegExp(`(said yes to|^Done)[^]*`)) >= 2, `both are known as done, ${to}`)
     assert.equal(count(last.said, /one more thing/), 1)
   }
+})
+
+/** The job helps another one, has read outside text, and wants a page whose address stood nowhere. */
+async function helper(script: (h: Turn) => Out) {
+  const w = await world(script)
+  const lead = await w.s.job({ status: 'waiting' })
+  await t.q(`UPDATE "CoworkerJob" SET "statusReason" = 'waiting-for-helper' WHERE "id" = $1`, lead.jobId)
+  await t.q(`UPDATE "CoworkerJob" SET "parentJobId" = $2, "sawOutsideText" = true, "label" = 1 WHERE "id" = $1`, w.id, lead.jobId)
+  const row = async () => (await t.q<{ status: string; answer: string | null }>(`SELECT "status","answer" FROM "CoworkerJob" WHERE "id" = $1`, w.id))[0]!
+  const cards = () => t.q<{ id: string; status: string }>(`SELECT "id","status" FROM "CoworkerAction" WHERE "jobId" = $1 AND "reason" IS NOT NULL ORDER BY "createdAt"`, w.id)
+  const later = async (ms: number) => { w.s.clock.ms += ms; await w.runner.wakeLost(w.who.orgId); await w.drain() }
+  return { ...w, row, cards, later }
+}
+const PAGE = { url: 'https://nowhere.example.com/a' }
+
+test('a helper is held up two minutes by one page that needs a yes, then ends without it and says so', { skip }, async () => {
+  const w = await helper((h) => (h.turn === 1 ? [['web.open', PAGE]] : 'The fee is nil.'))
+  await w.drain()
+  assert.equal((await w.row()).status, 'waiting')
+  await w.later(READ_ASIDE_AFTER_MS - 30_000)
+  assert.equal(w.asked.length, 1, 'not yet')
+  await w.later(60_000)
+  const end = await w.row()
+  assert.equal(end.status, 'done')
+  assert.match(end.answer!, /The fee is nil\.[\s\S]*Not opened, because it needed a yes and nobody answered: .*nowhere\.example\.com/)
+  const [card] = await w.cards()
+  assert.equal(card!.status, 'cancelled')
+  assert.equal((await w.yes(card!.id)).ok, false, 'a late yes opens nothing')
+  assert.deepEqual(w.changed, [])
+  // Asked for more later, it ends again and does not run round and round.
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'queued' WHERE "id" = $1`, w.id)
+  await w.drain()
+  assert.equal((await w.row()).status, 'done')
+})
+
+test('a helper whose mail waits for a yes does not end without it, and the page is opened when the yes comes in time', { skip }, async () => {
+  const mail = await helper((h) => (h.turn === 1 ? [['mail.send', MAIL]] : 'Done.'))
+  await mail.drain()
+  await mail.later(READ_ASIDE_AFTER_MS + 60_000)
+  assert.equal(mail.asked.length, 1, 'something that goes out is waited for as before')
+  await mail.later(ASIDE_AFTER_MS)
+  assert.deepEqual([(await mail.row()).status, mail.sent().length], ['waiting', 0])
+  const page = await helper((h) => (h.turn === 1 ? [['web.open', PAGE]] : h.turn === 2 ? [['files.list', {}]] : `End. ${h.said.length}`))
+  await page.drain()
+  await page.yes((await page.cards())[0]!.id)
+  await page.drain()
+  const end = await page.row()
+  assert.equal(end.status, 'done')
+  assert.doesNotMatch(end.answer!, /Not opened/)
 })

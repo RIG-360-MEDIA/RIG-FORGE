@@ -111,7 +111,7 @@ export interface EngineDoors {
 
 export type EngineResult =
   | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Something that was asked is not done. */ left?: true; /** Which step shows which line of "finished when". */ shownBy?: Array<{ what: string; step: string }> }
-  | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true; /** Only cards that were set aside are left; the rest is done. */ beside?: true }
+  | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true; /** Only cards that were set aside are left; the rest is done. */ beside?: true; /** How a helper ends when only reading still waits for a yes: the runner closes those cards. */ instead?: EngineResult }
   | { state: 'waiting-helper'; jobIds: string[] }
   | { state: 'later'; why: 'model-away' }
   | { state: 'stopped'; why: Stuck | 'too-many-turns' | 'empty-answers' | 'job-out-of-steps' | 'stuck' | 'not-mine'; answer: string; place: number }
@@ -551,12 +551,15 @@ class Run {
   private willHear = async (turn: number, answer: string): Promise<boolean> => ((await this.doors.hear?.(before(turn + 1), answer)) ?? []).length > 0 || (await this.doors.wentOn?.(before(turn + 1))) === true
 
   /** Everything else is done, and a card still waits. The person reads the answer now; the job ends when the last card has ended. */
-  private async beside(turn: number, answer: string): Promise<EngineResult | null> {
+  private async beside(turn: number, answer: string, instead?: EngineResult): Promise<EngineResult | null> {
     const open = this.steps.filter((s) => s.state === 'waiting')
     if (open.length === 0) return null
     if (this.input.from !== 'coworker') await this.doors.tell?.(before(turn + 1), answer)
-    return { state: 'waiting', actionIds: open.map((s) => s.step), beside: true }
+    return { state: 'waiting', actionIds: open.map((s) => s.step), beside: true, ...(instead && this.onlyPages(open) ? { instead } : {}) }
   }
+
+  /** A helper is not held up by pages nobody let it open: it says which, and the one it helps gets its work. */
+  private onlyPages = (open: readonly Step[]): boolean => this.input.from === 'coworker' && open.length > 0 && open.every((s) => s.risk === 'R')
 
   private timeNote(at: Date): string {
     if (this.told === 0 || at.getTime() - this.told < TELL_TIME_AFTER_MS) return ''
@@ -739,12 +742,11 @@ class Run {
       }
     }
     const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
-    const answer = this.forReader(withNotDone(text, left, wrong, [waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(worthTelling(unproved.map((u) => u.what))), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null))
+    const answer = this.forReader(withNotDone(text, left, wrong, [this.onlyPages(waits) ? unopenedLine(waits.map((w) => w.about)) : waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(worthTelling(unproved.map((u) => u.what))), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null))
     if (await this.willHear(turn, answer)) { goOn(null); return null }
-    const beside = await this.beside(turn, answer)
-    if (beside) return beside
     const shownBy = this.shownBy()
-    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
+    const end: EngineResult = finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
+    return (await this.beside(turn, answer, end)) ?? end
   }
 
   /** Figures it states that stand in nothing it was given or has read. Without any reading, only rules, rates and prices are asked for a source. */
@@ -795,7 +797,7 @@ class Run {
     }
     const wrong = words ? await this.untrue(`c${turn}last`, words) : []
     const answer = this.forReader(words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away(), nowhereLine(this.nowhere(words))].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine)))
-    if (!(await this.willHear(turn, answer))) return (await this.beside(turn, answer)) ?? { state: 'stopped', why, answer, place: before(turn + 1) }
+    if (!(await this.willHear(turn, answer))) { const end: EngineResult = { state: 'stopped', why, answer, place: before(turn + 1) }; return (await this.beside(turn, answer, end)) ?? end }
     this.own(answer)
     return null
   }
@@ -1288,6 +1290,7 @@ async function together<T>(work: ReadonlyArray<Promise<T>>): Promise<T[]> {
 const REFUSED: ReadonlySet<string> = new Set(['rejected', 'said-no', 'no-web-now'])
 const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team|standing)\./.test(s.gateName)
 /** The person reads the answer while a card is open: it must not sound finished. */
+const unopenedLine = (what: readonly string[]): string => `Not opened, because it needed a yes and nobody answered: ${what.slice(0, 5).join('; ')}${what.length > 5 ? ` and ${what.length - 5} more` : ''}.`
 const waitsLine = (n: number): string | null => (n === 0 ? null : n === 1 ? 'One thing still waits for your yes. It is not done yet.' : `${n} things still wait for your yes. They are not done yet.`)
 const oneLine = (s: Step): string => `${s.gateName} ${s.about}: ${s.state}${s.why && s.state !== 'done' ? ` (${s.why})` : ''}`
 

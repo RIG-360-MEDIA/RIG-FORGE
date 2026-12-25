@@ -15,6 +15,8 @@ import { DO_AS_WRITTEN } from './words'
 
 /** So long the coworker waits for a yes before it goes on beside it. */
 export const ASIDE_AFTER_MS = 10 * 60_000
+/** One page more or less: the rest of the reading does not stand still for it. */
+export const READ_ASIDE_AFTER_MS = 2 * 60_000
 /** A question, and a plan the person wants to see first, are what the work depends on. */
 const HOLDS = `"undoes" IS NULL AND "tool" NOT IN ('person','team','plan')`
 
@@ -35,8 +37,8 @@ export async function setAsideLate(q: Query, orgId: string, now: Date): Promise<
   const jobs = await q<{ id: string }>(
     `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."status" = 'waiting' AND j."statusReason" = 'needs-a-yes'
        AND EXISTS (SELECT 1 FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = j."id" AND "status" = 'waiting' AND "asideAt" IS NULL AND ${HOLDS})
-       AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = j."id" AND "undoes" IS NULL AND "asideAt" IS NULL AND "status" IN ('waiting','approved','running') AND ("createdAt" > $2::timestamptz OR "status" <> 'waiting' OR NOT (${HOLDS})))
-     ORDER BY j."id" FOR UPDATE`, orgId, new Date(now.getTime() - ASIDE_AFTER_MS).toISOString())
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = j."id" AND "undoes" IS NULL AND "asideAt" IS NULL AND "status" IN ('waiting','approved','running') AND ("createdAt" > (CASE WHEN "risk" = 'R' THEN $3::timestamptz ELSE $2::timestamptz END) OR "status" <> 'waiting' OR NOT (${HOLDS})))
+     ORDER BY j."id" FOR UPDATE`, orgId, new Date(now.getTime() - ASIDE_AFTER_MS).toISOString(), new Date(now.getTime() - READ_ASIDE_AFTER_MS).toISOString())
   for (const j of jobs) await setAside(q, orgId, [j.id], now)
   return jobs.length
 }
@@ -83,6 +85,16 @@ export async function closeAside(q: Query, a: { orgId: string; jobId: string; id
     a.orgId, a.jobId, a.id, a.why, now.toISOString())
   if (gone) await appendRecord(q, { orgId: a.orgId, event: 'cancelled', jobId: a.jobId, actionId: a.id, actorId: a.by, summary: `${gone.summary} (${a.why})`, contentHash: gone.hash }, now)
   return gone !== undefined
+}
+
+/** A helper is done, and only reading of its own still waits for a yes: those cards are closed. False when anything else waits, or was answered just now. */
+export async function closeReads(q: Query, a: { orgId: string; jobId: string; by: string }, now: Date): Promise<boolean> {
+  const open = await q<{ id: string; risk: string; status: string; aside: boolean }>(`SELECT "id","risk","status","asideAt" IS NOT NULL AS "aside" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "undoes" IS NULL AND "status" IN ('waiting','approved','running') FOR UPDATE`, a.orgId, a.jobId)
+  // None left: they were closed or answered before, and the coworker heard of it.
+  if (open.some((o) => o.risk !== 'R' || o.status !== 'waiting' || !o.aside)) return false
+  for (const o of open) await closeAside(q, { orgId: a.orgId, jobId: a.jobId, id: o.id, by: a.by, why: 'withdrawn' }, now)
+  await q(`UPDATE "CoworkerAction" SET "asideTold" = $3::timestamptz WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = ANY($4::text[])`, a.orgId, a.jobId, now.toISOString(), open.map((o) => o.id))
+  return true
 }
 
 /** `person.withdraw`: the coworker takes its own card back. It can only take a question away, never answer one. */
