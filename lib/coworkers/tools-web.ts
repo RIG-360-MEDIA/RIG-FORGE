@@ -32,13 +32,14 @@ const searxAnswer = z.object({
   results: z.array(z.object({ url: z.string(), title: z.string().nullish(), content: z.string().nullish(), publishedDate: z.string().nullish(), img_src: z.string().nullish() })),
   unresponsive_engines: z.array(z.unknown()).nullish(),
 })
-const CATEGORY: Record<SearchKind, string> = { web: 'general', news: 'news', images: 'images' }
+/** The news lists of the free engines were empty for every question we tried; the web search of the last month was not. */
+const CATEGORY: Record<SearchKind, Record<string, string>> = { web: { categories: 'general' }, news: { categories: 'general', time_range: 'month' }, images: { categories: 'images' } }
 
 /** SearXNG: a free search service RIG runs itself. `fetcher` may reach that one machine and nothing else. */
 export function searxng(base: string, fetcher: Fetcher): SearchService {
   return async (words, kind, signal) => {
     const u = new URL('search', base.endsWith('/') ? base : `${base}/`)
-    u.search = new URLSearchParams({ q: words, format: 'json', categories: CATEGORY[kind], safesearch: '1' }).toString()
+    u.search = new URLSearchParams({ q: words, format: 'json', ...CATEGORY[kind], safesearch: '1' }).toString()
     const res = await fetcher(u.href, { signal, maxRedirects: 0, timeoutMs: 20_000 })
     if (res.status !== 200) throw new NotDoneError('search-not-working')
     let raw: unknown
