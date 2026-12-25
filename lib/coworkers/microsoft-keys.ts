@@ -106,7 +106,8 @@ export class MicrosoftKeys {
     try {
       const res = await this.cfg.fetcher(ME, { ...LIMITS, headers: { accept: 'application/json', authorization: `Bearer ${token}` } })
       const p = res.status === 200 ? person.safeParse(json(res)) : null
-      const a = p?.success ? p.data.mail || p.data.userPrincipalName || '' : ''
+      // The name they sign in with. "mail" is only a field that an admin over there can fill with any address.
+      const a = p?.success ? p.data.userPrincipalName || p.data.mail || '' : ''
       return ADDRESS.test(a) ? a : null
     } catch {
       return null
@@ -118,11 +119,11 @@ export class MicrosoftKeys {
 
   // While people work.
 
-  /** What this person has on now. Nothing when it is off for the firm. */
+  /** What this person has chosen. Also when an admin has turned Microsoft off since: then it is refused, and nothing goes out through Google instead. */
   use(w: Owner): Promise<MicrosoftUse> {
     return this.cfg.db.tx(async (q) => {
-      const [r] = await q<{ parts: MicrosoftPart[]; since: Date; account: string | null; on: boolean }>(`SELECT m."parts", m."since", m."account", EXISTS (SELECT 1 FROM "CoworkerMicrosoftFirm" f WHERE f."organizationId" = $1 AND f."on") AS "on" FROM "CoworkerMicrosoft" m WHERE m."organizationId" = $1 AND m."userId" = $2`, w.orgId, w.userId)
-      return { parts: this.setUp && r?.on ? r.parts : [], since: r?.since ?? null, account: r?.account ?? null }
+      const [r] = await q<{ parts: MicrosoftPart[]; since: Date; account: string | null }>(`SELECT m."parts", m."since", m."account" FROM "CoworkerMicrosoft" m WHERE m."organizationId" = $1 AND m."userId" = $2`, w.orgId, w.userId)
+      return { parts: this.setUp && r ? r.parts : [], since: r?.since ?? null, account: r?.account ?? null }
     })
   }
 

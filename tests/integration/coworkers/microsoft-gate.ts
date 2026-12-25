@@ -11,7 +11,7 @@ import { askUndo } from '../../../lib/coworkers/undo'
 import { fakeVerify, freshDatabase, keys as ticketKeys, oddResult, type TestDb } from './harness'
 import { CLIENT, FORGE, LOCK, PretendMicrosoft } from './microsoft-world'
 
-export interface Row { id: string; status: string; reason: string | null; result: unknown; summary: string; proof: string | null; wayBack: { args: unknown } | null; hash: string; risk: string; args: unknown }
+export interface Row { id: string; status: string; reason: string | null; needsStepUp: boolean; result: unknown; summary: string; proof: string | null; wayBack: { args: unknown } | null; hash: string; risk: string; args: unknown }
 export type Name = 'asha' | 'ravi' | 'zoya'
 const FIRM: Readonly<Record<Name, string>> = { asha: 'firm-a', ravi: 'firm-a', zoya: 'firm-b' }
 

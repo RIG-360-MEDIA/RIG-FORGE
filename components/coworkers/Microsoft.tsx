@@ -31,6 +31,12 @@ export default function Microsoft({ said }: { said?: string }) {
       <h3 className="font-medium">Microsoft 365</h3>
       <p className={`mt-1 ${SOFT}`}>For your own coworkers only. Nobody else in the company can use your sign-in.</p>
       <Now view={data} said={said} />
+      {data.setUp && !data.on && data.state === 'again' && (
+        <div className="mt-3">
+          <p className={SOFT}>You had chosen Microsoft before. Mail and calendar do not go through Google unless you say so.</p>
+          <span className="mt-3 block"><Stop busy={busy} act={act} /></span>
+        </div>
+      )}
       {data.setUp && data.on && !finishing && <Parts key={`${data.state} ${data.parts.join()} ${data.granted.join()}`} view={data} busy={busy} act={act} />}
       <Trouble words={error} />
     </section>
@@ -49,6 +55,11 @@ function Now({ view: v, said }: { view: View; said?: string }) {
     </>
   )
 }
+
+/** The way back to Google, which nobody but the person themselves takes. */
+const Stop = ({ busy, act }: { busy: boolean; act: (fn: () => Promise<unknown>) => Promise<boolean> }) => (
+  <Small off={busy} sure="Stop using Microsoft? What was turned on here is no longer used, and mail and calendar work with Google again if that is connected." onClick={() => void act(() => api('microsoft', { what: 'out' }))}>Stop using Microsoft</Small>
+)
 
 function Parts({ view: v, busy, act }: { view: View; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<boolean> }) {
   const [parts, setParts] = useState<MicrosoftPart[]>(v.parts)
@@ -72,8 +83,8 @@ function Parts({ view: v, busy, act }: { view: View; busy: boolean; act: (fn: ()
       </ul>
       <span className="mt-4 flex flex-wrap items-center gap-4">
         {(!signedIn || !same(parts, v.parts)) && <button type="submit" className={cn(css.pill, css.solid)} disabled={busy || parts.length === 0}>{button}</button>}
-        {v.state === 'again' && <Small off={busy} sure="Stop using Microsoft? What was turned on here is no longer used, and mail and calendar work with Google again if that is connected." onClick={() => void act(() => api('microsoft', { what: 'out' }))}>Stop using Microsoft</Small>}
-        {signedIn && <Small off={busy} sure="Sign out of Microsoft? Coworkers can no longer use it, and what still waits for your yes there will not be done." onClick={() => void act(() => api('microsoft', { what: 'out' }))}>Sign out</Small>}
+        {v.state === 'again' && <Stop busy={busy} act={act} />}
+        {signedIn && <Small off={busy} sure="Sign out of Microsoft? Coworkers can no longer use it, and what still waits for your yes there will not be done. From then on mail and calendar go through Google, if that is connected." onClick={() => void act(() => api('microsoft', { what: 'out' }))}>Sign out</Small>}
       </span>
       {!here && <p className={`mt-3 ${SOFT}`}>Microsoft asks you itself, on its own page. Forge asks only for the parts you turned on, and never sees your password.</p>}
     </form>

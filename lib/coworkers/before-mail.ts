@@ -13,6 +13,7 @@ import { header, type MailPart } from './mail-text'
 import { secretsIn, whoNotes, type Known } from './mail-who'
 import { ownWords, type OwnWords } from './own-words'
 import { rows } from './tools-google-kit'
+import { accountNote } from './microsoft-steady'
 import { NotDoneError, type BeforeContext, type CardNote, type Noted } from './tools'
 
 /** So many strangers are looked up one by one. */
@@ -28,8 +29,7 @@ export async function holds(...checks: Array<() => Promise<unknown>>): Promise<s
 
 /** The person may have several accounts, so the card says from which one it goes. */
 export async function whoseAccount(g: GoogleDoor, c: BeforeContext, part: 'mail' | 'calendar'): Promise<CardNote[]> {
-  const account = (await g.account?.(c, part)) ?? null
-  return account === null ? [] : [{ kind: 'info', text: part === 'mail' ? `Outlook mail of ${account}.` : `Outlook calendar of ${account}.` }]
+  return g.account ? [accountNote(await g.account(c, part))] : []
 }
 
 const peopleOf = (p: MailPart): Who[] => ['From', 'Reply-To', 'To', 'Cc'].flatMap((h) => addresses(header(p, h)))

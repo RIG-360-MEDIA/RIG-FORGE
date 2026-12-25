@@ -11,6 +11,7 @@ import { beatOf, type Book, type FirmPlace, type Place } from './book'
 import { addMessage } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { lockAction, lockJob, setStatus } from './gate'
+import { endMicrosoft } from './microsoft-signin'
 import { dropLink } from './link'
 import { appendRecord } from './record'
 import { nextWithin } from './standing'
@@ -116,7 +117,7 @@ export class Restorer {
     for (const t of ['CoworkerPairing', 'CoworkerStepUp', 'CoworkerPasskeySetup'] as const) await q(`DELETE FROM "${t}" WHERE "organizationId" = $1`, org)
     await q(`UPDATE "CoworkerSignIn" SET "status" = 'over', "why" = 'sign-in-too-late', "stateHash" = NULL, "address" = NULL, "verifier" = NULL, "code" = NULL, "busyUntil" = NULL, "changedAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" IN ('asked','open','back')`, org, at)
     // Someone may have signed out since, or signed in with another account. An older key must not come back.
-    await q(`DELETE FROM "CoworkerMicrosoft" WHERE "organizationId" = $1`, org)
+    await endMicrosoft(q, org, null, now, true)
     // An admin may have turned it off since. It stays off until one turns it on again.
     await q(`DELETE FROM "CoworkerMicrosoftFirm" WHERE "organizationId" = $1`, org)
     // A renewal key of Autodesk works once. The one in this copy was used since, so only the person can sign in again.

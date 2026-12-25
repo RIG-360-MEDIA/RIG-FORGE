@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto'
 import { GraphNo, records, seg, text, within, type Graph, type GraphWho } from './graph'
 import { MAX_FILE } from './file-kinds'
 import { noHidden } from './letters'
+import { readersOf, UNKNOWN, type Readers } from './onedrive-readers'
 import { NotDoneError } from './tools'
 
 const PART = 'files'
-const FIELDS = 'id,name,size,cTag,file,folder,parentReference,createdDateTime,lastModifiedDateTime,lastModifiedBy,webUrl'
+const FIELDS = 'id,name,size,cTag,file,folder,parentReference,createdDateTime,lastModifiedDateTime,lastModifiedBy,webUrl,shared'
 export interface DriveFile {
   id: string; name: string; isFolder: boolean; bytes: number; changed: string; by: string; created: string; url: string
   /** The folder it lies in, to list the rest of it. */
@@ -15,6 +16,8 @@ export interface DriveFile {
   /** Another content has another mark. Short, so that it can be copied without a mistake. */
   version: string | null
   cTag: string | null
+  /** Microsoft marks it as shared with others. */
+  shared: boolean
   /** The folders above it inside its drive, such as "/Reports/2027". */
   above: string
 }
@@ -40,7 +43,7 @@ function fileOf(r: Record<string, unknown>): DriveFile | null {
   const cTag = text(r.cTag) || null
   return {
     id: `${drive}~${item}`, name: text(r.name), isFolder: r.folder !== undefined, bytes: typeof r.size === 'number' ? r.size : 0, changed: text(r.lastModifiedDateTime), created: text(r.createdDateTime),
-    by: text(within(within(r.lastModifiedBy).user).displayName), url: text(r.webUrl), folder: FILE_ID.test(`${drive}~${folder}`) ? `${drive}~${folder}` : null, version: markOfContent(cTag), cTag, above: plainPath(text(parent.path).replace(/^.*?root:/, '')),
+    by: text(within(within(r.lastModifiedBy).user).displayName), url: text(r.webUrl), folder: FILE_ID.test(`${drive}~${folder}`) ? `${drive}~${folder}` : null, version: markOfContent(cTag), cTag, shared: r.shared !== undefined && r.shared !== null, above: plainPath(text(parent.path).replace(/^.*?root:/, '')),
   }
 }
 const filesOf = (rows: ReadonlyArray<Record<string, unknown>>): DriveFile[] => rows.map(fileOf).filter((f) => f !== null)
@@ -65,12 +68,16 @@ export function oneDrive(g: Graph) {
   return {
     get,
     /** Two sites may have a library and a file of the same name, so the card shows the whole way: learn.microsoft.com/graph/api/drive-get */
-    async where(w: GraphWho, f: DriveFile): Promise<string> {
-      const { body } = await g.ask(w, PART, { path: `/drives/${seg(f.id.split('~')[0]!)}`, query: { $select: 'id,name,webUrl' } })
+    async where(w: GraphWho, f: DriveFile): Promise<{ way: string; library: boolean }> {
+      const { body } = await g.ask(w, PART, { path: `/drives/${seg(f.id.split('~')[0]!)}`, query: { $select: 'id,name,webUrl,driveType' } })
       const url = URL.canParse(text(body.webUrl)) ? new URL(text(body.webUrl)) : null
       const drive = url ? `${url.hostname}${plainPath(url.pathname).replace(/\/$/, '')}` : noHidden(text(body.name)) || 'a drive without a name'
       const way = `${drive}${f.above}`.replace(/\s+/g, ' ')
-      return way.length > 300 ? `${way.slice(0, 150)} … ${way.slice(-145)}` : way
+      return { way: way.length > 300 ? `${way.slice(0, 150)} … ${way.slice(-145)}` : way, library: text(body.driveType) !== 'business' }
+    },
+    async readers(w: GraphWho, f: DriveFile, at: { account: string | null; library: boolean }): Promise<Readers> {
+      const r = await g.pages(w, PART, { path: `${place(f.id)}/permissions` }, 200).catch((e: unknown) => { if (e instanceof GraphNo && e.status === 403) return null; throw e })
+      return r === null ? UNKNOWN : readersOf(r.value, { ...at, shared: f.shared, more: r.more })
     },
     /** learn.microsoft.com/graph/api/search-query and /graph/search-concept-files: everything this person may see, also in SharePoint. */
     async search(w: GraphWho, words: string, most = 25): Promise<Listed> {

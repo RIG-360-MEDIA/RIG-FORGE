@@ -11,12 +11,12 @@ import { keep, shortName } from './files'
 import { all, FILE, list, maybe, N, T, YES } from './gives'
 import { noHidden } from './letters'
 import { appeared, since } from './look-back'
-import { accountOf, sameAccount } from './microsoft-steady'
+import { accountNote, accountOf, sameAccount } from './microsoft-steady'
 import type { Office } from './office'
 import { FILE_ID, type DriveFile, type Listed, type OneDrive } from './onedrive'
-import type { Graph } from './graph'
+import type { Graph, GraphWho } from './graph'
 import { attached, keptAs, line, listedIn, outside, thing } from './tools-google-kit'
-import { type BeforeContext, defineAction, NotDoneError, type LookContext, type Noted, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
+import { type BeforeContext, type CardNote, defineAction, NotDoneError, type LookContext, type Noted, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { partEnd, stamp } from './words'
 
 export interface OneDriveTools { drive: OneDrive; graph: Pick<Graph, 'use'>; db: CoworkerDb; office: Pick<Office, 'open'> }
@@ -53,17 +53,23 @@ const sameFolder = (is: DriveFile, said: { name: string }): DriveFile => { if (i
 const same = (is: DriveFile, said: { name: string }): DriveFile => { if (is.name !== said.name) throw new NotDoneError('changed-meanwhile'); if (is.isFolder) throw new NotDoneError('not-a-file'); return is }
 
 export function oneDriveTools({ drive, graph, db, office }: OneDriveTools): ToolDef[] {
-  const steady = async (c: ToolContext): Promise<void> => sameAccount(db, c, await graph.use(c))
+  const steady = async (c: ToolContext): Promise<void> => { const use = await graph.use(c); await sameAccount(db, c, use, accountOf(use, 'files')) }
   /** A card never names a file or a folder that was not looked at just now, and it says where it lies and whose account it is. */
-  const card = async (c: BeforeContext, look: (() => Promise<DriveFile>) | null): Promise<Noted> => {
+  const card = async (c: BeforeContext, look: (() => Promise<DriveFile>) | null, more?: () => Promise<CardNote[]>): Promise<Noted> => {
     try {
       const f = look && await look()
-      const at = f ? await drive.where(c, f) : 'the top of your own OneDrive'
-      return { notes: [{ kind: 'info', text: `Place: ${at}${f?.isFolder ? `/${noHidden(f.name)}` : ''}` }, { kind: 'info', text: `Microsoft account: ${accountOf(await graph.use(c))}.` }] }
+      const use = await graph.use(c)
+      const mine = accountNote(accountOf(use, 'files'))
+      if (!f) return { notes: [{ kind: 'info', text: 'Place: the top of your own OneDrive' }, mine] }
+      const at = await drive.where(c, f)
+      const who = await drive.readers(c, f, { account: use.account, library: at.library })
+      return { outside: who.outside, notes: [...(who.says ? [{ kind: 'warn' as const, text: who.says }] : []), { kind: 'info', text: `Place: ${at.way}${f.isFolder ? `/${noHidden(f.name)}` : ''}` }, mine, ...(more ? await more() : [])] }
     } catch (e) {
       return { stop: e instanceof NotDoneError ? e.message : 'microsoft-not-answering', notes: [] }
     }
   }
+  /** Somebody may have saved a newer one between the card and the yes. */
+  const asNow = async (c: GraphWho, a: { file: { id: string; name: string }; now: string }): Promise<DriveFile> => { const f = same(await drive.get(c, a.file.id), a.file); if (f.version !== a.now) throw new NotDoneError('file-changed'); return f }
   /** The words of a file, by the locked box. */
   const words = async (c: ToolContext, f: DriveFile): Promise<{ text: string; notes: string[] }> => {
     const bytes = await drive.bytes(c, f.id)
@@ -76,9 +82,10 @@ export function oneDriveTools({ drive, graph, db, office }: OneDriveTools): Tool
   }
   /** The way back, if Microsoft names the version that was there before. */
   const wayBack = (f: DriveFile, before: string | undefined, now: DriveFile | null): Pick<ToolOutcome, 'undo'> =>
-    before && now?.version ? { undo: { tool: 'onedrive', action: 'restore', args: { file: { id: f.id, name: f.name }, version: before }, still: now.version } } : {}
+    before && now?.version ? { undo: { tool: 'onedrive', action: 'restore', args: { file: { id: f.id, name: f.name }, version: before, now: now.version }, still: now.version } } : {}
   /** Is it there now, with exactly this content? Office files may be changed a little by SharePoint itself, so another content is "not known". */
   const holds = async (c: LookContext, f: DriveFile | null, content: Buffer, at: string): Promise<ReturnType<typeof appeared>> => {
+    await steady(c)
     if (!f || !since(c, at)) return appeared(false, c)
     return (await drive.bytes(c, f.id)).equals(content) ? appeared(true, c) : { happened: 'unknown' }
   }
@@ -118,8 +125,8 @@ export function oneDriveTools({ drive, graph, db, office }: OneDriveTools): Tool
         },
       }),
       versions: defineAction({
-        returns: all({ versions: list({ id: T, at: T, by: T, bytes: N }) }), risk: 'R', describe: 'The earlier versions of a file, the newest first: who changed it and when.',
-        args: z.strictObject({ file: id }), summary: () => 'Look at the versions of a file', run: async (a, c) => outside({ versions: (await drive.versions(c, a.file)).map((v) => ({ ...v, at: v.at ? stamp(new Date(v.at)) : '' })) }),
+        returns: all({ now: maybe(T), versions: list({ id: T, at: T, by: T, bytes: N }) }), risk: 'R', describe: 'The earlier versions of a file, the newest first: who changed it and when. `now` is needed to put one back.',
+        args: z.strictObject({ file: id }), summary: () => 'Look at the versions of a file', run: async (a, c) => outside({ now: (await drive.get(c, a.file)).version, versions: (await drive.versions(c, a.file)).map((v) => ({ ...v, at: v.at ? stamp(new Date(v.at)) : '' })) }),
       }),
       create: defineAction({
         returns: all({ id: T, name: T, url: T, version: maybe(T) }), risk: 'C', longText: true, describe: 'Save a new file: a file of this job, or a text. A name that is there already is never written over.',
@@ -154,14 +161,19 @@ export function oneDriveTools({ drive, graph, db, office }: OneDriveTools): Tool
       }),
       restore: defineAction({
         returns: all({ id: T, name: T }), risk: 'C', describe: 'Put an earlier version of a file back in its place. The one that is there now stays as a version too.',
-        args: z.strictObject({ file: ref, version: z.string().regex(/^[\w.-]{1,60}$/).describe('The id, as onedrive.versions lists it') }), place: (a) => a.file.id, summary: (a) => `Put back an earlier version of "${a.file.name}"`,
-        before: (a, c) => card(c, async () => same(await drive.get(c, a.file.id), a.file)),
-        run: async (a, c) => { const f = same(await drive.get(c, a.file.id), a.file); await steady(c); await drive.restore(c, f.id, a.version); return outside({ id: f.id, name: f.name }) },
+        args: z.strictObject({ file: ref, version: z.string().regex(/^[\w.-]{1,60}$/).describe('The id, as onedrive.versions lists it'), now: z.string().regex(/^[0-9a-f]{12}$/).describe('`now` from onedrive.versions') }), place: (a) => a.file.id, summary: (a) => `Put back an earlier version of "${a.file.name}"`,
+        before: (a, c) => card(c, () => asNow(c, a), async () => {
+          const v = (await drive.versions(c, a.file.id)).find((x) => x.id === a.version)
+          if (!v) throw new NotDoneError('not-found')
+          return [{ kind: 'info', text: `Comes back: the version ${v.at ? `of ${stamp(new Date(v.at))}` : 'without a date'}, by ${noHidden(v.by).slice(0, 80) || 'someone Microsoft does not name'}.` }]
+        }),
+        run: async (a, c) => { const f = await asNow(c, a); await steady(c); await drive.restore(c, f.id, a.version); return outside({ id: f.id, name: f.name }) },
         changedSince: async (still, a, c) => {
           const now = await drive.get(c, a.file.id).catch((e: unknown) => { if (e instanceof NotDoneError && e.message === 'not-found') return null; throw e })
           return !now ? 'the file is not there any more' : now.version !== still ? 'somebody has changed the file' : null
         },
         check: async (a, c) => {
+          await steady(c)
           const all = await drive.versions(c, a.file.id)
           const [top, old] = [all[0], all.find((v) => v.id === a.version)]
           return appeared(top !== undefined && old !== undefined && since(c, top.at) && top.bytes === old.bytes, c)

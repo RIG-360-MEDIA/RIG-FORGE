@@ -39,15 +39,18 @@ export interface MicrosoftConfig { db: CoworkerDb; /** Forge's number at Microso
 /** Everything of a sign-in under way is taken out of the row. */
 export const NO_ASK = `"ask" = NULL, "askParts" = NULL, "askState" = NULL, "askVerifier" = NULL, "askCode" = NULL, "askReturn" = NULL, "askedAt" = NULL, "askTries" = 0, "askBusyUntil" = NULL`
 /** The row itself stays, without any key: a yes that was given for the old account must not count for the next one. */
-const SIGNED_OUT = `"account" = NULL, "parts" = '{}', "granted" = '{}', "refresh" = NULL, "access" = NULL, "accessEndsAt" = NULL, "busyUntil" = NULL, "why" = NULL, ${NO_ASK}`
+const NO_KEYS = `"account" = NULL, "granted" = '{}', "refresh" = NULL, "access" = NULL, "accessEndsAt" = NULL, "busyUntil" = NULL, ${NO_ASK}`
+const SIGNED_OUT = `${NO_KEYS}, "parts" = '{}', "why" = NULL`
+/** Ended by somebody else. What the person had chosen stays, so their mail waits for them and does not go out through Google unasked. */
+const HELD = `${NO_KEYS}, "why" = CASE WHEN "parts" = '{}' THEN NULL ELSE 'microsoft-connect-again' END`
 
 export const firmHasMicrosoft = async (q: Query, orgId: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "CoworkerMicrosoftFirm" WHERE "organizationId" = $1 AND "on"`, orgId)).length > 0
 
-/** Signed out at once: every use reads the row afresh. Returns how many were signed in. `userId` null: the whole firm. */
-export async function endMicrosoft(q: Query, orgId: string, userId: string | null, now: Date): Promise<number> {
+/** Signed out at once: every use reads the row afresh. Returns how many were signed in. `userId` null: the whole firm. `held`: not by their own choice. */
+export async function endMicrosoft(q: Query, orgId: string, userId: string | null, now: Date, held = false): Promise<number> {
   // First every row is held: a sign-in the worker is just finishing is waited for, and then ended like the others.
   const rows = await q<{ was: boolean }>(`SELECT "refresh" IS NOT NULL AS "was" FROM "CoworkerMicrosoft" WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2) ORDER BY "userId" FOR UPDATE`, orgId, userId)
-  await q(`UPDATE "CoworkerMicrosoft" SET ${SIGNED_OUT}, "since" = $3::timestamptz, "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2)`, orgId, userId, now.toISOString())
+  await q(`UPDATE "CoworkerMicrosoft" SET ${held ? HELD : SIGNED_OUT}, "since" = $3::timestamptz, "changedAt" = $3::timestamptz WHERE "organizationId" = $1 AND ($2::text IS NULL OR "userId" = $2)`, orgId, userId, now.toISOString())
   return rows.filter((r) => r.was).length
 }
 
@@ -128,7 +131,7 @@ export class MicrosoftSignIns {
       const now = this.now()
       if (on && !this.setUp) return { ok: false, why: 'microsoft-not-set-up' }
       await q(`INSERT INTO "CoworkerMicrosoftFirm" ("organizationId","on","byUserId","changedAt") VALUES ($1,$2,$3,$4::timestamptz) ON CONFLICT ("organizationId") DO UPDATE SET "on" = EXCLUDED."on", "byUserId" = EXCLUDED."byUserId", "changedAt" = EXCLUDED."changedAt"`, who.orgId, on, who.userId, now.toISOString())
-      const out = on ? 0 : await endMicrosoft(q, who.orgId, null, now)
+      const out = on ? 0 : await endMicrosoft(q, who.orgId, null, now, true)
       await appendRecord(q, { orgId: who.orgId, event: on ? 'microsoft-on' : 'microsoft-off', actorId: who.userId, summary: on ? 'Microsoft 365 was turned on for the firm' : `Microsoft 365 was turned off for the firm; ${out} people were signed out` }, now)
       return { ok: true }
     })

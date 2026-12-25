@@ -210,8 +210,12 @@ test('turning it off for the firm signs everybody out, and only that firm', { sk
   must(await page.setFirm(boss, false))
   for (const p of [asha, ravi]) { await refused(keys.key(p, 'files'), 'microsoft-off'); assert.equal((await row(p)).refresh, null) }
   assert.ok((await keys.key(omar, 'files')).token)
+  assert.deepEqual([(await keys.use(asha)).parts, (await keys.use(asha)).account], [['files'], null], 'what they chose stays, so nothing goes through Google unasked')
   must(await page.setFirm(boss, true))
-  await refused(keys.key(asha, 'files'), 'microsoft-not-connected')
+  await refused(keys.key(asha, 'files'), 'microsoft-connect-again')
+  assert.deepEqual([(await page.view(asha)).state, (await page.view(asha)).why], ['again', 'microsoft-connect-again'])
+  must(await page.signOut(asha))
+  assert.deepEqual([(await page.view(asha)).state, (await keys.use(asha)).parts], ['none', []])
 })
 
 test('fewer parts need no new sign-in; more than Microsoft agreed to do', { skip }, async () => {
@@ -304,7 +308,7 @@ test('a sign-in the worker is writing at this moment does not survive signing ou
     go()
     await Promise.all([worker, ending])
     const r = await row()
-    assert.deepEqual([r.refresh, r.access, r.parts], [null, null, []], name)
+    assert.deepEqual([r.refresh, r.access, r.parts], [null, null, name === 'the switch of the firm' ? ['files'] : []], name)
   }
 })
 
@@ -315,4 +319,8 @@ test('an address that hides something is not shown as the account; opening the s
   assert.deepEqual([(await page.view(asha)).state, (await page.view(asha)).account], ['in', null])
   await signIn(asha, ['files'], `${'x'.repeat(300)}@studio.example`)
   assert.equal((await page.view(asha)).account, null)
+  // An admin over there can write any address into "mail". The name they sign in with is the account.
+  ms.mailField = 'boss@bank.example'
+  await signIn(asha)
+  assert.equal((await page.view(asha)).account, MAIL)
 })

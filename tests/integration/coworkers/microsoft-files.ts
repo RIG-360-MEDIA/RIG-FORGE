@@ -19,6 +19,8 @@ export class PretendDrive {
   contentAt = `https://${STORE}`
   /** SharePoint may write its own things into an Office file right after it was saved. */
   touches = false
+  /** Rights given on an item, in Microsoft's own shape. What lies below has them too. */
+  readonly rights = new Map<string, Array<Record<string, unknown>>>()
   private n = 0
   constructor(ms: PretendMicrosoft, private readonly now: () => number) {
     for (const drive of ['b!asha', 'b!ravi', 'b!site']) this.items.set(`${drive}~root`, { id: 'root', drive, parent: '', name: 'root', folder: true, versions: [], made: this.at(), tag: 1 })
@@ -42,7 +44,15 @@ export class PretendDrive {
 
   private shape(i: Item): Record<string, unknown> {
     const top = i.versions[0]
-    return { id: i.id, name: i.name, size: top?.bytes.length ?? 0, eTag: `"{${i.id}},${i.tag + 100}"`, ...(i.folder ? { folder: { childCount: 1 } } : { file: { mimeType: 'x' }, cTag: `"c:{${i.id}},${i.tag}"` }), parentReference: { driveId: i.drive, id: i.parent, path: `/drives/${i.drive}/root:${this.way(i)}` }, createdDateTime: i.made, lastModifiedDateTime: top?.at ?? i.made, lastModifiedBy: { user: { displayName: top?.by ?? '' } }, webUrl: `https://${STORE}/${encodeURIComponent(i.name)}` }
+    return { id: i.id, name: i.name, size: top?.bytes.length ?? 0, eTag: `"{${i.id}},${i.tag + 100}"`, ...(i.folder ? { folder: { childCount: 1 } } : { file: { mimeType: 'x' }, cTag: `"c:{${i.id}},${i.tag}"` }), ...(this.rights.has(this.key(i)) ? { shared: { scope: 'users' } } : {}), parentReference: { driveId: i.drive, id: i.parent, path: `/drives/${i.drive}/root:${this.way(i)}` }, createdDateTime: i.made, lastModifiedDateTime: top?.at ?? i.made, lastModifiedBy: { user: { displayName: top?.by ?? '' } }, webUrl: `https://${STORE}/${encodeURIComponent(i.name)}` }
+  }
+  /** Who does not own the item is only shown their own right: learn.microsoft.com/graph/api/driveitem-list-permissions */
+  private allRights(i: Item, account: string): Array<Record<string, unknown>> {
+    const as = (a: string, roles: string[]): Record<string, unknown> => ({ id: a, roles, grantedToV2: { user: { displayName: a.split('@')[0] }, siteUser: { displayName: a.split('@')[0], loginName: `i:0#.f|membership|${a}` } } })
+    const given: Array<Record<string, unknown>> = []
+    for (let at: Item | undefined = i; at; at = this.items.get(`${at.drive}~${at.parent}`)) given.push(...(this.rights.get(this.key(at)) ?? []))
+    if (i.drive === 'b!site') return [{ id: 'm', roles: ['write'], grantedToV2: { siteGroup: { displayName: 'Baner Members', loginName: 'Baner Members' } } }, ...given]
+    return this.own[account] === i.drive ? [as(account, ['owner']), ...given] : [as(account, ['write'])]
   }
   private way(i: Item): string { const p = this.items.get(`${i.drive}~${i.parent}`); return !p || p.id === 'root' ? '' : `${this.way(p)}/${encodeURIComponent(p.name)}` }
   private child(drive: string, parent: string, name: string): Item | undefined { return [...this.items.values()].find((i) => i.drive === drive && i.parent === parent && i.name.toLowerCase() === name.toLowerCase()) }
@@ -55,7 +65,7 @@ export class PretendDrive {
       return { status: 200, body: { value: [{ searchTerms: [], hitsContainers: [{ total: hits.length, moreResultsAvailable: hits.length > q.size, ...(hits.length > 0 ? { hits: hits.slice(0, q.size).map((i, n) => ({ hitId: i.id, rank: n + 1, summary: 'x', resource: { '@odata.type': '#microsoft.graph.driveItem', ...this.shape(i) } })) } : {}) }] }] } }
     }
     const lib = /^\/v1\.0\/drives\/([^/]+)$/.exec(r.path)
-    if (lib) return sees.includes(lib[1]!) ? { status: 200, body: { id: lib[1], name: 'Documents', webUrl: `https://${STORE}/${lib[1] === 'b!site' ? 'sites/Baner/Shared%20Documents' : `personal/${lib[1]!.slice(2)}/Documents`}` } } : no(404, 'itemNotFound')
+    if (lib) return sees.includes(lib[1]!) ? { status: 200, body: { id: lib[1], name: 'Documents', driveType: lib[1] === 'b!site' ? 'documentLibrary' : 'business', webUrl: `https://${STORE}/${lib[1] === 'b!site' ? 'sites/Baner/Shared%20Documents' : `personal/${lib[1]!.slice(2)}/Documents`}` } } : no(404, 'itemNotFound')
     const path = r.path.replace('/v1.0/me/drive/root', `/v1.0/drives/${mine}/items/root`)
     const m = /^\/v1\.0\/drives\/([^/]+)\/items\/([^/:]+)(?::\/([^/:]+):?)?(?:\/(.*))?$/.exec(path)
     if (!m) return null
@@ -66,6 +76,7 @@ export class PretendDrive {
     if (rest === 'createUploadSession' && r.method === 'POST') return this.begin(r, drive, name === undefined ? at.parent : item, name ?? at.name, i)
     if (!i) return no(404, 'itemNotFound')
     if (r.method === 'GET' && rest === undefined) return { status: 200, body: this.shape(i) }
+    if (r.method === 'GET' && rest === 'permissions') return { status: 200, body: { value: this.allRights(i, account) } }
     if (r.method === 'GET' && rest === 'children') return this.children(r, i)
     if (r.method === 'GET' && rest === 'content') return i.folder ? no(400, 'invalidRequest') : { status: 302, headers: { location: `${this.contentAt}/download/${encodeURIComponent(this.key(i))}?tempauth=short` } }
     if (r.method === 'GET' && rest === 'versions') return { status: 200, body: { value: i.versions.map((v) => ({ id: v.id, lastModifiedDateTime: v.at, lastModifiedBy: { user: { displayName: v.by } }, size: v.bytes.length })) } }

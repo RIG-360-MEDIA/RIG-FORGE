@@ -14,7 +14,7 @@ import type { PluginFetcher } from './plugin-client'
 export const GRAPH = 'https://graph.microsoft.com'
 const BASE = `${GRAPH}/v1.0`
 const MB = 1024 * 1024
-const LIMITS = { httpsOnly: true, maxRedirects: 0, timeoutMs: 30_000, maxBytes: 8 * MB } as const
+const LIMITS = { httpsOnly: true, maxRedirects: 0, manual: true, timeoutMs: 30_000, maxBytes: 8 * MB } as const
 /** It may ask us to wait. A tool has two minutes, so longer than this is told to the person instead. */
 const LONGEST_WAIT_S = 15
 const MOST_WAITS = 3

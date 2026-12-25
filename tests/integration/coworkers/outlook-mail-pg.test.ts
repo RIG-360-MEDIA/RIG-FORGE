@@ -43,6 +43,7 @@ const it = (name: string, run: () => Promise<void>): void => { test(name, { skip
 const res = (r: Row): Record<string, any> => { assert.equal(r.status, 'done', `${r.status}: ${r.reason}`); return r.result as Record<string, any> }
 const failed = (r: Row, why: RegExp): void => { assert.equal(r.status, 'failed', r.reason ?? r.status); assert.match(r.reason ?? '', why) }
 const mail = (o: Record<string, unknown> = {}): Record<string, unknown> => ({ to: [HIM], cc: [], subject: 'Slab', text: 'The slab is ready.', files: [], replyTo: null, ...o })
+const inAgain = async (): Promise<void> => { await g.signIn('asha', ['mail']); g.clock.ms += 1000 }
 const drafts = (): number => [...m.letters.values()].filter((l) => l.folder === 'drafts').length
 const search = async (words: string): Promise<string[]> => res(await g.wish('mail.search', { words })).messages.map((x: any) => x.subject)
 
@@ -247,6 +248,47 @@ it('no key stands in any action, record or job', async () => {
     const all = JSON.stringify(await g.t.q(`SELECT * FROM "${table}"`), (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v))
     for (const t of tokens) assert.ok(!all.includes(t), `a key in ${table}`)
   }
+})
+
+it('the yes counts for the account the card names, also when a sign-in finished while the card was made', async () => {
+  const w = await g.wish('mail.send', mail())
+  await g.t.q(`UPDATE "CoworkerMicrosoft" SET "account" = 'ravi@studio.example' WHERE "userId" = 'asha'`)
+  failed(await g.yes(w.id), /^account-changed/)
+  assert.equal(m.out.length, 0)
+  // The same between Google and Outlook.
+  const second = await g.wish('mail.send', mail())
+  await g.t.q(`UPDATE "CoworkerMicrosoft" SET "parts" = '{calendar}' WHERE "userId" = 'asha'`)
+  googled.length = 0
+  failed(await g.yes(second.id), /^account-changed/)
+  assert.equal(googled.includes('mail.send'), false)
+  await inAgain()
+})
+
+it('a lost send is not called "did not happen" by a look into another account', async () => {
+  g.ms.hit('/send', { status: 504 })
+  const r = await g.did('mail.send', mail())
+  assert.equal(r.status, 'unsure')
+  g.clock.ms += 1000
+  await g.page.signOut({ orgId: 'firm-a', userId: 'asha' })
+  googled.length = 0
+  assert.equal((await g.look(r.id)).status, 'unsure')
+  assert.equal(googled.includes('mail.search'), false)
+  await inAgain()
+})
+
+it('turned off by an admin: nothing goes out through Google unasked. Only the person goes back there, and the card says so', async () => {
+  const who = { orgId: 'firm-a', userId: 'asha' }
+  await g.page.setFirm({ orgId: 'firm-a', userId: 'boss' }, false)
+  googled.length = 0
+  failed(await g.wish('mail.search', { words: 'slab' }), /^microsoft-off/)
+  const w = await g.did('mail.send', mail())
+  failed(w, /^microsoft-off/)
+  assert.deepEqual(googled.filter((x) => x !== 'mail.me'), [])
+  await g.page.signOut(who)
+  const now = await g.wish('mail.send', mail())
+  assert.equal(now.status, 'waiting')
+  assert.match(await g.card(now.id), /Account: Gmail/)
+  await inAgain()
 })
 
 it('a yes counts for the account it was given for, and a dead sign-in never falls back to Google', async () => {

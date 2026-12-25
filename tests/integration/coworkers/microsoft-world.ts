@@ -35,6 +35,8 @@ export class PretendMicrosoft {
   /** The next requests get these answers: 'lost' cuts the line AFTER the work was done, 'away' before. */
   readonly next: Array<{ to: (r: Asked) => boolean; how: Answer | 'lost' | 'away' }> = []
   wait: Promise<void> | null = null
+  /** What an admin over there wrote into the field "mail". */
+  mailField: string | null = null
   constructor(private readonly now: () => number) {}
 
   /** The person signs in there with this account and is sent back. */
@@ -59,11 +61,13 @@ export class PretendMicrosoft {
     const i = this.next.findIndex((n) => n.to(r))
     const planned = i < 0 ? null : this.next.splice(i, 1)[0]!.how
     if (planned === 'away') throw new OutboundError('connection-failed')
-    if (planned && planned !== 'lost') return answer(address, planned)
+    // The real one follows nothing here, and says so instead of handing the redirect back, unless it was asked for it.
+    const real = (a: Answer): OutboundResponse => { const out = answer(address, a); if (!req.manual && a.status >= 300 && a.status < 400 && out.headers.location) throw new OutboundError('too-many-redirects'); return out }
+    if (planned && planned !== 'lost') return real(planned)
     const out = await this.reply(r)
     if (planned === 'lost') throw new OutboundError('timeout')
     if (out.body !== undefined && req.maxBytes !== undefined && answer(address, out).body.length > req.maxBytes) throw new OutboundError('too-large')
-    return answer(address, out)
+    return real(out)
   }
 
   private async reply(r: Asked): Promise<Answer> {
@@ -73,7 +77,7 @@ export class PretendMicrosoft {
     if (r.url.origin !== GRAPH) throw new OutboundError('not-found')
     const g = this.access.get(/^Bearer (.+)$/.exec(r.headers.authorization ?? '')?.[1] ?? '')
     if (!g || g.until <= this.now()) return no(401, 'InvalidAuthenticationToken')
-    if (r.path === '/v1.0/me') return { status: 200, body: { mail: g.account, userPrincipalName: g.account } }
+    if (r.path === '/v1.0/me') return { status: 200, body: { mail: this.mailField ?? g.account, userPrincipalName: g.account } }
     const needs = /\/(mailboxSettings|masterCategories)\b/.test(r.path) ? 'MailboxSettings.Read' : /\/(messages|mailFolders)\b/.test(r.path) ? 'Mail.ReadWrite' : /\/(calendar|calendarView|events)\b/.test(r.path) ? 'Calendars.ReadWrite' : 'Files.ReadWrite.All'
     if (!g.scope.split(' ').includes(needs)) return no(403, 'accessDenied')
     for (const p of this.parts) { const a = p(r, g.account); if (a) return a }

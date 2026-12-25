@@ -102,7 +102,7 @@ it('saves a new file only after a yes, and once', async () => {
   assert.equal(w.status, 'waiting')
   assert.equal(d.named('Minutes.txt').length, 0)
   assert.equal(g.ms.seen.length, 0, 'nothing was asked of Microsoft before the yes')
-  assert.match(await g.card(w.id), /Microsoft account: asha@studio\.example/)
+  assert.match(await g.card(w.id), /Account: OneDrive and SharePoint of asha@studio\.example\./)
   const r = res(await g.yes(w.id))
   assert.equal(d.text(r.id), 'We met.')
   await g.gate.executeApproved('firm-a', w.id)
@@ -167,9 +167,54 @@ it('a card names only what was looked at just now, and says which site it is', a
   failed(await g.wish('onedrive.create', { name: 'New.txt', folder: { id: below, name: 'My private folder' }, file: null, text: 'x' }), /^changed-meanwhile/)
   failed(await g.wish('onedrive.create', { name: 'New.txt', folder: { id: f, name: 'Plan.txt' }, file: null, text: 'x' }), /^changed-meanwhile/)
   failed(await g.wish('onedrive.update', { target: { id: f, name: 'Other.txt' }, version: v, file: null, text: 'y' }), /^changed-meanwhile/)
-  failed(await g.wish('onedrive.restore', { file: { id: f, name: 'Other.txt' }, version: '1.0' }), /^changed-meanwhile/)
+  failed(await g.wish('onedrive.restore', { file: { id: f, name: 'Other.txt' }, version: '1.0', now: v }), /^changed-meanwhile/)
   g.ms.hit('/items/', 'away', 'GET', 2)
-  failed(await g.wish('onedrive.restore', { file: { id: f, name: 'Plan.txt' }, version: '1.0' }), /^microsoft-not-answering/)
+  failed(await g.wish('onedrive.restore', { file: { id: f, name: 'Plan.txt' }, version: '1.0', now: v }), /^microsoft-not-answering/)
+})
+
+it('saving where a guest or anybody with a link can read is a send, and the card says who', async () => {
+  const open = d.add('b!asha', 'For the client', null)
+  const inside = d.add('b!asha', 'Drawings', null, open.split('~')[1])
+  const ask = (folder: string, name: string) => g.wish('onedrive.create', { name: 'Rates.txt', folder: { id: folder, name }, file: null, text: 'x' })
+  const alone = await ask(inside, 'Drawings')
+  assert.deepEqual([alone.reason, alone.needsStepUp], ['change', false])
+  assert.doesNotMatch(await g.card(alone.id), /read this/)
+  for (const [right, says] of [
+    [{ roles: ['read'], link: { scope: 'anonymous', type: 'view' } }, /People outside your company may read this: anybody who has the link\./],
+    [{ roles: ['read'], grantedToV2: { siteUser: { displayName: 'Kim', loginName: 'i:0#.f|membership|kim_build.example#ext#@studio.example' } } }, /People outside your company may read this: Kim\./],
+  ] as const) {
+    d.rights.set(open, [right])
+    const w = await ask(inside, 'Drawings')
+    assert.deepEqual([w.status, w.reason, w.needsStepUp], ['waiting', 'send', true])
+    assert.match(await g.card(w.id), says)
+  }
+  // Only colleagues: still a change, but it is said, and no standing yes covers it.
+  const team = await ask(d.add('b!site', 'Team', null), 'Team')
+  assert.deepEqual([team.reason, team.needsStepUp], ['change', false])
+  assert.match(await g.card(team.id), /Others can read this: Baner Members\./)
+  assert.match(await g.card(team.id), /"kind":"warn"/)
+  // Microsoft does not say who: that counts as outside. Without any answer there is no card.
+  g.ms.hit('/permissions', { status: 403 }, 'GET')
+  const hidden = await ask(inside, 'Drawings')
+  assert.deepEqual([hidden.reason, hidden.needsStepUp], ['send', true])
+  assert.match(await g.card(hidden.id), /Microsoft does not say who/)
+  g.ms.hit('/permissions', 'away', 'GET', 2)
+  failed(await ask(inside, 'Drawings'), /^microsoft-not-answering/)
+})
+
+it('putting an old version back says which one, and never goes over a newer one', async () => {
+  const f = d.add('b!asha', 'Rates.txt', 'one')
+  g.clock.ms += 60_000
+  d.write(f, 'two', 'Ravi')
+  const v = res(await g.wish('onedrive.versions', { file: f }))
+  const back = { file: { id: f, name: 'Rates.txt' }, version: v.versions[1].id, now: v.now }
+  const w = await g.wish('onedrive.restore', back)
+  assert.match(await g.card(w.id), /Comes back: the version of .*, by Meera\./)
+  failed(await g.wish('onedrive.restore', { ...back, version: '9.0' }), /^not-found/)
+  d.write(f, 'three', 'Ravi')
+  failed(await g.yes(w.id), /^file-changed/)
+  assert.equal(d.text(f), 'three')
+  failed(await g.wish('onedrive.restore', back), /^file-changed/)
 })
 
 it('nothing is taken back once somebody has changed the file after us', async () => {

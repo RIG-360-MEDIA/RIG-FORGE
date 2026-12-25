@@ -365,7 +365,7 @@ export class Gate {
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
       sawOutsideText: job.sawOutsideText,
-      outsideFirm: def.outsideFirm?.(args) ?? false,
+      outsideFirm: (def.outsideFirm?.(args) ?? false) || noted?.outside === true,
       unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
       ownWords: await onlyOwnWords(q, job, def.outgoing?.(args) ?? []),
       unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
