@@ -10,7 +10,7 @@ ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "removedAt" timestamptz;
 
 -- One that a firm added can only be on after it passed, whatever a program does.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'CoworkerModel_on_after_check') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = '"CoworkerModel"'::regclass AND conname = 'CoworkerModel_on_after_check') THEN
     ALTER TABLE "CoworkerModel" ADD CONSTRAINT "CoworkerModel_on_after_check"
       CHECK ("addedBy" IS NULL OR NOT "enabled" OR ("passedAt" IS NOT NULL AND "removedAt" IS NULL));
   END IF;
