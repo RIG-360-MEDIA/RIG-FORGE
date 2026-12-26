@@ -232,7 +232,7 @@ class MediaBackup(unittest.TestCase):
     def test_missing_setting_is_a_warning(self):
         r = m.check_media_backup(None, False, AT)
         self.assertEqual((r.ok, r.severity), (False, "warn"))
-        self.assertIn("CRON_SECRET", r.msg)
+        self.assertIn("MEDIA_BACKUP_SECRET", r.msg)
 
     def test_no_good_run_or_an_old_one_is_critical(self):
         for data in (None, {"ok": False, "error": "HTTP 401"}, {"ok": True, "lastSuccess": iso(31)}):

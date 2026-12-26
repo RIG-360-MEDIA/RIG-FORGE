@@ -9,14 +9,15 @@ import type { NextRequest } from 'next/server'
 type Row = Record<string, unknown> & { id: string }
 type Args = { where: Record<string, unknown> & { id?: { gt: string } }; select: Record<string, boolean>; orderBy: unknown; take: number }
 
-const SECRET = 'only-for-this-test'
+const SECRET = 'media-only-for-this-test'
+const GENERAL = 'general-only-for-this-test'
 const HOST = 'media.test.invalid'
 const SIGNING = 'signing-only-for-this-test'
 const rows: { chatMessage: Row[]; conversation: Row[]; issue: Row[] } = { chatMessage: [], conversation: [], issue: [] }
 const asked: Array<{ table: string; args: Args; unscoped: boolean }> = []
 
 async function load() {
-  Object.assign(process.env, { CRON_SECRET: SECRET, R2_PUBLIC_HOST: HOST, R2_SIGNING_SECRET: SIGNING })
+  Object.assign(process.env, { CRON_SECRET: GENERAL, MEDIA_BACKUP_SECRET: SECRET, R2_PUBLIC_HOST: HOST, R2_SIGNING_SECRET: SIGNING })
   const { isOrgScopeDisabled } = await import('../../lib/tenant-context')
   const table = (name: keyof typeof rows) => ({
     // Only what the route relies on: rows after the cursor, in id order, `take` of them.
@@ -32,7 +33,7 @@ async function load() {
   const { GET } = await import('../../app/api/cron/media-manifest/route')
   const { NextRequest: Real } = await import('next/server')
   return async (query = '', secret: string | null = SECRET) => {
-    const req = new Real(`https://forge.test.invalid/api/cron/media-manifest${query}`, { headers: secret ? { 'x-cron-secret': secret } : {} })
+    const req = new Real(`https://forge.test.invalid/api/cron/media-manifest${query}`, { headers: secret ? { 'x-media-backup-secret': secret } : {} })
     const res = await GET(req as NextRequest)
     return { res, body: (await res.json()) as { data: { items: Array<{ key: string; url: string }>; nextCursor: string | null } | null; error: string | null } }
   }
@@ -59,6 +60,25 @@ async function all(get: Awaited<ReturnType<typeof load>>, limit: number) {
   }
   return items
 }
+
+test('media manifest: the general cron key, a short key or one key for both open nothing', async () => {
+  const get = await load()
+  fill()
+  const { GET } = await import('../../app/api/cron/media-manifest/route')
+  const { NextRequest: Real } = await import('next/server')
+  const url = 'https://forge.test.invalid/api/cron/media-manifest'
+  const refused = [
+    new Real(url, { headers: { 'x-cron-secret': GENERAL } }),
+    new Real(url, { headers: { 'x-media-backup-secret': GENERAL } }),
+    new Real(`${url}?secret=${SECRET}`),
+  ]
+  for (const req of refused) assert.equal((await GET(req as NextRequest)).status, 401)
+  for (const key of ['', 'short-key', GENERAL]) {
+    process.env.MEDIA_BACKUP_SECRET = key
+    assert.equal((await get('', key || null)).res.status, 401)
+  }
+  assert.equal(asked.length, 0)
+})
 
 test('media manifest: no or wrong secret gets nothing and the database is not asked', async () => {
   const get = await load()

@@ -3,12 +3,12 @@
  *
  * Read by the backup box every night: the keys of all stored chat pictures and
  * files, each with a signed download link that lives one hour. The box so needs
- * CRON_SECRET only, never the signing secret. Never cached.
+ * MEDIA_BACKUP_SECRET only, never the signing secret or CRON_SECRET. Never cached.
  */
 import { type NextRequest } from 'next/server'
 
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { isCronAuthorized } from '@/lib/cron'
+import { isMediaBackupAuthorized } from '@/lib/cron'
 import { mediaManifestPage } from '@/lib/storage/media-manifest'
 import { r2Configured } from '@/lib/storage/r2'
 
@@ -18,7 +18,7 @@ const DEFAULT_LIMIT = 100
 const MAX_LIMIT = 500
 
 export async function GET(request: NextRequest) {
-  if (!isCronAuthorized(request)) return errorResponse('Unauthorized', 401)
+  if (!isMediaBackupAuthorized(request)) return errorResponse('Unauthorized', 401)
   // Without it every page would be empty, which reads as "everything was deleted".
   if (!r2Configured()) return errorResponse('Storage not configured', 503)
 

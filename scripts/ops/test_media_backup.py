@@ -57,8 +57,8 @@ class Fake:
             def do_GET(self):
                 url = urlsplit(self.path)
                 if url.path == "/api/cron/media-manifest":
-                    fake.secrets_seen.append(self.headers.get("x-cron-secret"))
-                    if self.headers.get("x-cron-secret") != SECRET:
+                    fake.secrets_seen.append(self.headers.get("x-media-backup-secret"))
+                    if self.headers.get("x-media-backup-secret") != SECRET:
                         return self.send(401, b'{"data":null,"error":"Unauthorized"}')
                     start = int(parse_qs(url.query).get("cursor", ["0"])[0] or 0)
                     if fake.fail_page is not None and start >= fake.fail_page * fake.page:

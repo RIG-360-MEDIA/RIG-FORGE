@@ -11,7 +11,7 @@ A file the app no longer lists is removed 30 days later. Nothing is removed when
 the list is empty, more than 20 % smaller than the last good one, or incomplete;
 after a real big clean-up a person accepts it once with --accept-smaller.
 
-Settings: ~/forge-ops/monitor.env (APP_URL, CRON_SECRET), read here and never put
+Settings: ~/forge-ops/monitor.env (APP_URL, MEDIA_BACKUP_SECRET), read here and never put
 on a command line. Encryption: backup-age.sh (media-backup.sh loads it). Status
 for the monitor: ~/forge-ops/media-backup-status.json.
 
@@ -95,7 +95,7 @@ def manifest_pages(cfg: Config):
             raise BackupError("the list repeats a page")
         seen.add(cursor)
         url = f"{cfg.app_url.rstrip('/')}/api/cron/media-manifest?{urllib.parse.urlencode({'cursor': cursor})}"
-        req = urllib.request.Request(url, headers={"x-cron-secret": cfg.secret, "user-agent": AGENT})
+        req = urllib.request.Request(url, headers={"x-media-backup-secret": cfg.secret, "user-agent": AGENT})
         try:
             with OPENER.open(req, timeout=150) as r:
                 data = json.loads(r.read())["data"]
@@ -265,7 +265,7 @@ def run(cfg: Config, at: datetime, accept_smaller: bool = False) -> dict:
         if not cfg.recipient or not Path(cfg.recipient).is_file():
             raise BackupError("no age recipient file: refusing to copy without encryption")
         if not cfg.secret:
-            raise BackupError("CRON_SECRET missing in monitor.env")
+            raise BackupError("MEDIA_BACKUP_SECRET missing in monitor.env")
         (cfg.root / "files").mkdir(parents=True, exist_ok=True)
         for d in (cfg.root, cfg.root / "files"):
             d.chmod(0o700)
@@ -342,7 +342,7 @@ def config_from_env() -> Config:
     decrypt = os.environ.get("RESTORE_AGE_DECRYPT", "")
     return Config(
         app_url=env.get("APP_URL", "https://rig-forge.onrender.com"),
-        secret=env.get("CRON_SECRET", ""),
+        secret=env.get("MEDIA_BACKUP_SECRET", ""),
         root=Path(os.environ.get("MEDIA_BACKUP_DIR", Path.home() / "forge-backups" / "media")),
         status=OPS / "media-backup-status.json",
         recipient=os.environ.get("BACKUP_AGE_RECIPIENT_FILE", ""),

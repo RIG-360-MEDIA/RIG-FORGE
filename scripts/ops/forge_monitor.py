@@ -215,7 +215,7 @@ def check_media_backup(data: dict | None, has_secret: bool, at: datetime) -> Res
     """The second copy of the chat pictures and files (media_backup.py)."""
     label = "copy of chat pictures and files"
     if not has_secret:
-        return Result("media_backup", False, f"{label}: off, no CRON_SECRET in {MONITOR_ENV}", "warn")
+        return Result("media_backup", False, f"{label}: off, no MEDIA_BACKUP_SECRET in {MONITOR_ENV}", "warn")
     data = data or {}
     last = parse_time(data.get("lastSuccess"))
     error = f": {str(data.get('error'))[:200]}" if data.get("error") else ""
@@ -503,7 +503,7 @@ def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
     env = read_env(MONITOR_ENV)
     app, secret = env.get("APP_URL", "https://rig-forge.onrender.com"), env.get("CRON_SECRET", "")
     checks = state.get("checks") or {}
-    results.append(check_media_backup(read_json(OPS / "media-backup-status.json"), bool(secret), at))
+    results.append(check_media_backup(read_json(OPS / "media-backup-status.json"), bool(env.get("MEDIA_BACKUP_SECRET")), at))
     failing = lambda *keys: any(k in checks and not checks[k].get("ok") for k in keys)  # noqa: E731
     if not secret:
         results.append(Result("monitor_config", False, f"no CRON_SECRET in {MONITOR_ENV}: production checks off", "warn"))

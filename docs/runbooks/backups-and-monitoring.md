@@ -21,7 +21,9 @@ Deploy the ops scripts only from git: `scripts/ops/ops-box-deploy.sh <ref>` (fro
 PC: `T8=trijya-8`, the SSH alias). It never touches the connector or the indexer.
 
 Secrets on t8 (mode 600, never in git): `~/forge-ops/pg.env` (`PG_URL`, the session pooler on
-port 5432), `~/forge-ops/monitor.env` (`APP_URL`, `CRON_SECRET`, the same as Render's).
+port 5432), `~/forge-ops/monitor.env` (`APP_URL`, `CRON_SECRET`, `MEDIA_BACKUP_SECRET`, the same as Render's).
+`MEDIA_BACKUP_SECRET` opens the list of all chat files: at least 24 characters, different from
+`CRON_SECRET`, and never given to GitHub.
 Alerts use the RIG Telegram bot already on t8: `~/.config/robin-alerts/telegram.env`.
 
 ## Chat pictures and files
