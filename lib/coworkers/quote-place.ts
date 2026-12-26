@@ -21,6 +21,51 @@ function placesOf(text: string, quote: string): number[] {
   return [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${words.join('[^\\p{L}\\p{M}\\p{N}]{1,12}')}`, 'giu'))].slice(0, 20).map((m) => m.index)
 }
 
+/** How much of a page is shown before and after a quote to the one who judges it. */
+const BEFORE = 1100
+const AFTER = 700
+/**
+ * What stands round a quote on its page. A quote is often one line of a list or half a sentence: what the list is about, or
+ * the "does not" before it, stands outside of it. Null when the quote is not found.
+ */
+export function roundOf(text: string, quote: string): string | null {
+  const [at] = placesOf(text, quote)
+  if (at === undefined) return null
+  const end = Math.min(text.length, at + quote.length)
+  const [from, to] = [Math.max(0, at - BEFORE), Math.min(text.length, end + AFTER)]
+  return `${from > 0 ? '… ' : ''}${text.slice(from, to).trim()}${to < text.length ? ' …' : ''}`
+}
+const SENTENCE_BEGINS = /[.;:!?।|](?=\s)|\n\s*\n|\n(?=\s*(?:[-*•#]|\(?[\da-z]{1,4}[).]))/giu
+/**
+ * The quote with the beginning of its sentence: "The department does not | charge any fees". The quote itself when it begins one.
+ * A question is read with the answer under it.
+ */
+export function sentenceOf(text: string, quote: string): string {
+  const [at] = placesOf(text, quote)
+  if (at === undefined) return quote
+  const from = Math.max(0, at - 300)
+  const starts = [...text.slice(from, at + 8).matchAll(SENTENCE_BEGINS)].map((m) => from + m.index + m[0].length).filter((n) => n <= at)
+  const lead = text.slice(Math.max(from, ...starts), at).trim()
+  const answer = /\?["'”’\s]*$/.test(quote) ? text.slice(at + quote.trimEnd().length).replace(/^[\s?"'”’[\]\d]+/, '').split(/\n\s*\n|\n#/)[0]!.slice(0, 400).trim() : ''
+  return [lead, quote, answer].filter(Boolean).join(' ')
+}
+
+/** "Rule 27(7)", "s. 18(2)", "Form 4": a name of a place, and no figure that somebody measures. */
+const NAMED_PLACE = /(?<![\p{L}\p{M}])(?:sub-?\s?)?(?:rules?|sections?|sec|s|clauses?|cl|para(?:graph)?s?|articles?|regulations?|reg|chapters?|schedules?|annex(?:ure)?|appendix|forms?|ans(?:wer)?|questions?|q|tables?|items?|entry|parts?)\.?\s?-?\s?(\d{1,4}(?:\.\d{1,3})*[a-z]?)((?:\s?\([\da-z]{1,4}\))*)/giu
+const HEADING_ABOVE = 9000
+/** "The 2022 Act", "Rules, 2024": the name of a law, and no date. */
+const LAW = '(?:act|rules?|code|bye-?laws?|regulations?|order|notification|policy|scheme)'
+const NAMED_LAW = new RegExp(`(?<!\\d)((?:19|20)\\d\\d)(?=\\s+${LAW}\\b)|(?<=\\b${LAW},?\\s+(?:of\\s+)?)((?:19|20)\\d\\d)(?!\\d)`, 'giu')
+/** The claim without the names of places that really stand above its quote, or in it. A number that stands nowhere stays, and is then found missing. */
+export function withoutPlaces(claim: string, text: string, quote: string): string {
+  const [at] = placesOf(text, quote)
+  if (at === undefined) return claim
+  const near = text.slice(Math.max(0, at - HEADING_ABOVE), at + quote.length).normalize('NFKC').toLowerCase()
+  const number = (n: string): boolean => new RegExp(`(?<![\\d.,/])${n.toLowerCase().replace(/\./g, '\\.')}(?![\\d/]|[.,]\\d)`, 'u').test(near)
+  const law = (all: string): string => (new RegExp(`(?<!\\d)${all}(?!\\d)`).test(text) ? ' ' : all)
+  return claim.replace(NAMED_LAW, law).replace(NAMED_PLACE, (all, n: string, subs: string) => (number(n) && [...subs.matchAll(/\(([\da-z]{1,4})\)/gi)].every((m) => near.includes(`(${m[1]!.toLowerCase()})`) || near.includes(`${m[1]!.toLowerCase()})`)) ? ' ' : all))
+}
+
 function above(text: string, at: number): { page: string | null; clause: string | null } {
   const pages = [...text.slice(0, at).matchAll(PAGE)]
   const from = Math.max(0, at - NEAR)

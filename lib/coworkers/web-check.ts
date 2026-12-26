@@ -5,12 +5,14 @@
  */
 import { z } from 'zod'
 
+import { deniesOther, saysOpposite } from './denial'
 import { differences, WHAT_TO_DO, type Difference } from './differ'
 import { all, list, maybe, N, T, YES } from './gives'
 import { factKey, type KeptPage, type KeptPages } from './kept'
 import type { PageOpener } from './open-page'
 import { wasSeen } from './page-kind'
 import { ours } from './planted'
+import { roundOf, sentenceOf, withoutPlaces } from './quote-place'
 import { quoteIn, quoteTrouble, type QuoteTrouble } from './quotes'
 import { notSaid, type AskReader } from './reader'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
@@ -53,20 +55,26 @@ export function checkAction(o: CheckConfig): ActionDef<never> {
       const pages = new Map<string, KeptPage | null>()
       for (const ref of new Set(a.facts.map((f) => f.page))) pages.set(ref, await o.kept.find(ctx, ref))
       const bad: Wrong[] = []
-      const held: Array<{ n: number; fact: string; quote: string; title?: string; site?: string }> = []
+      const held: Array<{ n: number; fact: string; quote: string; around?: string; title?: string; site?: string }> = []
       const before = await o.kept.checkedBefore(ctx)
       const turned = new Set<number>()
+      const limits = new Set<number>()
       a.facts.forEach((f, i) => {
         const page = pages.get(f.page)
-        const why = page ? quoteTrouble(f.fact, f.quote, page.text) : 'page-not-read' as const
+        const why = page ? troubleOf(f, page.text) : 'page-not-read' as const
         const again = why === 'says-the-opposite' && before.has(factKey(f))
-        if (again) turned.add(i + 1)
-        if (why && !again) bad.push({ n: i + 1, fact: f.fact, why: WHY[why] })
-        else held.push({ n: i + 1, fact: f.fact, quote: f.quote, ...(page ? { title: page.title.slice(0, 200), site: new URL(page.address).hostname } : {}) })
+        // Only an "other than" or "only if" is left out: no lost "not". The reader decides, and the person sees the quote beside it.
+        const limit = why === 'says-the-opposite' && !again && o.ask !== null && !turnedRound(f, page!.text)
+        if (again || limit) turned.add(i + 1)
+        if (limit) limits.add(i + 1)
+        if (why && !again && !limit) bad.push({ n: i + 1, fact: f.fact, why: WHY[why] })
+        else held.push({ n: i + 1, fact: f.fact, quote: f.quote, ...(page ? { ...roundIt(page.text, f.quote), title: page.title.slice(0, 200), site: new URL(page.address).hostname } : {}) })
       })
       const wrong = o.ask ? await notSaid(o.ask, ctx, held) : null
       for (const [n, why] of wrong ?? []) bad.push({ n, fact: a.facts[n - 1]!.fact, why: `The quote does not say this${why ? `: ${why}` : ''}. Correct the fact, or find a page that says it.` })
-      const good = held.map((h) => h.n).filter((n) => !wrong?.has(n))
+      // No clear answer came: then nobody has looked at what was left out.
+      if (wrong === null) for (const n of limits) bad.push({ n, fact: a.facts[n - 1]!.fact, why: WHY['says-the-opposite'] })
+      const good = held.map((h) => h.n).filter((n) => !wrong?.has(n) && !(wrong === null && limits.has(n)))
       const used = [...new Map(good.flatMap((n) => { const p = pages.get(a.facts[n - 1]!.page); return p ? [[p.page, p] as const] : [] })).values()]
       const notes = await lookAgain(o, ctx, used, (p) => a.facts.filter((f, i) => good.includes(i + 1) && pages.get(f.page)?.page === p.page))
       const differ = differences(good.map((n) => { const f = a.facts[n - 1]!; const p = pages.get(f.page)!; return { name: f.about, value: f.fact, by: `${p.page} ${new URL(p.address).hostname}`, date: p.readAt } }), agreeOnFigures)
@@ -77,6 +85,20 @@ export function checkAction(o: CheckConfig): ActionDef<never> {
     },
   })
 }
+
+const roundIt = (text: string, quote: string): { around?: string } => { const around = roundOf(text, quote); return around ? { around } : {} }
+/**
+ * What the program itself has against a fact. The quote is read with the beginning of its sentence, so that a "does not" that
+ * was left out is seen: it can clear a right fact, and it can catch a wrong one.
+ */
+export function troubleOf(f: { fact: string; quote: string }, text: string): QuoteTrouble | null {
+  const claim = withoutPlaces(f.fact, text, f.quote)
+  const why = quoteTrouble(claim, f.quote, text)
+  if (why !== null && why !== 'says-the-opposite') return why
+  return saysOpposite(claim, sentenceOf(text, f.quote)) ? 'says-the-opposite' : null
+}
+
+export const turnedRound = (f: { fact: string; quote: string }, text: string): boolean => deniesOther(withoutPlaces(f.fact, text, f.quote), sentenceOf(text, f.quote))
 
 function whatNext(good: readonly number[], bad: readonly Wrong[], differ: readonly Difference[], meaning: boolean, sums: readonly Worked[], doubt: boolean): string {
   return [

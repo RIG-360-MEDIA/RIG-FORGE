@@ -11,7 +11,7 @@ const HINDI = new Set(['nahi', 'nahin', 'nai', 'mat', 'bina', 'नहीं', '�
 /** "Not later than": only this one word is denied. */
 const COMPARES = new Set(['later', 'less', 'more', 'fewer', 'earlier', 'lower', 'higher', 'greater', 'exceed', 'exceeds', 'exceeding', 'below', 'above', 'beyond', 'before', 'after', 'under', 'over'])
 /** Another way to say no. The side that has one is not taken for a yes. */
-const REFUSES = /(?<!\p{L})(?:prohibit|forbid|bar(?:red|s)\b|ban(?:ned|s)?\b|reject|refus|disallow|exclud|exempt|waive|free\b|nil\b|zero\b|invalid|ineligib|unable|un(?:opened|acceptable)|non-|वर्जित|निषेध|निषिद्ध|प्रतिबंध|अस्वीकार|अमान्य|रद्द|मुफ्त|शून्य|अयोग्य|mana\b|radd\b|muft\b)/u
+const REFUSES = /(?<!\p{L})(?:prohibit|forbid|bar(?:red|s)\b|ban(?:ned|s)?\b|reject|refus|disallow|exclud|exempt|waive|free\b|nil\b|zero\b|invalid|ineligib|unable|un(?:opened|acceptable)|non-|वर्जित|निषेध|निषिद्ध|प्रतिबंध|अस्वीकार|अमान्य|रद्द|मुफ्त|नि(?:ः|:)?[शष]ुल्क|nih?\s?shulk|शून्य|अयोग्य|mana\b|radd\b|muft\b)/u
 const CONDITION = /(?<!\p{L})(?:except(?:ing|ion)?|unless|only (?:if|when|after|with)|other than|excluding|barring|save for|सिवाय|के अलावा|को छोड़कर|छोड़कर|जब तक|तभी|केवल यदि|केवल तब|siwa(?:y|ye|i)?|ke alawa|chh?od ?kar|jab tak|tabhi|sirf tab|sirf agar)(?![\p{L}\p{M}])/u
 /** The claim may put the condition in other words. */
 const LIMITED = /(?<!\p{L})(?:except|unless|only|if|when|until|provided|apart|but|exclud|other than|सिवाय|अलावा|छोड़कर|जब|तभी|केवल|यदि|अगर|siwa|alawa|chh?od|jab|tabhi|sirf|agar|exception)/u
@@ -79,8 +79,14 @@ function unlimited(a: string, b: string): boolean {
   return a.split(/[.;!?।](?=\s|$)/).some((part) => CONDITION.test(part) && words.size > 0 && (other || [...content(tokens(part))].some((w) => words.has(w))))
 }
 
+const plain = (s: string): string => plainWords(s.slice(0, MOST)).replace(NAMES, '$1 $2')
+/** True when one side denies what the other says plainly. */
+export function deniesOther(claim: string, quote: string): boolean {
+  const [c, q] = [plain(claim), plain(quote)]
+  return lost(q, c) || lost(c, q)
+}
 /** True when one side denies or limits what the other says plainly. A hint, not a proof: ask again, and show the quote. */
 export function saysOpposite(claim: string, quote: string): boolean {
-  const [c, q] = [claim, quote].map((s) => plainWords(s.slice(0, MOST)).replace(NAMES, '$1 $2')) as [string, string]
-  return lost(q, c) || lost(c, q) || unlimited(q, c) || unlimited(c, q)
+  const [c, q] = [plain(claim), plain(quote)]
+  return deniesOther(claim, quote) || unlimited(q, c) || unlimited(c, q)
 }

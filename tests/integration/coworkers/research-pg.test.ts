@@ -400,3 +400,21 @@ test('a long paper with many long headings and links: the part, its links and th
   assert.equal(r.rest.length, 21)
   assert.ok(JSON.stringify(r).length <= 12_000, `${JSON.stringify(r).length} letters`)
 })
+
+test('a condition that was left out goes to the reader at once, and the person sees the quote; without a clear answer it goes back', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'how long is it valid')
+  site.pages.set('/valid', html('Rules', '<p>The certificate is valid for 5 years for homes other than hostels.</p>'))
+  ok(await c.act(asha, job, 'web.read', { address: site.at('/valid') }))
+  type Doubt = Checked & { doubt?: Array<{ n: number; page: string }> }
+  const facts = [fact('valid', 'The certificate is valid for 5 years for homes', 'The certificate is valid for 5 years for homes other than hostels.')]
+  agree = 'I cannot tell'
+  const none = ok<Doubt>(await c.act(asha, job, 'web.check', { facts }))
+  assert.deepEqual([none.good, none.bad.map((b) => b.n)], [[], [1]])
+  agree = '{"wrong":[]}'
+  const other = [{ ...facts[0]!, fact: 'The certificate holds 5 years for homes' }]
+  asked.length = 0
+  const seen = ok<Doubt>(await c.act(asha, job, 'web.check', { facts: other }))
+  assert.deepEqual([seen.good, seen.doubt], [[1], [{ n: 1, page: 'P1' }]])
+  assert.match(asked.find((a) => a.messages[0]!.text === AGREE_RULES)!.messages[1]!.text, /"around":/)
+})
