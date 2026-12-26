@@ -14,14 +14,14 @@ const Q = { organizationId: 'org-a', conversationId: 'c-1', userId: 'u-1', site:
 
 function deps(door: FakeDoor, members: TeamMember[], messages: TeamMessage[], env: Record<string, string | undefined> = ENV): TeamDeps {
   let t = 0
-  return { access: (org) => doorFor(org, env), open: (a) => openDoor(a, door.fetch), members: async () => members, messages: async () => messages, clock: { now: () => t, sleep: async (ms) => { t += ms } } }
+  return { access: (org) => doorFor(org, env), foldersOf: async () => [], open: (a) => openDoor(a, door.fetch), members: async () => members, messages: async () => messages, clock: { now: () => t, sleep: async (ms) => { t += ms } } }
 }
 
 test('everybody who reads the answer is named, the one who asks first', async () => {
   const door = fakeDoor()
   const got = await askDoorInTeam(Q, deps(door, [person('u-2'), person('u-1'), person('u-3', { isActive: false })], [said('u-1', `@Forgie ${QUESTION}`)]))
   assert.ok(got?.text.includes('Leave 3 m open in front.') && got.text.includes('https://app.example/api/forge-door/page?origin=law'))
-  assert.deepEqual(door.seen[0]!.body.readers, [{ user: 'u-1', groups: ['staff'] }, { user: 'u-2', groups: ['staff'] }])
+  assert.deepEqual(door.seen[0]!.body.readers, [{ user: 'u-1', groups: ['staff'], shut: [] }, { user: 'u-2', groups: ['staff'], shut: [] }])
   assert.equal(door.seen[0]!.body.question, QUESTION)
 })
 

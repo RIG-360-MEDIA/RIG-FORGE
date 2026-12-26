@@ -11,10 +11,10 @@ import { wrapUntrusted } from '@/lib/security/untrusted'
 import { openDoor, type Door } from './client'
 import type { DoorAccess } from './config'
 import type { Passage } from './library-reply'
-import { notHeld, rightLibrary, SORTED_BY_AI, troubleWords } from './library'
+import { notHeld, rightLibrary, SORTED_BY_AI, troubleWords, TABLE_NOTE } from './library'
 import { showable } from './office'
 import { pageLink } from './pages'
-import { readerFor } from './readers'
+import { officeReaders, readerFor, type FoldersOf } from './readers'
 
 /** Searches of the app itself, for example by a job without a person. The rules are open to everybody of the firm. */
 export const APP_READER = 'forge-app'
@@ -38,14 +38,15 @@ export async function rulesForTool(access: DoorAccess, userId: string, query: st
     matches: matches.map((p) => ({
       fileName: p.paper, place: p.place, ...(p.only_in ? { countsOnlyIn: p.only_in } : {}), ...(p.dated ? { dated: p.dated } : {}), standing: p.standing,
       ...(p.changed ? { changed: 'A later paper changes this or may change it. Look for it among the passages, and say so.' } : {}),
+      ...(TABLE_NOTE[p.table] ? { table: `${TABLE_NOTE[p.table]} Do not give a figure from it as sure.` } : {}),
       ...pageOf(p), ...(p.clause ? { section: p.clause } : {}), excerpt: wrapUntrusted(`${p.heading}\n${p.body}`.trim(), p.paper),
     })),
   }
 }
 
 /** folders: the app's own rules for the drive, checked once more on what the engine lets through. */
-export async function filesForTool(access: DoorAccess, userId: string, query: string, limit: number, folders: FolderAccess, door: Door = openDoor(access)): Promise<Record<string, unknown>> {
-  const got = await door.files({ readers: [readerFor({ id: userId })], question: query, how_many: limit })
+export async function filesForTool(access: DoorAccess, userId: string, query: string, limit: number, folders: FolderAccess, door: Door = openDoor(access), foldersOf?: FoldersOf): Promise<Record<string, unknown>> {
+  const got = await door.files({ readers: await officeReaders([{ id: userId }], foldersOf), question: query, how_many: limit })
   if (got.kind === 'missing') return { error: troubleWords('nas_semantic_search', { kind: 'failed', code: 404 }) }
   if (got.kind !== 'got') return { error: troubleWords('nas_semantic_search', got) }
   const hits = showable(got.files, folders)

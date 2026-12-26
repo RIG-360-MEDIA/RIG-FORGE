@@ -14,6 +14,7 @@ from qdrant_client import models as m
 
 from ..index.store import IndexStore
 from .office import Person
+from .shut import is_shut, shut_for_any
 
 BUILD, LOOKS = "pictures", "looks"
 POOL = 60
@@ -135,9 +136,12 @@ class PictureFinder:
         for reader in readers:  # each pass opens what is left, so only what all may see survives
             rows = self.con.execute("SELECT id, hash, place, name, taken, changed, wide, high FROM open_pictures(%s, %s)", (reader.seal, list(ids))).fetchall()
             ids = [row[0] for row in rows]
-        return {row[0]: Picture(*row) for row in rows}
+        folders = shut_for_any(reader.shut for reader in readers)
+        return {row[0]: Picture(*row) for row in rows if not is_shut(row[2], folders)}
 
     def small(self, readers: Sequence[Person], one: int) -> bytes | None:
+        if one not in self._open(readers, [one]):
+            return None
         data = None
         for reader in readers:
             data = self.con.execute("SELECT small_picture(%s, %s)", (reader.seal, one)).fetchone()[0]

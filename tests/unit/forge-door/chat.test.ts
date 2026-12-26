@@ -21,6 +21,7 @@ function deps(door: FakeDoor, earlier: StoredTurn[] = [], env: Record<string, st
   return {
     reads,
     access: (org) => doorFor(org, env),
+    foldersOf: async () => [],
     open: (access) => openDoor(access, door.fetch),
     recent: async (id) => { reads.push(id); return [{ role: 'USER', content: 'now', toolCalls: null }, ...earlier] },
     clock: { now: () => t, sleep: async (ms) => { t += ms } },
@@ -54,7 +55,7 @@ test('a bylaws question goes to the door and comes back with its page', async ()
   assert.ok(got)
   assert.ok(got.text.includes('Leave 3 m open in front.') && got.text.includes('/api/forge-door/page?origin=law&piece=41&page=12'))
   assert.equal(got.outcome, 'answered')
-  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], question: QUESTION, before: [] })
+  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'], shut: [] }], question: QUESTION, before: [] })
 })
 
 test('greetings and requests for an action stay where they are', async () => {

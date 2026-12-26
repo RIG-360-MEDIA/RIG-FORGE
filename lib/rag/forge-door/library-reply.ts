@@ -17,6 +17,8 @@ const PASSAGE = SOURCE.extend({
   place: z.string().nullish().transform((v) => v ?? ''),
   /** It counts only in this town or state inside the asked place. */
   only_in: z.string().nullish(),
+  /** A table: how far it was held against its page. Empty for plain text. */
+  table: z.enum(['', 'sure', 'partly', 'unchecked']).default(''),
   /** A later paper changes it, or may change it. */
   changed: z.boolean().default(false),
   file: FILE.nullish(),

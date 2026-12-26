@@ -9,7 +9,7 @@ import { NOT_WORKING } from './chat'
 import { openDoor, type PlaceAsked } from './client'
 import type { DoorAccess } from './config'
 import { formatReply, proofsOf } from './format'
-import { LIBRARY_AWAY, libraryTrouble, notHeld, rightLibrary, troubleResponse, troubleWords } from './library'
+import { LIBRARY_AWAY, libraryTrouble, notHeld, rightLibrary, troubleResponse, troubleWords, TABLE_NOTE } from './library'
 import type { Passage } from './library-reply'
 import { pageLink } from './pages'
 import { documentsFrom, isCountry } from './papers'
@@ -41,6 +41,11 @@ export async function documentsScreen(access: DoorAccess, userId: string, ask: T
   return successResponse({ documents: documentsFrom(ask.statesOnly ? got.papers.filter((p) => !isCountry(p)) : got.papers) })
 }
 
+function noteOf(p: Passage): { note?: string } {
+  const note = [p.changed && p.standing ? `${p.standing}; a later paper changes it or may change it` : p.standing, TABLE_NOTE[p.table]].filter(Boolean).join('. ')
+  return note ? { note } : {}
+}
+
 /** A passage as the Bylaws tab shows one. No score: the order is the engine's. */
 function matchOf(p: Passage) {
   return {
@@ -50,7 +55,7 @@ function matchOf(p: Passage) {
     ...(p.page ? { page: p.page } : {}), ...(p.clause ? { section: p.clause } : {}),
     ...(p.dated ? { docDate: p.dated.slice(0, 10), year: Number(p.dated.slice(0, 4)) } : {}),
     ...(p.code === 'replaced' || p.code === 'stopped' ? { superseded: true } : {}),
-    ...(p.standing ? { note: p.changed ? `${p.standing}; a later paper changes it or may change it` : p.standing } : {}),
+    ...noteOf(p),
   }
 }
 

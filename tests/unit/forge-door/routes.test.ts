@@ -168,7 +168,7 @@ test('page: the picture for the person and firm of the session, private and not 
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
   assert.equal((await res.arrayBuffer()).byteLength, 4)
   assert.equal(door.seen[0]!.firm, 'firm_one', 'a firm in the link counts for nothing')
-  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], origin: 'office', piece: 41, page: 12 })
+  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'], shut: [] }], origin: 'office', piece: 41, page: 12 })
 })
 
 test('picture: only for a person of the firm; the engine is told who looks', async () => {
@@ -183,7 +183,7 @@ test('picture: only for a person of the firm; the engine is told who looks', asy
   assert.equal(res.headers.get('content-type'), 'image/jpeg')
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
   assert.equal(door.seen[0]!.firm, 'firm_one')
-  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], picture: 5 })
+  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'], shut: [] }], picture: 5 })
   door = fakeDoor(undefined, { '/v1/picture': () => new Response('{"detail":"inner words"}', { status: 404 }) })
   assert.equal((await open('picture=5', { cookie: cookie('org-a') })).status, 404)
 })

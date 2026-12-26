@@ -15,7 +15,7 @@ import { allowedAsks } from './facts/asks'
 import { grantSecret, makeGrant } from './facts/grant'
 import { LIBRARY_AWAY, libraryTrouble, notHeld } from './library'
 import { formatReply, type FormatOptions } from './format'
-import { readerFor } from './readers'
+import { officeReaders, type FoldersOf } from './readers'
 import type { DoorReply } from './reply'
 import { isWrongReport, REPORTED, type WrongReport } from './wrong'
 import { callOf, callOfBroken, doorTurnFrom, planFor, type DoorPlan, type StoredCall, type StoredTurn } from './talk'
@@ -52,6 +52,8 @@ export interface ChatDeps {
   /** The last messages of the conversation, newest first; the first one is the question itself. */
   recent: (conversationId: string) => Promise<StoredTurn[]>
   clock?: Pick<WaitOptions, 'now' | 'sleep'>
+  /** The folders of the office drive that are shut for a person; the app's own rules when missing. */
+  foldersOf?: FoldersOf
   /** Tells a person that a figure looks wrong. */
   report?: (report: WrongReport) => Promise<boolean>
 }
@@ -113,7 +115,7 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
     const got = await askAndWait(
       deps.open(access),
       {
-        readers: readers.map(readerFor), question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}),
+        readers: await officeReaders(readers, deps.foldersOf), question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}),
         ...(grant ? { grant } : {}), ...(plan.app ? { app_only: true } : {}),
       },
       { ...deps.clock, onSteps: q.onSteps },

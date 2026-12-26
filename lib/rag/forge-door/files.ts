@@ -11,14 +11,14 @@ import { openDoor } from './client'
 import type { DoorAccess } from './config'
 import { troubleResponse } from './library'
 import { showable } from './office'
-import { readerFor } from './readers'
+import { officeReaders, type FoldersOf } from './readers'
 
 /** Told after an upload: nothing puts a new file into the new library by itself yet. */
 export const UPLOAD_NOTE = 'Uploaded. Search inside files finds it after the next intake of office files.'
 const MOST_SHEET_BYTES = 20 * 1_048_576
 
-export async function contentScreen(access: DoorAccess, userId: string, query: string, howMany: number, folders: FolderAccess): Promise<NextResponse> {
-  const got = await openDoor(access).files({ readers: [readerFor({ id: userId })], question: query, how_many: howMany })
+export async function contentScreen(access: DoorAccess, userId: string, query: string, howMany: number, folders: FolderAccess, foldersOf?: FoldersOf): Promise<NextResponse> {
+  const got = await openDoor(access).files({ readers: await officeReaders([{ id: userId }], foldersOf), question: query, how_many: howMany })
   if (got.kind === 'missing') return troubleResponse('content-search', { kind: 'failed', code: 404 })
   if (got.kind !== 'got') return troubleResponse('content-search', got)
   return successResponse({

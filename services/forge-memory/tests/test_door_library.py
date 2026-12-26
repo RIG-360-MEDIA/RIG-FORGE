@@ -25,7 +25,7 @@ from made_office import Office  # noqa: E402
 from test_door import Caller, QuotingModel  # noqa: E402
 from test_search import WordEmbedder, lib, world  # noqa: E402, F401
 
-ME = [{"user": "1", "groups": ["staff"]}]
+ME = [{"user": "1", "groups": ["staff"], "shut": []}]
 WAYS = {"/v1/search": {"question": "front setback"}, "/v1/papers": {}, "/v1/paper": {"paper": 1, "place": 1}, "/v1/passage": {"origin": "law", "piece": 1}, "/v1/files": {"question": "slab"}}
 
 
@@ -153,7 +153,7 @@ def test_office_files_come_with_their_place_and_only_for_those_who_may_see_them(
     mine = next(one for one in got if "150 mm" in one["body"])
     assert mine["file"] == {"server": "DRIVE1", "path": "/Work/Lake house/a b.pdf"} and mine["origin"] in ("office", "project")
     assert post(house["one"], "/v1/passage", origin="office", piece=mine["piece"]).json()["file"]["server"] == "DRIVE1"
-    stranger = [{"user": "9", "groups": []}]
+    stranger = [{"user": "9", "groups": [], "shut": []}]
     assert "150 mm" not in house["one"].send("/v1/files", {"readers": [*ME, *stranger], "question": "slab thickness of the terrace"}).text, "all who look must be allowed"
     assert house["one"].send("/v1/passage", {"readers": [*ME, *stranger], "origin": "office", "piece": mine["piece"]}).status_code == 404
     two = post(house["two"], "/v1/files", question="slab thickness of the terrace")

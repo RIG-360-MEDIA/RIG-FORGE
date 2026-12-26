@@ -12,7 +12,14 @@ export const LIBRARY_AWAY = 'The library cannot be reached right now. Please try
 export const LIBRARY_BUSY = 'The library is busy. Please try again in a moment.'
 export const SORTED_BY_AI = 'The papers were sorted by AI, not checked by a person. Open the page before you rely on a figure.'
 /** For the old jobs that fill the old library. */
-export const FILLED_ELSEWHERE = 'The new library is on for this firm. It takes in new papers itself, so this job did nothing.'
+export const FILLED_ELSEWHERE = 'The new library is on for this firm. It is filled on the office server, not by this job, so this job did nothing.'
+
+/** What must stand beside a table that was not fully held against its page. */
+export const TABLE_NOTE = {
+  '': '', sure: '',
+  partly: 'Some figures of this table could not be read for certain. Open the page before you use one.',
+  unchecked: 'This table was not checked against its page yet. Open the page before you use a figure.',
+} as const
 
 export const notHeld = (place?: string | null): string =>
   `The library holds no papers ${place ? `for ${place}` : 'for this state'} yet, so there is no rule of its own to show.`

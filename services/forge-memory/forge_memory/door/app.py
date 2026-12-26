@@ -29,6 +29,7 @@ from ..office.listing import KINDS
 from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from ..search.office import Person
+from ..search.shut import Shut, is_shut
 from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
 from . import library
 from .appfacts import AppFacts
@@ -50,9 +51,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class Folder(Strict):
+    server: str | None = Field(default=None, max_length=120)  # None: on every server
+    folder: str = Field(min_length=1, max_length=1000)
+
+
 class Reader(Strict):
     user: str = Field(pattern=NAME)
     groups: list[str] = Field(default=[], max_length=50)
+    shut: list[Folder] | None = Field(default=None, max_length=300)  # folders the app has shut for this person. Not said: no office file is opened
+
+    def folders(self) -> tuple[Shut, ...] | None:
+        return None if self.shut is None else tuple(Shut(one.server, one.folder) for one in self.shut)
 
     def names(self) -> list[str]:
         return [f"user:{self.user}", *(f"group:{group}" for group in self.groups)]
@@ -226,7 +236,7 @@ class Door:
         if asked.app_only:  # the chat of the app goes on with it as always
             return {**reply_with([], False), "status": "no_model"}
         with self.law.desk() as law, self.firms[firm].desk() as own:
-            readers = [own.person(reader.names()) for reader in asked.readers]
+            readers = [own.person(reader.names(), reader.folders()) for reader in asked.readers]
             project = own.project(readers, asked.project) if asked.project else None
             if asked.project and project is None:
                 raise HTTPException(404, "this project is not known, or not everyone here may see it")
@@ -288,14 +298,14 @@ class Door:
                 got = library.passage(law, law.seal(self.plan.firms[firm].in_house), asked.piece, country) if country is not None else None
         else:
             with self.firms[firm].desk() as own:
-                got = library.office_passage(own, [own.person(reader.names()) for reader in asked.readers], asked.piece)
+                got = library.office_passage(own, [own.person(reader.names(), reader.folders()) for reader in asked.readers], asked.piece)
         if got is None:
             raise HTTPException(404, "no such page for you")
         return got
 
     def files(self, firm: str, asked: FileSearch) -> dict[str, Any]:
         with self.firms[firm].desk() as own:
-            return {"files": library.office_files(own, [own.person(reader.names()) for reader in asked.readers], asked.question, asked.how_many)}
+            return {"files": library.office_files(own, [own.person(reader.names(), reader.folders()) for reader in asked.readers], asked.question, asked.how_many)}
 
     def _where(self, law: Desk, where: Where | None) -> Place:
         """A place that was named and is not known is said, never searched somewhere else."""
@@ -327,7 +337,7 @@ class Door:
 
     def picture(self, firm: str, asked: PictureAsk) -> bytes:
         with self.firms[firm].desk() as own:
-            small = own.pictures and own.pictures.small([own.person(reader.names()) for reader in asked.readers], asked.picture)
+            small = own.pictures and own.pictures.small([own.person(reader.names(), reader.folders()) for reader in asked.readers], asked.picture)
         if not small:
             raise HTTPException(404, "no such picture for you")
         return small
@@ -358,7 +368,8 @@ class Door:
                 row = None
                 for reader in asked.readers:  # everyone who looks must be allowed to
                     row = own.chat.execute("SELECT place, media, pages FROM open_page(%s, %s)", (own.person(reader.names()).seal, asked.piece)).fetchone()
-                    if row is None:
+                    if row is None or is_shut(row[0], reader.folders()):
+                        row = None
                         break
         if row is None or not row[2] or (asked.page is not None and asked.page not in row[2]):
             raise HTTPException(404, "no such page for you")

@@ -14,6 +14,7 @@ from ..index.words import sparse_question
 from ..office.projects import Matcher, Project
 from .find import QuestionEmbedder, _any, join_lists
 from .found import Hit
+from .shut import Shut, is_shut, shut_for_any
 
 POOL = 40
 NAMES = 5  # how many files we only know by name may stand among the passages
@@ -35,6 +36,7 @@ class Person:
 
     seal: str
     names: tuple[str, ...]
+    shut: tuple[Shut, ...] | None = ()  # folders the app has shut for this person; None: the app did not say, so nothing is open
 
 
 class OfficeFinder:
@@ -123,6 +125,16 @@ class OfficeFinder:
                                                with_payload=["piece"]).points
         return list(dict.fromkeys(int(point.payload["piece"]) for point in found if point.payload))
 
+    def _shut(self, readers: Sequence[Person], ids: Sequence[int]) -> set[int]:
+        """Of these passages those from folders that are shut for one of the readers."""
+        folders = shut_for_any(reader.shut for reader in readers)
+        if folders is None:
+            return set(ids)
+        if not folders or not ids:
+            return set()
+        rows = self.con.execute("SELECT i, o.place FROM unnest(%s::bigint[]) i LEFT JOIN LATERAL open_page(%s, i) o ON true", (list(ids), readers[0].seal)).fetchall()
+        return {piece for piece, place in rows if is_shut(place, folders)}
+
     def _open(self, readers: Sequence[Person], ids: Sequence[int]) -> dict[int, Hit]:
         rows = []
         for reader in readers:  # each pass opens what is left, so only what all may read survives
@@ -130,6 +142,8 @@ class OfficeFinder:
                 "SELECT id, hash, page, spots, title, dated, coalesce(heading, ''), clause, kind, body, how, state, type_id, coalesce(projects, '') "
                 "FROM open_office(%s, %s)", (reader.seal, list(ids))).fetchall()
             ids = [row[0] for row in rows]
+        closed = self._shut(readers, ids)
+        rows = [row for row in rows if row[0] not in closed]
         return {row[0]: Hit(*row[:11], code="office", words=row[11], only_in=None, by_person=False, state=row[11], project=row[13],
                             origin="project" if row[12].endswith(".project") else "office") for row in rows if row[11] not in NEVER}
 

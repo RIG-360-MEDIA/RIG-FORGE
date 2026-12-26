@@ -17,7 +17,7 @@ import { errorResponse } from '@/lib/api-helpers'
 import { prisma } from '@/lib/db'
 import { getOrgId } from '@/lib/tenant-context'
 
-import { decideAccess, isAdminPrincipal, type AccessDecision, type FolderPolicy, type Principal } from './folder-policy'
+import { decideAccess, isAdminPrincipal, shutFolders, type AccessDecision, type FolderPolicy, type Principal, type ShutFolder } from './folder-policy'
 
 const POLICY_TTL_MS = 60_000
 const USER_TTL_MS = 30_000
@@ -109,6 +109,11 @@ export function accessFrom(policies: readonly FolderPolicy[], who: Principal | n
 export async function folderAccessFor(userId: string): Promise<FolderAccess> {
   const policies = await loadFolderPolicies()
   return accessFrom(policies, await principalOf(userId))
+}
+
+/** The folders that are shut for this person now. Throws when that cannot be checked. */
+export async function shutFoldersFor(userId: string): Promise<ShutFolder[]> {
+  return shutFolders(await loadFolderPolicies(), await principalOf(userId))
 }
 
 /** The message shown when a file or folder is refused. */

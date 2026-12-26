@@ -21,6 +21,7 @@ from ..search.order import SecondReader, Sorter
 from ..search.office import OfficeFinder, Person
 from ..search.pictures import BUILD, Eyes, PictureFinder
 from ..search.shelf import Shelf
+from ..search.shut import Shut
 from ..search.unsettled import open_points
 from .agent import Agent, Limits
 from .engine import Answerer, OfficeLook, Place, Reply
@@ -115,8 +116,9 @@ class FirmDesk:
             shown.check_home()
             self.pictures = PictureFinder(self.chat, shown, eyes)
 
-    def person(self, names: Sequence[str]) -> Person:
-        return Person(self.app.execute("SELECT make_pass(%s, %s)", (list(names), PASS_MINUTES)).fetchone()[0], tuple(names))
+    def person(self, names: Sequence[str], shut: Sequence[Shut] | None = ()) -> Person:
+        """shut: folders the app has shut for this person. Only the door knows them; None opens nothing."""
+        return Person(self.app.execute("SELECT make_pass(%s, %s)", (list(names), PASS_MINUTES)).fetchone()[0], tuple(names), None if shut is None else tuple(shut))
 
     def project(self, readers: Sequence[Person], app_ref: str) -> int | None:
         """The project with this number in the app, if every reader may see it."""

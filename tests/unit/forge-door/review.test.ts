@@ -29,7 +29,7 @@ test('a team chat is told to ask in private, and neither the door nor the old to
   for (const question of ['any unread mail?', 'what meetings do I have today', 'am I free tomorrow', 'how much payment is outstanding', 'fee received from the Lake Villa client', 'मेरी मीटिंग कब है', 'show my inbox']) {
     for (const members of [[{ id: 'u-1', isActive: true, isExternal: false }], [{ id: 'u-1', isActive: true, isExternal: false }, { id: 'x', isActive: true, isExternal: true }]] as TeamMember[][]) {
       const door = fakeDoor()
-      const deps: TeamDeps = { access: (org) => doorFor(org, ENV), open: (a) => openDoor(a, door.fetch), members: async () => members, messages: async () => [{ kind: 'USER', content: `@Forgie ${question}`, senderId: 'u-1' }] }
+      const deps: TeamDeps = { access: (org) => doorFor(org, ENV), foldersOf: async () => [], open: (a) => openDoor(a, door.fetch), members: async () => members, messages: async () => [{ kind: 'USER', content: `@Forgie ${question}`, senderId: 'u-1' }] }
       assert.equal((await askDoorInTeam({ organizationId: 'org-a', conversationId: 'c', userId: 'u-1' }, deps))?.text, PRIVATE_ONLY, question)
       assert.equal(door.seen.length, 0)
     }
@@ -48,7 +48,7 @@ test('a report about a list of the app carries the question only; about mail not
   const told: WrongReport[] = []
   const run = async (answer: string) => {
     const earlier: StoredTurn[] = [{ role: 'ASSISTANT', content: answer, toolCalls: [{ name: 'forge_app_facts', args: { query: 'q', door: { answer: null, asked: false, place: null } } }] }, { role: 'USER', content: 'the question before', toolCalls: null }]
-    const deps: ChatDeps = { access: (org) => doorFor(org, ENV), open: (a) => openDoor(a, fakeDoor().fetch), recent: async () => [{ role: 'USER', content: 'this figure is wrong', toolCalls: null }, ...earlier], report: async (r) => { told.push(r); return true } }
+    const deps: ChatDeps = { access: (org) => doorFor(org, ENV), foldersOf: async () => [], open: (a) => openDoor(a, fakeDoor().fetch), recent: async () => [{ role: 'USER', content: 'this figure is wrong', toolCalls: null }, ...earlier], report: async (r) => { told.push(r); return true } }
     return (await askDoor({ organizationId: 'org-a', user: { id: 'u-1' }, conversationId: 'c', question: 'this figure is wrong' }, deps))!.text
   }
   await run('2 late tasks of Asha.\n\nSecret title\n\nFrom Forge tasks, today.')
@@ -63,7 +63,7 @@ test('mail and calendar rows are shown but not kept in the chat history', async 
   assert.match(formatReply(given), /secret code/)
   assert.doesNotMatch(formatReply(given, { keep: true }), /secret code/)
   assert.match(formatReply(given, { keep: true }), /From Forge mail/)
-  const deps: ChatDeps = { access: (org) => doorFor(org, ENV), open: (a) => openDoor(a, fakeDoor([{ state: 'done', steps: [], reply: mailReply }]).fetch), recent: async () => [{ role: 'USER', content: 'x', toolCalls: null }] }
+  const deps: ChatDeps = { access: (org) => doorFor(org, ENV), foldersOf: async () => [], open: (a) => openDoor(a, fakeDoor([{ state: 'done', steps: [], reply: mailReply }]).fetch), recent: async () => [{ role: 'USER', content: 'x', toolCalls: null }] }
   const got = (await askDoor({ organizationId: 'org-a', user: { id: 'u-1' }, conversationId: 'c', question: 'any unread mail?' }, deps))!
   assert.match(got.text, /secret code/)
   assert.ok(got.kept && !got.kept.includes('secret code'))

@@ -84,6 +84,21 @@ function restricts(policy: FolderPolicy): boolean {
   return policy.allowRoles.length > 0 || policy.allowUserIds.length > 0
 }
 
+export interface ShutFolder { server: string | null; folder: string }
+
+/**
+ * The folders these policies shut for one person, for a program that has to
+ * leave them out itself (the new library on the office server). The same as
+ * decideAccess without the identity papers, which that library never holds.
+ * Nobody known: everything is shut.
+ */
+export function shutFolders(policies: readonly FolderPolicy[], who: Principal | null): ShutFolder[] {
+  if (!who) return [{ server: null, folder: '/' }]
+  const shut = (p: FolderPolicy): boolean =>
+    p.denyUserIds.includes(who.userId) || inRoles(who, p.denyRoles) || (restricts(p) && !p.allowUserIds.includes(who.userId) && !inRoles(who, p.allowRoles))
+  return policies.filter((p) => p.isActive && shut(p)).map((p) => ({ server: p.server, folder: p.pathPrefix }))
+}
+
 export function decideAccess(policies: readonly FolderPolicy[], who: Principal, server: string, path: string): AccessDecision {
   const applying = policies.filter((p) => policyApplies(p, server, path))
   for (const p of applying) {

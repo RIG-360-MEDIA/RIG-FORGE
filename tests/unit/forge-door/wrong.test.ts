@@ -22,6 +22,7 @@ test('a report after an answer of the engine reaches a person; without one it do
   const told: WrongReport[] = []
   const deps = (earlier: StoredTurn[]): ChatDeps => ({
     access: (org) => doorFor(org, ENV),
+    foldersOf: async () => [],
     open: (access) => openDoor(access, fakeDoor().fetch),
     recent: async () => [{ role: 'USER', content: 'this figure is wrong', toolCalls: null }, ...earlier],
     report: async (r) => { told.push(r); return true },

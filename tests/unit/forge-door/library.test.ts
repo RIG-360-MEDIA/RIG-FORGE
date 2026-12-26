@@ -12,6 +12,7 @@ import { ENV, QUESTION, fakeDoor, reply } from './fake-door'
 
 const deps = (fetch: DoorFetch, env: Record<string, string> = ENV): ChatDeps => ({
   access: (org) => doorFor(org, env),
+  foldersOf: async () => [],
   open: (access) => openDoor(access, fetch),
   recent: async () => [{ role: 'USER', content: QUESTION, toolCalls: null }],
   clock: { sleep: async () => {} },

@@ -7,7 +7,7 @@ import { errorResponse } from '@/lib/api-helpers'
 
 import { openDoor, type Door } from './client'
 import { doorFor, type DoorAccess } from './config'
-import { readerFor } from './readers'
+import { officeReaders, type FoldersOf } from './readers'
 import { PAGE_ORIGINS, type DoorPicture, type PageOrigin } from './reply'
 
 const NUMBER = /^\d{1,12}$/
@@ -33,6 +33,7 @@ export function pageFrom(query: URLSearchParams): { origin: PageOrigin; piece: n
 export interface PageDeps {
   access: (organizationId: string) => DoorAccess | null
   open: (access: DoorAccess) => Door
+  foldersOf?: FoldersOf
 }
 
 export async function pageResponse(
@@ -45,7 +46,7 @@ export async function pageResponse(
   const asked = pageFrom(query)
   if (!asked) return errorResponse('origin, piece and page are not right', 400)
 
-  const got = await deps.open(access).page({ readers: [readerFor({ id: who.userId })], ...asked })
+  const got = await deps.open(access).page({ readers: await officeReaders([{ id: who.userId }], deps.foldersOf), ...asked })
   switch (got.kind) {
     case 'page':
       return new Response(got.picture, {
@@ -75,7 +76,7 @@ export async function pictureResponse(
   if (!access) return errorResponse('This picture is not available for your organization', 403)
   const picture = query.get('picture') ?? ''
   if (!NUMBER.test(picture)) return errorResponse('picture is not right', 400)
-  const got = await deps.open(access).picture({ readers: [readerFor({ id: who.userId })], picture: Number(picture) })
+  const got = await deps.open(access).picture({ readers: await officeReaders([{ id: who.userId }], deps.foldersOf), picture: Number(picture) })
   if (got.kind === 'page') {
     return new Response(got.picture, {
       headers: { 'Content-Type': 'image/jpeg', 'Content-Disposition': 'inline', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },

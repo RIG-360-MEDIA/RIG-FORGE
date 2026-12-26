@@ -59,7 +59,7 @@ class Caller:
         return self.web.post(path, content=raw, headers=headers or sign(self.key, firm or self.firm, path, raw, **how))
 
     def ask(self, question: str, *readers: str, groups=("staff",), **more):
-        people = [{"user": reader, "groups": list(groups)} for reader in readers or ("1",)]
+        people = [{"user": reader, "groups": list(groups), "shut": []} for reader in readers or ("1",)]
         return self.send("/v1/ask", {"readers": people, "question": question, **more})
 
 
@@ -89,7 +89,7 @@ def test_a_signed_question_gets_an_answer_with_its_page(house):
 
 
 def test_unsigned_wrong_and_old_requests_all_get_the_same_refusal(house):
-    one, body = house["one"], {"readers": [{"user": "1", "groups": []}], "question": "slab"}
+    one, body = house["one"], {"readers": [{"user": "1", "groups": [], "shut": []}], "question": "slab"}
     raw = json.dumps(body).encode()
     good = sign(one.key, "one", "/v1/ask", raw)
     tries = [
@@ -101,7 +101,7 @@ def test_unsigned_wrong_and_old_requests_all_get_the_same_refusal(house):
 
 
 def test_a_copied_request_works_only_once(house):
-    one, body = house["one"], {"readers": [{"user": "1", "groups": ["staff"]}], "question": "slab"}
+    one, body = house["one"], {"readers": [{"user": "1", "groups": ["staff"], "shut": []}], "question": "slab"}
     headers = sign(one.key, "one", "/v1/ask", json.dumps(body).encode())
     assert one.send("/v1/ask", body, headers=headers).status_code == 200
     assert one.send("/v1/ask", body, headers=headers).status_code == 401
@@ -127,7 +127,7 @@ def test_two_firms_with_the_same_user_project_and_question_never_mix(house):
 def test_a_page_of_another_firm_or_reader_can_not_be_opened(house):
     with admin(house["other"].firm.settings, house["other"].firm.database) as con:
         top = con.execute("SELECT max(id) FROM piece").fetchone()[0]
-    readers = [{"user": "77", "groups": []}]
+    readers = [{"user": "77", "groups": [], "shut": []}]
     for piece in range(1, top + 1):
         assert house["one"].send("/v1/page", {"readers": readers, "origin": "office", "piece": piece}).status_code == 404
 
@@ -138,7 +138,7 @@ def test_the_page_picture_comes_only_from_the_folders_of_the_originals(house, tm
     inside, outside = tmp_path / "originals", tmp_path / "elsewhere"
     office, door = house["office"], house["door"]
     piece = next(p["piece"] for b in range(64) for _, p in office.store.points(b) if p.get("h") == office.a)
-    ask = {"readers": [{"user": "1", "groups": ["staff"]}], "origin": "office", "piece": piece}
+    ask = {"readers": [{"user": "1", "groups": ["staff"], "shut": []}], "origin": "office", "piece": piece}
     for folder in (inside, outside):
         folder.mkdir()
         doc = pdfium.PdfDocument.new()
@@ -152,19 +152,19 @@ def test_the_page_picture_comes_only_from_the_folders_of_the_originals(house, tm
         got = house["one"].send("/v1/page", ask)
         results[name] = (got.status_code, got.content[:4] == b"\x89PNG")
     assert results == {"inside": (200, True), "outside": (404, False), "trick": (404, False), "gone": (404, False)}
-    assert house["one"].send("/v1/page", {**ask, "readers": [*ask["readers"], {"user": "9", "groups": []}]}).status_code == 404, "all who look must be allowed"
+    assert house["one"].send("/v1/page", {**ask, "readers": [*ask["readers"], {"user": "9", "groups": [], "shut": []}]}).status_code == 404, "all who look must be allowed"
     assert house["one"].send("/v1/page", {**ask, "page": 2}).status_code == 404
 
 
 def test_an_original_on_the_office_drive_is_opened_by_the_app(house):
     office = house["office"]
     piece = next(p["piece"] for b in range(64) for _, p in office.store.points(b) if p.get("h") == office.a)
-    ask = {"readers": [{"user": "1", "groups": ["staff"]}], "origin": "office", "piece": piece}
+    ask = {"readers": [{"user": "1", "groups": ["staff"], "shut": []}], "origin": "office", "piece": piece}
     with admin(office.firm.settings, office.firm.database) as con:
         con.execute("UPDATE original SET place = 'DRIVE1/Work/Lake house/a b.pdf', media = 'pdf' WHERE hash = %s", (office.a,))
     got = house["one"].send("/v1/page", ask)
     assert got.status_code == 200 and got.json() == {"file": {"server": "DRIVE1", "path": "/Work/Lake house/a b.pdf", "page": 1}}
-    assert house["one"].send("/v1/page", {**ask, "readers": [{"user": "9", "groups": []}]}).status_code == 404, "nobody learns where a closed file lies"
+    assert house["one"].send("/v1/page", {**ask, "readers": [{"user": "9", "groups": [], "shut": []}]}).status_code == 404, "nobody learns where a closed file lies"
 
 
 def test_a_group_talk_shows_only_what_all_may_see(house):
@@ -221,7 +221,7 @@ def test_two_hundred_mixed_questions_over_two_desks_never_mix(house):
 
 def test_a_mark_can_be_given_only_to_ones_own_answer(house):
     answer = house["one"].ask("slab thickness of the terrace").json()["answer"]
-    mine, his = {"user": "1", "groups": ["staff"]}, {"user": "2", "groups": ["staff"]}
+    mine, his = {"user": "1", "groups": ["staff"], "shut": []}, {"user": "2", "groups": ["staff"], "shut": []}
     assert house["one"].send("/v1/mark", {"reader": mine, "answer": answer, "good": True}).status_code == 200
     assert house["one"].send("/v1/mark", {"reader": his, "answer": answer, "good": False}).status_code == 404
 
@@ -243,7 +243,7 @@ def test_too_long_and_unknown_fields_are_refused_and_nothing_inside_is_told(hous
 
 def test_a_long_question_gets_a_ticket_and_only_the_asker_can_use_it(house):
     one, two = house["one"], house["two"]
-    body = {"readers": [{"user": "1", "groups": ["staff"]}], "question": "slab thickness of the terrace"}
+    body = {"readers": [{"user": "1", "groups": ["staff"], "shut": []}], "question": "slab thickness of the terrace"}
     given = one.send("/v1/start", body)
     assert given.status_code == 202
     ticket = given.json()["ticket"]
@@ -260,7 +260,7 @@ def test_a_long_question_gets_a_ticket_and_only_the_asker_can_use_it(house):
 
 def test_a_refusal_comes_back_also_with_a_ticket(house):
     one = house["one"]
-    ticket = one.send("/v1/start", {"readers": [{"user": "1", "groups": ["staff"]}], "question": "slab", "project": "no such project"}).json()["ticket"]
+    ticket = one.send("/v1/start", {"readers": [{"user": "1", "groups": ["staff"], "shut": []}], "question": "slab", "project": "no such project"}).json()["ticket"]
     for _ in range(200):
         got = one.send("/v1/look", {"user": "1", "ticket": ticket}).json()
         if got["state"] in ("done", "failed"):
@@ -298,7 +298,7 @@ def test_a_picture_is_handed_out_only_to_those_who_may_see_its_folder_and_never_
     door = Door(settings, house["door"].plan, QuotingModel(), WordEmbedder(), desks=1, wait=30, eyes=OneLook())
     web = TestClient(create_app(door))
     own, other = Caller(web, house["one"].key, "one"), Caller(web, house["two"].key, "two")
-    ask = lambda caller, *users: caller.send("/v1/picture", {"readers": [{"user": user, "groups": ["staff"]} for user in users], "picture": one})  # noqa: E731
+    ask = lambda caller, *users: caller.send("/v1/picture", {"readers": [{"user": user, "groups": ["staff"], "shut": []} for user in users], "picture": one})  # noqa: E731
     good = ask(own, "11")
     assert good.status_code == 200 and good.content == b"small copy" and good.headers["content-type"] == "image/jpeg"
     assert [ask(own, "12").status_code, ask(own, "11", "12").status_code, ask(other, "11").status_code] == [404, 404, 404], "nobody else, not in a group, not in another firm"
@@ -307,4 +307,26 @@ def test_a_picture_is_handed_out_only_to_those_who_may_see_its_folder_and_never_
     with admin(office.firm.settings, office.firm.database) as con:
         con.execute("DELETE FROM picture")
         con.execute("DELETE FROM item_place WHERE source_key = 'nas/Accounts'")
-    assert house["one"].send("/v1/picture", {"readers": [{"user": "11", "groups": ["staff"]}], "picture": one}).status_code == 404, "a door without eyes shows no pictures"
+    assert house["one"].send("/v1/picture", {"readers": [{"user": "11", "groups": ["staff"], "shut": []}], "picture": one}).status_code == 404, "a door without eyes shows no pictures"
+
+
+def test_a_folder_that_the_app_shuts_is_never_read_for_that_person(house):
+    office, one = house["office"], house["one"]
+    piece = next(p["piece"] for b in range(64) for _, p in office.store.points(b) if p.get("h") == office.a)
+    shut = [{"server": "DRIVE1", "folder": "/Work/Lake house"}]
+    may, may_not = {"user": "1", "groups": ["staff"], "shut": []}, {"user": "1", "groups": ["staff"], "shut": shut}
+    with admin(office.firm.settings, office.firm.database) as con:
+        before = con.execute("SELECT place, media FROM original WHERE hash = %s", (office.a,)).fetchone()
+        con.execute("UPDATE original SET place = 'DRIVE1/Work/Lake house/a b.pdf', media = 'pdf' WHERE hash = %s", (office.a,))
+    try:
+        question, page = "slab thickness of the terrace", {"origin": "office", "piece": piece}
+        assert "150 mm" in one.send("/v1/ask", {"readers": [may], "question": question}).text
+        assert one.send("/v1/page", {"readers": [may], **page}).status_code == 200
+        for readers in ([may_not], [may, may_not], [{"user": "1", "groups": ["staff"]}]):  # shut, shut for one of two, and not said at all
+            assert "150 mm" not in one.send("/v1/ask", {"readers": readers, "question": question}).text
+            assert "150 mm" not in one.send("/v1/files", {"readers": readers, "question": question}).text
+            assert one.send("/v1/page", {"readers": readers, **page}).status_code == 404
+            assert one.send("/v1/passage", {"readers": readers, **page}).status_code == 404
+    finally:
+        with admin(office.firm.settings, office.firm.database) as con:
+            con.execute("UPDATE original SET place = %s, media = %s WHERE hash = %s", (*before, office.a))

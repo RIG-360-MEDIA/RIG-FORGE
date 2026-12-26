@@ -12,6 +12,7 @@ from ..answer.open import Desk, FirmDesk
 from ..answer.place import Place
 from ..read.places import COUNTRY
 from ..search.found import Ask, Hit
+from ..search.looked import GOOD, PARTLY
 from ..search.office import Person
 from ..search.shelf import Paper, Shelf
 
@@ -28,7 +29,15 @@ def source_of(hit: Hit) -> dict[str, Any]:
 def passage_of(hit: Hit) -> dict[str, Any]:
     """A source with its words. changed: a later paper changes it or may change it; that paper stands in the same list when it may be shown."""
     return {**source_of(hit), "heading": hit.above, "body": hit.body, "kind": hit.kind, "code": hit.code, "only_in": hit.only_in,
+            "table": _table(hit),
             "changed": bool(hit.changes or hit.maybe_changed_by or hit.unplaced or hit.unseen_change)}
+
+
+def _table(hit: Hit) -> str:
+    """How far a table was held against its page: "" for plain text, else sure, partly or unchecked."""
+    if hit.kind != "table" or hit.origin != "law":
+        return ""
+    return "sure" if hit.look == GOOD else "partly" if hit.look == PARTLY else "unchecked"
 
 
 def country_of(places: Known) -> int | None:

@@ -17,6 +17,7 @@ test('a question back from the picker is shown, also when a certain library is e
   let t = 0
   const deps: ChatDeps = {
     access: (org) => doorFor(org, { ...ENV, FORGE_DOOR_LIBRARY: 'made_up_library' }),
+    foldersOf: async () => [],
     open: (access) => openDoor(access, door.fetch),
     recent: async () => [{ role: 'USER', content: 'now', toolCalls: null }],
     clock: { now: () => t, sleep: async (ms) => { t += ms } },
