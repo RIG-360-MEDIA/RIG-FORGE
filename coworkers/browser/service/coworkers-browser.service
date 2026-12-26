@@ -13,6 +13,8 @@ StartLimitIntervalSec=0
 WorkingDirectory=%h/coworkers/current
 Environment=NODE_ENV=production
 Environment=NODE_OPTIONS=--max-old-space-size=1024
+# The Chromium that fits this version, in a folder of its own: other programs of this user tidy up the usual one.
+Environment=PLAYWRIGHT_BROWSERS_PATH=%h/coworkers/browsers
 ExecStart=%h/coworkers/node/bin/node --import tsx coworkers/browser/main.ts %h/coworkers/browser.json
 Restart=always
 RestartSec=15
