@@ -14,7 +14,10 @@ const OVERLAP = 160
 const MARK: Record<string, RegExp> = { pdf: /^\[page (\d+)\]$/gm, slides: /^\[slide (\d+)\]$/gm, sheet: /^\[sheet (.+)\]$/gm }
 export const NO_TEXT = '(no text on this page: a scan or a drawing)'
 export const PART_TEXT = '(most of this page is a picture that is not read yet)'
-/** Written over these two when the page was looked at (scans.ts). */
+/** Some words of a page are small pictures (coworkers/office/line-pictures.mjs). Behind it stand the number of the place and a bracket. */
+export const LINE_TEXT = '(words in a picture, not read yet: '
+export const LINES_READ = '(some words of this page were read from small pictures: a figure or a name may be wrong)'
+/** Written over the first two when the page was looked at (scans.ts). */
 export const SCANNED = '(read from a scan: a figure or a name may be wrong)'
 export const LINES_ONLY = '(a drawing made of lines: words on it cannot be read here)'
 export const NO_OPEN = '(the picture of this page cannot be opened)'

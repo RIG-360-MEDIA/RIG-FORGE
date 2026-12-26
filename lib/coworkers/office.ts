@@ -28,7 +28,7 @@ export type OfficeWork =
   /** Some places changed, the rest as it was. */
   | { do: 'change'; kind: 'word' | 'sheet' | 'slides'; bytes: Uint8Array; what: unknown }
   /** The picture of a scanned page, as a person sees it. */
-  | { do: 'page'; bytes: Uint8Array; page: number }
+  | { do: 'page'; bytes: Uint8Array; page: number; /** Only these lines of it that are pictures, by the numbers the reader gave them. */ lines?: number[] }
   /** What a person would see at once on opening it: cut off, unreadable, out of shape, empty pages. Names places, never words of the file. */
   | { do: 'look'; kind: 'word' | 'sheet' | 'slides'; bytes: Uint8Array }
   /** A picture the right way up, and no longer than `most` points on its long side. */

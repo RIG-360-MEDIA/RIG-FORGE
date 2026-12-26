@@ -18,14 +18,14 @@ const PDF = 'pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js'
 /** This reader hands a JPEG over as an address to an `Image`, which only a browser has. Ours just keeps the address. */
 class Address { set src(v) { this.address = v; queueMicrotask(() => this.onload?.()) } }
 
-async function reader() {
+export async function reader() {
   const { default: P } = await import(PDF)
   // Its settings live in an object of their own. The bytes of a JPEG come inside the address, not behind it.
   Object.assign(P.PDFJS ?? P, { disableWorker: true, disableCreateObjectURL: true, disableFontFace: true })
   globalThis.Image ??= Address
   return P
 }
-async function openPdf(bytes, native) {
+export async function openPdf(bytes, native) {
   const P = await reader()
   const doc = await P.getDocument({ data: new Uint8Array(bytes), nativeImageDecoderSupport: native ? 'display' : 'none' }).promise.catch(() => no('cannot-be-opened'))
   return { P, doc }
@@ -34,7 +34,7 @@ async function openPdf(bytes, native) {
 const times = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
 
 /** Every picture of a page with its place, and whether lines or words are drawn on it too. */
-async function picturesOn(page, P) {
+export async function picturesOn(page, P) {
   const { fnArray, argsArray } = await page.getOperatorList()
   const O = P.OPS
   const found = []
@@ -97,6 +97,9 @@ export async function hasPicture(page) { return (await picturesOn(page, await re
 export const forReading = async (bytes) => { await reader(); return { data: new Uint8Array(bytes), nativeImageDecoderSupport: 'display' } }
 
 const objectOf = (page, id) => new Promise((done) => { page.objs.get(id, done) })
+/** The points of one picture that `picturesOn` found, and what can be laid on paper of them. */
+export const drawnOn = async (page, x) => x.data ?? await objectOf(page, x.id)
+export const layable = (d, x) => (d?.data ? points(d, x.ink) : null)
 /** One point of a picture as this reader gives it: one bit for black and white, or three or four bytes. */
 function points(d, ink) {
   const { width, height, data, kind } = d

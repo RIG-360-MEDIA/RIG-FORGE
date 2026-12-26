@@ -3,10 +3,10 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { LINES_ONLY, NO_TEXT, PART_TEXT, SCANNED } from '../../../lib/coworkers/file-parts'
+import { LINE_TEXT, LINES_ONLY, LINES_READ, NO_TEXT, PART_TEXT, SCANNED } from '../../../lib/coworkers/file-parts'
 import type { OfficeWork } from '../../../lib/coworkers/office'
-import { putPage, scanNotes } from '../../../lib/coworkers/scans'
-import { BLACK, colourAt, drawn, held, jpeg, paper, png, scanned, type Page } from '../../coworkers-lab/scan-made'
+import { linesToRead, modelReader, putLines, putPage, scanNotes } from '../../../lib/coworkers/scans'
+import { BLACK, BLUE, colourAt, drawn, held, jpeg, paper, png, RED, scanned, type Page } from '../../coworkers-lab/scan-made'
 import { realOffice } from '../../integration/coworkers/files-lab'
 
 const office = realOffice()
@@ -89,4 +89,44 @@ test('the words of a page take the place of its mark; a line that looks like the
   const notes = scanNotes({ type: 'pdf', text: putPage(one, 3, LINES_ONLY) }, ['2 of 3 pages hold no text, only pictures.', 'Other.'])
   assert.deepEqual([notes.length, notes[0], /^Page 2: read from a scan/.test(notes[1]!), /^Page 3: a drawing/.test(notes[2]!)], [3, 'Other.', true, true])
   assert.match(scanNotes({ type: 'pdf', text: one }, [], 'no-model-for-pictures').at(-1)!, /^Page 3 not read: they are scans, and no model/)
+})
+
+test('words that are small pictures: each place is marked where it stands, and its picture comes out under its number', async () => {
+  const strip = (c: readonly [number, number, number], w = 200): Buffer => png(drawn(w, 14, [[0, 0, w, 14, c]]))
+  const head = { png: strip(BLACK), x: 40, y: 580, w: 120, h: 12 }
+  const page = (text: string, ...bits: Array<{ png: Buffer; x: number; y: number; w: number; h: number }>): Page => ({ text, bits: [head, ...bits] })
+  const bytes = await scanned([
+    // Lines stand at 560, 544 and 528. One picture goes on from the first, one stands before the third, small ones and a photo do not count.
+    page('36. Duration.\nrule 35 shall be valid\nfor five years', { png: strip(BLUE), x: 130, y: 557, w: 200, h: 13 }, { png: strip(RED, 14), x: 200, y: 541, w: 12, h: 12 }, { png: strip(RED), x: 100, y: 200, w: 200, h: 150 }),
+    page('One word\nof two', { png: strip(RED, 60), x: 100, y: 541, w: 40, h: 12 }, { png: strip(BLUE, 60), x: 144, y: 541, w: 40, h: 12 }),
+    page('Nothing here but words'),
+    // Under words it is only the ground of the line.
+    page('A line on colour', { png: strip(RED), x: 38, y: 556, w: 120, h: 14 }),
+  ])
+  const { text } = await ok({ do: 'read', type: 'pdf', bytes }) as { text: string }
+  assert.equal(text, `[page 1]\n36. Duration. ${LINE_TEXT}2)\nrule 35 shall be valid\nfor five years\n\n[page 2]\nOne word\nof two ${LINE_TEXT}2)\n\n[page 3]\nNothing here but words\n\n[page 4]\nA line on colour`)
+  assert.deepEqual([1, 2, 3].map((p) => linesToRead(text, p)), [[2], [2], []])
+  const sheet = async (p: number, lines: number[]): Promise<string[]> => {
+    const r = await ok({ do: 'page', bytes, page: p, lines }) as { is: string; bytes: Uint8Array }
+    assert.equal(r.is, 'picture')
+    return [...new Set(await colourAt(r.bytes, Array.from({ length: 80 }, (_, i) => [0.2 + i / 101, 0.5] as const)))].filter((c) => c !== 'white')
+  }
+  assert.deepEqual(await sheet(1, [2]), ['blue'])
+  assert.deepEqual(await sheet(2, [2]), ['red', 'blue'], 'pictures of one line come together')
+  assert.equal((await ok({ do: 'page', bytes, page: 3, lines: [9] })).is, 'empty')
+})
+
+test('the words of small pictures go back to their places by number; what was not read says so', async () => {
+  const text = `[page 1]\nA ${LINE_TEXT}1)\n\n[page 2]\n36. Duration. ${LINE_TEXT}2)\nrule 35 lasts ${LINE_TEXT}3) years ${LINE_TEXT}5) end ${LINE_TEXT}7)\n\n[page 3]\nB`
+  const said = '1: not asked\n2: \u25a1The certificate issued under $& rule\n3 : 5\n5:'
+  const got = putLines(text, 2, said)
+  assert.equal(got, `[page 1]\nA ${LINE_TEXT}1)\n\n[page 2]\n36. Duration. The certificate issued under $& rule\nrule 35 lasts 5 years end [?]\n${LINES_READ}\n\n[page 3]\nB`)
+  assert.equal(putLines(got, 2, said), got)
+  assert.equal(putLines(text, 2, '').includes('Duration. [?]\n'), true)
+  const notes = scanNotes({ type: 'pdf', text: got }, [])
+  assert.deepEqual([/^Page 2: read from a scan/.test(notes[0]!), /^Page 1: some words stand in small pictures/.test(notes[1]!), notes.length], [true, true, 2])
+  let asked = ''
+  const reader = modelReader((async (_c: unknown, _k: string, a: { messages: Array<{ text: string }> }) => { asked = a.messages.at(-1)!.text; return { ok: true, reply: { text: '1: x', finish: 'stop' } } }) as never)
+  await reader.read({} as never, 'k', { type: 'image/jpeg', bytes: new Uint8Array() }, true)
+  assert.match(asked, /its number, a colon, its words/)
 })

@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 
 import { oldSlides, oldWord } from './old-files.mjs'
 import { openDocument } from './open-document.mjs'
+import { linePictures, withoutRepeated } from './line-pictures.mjs'
 import { no, openZip, Parts } from './parts.mjs'
 import { forReading, hasPicture, mostlyPicture } from './scan.mjs'
 import { htmlTables, pdfTables, pipeTables, sheetTables, sheetText, slideTables, textTables } from './tables.mjs'
@@ -66,6 +67,36 @@ const macrosIn = (zip) => (Object.keys(zip.files).some((n) => /vbaProject\.bin$/
 /** Fewer letters than this on a page: it is looked at whether the page is a picture with a stamp on it. */
 const FEW = 120
 const LOOK_AT_THIN_MS = 6000
+/** For finding words that are small pictures; the pages after that are taken as they are. */
+const LOOK_FOR_LINES_MS = 20_000
+/** Read as a mark by lib/coworkers/scans.ts, which puts the words in its place. */
+const lineMark = (l) => `(words in a picture, not read yet: ${l.no})`
+
+/** After which piece of the text each of these lines stands: on its own line the last one left of it, else the one above. -1: before all. */
+function placesFor(lines, items) {
+  const at = new Map()
+  for (const l of lines) {
+    let [best, far] = [-1, Infinity]
+    for (const [i, t] of items.entries()) {
+      if (t.str.trim() === '') continue
+      const [x, y, h] = [t.transform[4], t.transform[5], Math.abs(t.transform[3]) || 10]
+      const same = y > l.y - 0.4 * h && y < l.y + 0.7 * l.h
+      // On the line and left of it: how far to the left. Above: always further than anything on the line.
+      const d = same ? (x <= l.x ? l.x - x : Infinity) : y > l.y ? 10_000 + (y - l.y) * 100 - x / 100 : Infinity
+      if (d <= far && d < Infinity) { far = d; best = i }
+    }
+    at.set(best, [...(at.get(best) ?? []), l])
+  }
+  return at
+}
+function textOf(items, lines) {
+  const at = placesFor(lines, items)
+  const marks = (i) => (at.get(i) ?? []).map((l) => ` ${lineMark(l)}`).join('')
+  let text = marks(-1).trimStart()
+  let last = null
+  for (const [i, t] of items.entries()) { text += `${last === null ? (text ? '\n' : '') : between(last, t, text)}${t.str}${marks(i)}`; last = t }
+  return text
+}
 export const READ = {
   async pdf(bytes, { layout } = {}) {
     const { default: parse } = await import('pdf-parse/lib/pdf-parse.js')
@@ -73,19 +104,22 @@ export const READ = {
     const drawn = []
     // A plain array, not a Buffer: this reader cuts Buffers wrongly and then calls good files broken.
     const until = Date.now() + LOOK_AT_THIN_MS
+    const linesUntil = Date.now() + LOOK_FOR_LINES_MS
+    const small = new Map()
     const got = await parse(await forReading(bytes), {
       pagerender: async (page) => {
         const { items } = await page.getTextContent({ normalizeWhitespace: true })
         if (layout) drawn.push({ view: page.view, items: placed(items), picture: items.length < 60 && await hasPicture(page).catch(() => true) })
-        let text = ''
-        let last = null
-        for (const i of items) { text += `${last === null ? '' : between(last, i, text)}${i.str}`; last = i }
+        let text = textOf(items, [])
         const few = text.replace(/[^\p{L}\p{N}]/gu, '').length
         if (few > 0 && few < FEW && Date.now() < until && await mostlyPicture(page).catch(() => false)) text = `${text.trim()}\n(most of this page is a picture that is not read yet)`
+        else if (few > 0 && Date.now() < linesUntil) { const lines = await linePictures(page, placed(items)).catch(() => []); if (lines.length > 0) small.set(pages.length, { lines, items }) }
         pages.push(text)
         return ''
       },
     }).catch(() => no('cannot-be-opened'))
+    const kept = withoutRepeated([...small.values()].map((s) => s.lines))
+    for (const [k, [n, s]] of [...small].entries()) if (kept[k].length > 0) pages[n] = textOf(s.items, kept[k])
     const empty = pages.filter((p) => p.trim() === '').length
     return { text: pages.map((p, n) => `[page ${n + 1}]\n${p.trim() || '(no text on this page: a scan or a drawing)'}`).join('\n\n'), pages: got.numpages, notes: empty > 0 ? [`${empty} of ${pages.length} pages hold no text, only pictures.`] : [], ...(layout ? { layout: layoutOf(drawn) } : {}) }
   },

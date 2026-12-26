@@ -3,18 +3,11 @@ import { writeJpeg } from './jpeg.mjs'
 import { no } from './parts.mjs'
 import { HELD, Paper, pictureSize } from './pixels.mjs'
 import { opened } from './scan.mjs'
+import { sign } from './signs.mjs'
 
 const LONG_SIDE = 2400
 const HEAD = 56
 const GAP = 16
-/** The numbers, three points wide and five high. */
-const SIGNS = { 1: ['010', '110', '010', '010', '111'], 2: ['110', '001', '010', '100', '111'], 3: ['110', '001', '010', '001', '110'], 4: ['101', '101', '111', '001', '001'] }
-
-function mark(paper, n, x0, y0) {
-  const put = (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) paper.rgb.fill(c, (j * paper.width + i) * 3, (j * paper.width + i) * 3 + 3) }
-  put(x0, y0 + 4, 40, HEAD - 8, 0)
-  SIGNS[n].forEach((row, j) => [...row].forEach((on, i) => { if (on === '1') put(x0 + 8 + i * 8, y0 + 8 + j * 8, 8, 8, 255) }))
-}
 
 /** In rows of `across`: how much larger each picture can be drawn, all of them equally high in the end. */
 function plan(sizes, across) {
@@ -36,7 +29,7 @@ export async function beside(pictures) {
     const [c, r] = [i % best.across, Math.floor(i / best.across)]
     const [x, y] = [upTo(best.wide, c) + GAP * c, upTo(best.high, r) + (HEAD + GAP) * r]
     const { w, h } = best.placed[i]
-    mark(paper, i + 1, x, y)
+    sign(paper, i + 1, x, y, 8)
     const [a, b, d, e, f, g] = HELD[sizes[i].turn](w, h)
     paper.lay(await opened(bytes, sizes[i]), [a, b, d, e, f + x, g + y + HEAD])
   }

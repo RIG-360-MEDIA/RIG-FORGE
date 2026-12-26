@@ -67,7 +67,8 @@ export type Page =
   | { strips: Buffer[] }
   /** One bit for each point, painted with ink on nothing. */
   | { ink: Points }
-  | { text: string }
+  /** Lines of 16 points from the top; `bits`: small pictures on it, in points from the bottom left. */
+  | { text: string; bits?: Array<{ png: Buffer; x: number; y: number; w: number; h: number }> }
   /** A drawing, with a small logo in its corner if there is one. */
   | { lines: true; logo?: Buffer }
   | { empty: true }
@@ -90,7 +91,7 @@ export async function scanned(pages: readonly Page[]): Promise<Buffer> {
       p.node.setXObject(PDFName.of('Fax'), mask)
       const draw = d.context.register(d.context.flateStream('q 0 0 0 rg 400 0 0 600 0 0 cm /Fax Do Q'))
       p.node.addContentStream(draw)
-    } else if ('text' in x) { let y = 560; for (const l of x.text.split('\n')) { p.drawText(l, { x: 40, y, size: 11, font }); y -= 16 } }
+    } else if ('text' in x) { let y = 560; for (const l of x.text.split('\n')) { p.drawText(l, { x: 40, y, size: 11, font }); y -= 16 } for (const b of x.bits ?? []) p.drawImage(await d.embedPng(b.png), { x: b.x, y: b.y, width: b.w, height: b.h }) }
     else if ('lines' in x) {
       for (let i = 0; i < 20; i++) p.drawLine({ start: { x: 20 + i * 15, y: 20 }, end: { x: 380 - i * 15, y: 580 }, thickness: 1 })
       if (x.logo) p.drawImage(await d.embedPng(x.logo), { x: 350, y: 10, width: 40, height: 40 })

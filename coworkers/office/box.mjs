@@ -16,6 +16,7 @@ import { READ, TABLES } from './read.mjs'
 import { pagePicture, upright } from './scan.mjs'
 import { putAnswers } from './sheet-answers.mjs'
 import { OUTSIDE } from './sheet-change.mjs'
+import { lineSheet } from './line-pictures.mjs'
 import { fits } from './tables.mjs'
 import { unpackZip } from './unzip.mjs'
 
@@ -292,7 +293,7 @@ async function run(m) {
   if (m.do === 'places') { const r = await places(m.kind, m.bytes); cut(r.lines.join('\n')); return r }
   if (m.do === 'change') return change(m.kind, m.bytes, m.what)
   if (m.do === 'answers') return { bytes: await putAnswers(m.bytes, m.answers) }
-  if (m.do === 'page') return pagePicture(m.bytes, m.page)
+  if (m.do === 'page') return m.lines ? lineSheet(m.bytes, m.page, m.lines) : pagePicture(m.bytes, m.page)
   if (m.do === 'look') return looked(m.kind, m.bytes)
   if (m.do === 'picture') return upright(m.bytes, m.most)
   if (m.do === 'beside') return beside(m.pictures)

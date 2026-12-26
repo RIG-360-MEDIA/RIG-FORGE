@@ -4,7 +4,7 @@
  * nearest pages. The files never enter the talk of the coworker that asked.
  */
 import { familyOf } from './file-kinds'
-import { cutParts, LINES_ONLY, NO_OPEN, NO_TEXT, pageRuns, pagesWith, PART_TEXT, PartSearch, SCANNED, sectionsOf, type FileText, type Part } from './file-parts'
+import { cutParts, LINE_TEXT, LINES_ONLY, NO_OPEN, NO_TEXT, pageRuns, pagesWith, PART_TEXT, PartSearch, SCANNED, sectionsOf, type FileText, type Part } from './file-parts'
 import { tokensOf } from './fold'
 import { withoutOrders } from './planted'
 import { quoteTrouble } from './quotes'
@@ -171,7 +171,7 @@ const oneLine = (s: string, most: number): string => { const t = s.replace(/\s+/
 
 /** Pages the reader could not see at all: said, never left out in silence. */
 export const notReadable = (files: readonly FileText[], why = 'these pages are pictures without words'): Array<{ file: string; why: string }> => files.flatMap((f) => {
-  const kinds: Array<[string, string[]]> = [[why, [NO_TEXT, PART_TEXT]], ['these pages are drawings made of lines, whose words cannot be read here', [LINES_ONLY]], ['the pictures of these pages cannot be opened', [NO_OPEN]]]
+  const kinds: Array<[string, string[]]> = [[why, [NO_TEXT, PART_TEXT]], ['these pages are drawings made of lines, whose words cannot be read here', [LINES_ONLY]], ['the pictures of these pages cannot be opened', [NO_OPEN]], ['some words of these pages are small pictures that are not read yet', [LINE_TEXT]]]
   const said = kinds.flatMap(([x, marks]) => { const pages = pagesWith(f, ...marks); return pages.length > 0 ? [{ file: `${f.id} ${f.name}`, why: `${x}: ${pageRuns(pages)}` }] : [] })
   return said.length > 0 ? said : f.text.trim() === '' ? [{ file: `${f.id} ${f.name}`, why: 'it holds no words' }] : []
 })
