@@ -6,15 +6,15 @@ from forge_memory.search.torn import Piece, joined, whole
 
 FIRST = ("Table-17 Minimum Setbacks and height permissible\n| S No | Plot Size (in Sq.m) | Parking provision | Height | Road width | Front | Other sides |\n|---|---|---|---|---|---|---|\n"
          "| 6 | 500 - 750 | Stilt floor | 15 | Above 12m | 4 | 3 |\n| 7 | 750 - 1000 | Stilt + one | 12 | All type of roads | 3 | 3 |")
-LATER = ("\n|  |  | cellar floor | 15 | Up to 12m | 3 | 3.5 |\n|---|---|---|---|---|---|---|\n|  |  |  |  | Above 12m | 4 |  |\n"
-         "| 8 | 1000 - 1500 | Stilt + 2 cellar floors | 18** | Above 12m & up to 18m | 3.5 | 5.0 |")
+LATER = ("\n|  |  | basement floor | 15 | Up to 12m | 3 | 3.5 |\n|---|---|---|---|---|---|---|\n|  |  |  |  | Above 12m | 4 |  |\n"
+         "| 8 | 1000 - 1500 | Stilt + 2 basement floors | 18** | Above 12m & up to 18m | 3.5 | 5.0 |")
 
 
 def test_the_later_half_gets_title_headings_and_the_cell_that_began_before():
     body = joined(FIRST, LATER)
     assert body.startswith("Table-17 Minimum Setbacks")
-    assert "| 7 | 750 - 1000 | cellar floor | 15 | Up to 12m | 3 | 3.5 |" in body
-    assert "| 8 | 1000 - 1500 | Stilt + 2 cellar floors | 18** | Above 12m & up to 18m | 3.5 | 5.0 |" in body
+    assert "| 7 | 750 - 1000 | basement floor | 15 | Up to 12m | 3 | 3.5 |" in body
+    assert "| 8 | 1000 - 1500 | Stilt + 2 basement floors | 18** | Above 12m & up to 18m | 3.5 | 5.0 |" in body
     assert body.count("---|---") == 3 and "500 - 750" not in body
 
 
