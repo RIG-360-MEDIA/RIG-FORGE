@@ -500,10 +500,10 @@ class Guard {
     var at = new System.Drawing.Point((r.right - r.left) * x / 1000, (r.bottom - r.top) * y / 1000);
     var i = Closest(items, r.left + at.X, r.top + at.Y);
     if (i != null) return new { key = i.key, name = i.name, role = i.role, press = Kind(i, items, p), spot = (string)null };
-    using (var b = Shot.Take(w)) return new { key = (string)null, name = (string)null, role = (string)null, press = p.drawn ? "place" : null, spot = Remember(new Spot { window = handle, x = x, y = y, look = Shot.Look(b, at), at = DateTime.UtcNow }) };
+    using (var b = Shot.Take(w)) return new { key = (string)null, name = (string)null, role = (string)null, press = p.drawn ? "place" : null, spot = Remember(new Spot { window = handle, x = x, y = y, look = Shot.Look(b, at), all = Shot.Blocks(b), at = DateTime.UtcNow }) };
   }
   /// What was seen at a place, kept here under a short name until the press comes. After a restart one has to look again.
-  class Spot { public int window; public int x; public int y; public string look; public DateTime at; }
+  class Spot { public int window; public int x; public int y; public string look; public Shot.Grid all; public DateTime at; }
   static readonly Dictionary<string, Spot> spots = new Dictionary<string, Spot>();
   static string Remember(Spot s) {
     lock (spots) {
@@ -543,7 +543,7 @@ class Guard {
     var before = Shot.Take(w);
     try {
       var b = before;
-      if (!Shot.Same(Shot.Look(b, at), was.look)) throw new Refused("window-changed");
+      if (!Shot.Same(Shot.Look(b, at), was.look) || Shot.SomethingCame(was.all, Shot.Blocks(b))) throw new Refused("window-changed");
       var place = handle + " " + x + " " + y + " " + Shot.Look(b, null);
       if (lastPlace != null && lastPlace.Substring(0, lastPlace.LastIndexOf(' ')) == place.Substring(0, place.LastIndexOf(' ')) && Shot.Same(lastPlace.Substring(lastPlace.LastIndexOf(' ') + 1), place.Substring(place.LastIndexOf(' ') + 1))) throw new Refused("same-press-same-screen");
       lastPlace = place;

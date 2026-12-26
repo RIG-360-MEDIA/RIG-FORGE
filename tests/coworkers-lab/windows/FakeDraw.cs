@@ -13,8 +13,12 @@ class FakeDraw : Form {
     protected override void OnPaint(PaintEventArgs e) {
       e.Graphics.Clear(Color.White);
       e.Graphics.FillRectangle(Brushes.SteelBlue, 20, 20, 120, 80);
+      if (box) e.Graphics.FillRectangle(Brushes.DarkOrange, 200, 200, 300, 100);
+      if (clock) e.Graphics.FillRectangle(Brushes.Black, 520, 300, 30, 20);
       if (ink) e.Graphics.FillRectangle(Brushes.Firebrick, 260, 20, 220, 160);
     }
+    // A press at the very bottom, or a file beside the program: a box comes up, or a small clock moves on.
+    public bool box, clock;
     // The left side does nothing that can be seen, the right side draws.
     protected override void OnMouseDown(MouseEventArgs e) { Did("DRAWN " + e.X + "," + e.Y); if (e.X > 250) { ink = !ink; Refresh(); } }
   }
@@ -25,7 +29,15 @@ class FakeDraw : Form {
     var zoom = new Button { Name = "zoom", Text = "Zoom", Left = 130, Top = 60, Width = 90 }; zoom.Click += (s, e) => Did("zoom");
     var bank = new Button { Name = "bank", Text = "Accounts", Left = 240, Top = 60, Width = 90 }; bank.Click += (s, e) => Text = "Sign in - Example Bank";
     var secret = new Button { Name = "secret", Text = "Lock", Left = 350, Top = 60, Width = 90 }; secret.Click += (s, e) => { Text = "New - Pretend Drawing"; Controls.Add(new TextBox { Name = "pw", AccessibleName = "Word", UseSystemPasswordChar = true, Left = 340, Top = 20 }); };
-    Controls.AddRange(new Control[] { note, save, zoom, bank, secret, new Paper { Name = "paper", Left = 20, Top = 160, Width = 560, Height = 330 } });
+    var paper = new Paper { Name = "paper", Left = 20, Top = 160, Width = 560, Height = 330 };
+    Controls.AddRange(new Control[] { note, save, zoom, bank, secret, paper });
+    var watch = new Timer { Interval = 50 };
+    watch.Tick += (s, e) => {
+      string at = AppDomain.CurrentDomain.BaseDirectory;
+      bool box = File.Exists(Path.Combine(at, "box.on")), clock = File.Exists(Path.Combine(at, "clock.on"));
+      if (box != paper.box || clock != paper.clock) { paper.box = box; paper.clock = clock; paper.Refresh(); }
+    };
+    watch.Start();
   }
   [STAThread] static void Main(string[] a) { log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "drawn.log"); Application.EnableVisualStyles(); Application.Run(new FakeDraw(a.Length > 0 ? a[0] : null)); }
 }

@@ -483,7 +483,16 @@ test('a place in a picture: the nearest named button first; a press only with a 
   assert.ok(Math.abs(x - 370) <= 4 && Math.abs(y - 100) <= 4, `pressed at ${x},${y}`)
   await sleep(200)
   assert.equal((await send('apps.pressat', { window: w, x: Math.round((right[0] * 1000) / pic.width), y: Math.round((right[1] * 1000) / pic.height), spot: before_.spot, program: 'draw', title: l.title }, yes).end).result.why, 'window-changed', 'that yes was for another picture')
-  assert.equal((await press(...left)).status, 'done')
+  // Something comes up elsewhere in the window between the yes and the press: a box stops it, a small clock does not.
+  const shown = await near(...left)
+  const late = (): Promise<Said> => send('apps.pressat', { window: w, x: Math.round((left[0] * 1000) / pic.width), y: Math.round((left[1] * 1000) / pic.height), spot: shown.spot, program: 'draw', title: l.title }, yes).end
+  const flag = (name: string): string => path.join(dir, name)
+  writeFileSync(flag('box.on'), ''); await sleep(300)
+  assert.equal((await late()).result.why, 'window-changed', 'a box came up')
+  assert.equal(drawn().length, n + 1)
+  rmSync(flag('box.on')); writeFileSync(flag('clock.on'), ''); await sleep(300)
+  assert.equal((await late()).status, 'done', 'a clock that moves on is no reason to stop')
+  rmSync(flag('clock.on')); await sleep(200)
   await until('the second press', () => drawn().length === n + 2)
   assert.equal((await press(...left)).result.why, 'same-press-same-screen')
   assert.equal(drawn().length, n + 2)

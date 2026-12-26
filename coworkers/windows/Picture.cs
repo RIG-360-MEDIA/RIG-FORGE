@@ -110,6 +110,42 @@ static class Shot {
     if (from.Width < 4 || from.Height < 4) throw new Refused("outside-the-window");
     using (var s = Sized(b, 16, 16, from)) return string.Concat(Enumerable.Range(0, 256).Select(i => { var c = s.GetPixel(i % 16, i / 16); return ((c.R * 3 + c.G * 6 + c.B) / 10).ToString("x2"); }));
   }
+  // Taken over from openSkydive (bridge/openskydive_bridge/region_guard.py, c793ee7): the window in blocks of 32 points,
+  // each by its mean shade. A clock or a figure that moves on is no reason to stop; a box or another page is.
+  const int Block = 32;
+  const double Differs = 26, OutsideShare = 0.10, OutsideSpan = 0.25;
+  public class Grid { public int columns, rows; public double[] means; }
+  public static Grid Blocks(Bitmap b) {
+    int c = Math.Max(1, b.Width / Block), r = Math.Max(1, b.Height / Block);
+    var g = new Grid { columns = c, rows = r, means = new double[c * r] };
+    var all = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+    try {
+      int w = Math.Min(b.Width, c * Block), t = Math.Min(b.Height, r * Block);
+      var line = new byte[w * 3];
+      for (var y = 0; y < t; y++) {
+        Marshal.Copy(new IntPtr(all.Scan0.ToInt64() + (long)y * all.Stride), line, 0, line.Length);
+        for (var x = 0; x < w; x++) g.means[(y / Block) * c + x / Block] += (line[x * 3 + 2] * 0.299 + line[x * 3 + 1] * 0.587 + line[x * 3] * 0.114) / (Block * Block);
+      }
+    } finally { b.UnlockBits(all); }
+    return g;
+  }
+  /// Has something wide, tall or large come into the window since then? What lies near the place itself has its own, closer look.
+  public static bool SomethingCame(Grid was, Grid now) {
+    if (was.columns != now.columns || was.rows != now.rows) return true;
+    var moved = new HashSet<int>(Enumerable.Range(0, now.means.Length).Where(i => Math.Abs(was.means[i] - now.means[i]) > Differs));
+    if (moved.Count > OutsideShare * now.means.Length) return true;
+    while (moved.Count > 0) {
+      var todo = new Stack<int>(); var first = moved.First(); moved.Remove(first); todo.Push(first);
+      int left = now.columns, right = 0, top = now.rows, bottom = 0;
+      while (todo.Count > 0) {
+        var i = todo.Pop(); int x = i % now.columns, y = i / now.columns;
+        left = Math.Min(left, x); right = Math.Max(right, x); top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+        foreach (var n in new[] { x > 0 ? i - 1 : -1, x < now.columns - 1 ? i + 1 : -1, i - now.columns, i + now.columns }) if (moved.Remove(n)) todo.Push(n);
+      }
+      if (right - left + 1 > Math.Max(2, OutsideSpan * now.columns) || bottom - top + 1 > Math.Max(2, OutsideSpan * now.rows)) return true;
+    }
+    return false;
+  }
   /// A blinking cursor changes a little; another drawing changes much.
   public static bool Same(string a, string b) {
     if (a == null || b == null || a.Length != 512 || b.Length != 512) return false;
