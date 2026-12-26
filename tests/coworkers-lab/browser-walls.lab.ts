@@ -85,6 +85,22 @@ test('behind the filter none of them reaches the inside, not one connection and 
   assert.equal(inside.hits(), 0)
 })
 
+// A fault in Chromium could make it stop asking the filter. Here it is told to: then only the second wall is left.
+test('a Chromium that no longer asks the filter finds nothing at all, neither the inside nor the internet', { timeout: 200_000, skip: process.platform !== 'linux' }, async () => {
+  const loose = ['--proxy-server=direct://', `--host-resolver-rules=MAP site.localhost ${OUTSIDE}`]
+  const tried = async (ownNetwork: boolean): Promise<{ inside: number; site: boolean }> => {
+    const k = await startKit(names, { settings: { ownNetwork }, deps: { extraArgs: loose } })
+    try {
+      inside.reset(); arrived = []
+      for (const address of [`http://127.0.0.1:${inside.port}/`, `${at()}/plain`]) await k.run(asha, 'page.read', { address })
+      return { inside: inside.hits(), site: arrived.length > 0 }
+    } finally { await k.close() }
+  }
+  const without = await tried(false)
+  assert.ok(without.site, 'without the wall it does get out (so this test can fail)')
+  assert.deepEqual(await tried(true), { inside: 0, site: false })
+})
+
 test('an inside address given straight away, in any spelling, is not opened', { timeout: 200_000 }, async () => {
   inside.reset()
   const p = inside.port

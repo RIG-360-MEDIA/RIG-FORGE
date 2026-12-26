@@ -2,7 +2,7 @@
  * The browser of one job of one person, and of its helpers: one Chromium, one passing profile, one filter. Never shared with
  * anyone else, in this firm or another, nor with another job of the same person. Commands of one job run one after another; the same command asked twice is done once.
  */
-import { rmSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { chromium, type BrowserContext, type Worker } from '@playwright/test'
@@ -25,12 +25,22 @@ const REMEMBER = 500
 const CLOSE_MS = 5_000
 const HOLD_MS = 2 * 60 * 60_000
 const HANDS_MS = 20_000
+/** Where Chromium finds the filter in a network of its own. Nothing else stands there, so any number will do. */
+const WAY_PORT = 3128
 export const VIEW = { width: 1280, height: 800 }
 
 /** Nothing of this program's surroundings goes to Chromium, so nothing in it can be read by a page that breaks out of its tab. */
 function cleanEnv(home: string): Record<string, string> {
   const keep = ['PATH', 'LANG', 'LD_LIBRARY_PATH', 'FONTCONFIG_FILE', 'FONTCONFIG_PATH', 'SystemRoot', 'windir', 'TEMP', 'TMP', 'LOCALAPPDATA', 'PROGRAMFILES']
   return { ...Object.fromEntries(keep.flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : []))), HOME: home }
+}
+
+/** A start line for Chromium that first gives it a network of its own. Playwright takes one file, so it is written into the passing folder. */
+function startWithin(folder: string, socket: string): string {
+  const word = (w: string): string => `'${w.replace(/'/g, `'\\''`)}'`
+  const file = path.join(folder, 'start')
+  writeFileSync(file, `#!/bin/sh\nexec /usr/bin/python3 -I ${[path.resolve('coworkers/browser/own-net.py'), String(WAY_PORT), socket, chromium.executablePath()].map(word).join(' ')} "$@"\n`, { mode: 0o700 })
+  return file
 }
 
 export class PersonBrowser {
@@ -59,17 +69,18 @@ export class PersonBrowser {
   private constructor(private readonly s: BrowserSettings, readonly profile: string, readonly ctx: BrowserContext, readonly guard: Worker, readonly filter: Filter, private readonly onClosed: () => void) {}
 
   static async start(s: BrowserSettings, addOn: string, folder: string, onClosed: () => void, deps: BrowserDeps = {}): Promise<PersonBrowser> {
-    const filter = await startFilter({ forgeHosts: s.forgeHosts, limits: { connections: s.limits.connections, bytes: s.limits.dataMb * 1024 * 1024, idleMs: 60_000 } }, deps)
+    const socket = s.ownNetwork ? path.join(folder, 'way') : undefined
+    const filter = await startFilter({ forgeHosts: s.forgeHosts, ...(socket ? { socket } : {}), limits: { connections: s.limits.connections, bytes: s.limits.dataMb * 1024 * 1024, idleMs: 60_000 } }, deps)
     const profile = path.join(folder, 'profile')
     try {
       const ctx = await chromium.launchPersistentContext(profile, {
-        channel: 'chromium', headless: true, chromiumSandbox: s.sandbox, viewport: VIEW, locale: s.language, timezoneId: s.timeZone, env: cleanEnv(folder),
+        channel: 'chromium', ...(socket ? { executablePath: startWithin(folder, socket) } : {}), headless: true, chromiumSandbox: s.sandbox, viewport: VIEW, locale: s.language, timezoneId: s.timeZone, env: cleanEnv(folder),
         // Files are handed over by the guard. Nothing is ever written to this machine by a page.
         acceptDownloads: false,
         args: [
           `--disable-extensions-except=${addOn}`, `--load-extension=${addOn}`,
           // Everything through the filter, also this machine's own names. Chromium itself looks up no names at all.
-          `--proxy-server=http://127.0.0.1:${filter.port}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+          `--proxy-server=http://127.0.0.1:${socket ? WAY_PORT : filter.port}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
           // Ways out that do not use the web's normal road.
           '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--no-pings', '--disable-shared-workers',
           '--disable-background-networking', '--disable-component-update', '--disable-domain-reliability', '--disable-sync', '--disable-breakpad', '--disable-print-preview',

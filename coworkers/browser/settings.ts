@@ -25,6 +25,8 @@ export const settingsShape = z.strictObject({
   folder: z.string().min(1),
   /** Chromium's own walls. Only off inside a container that has walls of its own. */
   sandbox: z.boolean().default(true),
+  /** Chromium stands in a network of its own, with nothing in it but the way to the filter. Only off inside a container whose network has walls. */
+  ownNetwork: z.boolean().default(process.platform === 'linux'),
   timeZone: z.string().default('Asia/Kolkata'),
   language: z.string().default('en-IN'),
   limits: z.strictObject({
@@ -47,6 +49,7 @@ export function checkSettings(raw: unknown): { ok: true; settings: BrowserSettin
   const s = p.data
   const problems = [
     !isHere(s.address) && !s.certificate && !s.onlyOurNetwork ? 'certificate: needed when other machines may connect. Or say "onlyOurNetwork": true when nobody else is on that network' : '',
+    s.ownNetwork && process.platform !== 'linux' ? 'ownNetwork: only Linux can give a program a network of its own' : '',
     s.workerKey === s.webKey ? 'webKey: must be another key than workerKey, or the web app could give commands' : '',
   ].filter(Boolean)
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: s }

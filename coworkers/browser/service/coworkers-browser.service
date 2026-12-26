@@ -32,6 +32,19 @@ Nice=10
 IOSchedulingClass=idle
 # Chromium builds its own walls out of user namespaces; "no new rights" does not stand in their way.
 NoNewPrivileges=yes
+# What the program and its browsers can see of this computer: their own files, and nothing of anybody else. Not the worker's
+# settings, no keys, no other home, no Windows drives, no way to the system's own programs.
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/coworkers/versions %h/coworkers/current %h/coworkers/node %h/coworkers/browsers %h/coworkers/browser.json
+BindPaths=%h/coworkers/browser-folders
+InaccessiblePaths=-/mnt -/media -/srv -/opt -/run/user -/run/dbus -/run/docker.sock -/var/run/docker.sock -/run/containerd -/run/WSL -/run/tailscale -/var/lib
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
 UMask=0077
 StandardOutput=append:%h/coworkers/log/browser.log
 StandardError=append:%h/coworkers/log/browser.log

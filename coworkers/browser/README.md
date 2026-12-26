@@ -27,6 +27,7 @@ It uses the Chromium that comes with Playwright (`playwright install --with-deps
 | `forgeHosts` | Forge's own addresses. No page can ever reach them from here |
 | `folder` | An empty folder for passing profiles. **Emptied at every start** |
 | `sandbox` | Chromium's own walls, on. Only `false` inside a container that has the walls below |
+| `ownNetwork` | On under Linux: each Chromium stands in a network of its own, with nothing in it but the way to the filter (`own-net.py`, needs Python 3). Only `false` inside a container that has the walls below |
 | `timeZone`, `language` | `Asia/Kolkata`, `en-IN` |
 | `limits` | `browsers` 4 at once, `memoryMb` 1200 each, `idleMinutes` 10, `hours` 4, `connections` 150, `dataMb` 1000, `commandSeconds` 80. A page that waits for a yes, or for the person to sign in, may be quiet for 2 hours |
 
@@ -41,6 +42,7 @@ Playwright is a development package in this repository. The image of this progra
 ## What it does by itself
 
 - **Filter.** Chromium's only way out. For every connection the name is looked up afresh, each address must be public, and the connection goes to exactly that address. No office network, no own machine, no Forge, no mail ports.
+- **A network of its own.** Under Linux the filter is not only what Chromium is told to use, it is all there is. A Chromium that no longer asks the filter finds no other program of this computer, no other machine and no internet.
 - **Guard.** The same code as in the add-on for the person's Chrome: a request that changes something is stopped until the person said yes.
 - **The end.** Every second the worker asks what is open here, and closes the page of a job that is over, the browser when all of that job is over, and everything of a person who left or is switched off.
 - **Places.** One person with many jobs never takes the last place. With many people at once, raise `browsers`.

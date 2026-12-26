@@ -48,7 +48,8 @@ function tunnelPlace(target: string): { host: string; port: number } {
   return { host: placeOf(`http://${m[1]}/`).host, port: Number(m[2]) }
 }
 
-export async function startFilter(o: { forgeHosts: readonly string[]; limits: FilterLimits }, deps: FilterDeps = {}): Promise<Filter> {
+/** `socket`: a file of this computer to listen at instead of a port, for a Chromium that has no other way out (own-net.py). */
+export async function startFilter(o: { forgeHosts: readonly string[]; limits: FilterLimits; socket?: string }, deps: FilterDeps = {}): Promise<Filter> {
   const allowed = deps.allowAddress ?? isPublicAddress
   const resolve = deps.resolve ?? (async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address))
   const refused: Refused[] = []
@@ -144,9 +145,12 @@ export async function startFilter(o: { forgeHosts: readonly string[]; limits: Fi
   // A live channel asked for without a tunnel is never passed on.
   server.on('upgrade', (req: http.IncomingMessage, near: Duplex) => { note(req.url ?? '', new Stop('bad-address')); near.destroy() })
   server.on('clientError', (_e, s) => s.destroy())
-  await new Promise<void>((ok, no) => { server.once('error', no); server.listen(0, '127.0.0.1', ok) })
+  await new Promise<void>((ok, no) => { server.once('error', no); const ready = (): void => ok()
+    if (o.socket) server.listen(o.socket, ready)
+    else server.listen(0, '127.0.0.1', ready)
+  })
   return {
-    port: (server.address() as AddressInfo).port, refused, bytes: () => bytes,
+    port: o.socket ? 0 : (server.address() as AddressInfo).port, refused, bytes: () => bytes,
     close: () => new Promise((ok) => { for (const s of open) s.destroy(); server.closeAllConnections(); server.close(() => ok()) }),
   }
 }
