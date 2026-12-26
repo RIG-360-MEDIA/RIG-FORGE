@@ -23,8 +23,8 @@ SHOWN = 2500  # letters of one passage on where a paper counts
 # Kinds of areas that rules often leave out, or that have rules of their own.
 AREA = re.compile(
     r"\b(?:cantonment|cantt|villages?|gaon|gaanv|gram|panchayats?|block|rural|tribal|sez|special economic zone|industrial (?:areas?|estates?|parks?|zones?)|ports?|airport|railways?|defence|"
-    r"army|military|forest|notified area|nagar pan?chayat|nagar palika|municipal(?:ity| council| committee| corporation)|heritage|coastal|crz|abadi|lal dora|township|"
-    r"development authority|improvement trust|housing board|capital region)\b|छावनी|गाँव|गांव|ग्राम|पंचायत|औद्योगिक|नगर ?पालिका|नगर ?निगम|वन क्षेत्र|हवाई अड्ड", re.I)
+    r"army|military|forest|notified area|nagar pan?chayat|nagar palika|municipal(?:ity| council| committee| corporation)|heritage|coastal|crz|abadi|lal (?:dora|lakir|lakeer)|township|"
+    r"development authority|improvement trust|housing board|capital region)\b|छावनी|गाँव|गांव|ग्राम|पंचायत|लाल लकीर|लाल डोरा|औद्योगिक|नगर ?पालिका|नगर ?निगम|वन क्षेत्र|हवाई अड्ड", re.I)
 AFTER = ("{question}\nSource 1 is the older text; it says: {text}\nThe other sources are later papers that change it. Give the rule as it counts after these changes. "
          "Take it from the later paper if that changes this very point. If the later paper omits this rule or table and puts nothing in its place, say that it no longer counts and which paper omitted it, without the old figure. If the later paper changes something else, take it from source 1.")
 TABLE = re.compile(r"\btable\s*[-–—:.]?\s*(\d+(?:\.\d+)?(?:\s?[a-z]?\b|(?=[^\W\d_]{4})))", re.I)  # also "Table-17Minimum setbacks", printed without a gap
@@ -169,9 +169,15 @@ def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language
         linked.sort(key=lambda hit: -likeness(f"{part.source.heading} {part.words} {question}", f"{hit.heading} {hit.body}"))
         again_said = same_words_later(look_for, ask, part)
         changes = list({hit.piece: hit for hit in [*again_said[:MOST_CHANGES], *linked]}.values())[:MOST_CHANGES]
-        again = read_once(AFTER.format(question=question, text=part.text), said, language, [part.source, *changes])[1] if changes else []
+        if not changes:
+            return [part]
+        shown = [part.source, *changes]
+        verdict_now, again, _, *named = read_once(AFTER.format(question=question, text=part.text), said, language, shown)
         if any(new.source.piece != part.source.piece for new in again):
-            return [new for new in again if (new.source.piece, new.words) not in said_already]
+            own = (part.source.piece, part.words)  # the point itself may be said again beside the new one: then both count
+            return [new for new in again if (new.source.piece, new.words) == own or (new.source.piece, new.words) not in said_already]
+        if not again and verdict_now != "not_there" and (later := next((n for n in (named[0] if named else ()) if n > 0), 0)):
+            return [replace(part, overtaken=shown[later])]
         return [replace(part, change_seen=bool(again))]
 
     out = [one for points in side_by_side([partial(held, n, part) for n, part in enumerate(parts)], at_once) for one in points]

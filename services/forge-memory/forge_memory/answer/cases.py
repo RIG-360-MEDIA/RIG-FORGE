@@ -20,5 +20,15 @@ def classes_of(parts: Sequence[Part]) -> tuple[str, ...]:
     return tuple(named)[:4]
 
 
+def general_first(parts: Sequence[Part]) -> list[Part]:
+    """One rule for everybody and beside it rules for special cases: the general one first. Nothing when there is no such one rule."""
+    law = [part for part in parts if part.source.origin == "law"]
+    special = [part for part in law if part.only_for or any(kind in ("scheme", "other") for kind, _ in part.only_if)]
+    general = [part for part in law if part not in special]
+    if not special or not general or really_differ(general) or len(law) < len(parts):
+        return []
+    return [*general, *special]
+
+
 def really_differ(parts: Sequence[Part]) -> bool:
     return len(parts) >= 2 and len({(frozenset(_figures(part.text)), part.words) for part in parts}) >= 2

@@ -336,6 +336,16 @@ SAID = {
         "hi": "यह {paper} के पन्ना {page} की तालिका में है। तालिका पक्के तौर पर पढ़ी नहीं जा सकी, इसलिए उससे कोई आँकड़ा नहीं दिया गया: कृपया पन्ने पर ख़ुद देखें।",
         "hinglish": "Yeh {paper} ke page {page} ki table mein hai. Table pakke taur par padhi nahi ja saki, isliye us se koi figure nahi diya gaya: kripya page par khud dekhein.",
     },
+    "overtaken": {
+        "en": "A later paper has new words for this: {paper}, page {page}. Its figure could not be read for certain, so no figure is given here. Please read that page.",
+        "hi": "इस पर एक बाद का काग़ज़ नई बात कहता है: {paper}, पन्ना {page}। उसका आँकड़ा पक्के तौर पर पढ़ा नहीं जा सका, इसलिए यहाँ कोई आँकड़ा नहीं दिया गया। कृपया वह पन्ना पढ़ें।",
+        "hinglish": "Is par ek baad ka paper nayi baat kehta hai: {paper}, page {page}. Uska figure pakke taur par padha nahi ja saka, isliye yahan koi figure nahi diya gaya. Kripya woh page padhein.",
+    },
+    "hangs_on": {
+        "en": "This can hang on something you did not say: {fact}.",
+        "hi": "यह उस बात पर निर्भर हो सकता है जो आपने नहीं बताई: {fact}।",
+        "hinglish": "Yeh us baat par nirbhar ho sakta hai jo aapne nahi batayi: {fact}.",
+    },
     "table_maybe": {
         "en": "It may stand in the table on page {page} of {paper}. That table could not be read for certain: please look at the page itself.",
         "hi": "यह {paper} के पन्ना {page} की तालिका में हो सकता है। वह तालिका पक्के तौर पर पढ़ी नहीं जा सकी: कृपया पन्ना ख़ुद देखें।",

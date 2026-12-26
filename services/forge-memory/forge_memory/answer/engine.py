@@ -21,7 +21,7 @@ from .agent import DETAILS, Agent, Looked, Task
 from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
 from . import diary
 from .asked import Asked, land_line
-from .cases import classes_of, really_differ
+from .cases import classes_of, general_first, really_differ
 from .check import Part
 from .clash import clashes
 from .companions import Companions, ComesAlong
@@ -230,6 +230,12 @@ class Answerer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
                          closest=[*found.hits[:4], *files[:4]], seconds=seconds, place=place), []
         seconds["answered"] = round(time.monotonic() - started, 1)
+        late = list({part.overtaken.piece: part.overtaken for part in parts if part.overtaken}.values())
+        parts = [part for part in parts if not part.overtaken]
+        warnings = warnings + [say("overtaken", language, paper=_name(hit), page=hit.page) for hit in late]
+        if late and not parts:
+            return Reply("not_found", language, say("overtaken", language, paper=_name(late[0]), page=late[0].page), warnings=[w for w in warnings if w != say("overtaken", language, paper=_name(late[0]), page=late[0].page)] + drafts,
+                         note=_note(place, files, language), closest=late, seconds=seconds, place=place), used
         if not parts and asked.village and place:
             return Reply("not_found", language, say("village", language, name=place.not_held, place=place.name), note=_note(place, files, language), seconds=seconds, place=place), used
         if not parts:
@@ -253,13 +259,18 @@ class Answerer:
             warnings.append(say("only_office", language))
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
         if open_fact := self._undecided(asked, parts) if not once else "":
-            cases = self._cases(asked, open_fact, language, used) or parts
-            return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases, open_fact, warnings, note, seconds=seconds, place=place), used
+            cases = self._cases(asked, open_fact, language, used, parts)
+            if cases or verdict == "depends" or really_differ(parts):
+                return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases or parts, open_fact, warnings, note, seconds=seconds, place=place), used
+            warnings.append(say("hangs_on", language, fact=open_fact.rstrip(" .।")))  # the reading was sure and the pages know no other case: the figure is said, with what it hangs on
         special = for_another(parts) if not once else ("", "")
         if special[0] == "special":  # code has seen in the title that all of it is made for one kind of project
             text = "\n\n".join([say("special_case", language, words=special[1]), _grouped(parts, language), *([rest] if (rest := beside_lines(parts, language)) else [])])
             return Reply("ask", language, text, parts, special[1], warnings, note, seconds=seconds, place=place), used
-        if verdict == "depends" and really_differ(parts) and not OF_PAPERS.search(detail):
+        ordered = general_first(parts) if verdict == "depends" else []
+        if ordered:
+            parts = ordered
+        elif verdict == "depends" and really_differ(parts) and not OF_PAPERS.search(detail):
             return Reply("ask", language, say("ask", language, detail=detail.rstrip(" .।")), parts, detail, warnings, note, seconds=seconds, place=place), used
         left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
         text = "\n\n".join(t for t in (_grouped(parts, language), beside_lines(parts, language), _still_open(left[:1], language)) if t)
@@ -290,11 +301,18 @@ class Answerer:
         facts = [part.undecided for part in parts if part.source.origin == "law"]
         return facts[0] if facts and all(facts) and "list" not in asked.needs and not OF_PAPERS.search(facts[0]) else ""
 
-    def _cases(self, asked: Asked, fact: str, language: str, hits: Sequence[Hit]) -> list[Part]:
+    @staticmethod
+    def _of_the_points(points: Sequence[Part], hits: Sequence[Hit]) -> list[Hit]:
+        """The passages the points come from and what changes them, then the best others."""
+        by_piece = {hit.piece: hit for hit in hits}
+        own = [hit for part in points for hit in (part.source, *(by_piece[c] for c in part.source.changes if c in by_piece)) if hit.origin == "law"]
+        return list({hit.piece: hit for hit in [*own, *hits]}.values())[:FEW]
+
+    def _cases(self, asked: Asked, fact: str, language: str, hits: Sequence[Hit], points: Sequence[Part] = ()) -> list[Part]:
         """The figures for the different cases, so that the person sees what hangs on the missing fact."""
         question = f"{asked.full}\n(The person did not say this: {fact}. Give one part for each case that the sources name, with its figure.)"
         try:
-            _, parts, _, _ = self.reader.once(question, asked.said, language, list(hits)[:FEW], asked.also, repair=False)
+            _, parts, _, _ = self.reader.once(question, asked.said, language, self._of_the_points(points, hits), asked.also, repair=False)
         except NoAnswer:
             return []
         return parts if really_differ(parts) else []
@@ -305,7 +323,7 @@ class Answerer:
         return self.reader.read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
 
     def _newest(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:
-        return newest(lambda question, said, tongue, hits: self.reader.once(question, said, tongue, hits, (), repair=True)[:3],
+        return newest(lambda question, said, tongue, hits: self.reader.once(question, said, tongue, hits, (), repair=True),
                       lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read, self.at_once)
 
     def _careful(self, asked: Asked, ask: Ask, language: str, read: _Read) -> _Read:

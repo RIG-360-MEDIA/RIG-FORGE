@@ -21,7 +21,8 @@ from .words import say
 
 SAME = 90
 # "page 4" or "rule 5" in an answer is a pointer, not a figure that needs proof.
-POINTER = re.compile(r"\b(?:page|rule|clause|table|byelaw|bye-law|regulation|section|पन्ना|पृष्ठ|नियम|तालिका)\s*(?:no\.?\s*)?\d+(?:[.()]\w+\)?)*", re.I)
+POINTER = re.compile(r"\b(?:page|rule|clause|table|byelaw|bye-law|regulation|section|पन्ना|पृष्ठ|नियम|तालिका)\s*(?:no\.?\s*)?[-–—]?\s*\d+(?:[.()]\w+\)?)*", re.I)
+TORN = re.compile(r"(?<=\d) \.(?=\d)")  # "1 .5", as some pages are printed: one figure, not two
 NOT = re.compile(r"\b(?:not|no|unless|except|without|neither|nor|prohibited|नहीं|नही|न|बिना|सिवाय|छोड़कर)\b|(?<=\s)(?:नहीं|नही|न|बिना)(?=\s)", re.I)
 SOURCE = re.compile(r"\bsources?\s*\[?\d", re.I)
 LINK = re.compile(r"https?:|www\.|\]\(|<\w+", re.I)
@@ -39,6 +40,7 @@ class Part:
     undecided: str = ""  # a fact the person did not say and that decides which of several figures counts
     held: bool = False  # held against the later papers, whatever came out
     change_seen: bool = False  # read together with the later papers that change its clause, and it stayed
+    overtaken: Hit | None = None  # a later paper has new words for this very point, and no figure of it could be proved: the old figure must not go out
     unlooked: bool = False  # the second look was not made: the AI was away or too slow
     beside: tuple[tuple[str, int], ...] = ()  # provisos, exceptions and bans that belong to the rule: the words of the page, and the page
     only_if: tuple[tuple[str, str], ...] = ()  # what the rule asks for and the person did not say: kind and words
@@ -53,7 +55,7 @@ _HINDI_COUNT = re.compile(rf"(?<![\w\u0900-\u097f])({'|'.join(word for word in N
 
 def _figures(text: str) -> set[str]:
     """All figures as plain values: 3, 3.0 and 3.00 are the same."""
-    text, out = _in_digits(text), set()
+    text, out = _in_digits(TORN.sub(".", text)), set()
     for number in numbers(text):
         try:
             out.add(f"{float(number.replace(',', '.')):g}")

@@ -182,7 +182,8 @@ def test_a_missing_deciding_fact_is_asked_for_and_the_cases_are_shown():
     got = reply(StandFinder([page]), Careful(one, both, undecided="use of the building"), "How wide must the staircase be?")
     assert got.status == "ask" and "use of the building" in got.text and [part.text for part in got.parts] == ["Houses: 1.0 m.", "Hospitals: 2.0 m."]
     alone = reply(StandFinder([page]), Careful(one, one, undecided="use of the building"), "How wide must the staircase be?")
-    assert alone.status == "ask" and len(alone.parts) == 1
+    assert alone.status == "answered" and len(alone.parts) == 1, "the pages know no other case: the figure is said"
+    assert any("use of the building" in line for line in alone.warnings), "with what it hangs on"
 
 
 def test_an_old_point_never_stays_beside_the_new_one():
