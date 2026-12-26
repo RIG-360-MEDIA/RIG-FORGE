@@ -3,6 +3,7 @@
  * month. A line counts as written only when the disk has it. A line that a crash cut off is left out: it was never marked as
  * written, so it comes again.
  */
+import { randomUUID } from 'node:crypto'
 import { open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
@@ -17,6 +18,8 @@ const FILE = /^(gone|heads)-(\d{4})-(\d{2})\.jsonl$/
 export async function fileBook(dir: string, now: () => number = Date.now): Promise<Book> {
   if (!path.isAbsolute(dir) || !(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new Error('the folder for the book is not there')
   const at = (name: string): string => path.join(dir, name)
+  // Several workers may share the folder: with one name for all, one takes the other's half-made file away.
+  const fresh = at(`beat-${randomUUID()}.new`)
   const names = async (kind: 'gone' | 'heads'): Promise<string[]> => (await readdir(dir)).filter((n) => FILE.exec(n)?.[1] === kind).sort()
 
   const append = async (kind: 'gone' | 'heads', rows: readonly unknown[]): Promise<void> => {
@@ -50,9 +53,9 @@ export async function fileBook(dir: string, now: () => number = Date.now): Promi
       return inFile === null ? inLines : Math.max(inFile, inLines ?? 0)
     },
     setBeat: async (n) => {
-      const f = await open(at('beat.new'), 'w')
+      const f = await open(fresh, 'w')
       try { await f.writeFile(`${n}\n`); await f.sync() } finally { await f.close() }
-      await rename(at('beat.new'), at('beat.txt'))
+      await rename(fresh, at('beat.txt'))
     },
     add: (lines: readonly GoneLine[]) => append('gone', lines),
     gone: async (from) => { const r = await read('gone', lineSchema); return { lines: r.rows.filter((l) => l.beat >= from), unreadable: r.unreadable } },

@@ -67,3 +67,11 @@ test('what is counted as a fault names no job, no firm and no words', () => {
   assert.deepEqual(['job 4b1c-77', 'tool mail.send', 'tool added:9f3a.post', 'tool plugin_9.x', 'model own-3 reads 10, the list says 20', 'sweep gate', 'Asha: 9876543210'].map(partOf), ['job', 'tool mail', 'added tool', 'added tool', 'model size', 'sweep gate', 'other'])
   assert.deepEqual([kindOf(new NotDoneError('to asha@firm.example')), kindOf(Object.assign(new Error('secret words'), { code: 'ECONNREFUSED' })), kindOf('words'), kindOf(Object.assign(new Error('x'), { name: 'Asha said', code: 'her words' }))], ['NotDoneError', 'Error ECONNREFUSED', 'unknown', 'unknown'])
 })
+
+test('two workers share the folder: neither takes the other one’s half-made number away', async () => {
+  const d = dir()
+  const [a, b] = [await fileBook(d), await fileBook(d)]
+  for (let i = 1; i <= 100; i++) await Promise.all([a.setBeat(i), b.setBeat(i)])
+  assert.equal(await a.beat(), 100)
+  assert.deepEqual(readdirSync(d), ['beat.txt'])
+})

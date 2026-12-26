@@ -6,7 +6,8 @@ export class Errands {
   constructor(private readonly all: readonly Errand[], private readonly onError: (part: string, error: unknown) => void, /** False: nothing may run now. */ private readonly mayWork: () => Promise<boolean> = async () => true) {}
 
   async tick(): Promise<boolean> {
-    if (!(await this.mayWork())) return false
+    // The database may be away for a moment. That costs this round; thrown on, it would end the whole program.
+    if (!(await this.mayWork().catch((error: unknown) => { this.onError('may it work', error); return false }))) return false
     const did = await Promise.all(this.all.map((e) => e.go().catch((error: unknown) => { this.onError(e.name, error); return false })))
     return did.includes(true)
   }

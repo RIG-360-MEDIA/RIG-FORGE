@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 
+import { Errands } from '../../../lib/coworkers/errands'
 import { workOut } from '../../../lib/coworkers/tools-math'
 import { Worker, type WorkerConfig } from '../../../lib/coworkers/worker'
 import { readSettings } from '../../../lib/coworkers/worker-settings'
@@ -105,4 +106,12 @@ test('a model that does not answer holds up the memory only: start times and bel
   } as unknown as WorkerConfig, () => now)
   await w.keepGoing(1)
   assert.deepEqual([due, asked], [3, 1])
+})
+
+test('the database is away for a moment: the round is lost, the program goes on', async () => {
+  const said: string[] = []
+  let asked = 0
+  const e: Errands = new Errands([{ name: 'work', go: async () => { said.push('worked'); e.stop(); return true } }], (part, x) => said.push(`${part}: ${(x as Error).message}`), async () => { asked += 1; if (asked < 3) throw new Error('the line was cut'); return true })
+  await e.keepGoing(1)
+  assert.deepEqual(said, ['may it work: the line was cut', 'may it work: the line was cut', 'worked'])
 })

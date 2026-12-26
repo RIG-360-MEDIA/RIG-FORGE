@@ -125,6 +125,22 @@ test('a job goes from the page’s start to the right answer: sum, search, Forge
   assert.doesNotMatch(log, /SECRET-GOAL|"what":"problem"/)
 })
 
+test('every line to the database is cut in the middle of a job: the same program goes on and finishes it', { skip, timeout: 120_000 }, async () => {
+  const before = [...running]
+  assert.equal(before.length, 1)
+  for (let i = 0; i < 3; i++) {
+    const id = await begin(`cut ${i}`)
+    await new Promise((r) => setTimeout(r, 300 * (i + 1)))
+    await t.q(`SELECT count(pg_terminate_backend(pid))::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()`)
+    // A step cut off in the middle is taken up again when its time is over; that wait is passed by hand.
+    await until('job not done', async () => { const j = await job(id); if (j.status === 'working') await t.q(`UPDATE "CoworkerJob" SET "leaseUntil" = now() - interval '1 second' WHERE "id" = $1 AND "updatedAt" < now() - interval '15 seconds'`, id); return j.status === 'done' }, 90_000)
+    assert.equal((await job(id)).answer, RIGHT)
+  }
+  assert.deepEqual([...running], before, 'the program ended')
+  assert.doesNotMatch(log, /"what":"crashed"/)
+  log = ''
+})
+
 test('the worker dies in the middle: another one finishes the job, and nothing is done twice', { skip, timeout: 120_000 }, async () => {
   hold = true
   const from = modelCalls
