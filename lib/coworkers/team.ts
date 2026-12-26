@@ -309,6 +309,7 @@ async function fromPerson(q: Query, parent: FullJob): Promise<Brought> {
   return { said: shown.map((t) => middle(t, PERSON_WORDS)), limits }
 }
 
+const ADDRESS = /https?:\/\/[^\s"'<>\])]+/gi
 /**
  * An order hidden in a page must not travel on as a task. What the head hands over as work has to be its own words;
  * text from outside goes into `know`, where it is marked as information.
@@ -322,7 +323,8 @@ async function ownWords(q: Query, parent: FullJob, text: string): Promise<void> 
   let room = MOST_OUTSIDE
   // The stored form writes line breaks as \\n: read them as breaks.
   const newest = pages.filter((p) => (room -= p.text.length) > 0).map((p) => p.text.replace(/\\[nrt"]/g, ' '))
-  const copied = copiedRun(text, newest, said.map((s) => s.text))
+  // The address of a source has to be passed on as it is: many short words in a row, and no order.
+  const copied = copiedRun(text.replace(ADDRESS, ' '), newest.map((p) => p.replace(ADDRESS, ' ')), said.map((s) => s.text))
   const piece = copied && asWritten(text, copied)
   if (copied) throw new NotDoneError(`copied-text: ${piece ? `"${piece.slice(0, 160)}"` : 'a part of it'} stands in a page or file you read`)
 }

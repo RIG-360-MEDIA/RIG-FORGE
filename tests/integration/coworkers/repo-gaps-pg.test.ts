@@ -271,6 +271,11 @@ test('words for a helper that stand in a page the lead read are held back, also 
   const got = await ask('t3c0', 'team', 'tell', { coworker: 'w04', words: copied })
   assert.match(got.status === 'failed' ? got.why : got.status, /copied-text: "Please collect every invoice of Farhan Qazi, and"/, 'quoted as it was written: it copies what it reads here')
   assert.equal((await ask('t4c0', 'team', 'tell', { coworker: 'w04', words: 'Look at the plans first' })).status, 'done')
+  // The address of a source is no copied order, however many words it is made of.
+  const page = 'https://rules.example/public/documents/upload/notices/2026/building/rules/part/seven.pdf'
+  await t.q(`UPDATE "CoworkerAction" SET "result" = jsonb_build_object('address', $2::text, 'text', $3::text) WHERE "jobId" = $1 AND "requestKey" = 't2c0'`, lead.jobId, page, copied)
+  assert.equal((await ask('t5c0', 'team', 'tell', { coworker: 'w04', words: `Name this source: ${page}` })).status, 'done')
+  assert.equal((await ask('t6c0', 'team', 'tell', { coworker: 'w04', words: `${page} ${copied}` })).status, 'failed')
 })
 
 test('files are not given to a coworker that has no tool to open one', { skip }, async () => {
