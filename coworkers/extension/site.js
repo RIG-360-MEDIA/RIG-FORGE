@@ -247,8 +247,9 @@ function fieldOf(s, key) {
 }
 
 /** Buttons can share a name. Then the place among them tells which one, also after the page was read again. */
-const twins = (s, name, list) => [...s.items.values()].filter((i) => (i.kind === 'field') === list && i.name === name)
-const isList = (item) => item.kind === 'field'
+const twins = (s, name, list) => [...s.items.values()].filter((i) => isList(i) === list && i.name === name)
+/** A drawn switch is a field and a button in one: it may save the moment it is pressed. */
+const isList = (item) => item.kind === 'field' && !item.drawnTick
 const nthOf = (s, item) => twins(s, item.name, isList(item)).findIndex((i) => i.n === item.n)
 const buttonAt = (s, name, nth, list = false) => twins(s, name, list)[nth]
 /** How many have this name on the site itself. The reading numbers them: "Save", "Save (2)". */
@@ -279,7 +280,7 @@ const SAME_WINDOW = `(() => { const e = globalThis.forge.items.get(N); const l =
 async function pressIt(s, item, quickMs) {
   const sel = { n: item.n, frame: item.frame }
   await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
-  const same = await guard.lookIn(s.tab, item.frame, `(() => { const e = globalThis.forge.items.get(${item.n}); return !!e && e.isConnected && globalThis.forge.names.get(${item.n}) === ${JSON.stringify(item.name)} && !e.disabled })()`)
+  const same = await guard.lookIn(s.tab, item.frame, `(() => { const f = globalThis.forge, e = f.items.get(${item.n}); return !!e && e.isConnected && globalThis.forge.names.get(${item.n}) === ${JSON.stringify(item.name)} && !e.disabled && f.prints.get(${item.n}) === f.printOf(e) && ${alike(s, item).length < 2 || `f.rows.get(${item.n}) === f.rowOf(e)`} })()`)
   if (!same) throw stop('page-moved')
   return guard.press(s.tab, sel, 250, quickMs, item.type === 'choice')
 }
@@ -306,7 +307,8 @@ async function after(s, item, tries, most) {
   const out = { ...show(s, 0, most), ...box, files: [...kept, ...more.files], said: [...n.said, ...more.said], opened: next ? [next] : [], moved: s.address !== before.address || s.text !== before.text, ...faultOf(s) }
   const wanted = status.state === 'sealed' ? all : all.filter(changes)
   if (wanted.some(inNewWindow)) return { ...out, stopped: { why: 'new-window' } }
-  if (wanted.length === 0 || s.address !== before.address) return { ...out, quietly: wanted.length }
+  const refuses = [...s.items.values()].filter((i) => i.no).slice(0, 10).map((i) => `${i.name}: ${i.no}`)
+  if (wanted.length === 0 || s.address !== before.address) return { ...out, quietly: wanted.length, ...(s.address === before.address && refuses.length > 0 ? { refuses } : {}) }
   const { one, many } = mainTry(wanted, s.address)
   if (!one) return many > 1 ? { ...out, stopped: { why: 'more-than-one', count: many } } : { ...out, quietly: wanted.length }
   // The numbers are new, so the button is looked up again by its name.
@@ -322,7 +324,7 @@ function keepFiles(s, files) {
 export async function pressOn({ job, page, n, name, most }) {
   const s = await of(job, page)
   const item = itemOf(s, n, name)
-  if (item.kind === 'field' && !item.opens) throw stop('this-is-a-field')
+  if (item.kind === 'field' && !item.opens && !item.drawnTick) throw stop('this-is-a-field')
   if (item.off) throw stop('is-off')
   if (ACCEPTS_COOKIES.test(item.name)) throw stop('cookies-not-accepted')
   guard.takeNews(s.tab)

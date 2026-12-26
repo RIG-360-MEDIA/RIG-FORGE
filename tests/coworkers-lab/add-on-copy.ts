@@ -1,6 +1,19 @@
 // Makes the throwaway copy of the add-on that a browser test loads. The test's way in exists only in this copy.
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+
+import JSZip from 'jszip'
+
+import { addOnFile } from '../../lib/coworkers/add-on-file'
+
+/** The add-on as a person gets it: the file from Forge's page, unpacked. */
+export async function unpackAddOn(to: string, forgeHost: string): Promise<string> {
+  const ext = path.join(to, 'forge-coworkers')
+  mkdirSync(ext)
+  const zip = await JSZip.loadAsync((await addOnFile([`https://${forgeHost}`]))!)
+  for (const f of Object.values(zip.files)) writeFileSync(path.join(ext, path.basename(f.name)), await f.async('nodebuffer'))
+  return ext
+}
 
 export function copyAddOn(to: string, background: string | null, forgeHost: string): string {
   const ext = path.join(to, 'add-on')

@@ -23,7 +23,7 @@ import { BrowserHands } from '../../lib/coworkers/browser-hands'
 import { siteTools } from '../../lib/coworkers/tools-site'
 import { issueTicket } from '../../lib/coworkers/ticket'
 import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
-import { copyAddOn } from './add-on-copy'
+import { copyAddOn, unpackAddOn } from './add-on-copy'
 import { PAGES } from './link-pages'
 
 const der = (k: KeyObject, type: 'spki' | 'pkcs8') => (k.export({ format: 'der', type } as never) as unknown as Buffer).toString('base64')
@@ -124,7 +124,7 @@ before(async () => {
   gate = new Gate({ oddResult, db: t.db, tools: registry, keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_DIR ?? os.tmpdir(), 'link-'))
-  const ext = copyAddOn(dir, null, FORGE)
+  const ext = process.env.COWORKERS_LAB_BREAK ? copyAddOn(dir, null, FORGE) : await unpackAddOn(dir, FORGE)
   // As if this person had allowed the add-on the microphone. Chrome gives it a name made from its folder.
   const name = [...createHash('sha256').update(realpathSync(ext)).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('')
   mkdirSync(path.join(dir, 'profile', 'Default'), { recursive: true })
@@ -135,6 +135,8 @@ before(async () => {
   const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
   popup = await ctx.newPage()
   await popup.goto(`chrome-extension://${new URL(sw.url()).host}/connect.html`)
+  // It came from this Forge, so the person types no address.
+  if (!process.env.COWORKERS_LAB_BREAK) assert.equal(await popup.inputValue('#address'), FORGE)
 }, { timeout: 120_000 })
 after(async () => {
   if (skip) return

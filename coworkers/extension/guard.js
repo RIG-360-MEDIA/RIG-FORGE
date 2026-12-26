@@ -238,24 +238,29 @@ export async function setField(tabId, selector, value, openly = false) {
   const how = await at(tabId, selector, `(() => { const e = ${elementOf(selector)}; if (!e || !e.isConnected || e.disabled || e.readOnly) return 'no';
     const v = ${JSON.stringify(String(value))}, told = () => { e.dispatchEvent(new Event('input', {bubbles:true})); e.dispatchEvent(new Event('change', {bubbles:true})) };
     if (e.type === 'checkbox' || e.type === 'radio') return e.checked === (v === 'yes') ? 'done' : 'click';
+    if (e.tagName !== 'INPUT' && e.hasAttribute('aria-checked')) return e.getAttribute('aria-disabled') === 'true' ? 'no' : (e.getAttribute('aria-checked') === 'true') === (v === 'yes') ? 'done' : 'click';
     if (e.tagName === 'SELECT') { const o = [...e.options].find((x) => x.text.trim() === v) ?? [...e.options].find((x) => x.value === v); if (!o || o.disabled) return 'no'; e.value = o.value; told(); return 'done' }
-    if (e.isContentEditable && !('value' in e)) { e.textContent = ''; return 'type' }
+    if (e.isContentEditable && !('value' in e)) return 'type';
     if (['date','time','month','week','datetime-local','number','color','range'].includes(e.type)) { const was = e.value; e.value = v; if (e.value !== v) { e.value = was; return 'no' } told(); return 'done' }
-    e.value = ''; return 'type' })()`)
+    return 'type' })()`)
   if (how === 'no') throw new Error('this value does not fit this field')
   if (how === 'click') await click(tabId, selector)
   if (how === 'type') await writeInto(tabId, selector, String(value))
 }
 /**
  * Written by the field itself, as when a person pastes. Chrome's own "type here" goes to where Chrome thinks the cursor is, and
- * that is wrong after a part from another site had it.
+ * that is wrong after a part from another site had it. What stood there is marked first and so replaced, never wiped behind the
+ * page's back: the site hears of an emptied field too. From nanobrowser (Apache-2.0): probe/source.ts selectContents, tools/text.ts.
  */
 async function writeInto(tabId, selector, text) {
   await click(tabId, selector)
   const written = await at(tabId, selector, `(() => { const e = ${elementOf(selector)}, v = ${JSON.stringify(text)};
     const here = () => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return !!a && (a === e || e.contains(a)) };
     if (!here()) e.focus({ preventScroll: true });
-    return here() && (v === '' || document.execCommand('insertText', false, v)) })()`)
+    if (!here()) return false;
+    const has = () => ('value' in e ? e.value : e.innerText).trim() !== '';
+    if ('value' in e) e.select(); else { const s = (e.getRootNode().getSelection?.() ?? getSelection()), r = document.createRange(); r.selectNodeContents(e); s.removeAllRanges(); s.addRange(r) }
+    return v === '' ? !has() || document.execCommand('delete') : document.execCommand('insertText', false, v) })()`)
   if (!written) throw new Error('this field takes no text')
 }
 
@@ -642,7 +647,7 @@ async function clickOnce(tabId, selector) {
   const frames = await framesOf(tabId)
   const mine = typeof selector === 'string' ? frames[0].id : selector.frame.id
   const tell = (f, code) => inFrame(f, code).catch(() => null)
-  await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.missed = f.heard = false; f.expect = { el: ${f.id === mine ? 'f.aim' : 'null'} } })()`)))
+  await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.missed = f.heard = false; f.expect = ${f.id === mine ? '{ el: f.aim, print: f.printOf(f.aim) }' : '{ el: null }'} })()`)))
   let told = []
   const t = need(tabId)
   t.ours = true

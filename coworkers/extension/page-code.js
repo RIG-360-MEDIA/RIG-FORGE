@@ -9,7 +9,7 @@
  */
 export function keeper(words, postal, autocomplete) {
   if (globalThis.forge) return
-  const f = { items: new Map(), names: new Map(), secret: new WeakSet(), secretNames: new Set(), expect: null, missed: false, heard: false, look: 0 }
+  const f = { items: new Map(), names: new Map(), prints: new Map(), rows: new Map(), secret: new WeakSet(), secretNames: new Set(), expect: null, missed: false, heard: false, look: 0 }
   globalThis.forge = f
   const WORDS = new RegExp(words, 'iu'), POSTAL = new RegExp(postal, 'giu'), AUTO = new RegExp(autocomplete, 'i')
   const plain = (s) => { const c = (s ?? '').normalize('NFKC').replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/g, ''); return [c.replace(/([a-z\d])([A-Z])/g, '$1 $2'), c].map((t) => t.replace(/[_\-./:[\]]+/g, ' ')).join(' | ') }
@@ -24,6 +24,16 @@ export function keeper(words, postal, autocomplete) {
     mark(e)
     return true
   }
+  // What a thing is called can change while it stays in its place. From nanobrowser (Apache-2.0): probe/source.ts, textDigest and nameSources.
+  const digest = (e, max) => { let out = ''; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n && out.length <= max; n = w.nextNode()) out = (out + (n.nodeValue ?? '')).replace(/\s+/g, ' ').trimStart(); return out.trim().slice(0, max) }
+  /** What a button is, for comparing only: it never leaves the page. A field that takes values has none, for it changes with them. */
+  f.printOf = (e) => {
+    const own = e.tagName === 'INPUT' && ['submit', 'button', 'image', 'reset'].includes(e.type)
+    if ((/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !own) || e.isContentEditable) return e.tagName
+    return [e.tagName, own ? e.value : digest(e, 400), ...['aria-label', 'aria-labelledby', 'title'].map((a) => e.getAttribute(a) ?? '')].join('\u001f')
+  }
+  /** The line it stands in: a list may show another entry in the same place. */
+  f.rowOf = (e) => { const r = e.closest('tr,li,article,[role=row],[role=listitem]'); return r ? digest(r, 2000) : '' }
   const see = (n) => { if (n.nodeType !== 1) return; if (n.matches('input[type=password]')) mark(n); for (const e of n.querySelectorAll('input[type=password]')) mark(e) }
   new MutationObserver((list) => { for (const m of list) { if (m.type === 'childList') m.addedNodes.forEach(see); else if (m.oldValue === 'password' || m.target.type === 'password') mark(m.target) } })
     .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true })
@@ -39,7 +49,8 @@ export function keeper(words, postal, autocomplete) {
     if (e.type === 'keydown' || x.key) return
     const path = e.composedPath()
     // A press on the button's own label or frame counts as on the button.
-    if (x.el && (path.includes(x.el) || (path[0]?.contains?.(x.el) && path[0].closest?.('a,button,label,[role=button]')))) { if (e.type === 'click') f.heard = true; return }
+    const same = x.print === undefined || f.printOf(x.el) === x.print
+    if (x.el && same && (path.includes(x.el) || (path[0]?.contains?.(x.el) && path[0].closest?.('a,button,label,[role=button]')))) { if (e.type === 'click') f.heard = true; return }
     e.preventDefault(); e.stopImmediatePropagation()
     f.missed = true
   }
@@ -86,7 +97,7 @@ export function rowWords(n, twins) {
 
 export function readSite(first, maxText, maxItems) {
   const f = globalThis.forge
-  f.items.clear(); f.names.clear(); f.look += 1
+  f.items.clear(); f.names.clear(); f.prints.clear(); f.rows.clear(); f.look += 1
   const out = [], items = [], links = [], tables = []
   let rows = 0, hiddenText = false, tooMany = false
   const clean = (t, max = 160) => { const s = (t ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '').replace(/\s+/g, ' ').trim(); return s.length > max ? `${s.slice(0, max - 1)}…` : s }
@@ -107,14 +118,16 @@ export function readSite(first, maxText, maxItems) {
     const near = e.labels?.length ? [...e.labels].map((l) => { const c = l.cloneNode(true); c.querySelectorAll('input,select,textarea,button').forEach((x) => x.remove()); return c.textContent }).join(' ') : ''
     // Old portals put the words in the table cell before the field.
     const cell = e.closest('td')?.previousElementSibling
-    const own = clean(by) || clean(e.getAttribute('aria-label')) || clean(near) || clean(e.placeholder) || clean(e.title) || (cell && !cell.querySelector('input,select,textarea') ? clean(cell.innerText).replace(/[\s:*]+$/, '') : '') || clean(e.name) || clean(e.id)
-    const group = e.type === 'radio' ? clean(e.closest('fieldset')?.querySelector('legend')?.innerText) || clean(e.closest('[role=radiogroup]')?.getAttribute('aria-label')) || clean(e.name) : ''
+    const own = clean(by) || clean(e.getAttribute('aria-label')) || clean(near) || (isDrawnTick(e) ? clean(e.innerText) : '') || clean(e.placeholder) || clean(e.title) || (cell && !cell.querySelector('input,select,textarea') ? clean(cell.innerText).replace(/[\s:*]+$/, '') : '') || clean(e.name) || clean(e.id)
+    const group = e.type === 'radio' || (isDrawnTick(e) && role(e) === 'radio') ? clean(e.closest('fieldset')?.querySelector('legend')?.innerText) || clean(e.closest('[role=radiogroup]')?.getAttribute('aria-label')) || clean(e.name) : ''
     return (group && group !== own ? `${group}: ${own}` : own).replace(/\s*[:*]+$/, '')
   }
-  const valueOf = (e) => (e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'yes' : 'no') : e.type === 'file' ? [...e.files].map((x) => x.name).join(', ') : e.tagName === 'SELECT' ? [...e.selectedOptions].filter((o) => !(o.value === '' && !e.multiple)).map((o) => clean(o.text)).join(', ') : e.isContentEditable && !('value' in e) ? clean(e.innerText, 2000) : e.value)
+  const valueOf = (e) => (isDrawnTick(e) ? (e.getAttribute('aria-checked') === 'true' ? 'yes' : 'no') : e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'yes' : 'no') : e.type === 'file' ? [...e.files].map((x) => x.name).join(', ') : e.tagName === 'SELECT' ? [...e.selectedOptions].filter((o) => !(o.value === '' && !e.multiple)).map((o) => clean(o.text)).join(', ') : e.isContentEditable && !('value' in e) ? clean(e.innerText, 2000) : e.value)
   const used = new Map()
   const unique = (name) => { const base = name || 'no name'; const n = (used.get(base) ?? 0) + 1; used.set(base, n); return n === 1 ? base : `${base} (${n})` }
-  const isField = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !['submit', 'button', 'image', 'reset'].includes(e.type) || (e.isContentEditable && !e.parentElement?.isContentEditable)
+  /** Ticks and switches the site draws itself: they say how they stand. From nanobrowser: outline.ts statesOf, probe/source.ts state. */
+  const isDrawnTick = (e) => e.tagName !== 'INPUT' && /^(checkbox|switch|radio)$/.test(role(e)) && e.hasAttribute('aria-checked')
+  const isField = (e) => isDrawnTick(e) || /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !['submit', 'button', 'image', 'reset'].includes(e.type) || (e.isContentEditable && !e.parentElement?.isContentEditable)
   const role = (e) => (e.getAttribute('role') ?? '').split(' ')[0]
   const points = (e) => getComputedStyle(e).cursor === 'pointer'
   // Newer sites draw their own lists and buttons: a plain box that opens on a press.
@@ -128,19 +141,28 @@ export function readSite(first, maxText, maxItems) {
     if (items.length >= maxItems) { tooMany = true; return null }
     const n = first + items.length
     const item = { n, kind, name, ...more }
-    items.push(item); f.items.set(n, e); f.names.set(n, name)
+    items.push(item); f.items.set(n, e); f.names.set(n, name); f.prints.set(n, f.printOf(e)); f.rows.set(n, f.rowOf(e))
     return item
+  }
+  /** Why the browser or the site does not take what stands there. From nanobrowser: probe/source.ts pageFacts. A secret one is only named. */
+  const refusal = (e, secret) => {
+    const marked = e.getAttribute('aria-invalid') === 'true', plainly = e.willValidate && !e.validity.valid
+    if (!marked && !plainly) return ''
+    const told = marked ? `${e.getAttribute('aria-errormessage') ?? ''} ${e.getAttribute('aria-describedby') ?? ''}`.split(/\s+/).filter(Boolean).map((i) => document.getElementById(i)).filter((x) => x?.checkVisibility()).map((x) => x.innerText).join(' ') : ''
+    return secret ? 'not accepted' : clean(told, 160) || clean(e.validationMessage, 160) || 'not accepted'
   }
   const field = (e) => {
     const label = labelOf(e), secret = f.isSecret(e, label), name = unique(label)
-    const type = e.isContentEditable && !('value' in e) ? 'text' : e.tagName === 'SELECT' ? 'choice' : e.tagName === 'TEXTAREA' ? 'long text' : e.type === 'checkbox' || e.type === 'radio' ? 'tick' : e.type
-    const fixed = !!e.disabled || !!e.readOnly
+    const drawnTick = isDrawnTick(e)
+    const type = drawnTick ? 'tick' : e.isContentEditable && !('value' in e) ? 'text' : e.tagName === 'SELECT' ? 'choice' : e.tagName === 'TEXTAREA' ? 'long text' : e.type === 'checkbox' || e.type === 'radio' ? 'tick' : e.type
+    const fixed = !!e.disabled || !!e.readOnly || (drawnTick && e.getAttribute('aria-disabled') === 'true')
+    const no = refusal(e, secret)
     const value = secret ? (e.value ? '(filled)' : '') : valueOf(e)
     const options = e.tagName === 'SELECT' ? [...e.options].filter((o) => !o.disabled && !(o.value === '' && /^[-–—.\s]*$|^[-–—\s]*(please )?(select|choose|pick)\b|चुनें/i.test(o.text)) && o.text.trim() !== '').map((o) => clean(o.text)) : null
     // A box that takes no typing but opens a calendar.
     const calendar = !!e.readOnly && !e.disabled && e.tagName === 'INPUT' && /date|calendar|picker|\bdob\b|\bday\b|तारीख|दिनांक|तिथि/i.test(`${label} ${e.name} ${e.id} ${e.className} ${e.placeholder} ${e.getAttribute('aria-haspopup') ?? ''} ${e.parentElement?.className ?? ''}`)
     const required = !!e.required || e.getAttribute('aria-required') === 'true'
-    const it = add(e, 'field', name, { type, secret, fixed, required, value, ...(e.readOnly && !e.disabled ? { opens: true } : {}), ...(calendar ? { calendar } : {}), ...(options ? { options } : {}) })
+    const it = add(e, 'field', name, { type, secret, fixed, required, value, ...(drawnTick ? { drawnTick } : {}), ...(no ? { no } : {}), ...(e.readOnly && !e.disabled ? { opens: true } : {}), ...(calendar ? { calendar } : {}), ...(options ? { options } : {}) })
     if (!it) return ''
     const says = [required ? 'must be filled' : '', calendar ? 'opens a calendar' : fixed ? 'cannot be changed' : '', secret ? 'only the person fills this' : ''].filter(Boolean).join(', ')
     const list = options ? ` choices: ${options.slice(0, 30).join(' / ')}${options.length > 30 ? ` … ${options.length - 30} more` : ''}` : ''
