@@ -92,6 +92,7 @@ before(async () => {
   buildGuard(path.join(dir, 'Guard.exe'), true, process.env.COWORKERS_GUARD_SOURCE, path.join(dir, 'Helper.exe'))
   compile('tests/coworkers-lab/windows/OnDesktop.cs', path.join(dir, 'OnDesktop.exe'))
   compile('tests/coworkers-lab/windows/FakeDraw.cs', path.join(dir, 'FakeDraw.exe'), { window: true })
+  if (process.env.COWORKERS_LAB_LEFT) writeFileSync(path.join(dir, 'left.txt'), process.env.COWORKERS_LAB_LEFT)
   writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ link: null, counter: 0, done: [], programs: [], folders: [P()], stopped: [], lab: [{ id: 'draw', path: path.join(dir, 'FakeDraw.exe'), level: 'full', free: ['button:zoom:Zoom', 'button:bank:Accounts', 'button:secret:Lock'], never: [], drawn: true }] }))
   server = http.createServer((req, res) => void (async () => {
     let raw = ''

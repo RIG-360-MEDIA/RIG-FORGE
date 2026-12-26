@@ -30,6 +30,8 @@ class FakeDraw : Form {
   }
   FakeDraw(string file) {
     Text = (file == null ? "New" : Path.GetFileName(file)) + " - Pretend Drawing"; Width = 620; Height = 560; StartPosition = FormStartPosition.Manual; Location = new Point(60, 60);
+    // As it stands on a second screen to the left: its places are below zero there.
+    var place = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "left.txt"); if (File.Exists(place)) Left = int.Parse(File.ReadAllText(place));
     var note = new TextBox { Name = "note", AccessibleName = "Note", Left = 20, Top = 20, Width = 300 };
     var save = new Button { Name = "save", Text = "Save", Left = 20, Top = 60, Width = 90 }; save.Click += (s, e) => { if (file != null) File.WriteAllText(file, note.Text); Did("SAVED"); };
     var zoom = new Button { Name = "zoom", Text = "Zoom", Left = 130, Top = 60, Width = 90 }; zoom.Click += (s, e) => Did("zoom");
