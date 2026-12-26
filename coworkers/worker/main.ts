@@ -10,6 +10,7 @@ import * as React from 'react'
 
 import type { Book } from '../../lib/coworkers/book'
 import { walkBrowserLine } from '../../lib/coworkers/browser-line'
+import { CodeBox } from '../../lib/coworkers/code-box'
 import { listOwnModels, ownModels } from '../../lib/coworkers/own-model-list'
 import { readSettings } from '../../lib/coworkers/worker-settings'
 import { fileBook } from './book-file'
@@ -22,6 +23,18 @@ const ownVersion = async (): Promise<string> => String((JSON.parse(await readFil
 
 /** Where in our own program it broke. Never what the error says: private words may stand in it. */
 const placeOf = (e: unknown): string | undefined => /\((?:.*[\\/])?((?:lib|coworkers)[\\/][\w\\/.-]+:\d+)/.exec(e instanceof Error ? e.stack ?? '' : '')?.[1]
+
+/** What a coworker may count on in its small programs. Only what is really there is told. */
+const USEFUL = ['numpy', 'pandas', 'openpyxl', 'matplotlib', 'PIL', 'docx', 'pypdf', 'shapely', 'ezdxf']
+/** The box for small programs, or null. Its walls are tried from inside first: with a hole in one of them the tool is not there. */
+async function codeBox(python: string | null): Promise<{ box: CodeBox; has: string[] } | null> {
+  const env = Object.fromEntries(['PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])))
+  const box = new CodeBox({ inside: await readFile(path.resolve('coworkers/box/box.py'), 'utf8'), python, env })
+  const walls = await box.stands()
+  if (!walls.ok) { log('problem', { part: 'the box for small programs', why: walls.why }); return null }
+  const there = await box.go({ program: `import importlib.util as u\nprint(' '.join(n for n in ${JSON.stringify(USEFUL)} if u.find_spec(n)))`, files: [], seconds: 20 })
+  return { box, has: there.ok ? there.value.printed.trim().split(/\s+/).filter((n) => USEFUL.includes(n)) : [] }
+}
 
 async function main(): Promise<void> {
   const read = readSettings(process.env)
@@ -60,7 +73,7 @@ async function main(): Promise<void> {
     ownBrowser: s.browserUrl, signInSecret: s.signInSecret,
     // Our own search service may sit on an inside address; pages may not.
     search: rememberedSearch(searchInTurn([s.searchUrl, s.searchUrl2].filter((u) => u !== null).map((u) => searxng(u, (a, o) => outboundFetch(a, o, { allowAddress: () => true }))), { onFail: (which, e) => log('problem', { part: `search service ${which}`, kind: e instanceof Error ? e.name : 'unknown' }) })),
-    copiesUrl: s.copiesUrl,
+    copiesUrl: s.copiesUrl, code: s.codeBox && await codeBox(s.codeBox.python),
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }), microsoft: s.microsoft, autodesk: s.autodesk,
     office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
     book, afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),

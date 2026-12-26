@@ -5,6 +5,7 @@ import { AutodeskKeys } from './autodesk-keys'
 import type { AutodeskApp } from './autodesk-sign-in'
 import type { Book } from './book'
 import { computerFor } from './computers'
+import type { CodeBox } from './code-box'
 import type { CoworkerDb } from './db'
 import { boxOf } from './file-kinds'
 import { readWanted } from './file-words'
@@ -83,6 +84,7 @@ import { appTools } from './tools-apps'
 import { autodeskTools } from './tools-autodesk'
 import { browserTools } from './tools-browser'
 import { fileTools, fileWords } from './tools-files'
+import { codeTools } from './tools-code'
 import { tableTools } from './tools-tables'
 import { forgeTools } from './tools-forge'
 import { dayTools } from './tools-day'
@@ -133,6 +135,8 @@ export interface WorkerParts {
   search: SearchService
   /** A service that keeps old pages. Null or left out: no copies. */
   copiesUrl?: string | null
+  /** The box for small programs. Handed in only when its walls stood when they were tried. */
+  code?: { box: CodeBox; has: readonly string[] } | null
   fetcher: Parameters<typeof webTools>[0]['fetcher']
   forge: ForgeDoor
   google: GoogleDoor
@@ -210,7 +214,7 @@ export function assemble(parts: WorkerParts): Crew {
     ...autodeskTools(new Autodesk({ keys: autodeskKeys, fetcher: p.fetcher }), db),
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db, folders: (who, a) => p.google.drive.folders(who, a) }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, copiesUrl: p.copiesUrl, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts, db), ...siteTools({ hands, db, forgeHosts: p.forgeHosts, look, office }), ...recipeTools({ hands, db, recipes, forgeHosts: p.forgeHosts }), ...appTools(sender, windowActions({ db, sender, look, office })),
-    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...registerTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look, office }), ...forgeTools(p.forge, db), ...googleTools(accounts, db, ask), ...oneDriveTools({ drive: oneDrive(graph), graph, db, office }), ...dayTools({ google: accounts, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: accounts, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...(p.code ? codeTools({ db, ...p.code }) : []), ...registerTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look, office }), ...forgeTools(p.forge, db), ...googleTools(accounts, db, ask), ...oneDriveTools({ drive: oneDrive(graph), graph, db, office }), ...dayTools({ google: accounts, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: accounts, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }

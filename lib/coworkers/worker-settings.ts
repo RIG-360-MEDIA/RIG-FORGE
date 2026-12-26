@@ -20,6 +20,8 @@ export interface WorkerSettings {
   browserUrl: string | null
   /** Forge's own address, when the browser can only be reached from here: then the worker carries the page's requests to it. */
   browserLine: string | null
+  /** A locked box on this computer for small programs of coworkers (code-box.ts). `python`: a folder with more in it than the system's own. */
+  codeBox: { python: string | null } | null
   /** Locks the sign-ins people keep. Empty: none are kept. */
   signInSecret: string
   /** Forge's number and secret at Microsoft. Empty: Microsoft is not set up. */
@@ -75,6 +77,11 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   const browserLine = env.COWORKERS_BROWSER_LINE || null
   need('COWORKERS_BROWSER_LINE', browserLine === null || /^https:\/\/[^/@?#]+\/?$/.test(browserLine), "is not Forge's https address without a path")
   need('COWORKERS_BROWSER_LINE', browserLine === null || browserUrl !== null, 'needs COWORKERS_BROWSER_URL')
+  const codeBox = env.COWORKERS_CODE_BOX === 'on'
+  need('COWORKERS_CODE_BOX', codeBox || !env.COWORKERS_CODE_BOX || env.COWORKERS_CODE_BOX === 'off', 'is "on" or "off"')
+  const codePython = env.COWORKERS_CODE_PYTHON || null
+  // It goes into a list of folders the box may see, so nothing may stand in it that would add another one.
+  need('COWORKERS_CODE_PYTHON', codePython === null || (/^(\/[\w.-]+){2,}$/.test(codePython) && !codePython.includes('/..')), 'is not the full path of a Python folder in plain letters')
   const bookDir = env.COWORKERS_BOOK_DIR ?? ''
   need('COWORKERS_BOOK_DIR', /^(\/|[A-Za-z]:[\\/])/.test(bookDir), 'is missing: a full path to a folder outside the database, for the list of what was deleted')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
@@ -87,7 +94,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, browserLine, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail, autodesk,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, browserLine, codeBox: codeBox ? { python: codePython } : null, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail, autodesk,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }

@@ -50,7 +50,8 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
     // The list of what was deleted: without its own folder a restore would bring deleted things back.
     ['COWORKERS_BOOK_DIR', ''], ['COWORKERS_BOOK_DIR', 'book/here'],
     ['COWORKERS_BROWSER_URL', 'browser.test:9000'], ['COWORKERS_BROWSER_URL', 'https://someone@browser.test'], ['COWORKERS_BROWSER_URL', 'https://browser.test/path'],
-    ['COWORKERS_BROWSER_LINE', 'https://forge.example.com'],
+    ['COWORKERS_BROWSER_LINE', 'https://forge.example.com'], ['COWORKERS_CODE_BOX', 'yes'],
+    ['COWORKERS_CODE_PYTHON', '/home/me/py /etc'], ['COWORKERS_CODE_PYTHON', '/home/me/../../etc'], ['COWORKERS_CODE_PYTHON', '/'],
   ]
   for (const [name, value] of wrong) {
     const got = readSettings({ ...good, [name]: value })
