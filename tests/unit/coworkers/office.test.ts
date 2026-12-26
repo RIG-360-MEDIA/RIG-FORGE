@@ -1,7 +1,8 @@
 // The boxed program that opens and makes documents. Every made file is opened again with a different reader where there is
 // one, and hostile files must end the box, never the program that started it.
 import assert from 'node:assert/strict'
-import { readFileSync, realpathSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import JSZip from 'jszip'
@@ -181,9 +182,28 @@ test('when the program itself is broken it says so, and never blames the file or
   const make = { do: 'make', type: 'word', spec } as never
   // It is not there; it may not read its own parts; it may not read what it makes Word files with.
   for (const cfg of [{ box: path.join(root, 'coworkers/office/nothing.mjs'), readable: [path.join(root, 'coworkers/office/*')] }, { box: path.join(root, 'coworkers/office/box.mjs'), readable: [path.join(root, 'nowhere/*')] }, { box: path.join(root, 'coworkers/office/box.mjs'), readable: [path.join(root, 'coworkers/office/*')] }])
-    assert.deepEqual(await new Office(cfg).open(make), { ok: false, why: 'office-not-working' })
+    assert.deepEqual(await new Office({ ...cfg, againAfterMs: [1] }).open(make), { ok: false, why: 'office-not-working' })
   assert.match(nextMove('office-not-working'), /not running right now/)
   assert.match(nextMove('could-not-be-made'), /plainer content/)
   const made = await office.open({ do: 'make', type: 'word', spec: { ...spec, blocks: null } } as never)
   assert.deepEqual(made, { ok: false, why: 'could-not-be-made' })
+})
+
+test('a program that cannot start for a moment is started again; a stop ends the waiting', async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'cw-office-')))
+  try {
+    const box = path.join(dir, 'box.mjs')
+    const cfg = { box, readable: [path.join(dir, '*')] }
+    const works = path.join(dir, 'works.mjs')
+    writeFileSync(works, "process.send('ready'); process.on('message', () => process.send({ ok: true, value: { made: 1 } }))")
+    const soon = new Office({ ...cfg, againAfterMs: [300, 300, 300, 3000] }).open({ do: 'read' } as never)
+    setTimeout(() => copyFileSync(works, box), 200)
+    assert.deepEqual(await soon, { ok: true, value: { made: 1 } })
+    rmSync(box)
+    const stop = new AbortController()
+    const t0 = Date.now()
+    setTimeout(() => stop.abort(), 600)
+    assert.equal((await new Office({ ...cfg, againAfterMs: [60_000] }).open({ do: 'read' } as never, stop.signal)).ok, false)
+    assert.ok(Date.now() - t0 < 10_000)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

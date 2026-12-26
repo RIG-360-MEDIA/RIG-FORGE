@@ -53,9 +53,15 @@ export interface OfficeConfig {
   memoryMb?: number
   /** How many may run at once. */
   atOnce?: number
+  /** Pauses before it is started once more when it could not start. */
+  againAfterMs?: readonly number[]
 }
+/** A computer that is short of memory for a moment cannot start a program. Nothing was done then, so another try does no harm. */
+const AGAIN_AFTER_MS = [1000, 5000, 15_000]
 /** `why` is a short fixed word from the box, never text out of the file. */
 export type OfficeAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; why: string }
+
+const rest = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((done) => { const end = (): void => { clearTimeout(t); signal?.removeEventListener('abort', end); done() }; const t = setTimeout(end, ms); signal?.addEventListener('abort', end, { once: true }) })
 
 export class Office {
   private running = 0
@@ -67,6 +73,11 @@ export class Office {
     while (this.running >= (this.cfg.atOnce ?? 2)) await new Promise<void>((r) => this.waiting.push(r))
     this.running += 1
     try {
+      for (const pause of this.cfg.againAfterMs ?? AGAIN_AFTER_MS) {
+        const said = await this.once(work, signal)
+        if (said.ok || said.why !== 'office-not-working' || signal?.aborted) return said
+        await rest(pause, signal)
+      }
       return await this.once(work, signal)
     } finally {
       this.running -= 1
