@@ -41,6 +41,13 @@ def as_pdf(picture: Path, folder: Path) -> Path:
     return out
 
 
+def printed_copy(fingerprint: str) -> Path | None:
+    """A web page or a Word file has no pages. We print it once ourselves and keep the print under the fingerprint of the original, which stays the source."""
+    folder = os.environ.get("FORGE_PRINTED_DIR")
+    copy = Path(folder) / f"{fingerprint}.pdf" if folder else None
+    return copy if copy and copy.is_file() else None
+
+
 def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
     settings, database, found, threads, again = job
     start = time.monotonic()
@@ -58,10 +65,11 @@ def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
         if done and not again:
             return f"skipped {file_hash[:10]} already read"
         kind = found.file.suffix.lower()
-        if kind != ".pdf" and kind not in PICTURES:
+        ready = found.file if kind == ".pdf" else None if kind in PICTURES else printed_copy(file_hash)
+        if ready is None and kind not in PICTURES:
             return f"FAILED {file_hash[:10]} not a PDF: {found.file.suffix}"
         with tempfile.TemporaryDirectory() as folder:
-            paper = read_pdf(found.file if kind == ".pdf" else as_pdf(found.file, Path(folder)), threads=threads)
+            paper = read_pdf(ready or as_pdf(found.file, Path(folder)), threads=threads)
         pieces, share = keep_lost_text(cut(paper.blocks), {page.n: page.text for page in paper.pages})
         if not pieces:  # saved like this it would count as read, and nobody would ever miss it
             return f"FAILED {file_hash[:10]} no words came out of its {len(paper.pages)} pages; problems {list(paper.problems)[:3]}"
