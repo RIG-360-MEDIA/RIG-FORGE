@@ -90,7 +90,7 @@ def steps(settings: Settings, place: backup.Place, databases: Iterable[str]) -> 
 def _sealer(place: backup.Place, folder: str, recipient: str) -> Callable[[], str]:
     """The newest whole copy, locked into one file that another machine can fetch."""
     def seal() -> str:
-        newest = max(d for d in place.base.iterdir() if d.is_dir() and not d.name.endswith(".unfinished"))
+        newest = backup.copies_of(place)[-1]
         done = offsite.seal(place, newest, Path(folder) / f"{newest.name}{offsite.ENDING}", recipient)
         offsite.keep_newest(Path(folder), 2)
         return f"{newest.name} is sealed, {done.bytes} bytes"

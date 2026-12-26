@@ -28,6 +28,8 @@ from .db import admin
 
 LABEL = re.compile(r"^[a-z0-9-]{1,30}$")
 LOG_NAME = re.compile(r"^[0-9A-F]{24}$")
+SERVER_ID = re.compile(r'"System-Identifier":\s*(\d+)')
+TEST = "-test"  # what tests take: never counted as a backup
 
 
 class BackupError(RuntimeError):
@@ -70,12 +72,31 @@ def _sha256(file: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def copies_of(place: Place) -> list[Path]:
+    """The finished backups, the oldest first. Copies that a test took are none."""
+    if not place.base.is_dir():
+        return []
+    return sorted(d for d in place.base.iterdir() if d.is_dir() and not d.name.endswith((".unfinished", TEST)))
+
+
+def _only_this_server(settings: Settings, place: Place) -> None:
+    """Two servers in one folder: the clean-up would then drop the good copies of one for the copies of the other."""
+    with admin(settings, autocommit=True) as con:
+        mine = str(con.execute("SELECT system_identifier FROM pg_control_system()").fetchone()[0])
+    for manifest in place.base.glob("*/backup_manifest"):
+        with manifest.open(encoding="utf8") as file:
+            found = SERVER_ID.search(file.read(2000))
+        if found and found[1] != mine:
+            raise BackupError(f"this folder holds the backups of another server: {manifest.parent.name}")
+
+
 def take(settings: Settings, place: Place, *, label: str = "daily") -> Path:
     """A base copy of the running server. It only gets its final name when it is complete and checked."""
     if not LABEL.match(label):
         raise BackupError("a label has only small letters, digits and -")
     target = place.base / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{label}"
     unfinished = target.with_name(target.name + ".unfinished")
+    _only_this_server(settings, place)
     place.base.mkdir(parents=True, exist_ok=True)
     try:
         _run([place.programs / "pg_basebackup", "-h", settings.pg_host, "-p", settings.pg_port, "-U", settings.admin_user,
@@ -187,7 +208,7 @@ def fingerprints(settings: Settings, database: str) -> dict[str, tuple[int, str]
 
 def prune(place: Place, *, daily: int = 7, weekly: int = 4) -> list[str]:
     """Keep the newest daily copies and one a week before that. The log is cut only up to the oldest copy we keep."""
-    copies = sorted((d for d in place.base.iterdir() if d.is_dir() and not d.name.endswith(".unfinished")), reverse=True)
+    copies = copies_of(place)[::-1]
     keep, weeks = copies[:daily], set()
     for copy in copies[daily:]:
         week = datetime.strptime(copy.name[:8], "%Y%m%d").strftime("%G-%V")
