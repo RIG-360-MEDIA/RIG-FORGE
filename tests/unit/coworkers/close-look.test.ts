@@ -91,5 +91,6 @@ test('small print: the model asks for a close-up itself, at most three times, an
 test('what counts as asking for a close-up', () => {
   assert.deepEqual(wantsCloser('ZOOM 400 300 200 150'), { x: 400, y: 300, w: 200, h: 150 })
   assert.deepEqual(wantsCloser('**zoom(990, 10, 900, 5)**'), { x: 950, y: 10, w: 50, h: 50 }, 'brought inside the picture')
-  for (const s of ['The button says ZOOM 400 300 200 150 in blue', 'ZOOM', 'ZOOM 1 2 3', 'It shows a plan.', '400 300 200 150']) assert.equal(wantsCloser(s), null, s)
+  for (const s of ['The total is small, so I\u2019ll zoom in on that row.ZOOM 400 300 200 150', 'I will look closer:\nZOOM 400 300 200 150', 'Too small to be sure. **ZOOM 400 300 200 150**']) assert.deepEqual(wantsCloser(s), { x: 400, y: 300, w: 200, h: 150 }, s)
+  for (const s of ['The button says ZOOM 400 300 200 150 in blue', 'The sign reads ZOOM 400 300 200 150', 'ZOOM', 'ZOOM 1 2 3', 'It shows a plan.', '400 300 200 150']) assert.equal(wantsCloser(s), null, s)
 })

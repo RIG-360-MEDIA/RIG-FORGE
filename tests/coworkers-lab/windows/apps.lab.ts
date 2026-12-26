@@ -143,7 +143,7 @@ const card = (k: Win, control: string) => ({ window: k.window, key: at_(k, contr
 test('a wrong code connects nothing; the right one does; the PC shows as connected', { skip, timeout: 120_000 }, async () => {
   startHelper()
   assert.equal((await tell({ do: 'connect', address: at, code: 'WRONG-CODE1', name: 'Desk PC' })).ok, false)
-  assert.equal((await tell({ do: 'connect', address: 'http://forge.example', code: 'X', name: 'x' })).ok, false, 'not a safe address')
+  assert.match((await tell({ do: 'connect', address: 'http://forge.example', code: 'X', name: 'x' })).why ?? '', /not a safe address/)
   assert.equal(settings().link, null)
   const { code } = await link.beginPairing(who)
   assert.deepEqual(await tell({ do: 'connect', address: at, code, name: 'Desk PC' }), { ok: true })

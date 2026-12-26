@@ -230,6 +230,8 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'o-p4k2x', harmless: 'The name of a page. One that is not open is refused.' },
   { starts: '"8 weeks"', harmless: 'Part of a rule on what is a fact of a day. What is kept must stand in what the person typed.' },
   { starts: 'a fee, a name or an address', harmless: 'Kinds of things that may have changed. No name or number in it.' },
+  { starts: '{"said":"fee and time for the school hall', harmless: 'The form of an answer. The words must stand in the finished work, or the line is thrown away.' },
+  { starts: '{"passages":[', harmless: 'The form of an answer. The words must stand on the page, or the line is thrown away.' },
   { starts: 'State, then District', harmless: 'Names of lists as many forms have them. One that is not on the page is refused.' },
   { starts: 'a CAD standard', harmless: 'A tip on the page for the person. No model reads it as an order.' },
   { starts: '{"topic":"2 to 4 words"', harmless: 'The form of an answer. The quote must stand in what the person typed, or the line is thrown away.' },

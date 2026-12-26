@@ -94,7 +94,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
       }),
       type: defineAction({
         returns: all({ page: T, typed: z.array(T), wrong: z.array(T), notes: z.array(T) }), risk: 'D', args: z.strictObject({ page, values }), longText: true,
-        describe: 'Fill in fields on the page. Nothing leaves the page yet. Never for passwords, codes or cards.',
+        describe: 'Fill in fields on the page, all in one go: text, dates, ticks (yes or no), and lists with one of their choices as written. Nothing leaves the page yet, so nobody is asked. Never for passwords, codes or cards.',
         summary: (a) => `Fill in ${plural(Object.keys(a.values).length, 'field')}: ${Object.keys(a.values).join(', ')}`.slice(0, 400),
         refuse: (a) => (Object.keys(a.values).some(isSecret) ? 'N02' : null),
         run: async (a, ctx) => {
@@ -119,7 +119,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
       }),
       choose: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, field: z.string().min(1).max(250).describe('The name of the list'), entry: z.string().min(1).max(300).describe('One of its choices, exactly as written') }),
-        describe: 'Choose in a list that fills the next one, such as State, then District. Do all of these first, one by one, before you type anything.',
+        describe: 'Only for a list that fills the next one, such as State, then District. The site hears of it at once, so the person may be asked. Do all of these first, one by one, before you type anything. Any other list is filled in with site__type.',
         summary: (a) => `Choose "${a.entry}" in "${a.field}"`,
         refuse: (a) => (isSecret(a.field) ? 'N02' : null),
         outgoing: (a) => [{ kind: 'search-words', value: a.entry }],

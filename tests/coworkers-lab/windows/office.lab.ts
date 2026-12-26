@@ -58,6 +58,7 @@ test('Word: one place of an open letter changes, a line is added at the end, and
   const write = async (find: string | null, text: string) => { const k = await look(); return l.ask({ do: 'write', ...at(k, page(k)), find, text }) }
   assert.equal((await write('500', '600')).why, 'words-found-more-than-once')
   assert.equal((await write('Dear Madam', 'x')).why, 'words-not-found')
+  for (const bad of ['a\u0000b', 'a\u001bb', 'x'.repeat(20_001)]) assert.equal((await write('is 500,', bad)).why, 'bad-text')
   assert.equal((await write('is 500,', 'is 600,')).ok, true)
   assert.equal((await write(null, 'Yours,\nAsha')).ok, true)
   const now = Object.values((await look()).filled).find((v) => v.startsWith('Dear Sir'))

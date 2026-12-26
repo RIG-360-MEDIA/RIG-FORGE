@@ -81,9 +81,9 @@ export async function findPlace(o: { ask: AskEyes; office: Cutter; of: string; s
 }
 
 export const MAY_ZOOM = ` When something is too small to read or to be sure of, do not guess: answer only with ZOOM and a part of the picture, as four whole numbers from 0 to 1000: its left, its top, its width and its height, each of the last two from 50 to 500, such as ZOOM 400 300 200 150. You then get that part from close up. At most ${MOST_CLOSEUPS} times.`
-/** The part a model wants to see from close up, or null when it answered. */
+/** The part a model wants to see from close up, or null when it answered. It often says first in a sentence why it wants it: the order then stands at the very end, in capitals, after that sentence. */
 export function wantsCloser(text: string): Box | null {
-  const m = /^\W*ZOOM\W+(\d{1,4})\W+(\d{1,4})\W+(\d{1,4})\W+(\d{1,4})\W*$/i.exec(text.trim())
+  const m = /^\W*ZOOM\W+(\d{1,4})\W+(\d{1,4})\W+(\d{1,4})\W+(\d{1,4})\W*$/i.exec(text.trim()) ?? /[.!?:)*`\n]\s*[*`]*ZOOM[ *`:]+(\d{1,4})[ ,]+(\d{1,4})[ ,]+(\d{1,4})[ ,]+(\d{1,4})[\s.*`]*$/.exec(text)
   if (!m) return null
   const [x, y] = [Math.min(950, Number(m[1])), Math.min(950, Number(m[2]))]
   const size = (from: number, n: number): number => Math.min(1000 - from, Math.max(50, Math.min(500, n)))
