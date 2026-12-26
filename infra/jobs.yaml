@@ -790,3 +790,22 @@ jobs:
     health: {expect_success_within: null, alert: warn}
     data: {writes: []}
     review_by: null
+  - id: practice-site
+    purpose: "A copy of the app with made-up data, to try a branch before it is merged"
+    owner: app
+    kind: service
+    state: active
+    state_since: 2026-12-26
+    state_reason: "started by hand: scripts/ops/practice-site.sh deploy <ref>"
+    placement: t8
+    schedule: null
+    run: {argv: ["scripts/ops/practice-site.sh"]}
+    found_by: "forge-practice.service|forge-practice-app@"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: null, alert: warn}
+    data: {writes: []}
+    review_by: null

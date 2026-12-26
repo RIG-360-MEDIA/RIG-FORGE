@@ -56,6 +56,8 @@ jobs:
         run: bash tests/ops/pre-change-dump.test.sh
       - name: Off-site sync tests (ST7.05.02)
         run: bash tests/ops/offsite-sync.test.sh
+      - name: Practice site refusals (other database, outside keys, public address)
+        run: bash tests/ops/practice-site.test.sh
       - name: Runbook link check and secret scan (ST7.06.01)
         run: bash tests/ops/runbooks.test.sh
 
