@@ -17,6 +17,7 @@ import { LIBRARY_AWAY, libraryTrouble, notHeld } from './library'
 import { formatReply, type FormatOptions } from './format'
 import { officeReaders, type FoldersOf } from './readers'
 import type { DoorReply } from './reply'
+import { viewOf, type AnswerView } from './view'
 import { isWrongReport, REPORTED, type WrongReport } from './wrong'
 import { callOf, callOfBroken, doorTurnFrom, planFor, type DoorPlan, type StoredCall, type StoredTurn } from './talk'
 import { askAndWait, type WaitOptions } from './wait'
@@ -44,6 +45,8 @@ export interface DoorAnswer {
   model: 'forge-door' | 'nas-forge-door'
   latencyMs: number
   toolCalls: StoredCall[]
+  /** The same answer in separate fields. Missing when the library gave nothing. */
+  view?: AnswerView
 }
 
 export interface ChatDeps {
@@ -143,6 +146,7 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
     return {
       ...always,
       text: formatReply(reply, q.format),
+      view: viewOf(reply),
       ...(reply.facts.some((f) => OWN.includes(f.from)) ? { kept: formatReply(reply, { ...q.format, keep: true }) } : {}),
       outcome: OUTCOME[reply.status],
       model: onlyOfficialPapers(reply) ? 'forge-door' : 'nas-forge-door',

@@ -76,7 +76,7 @@ function plainSources(proofs: Proof[], site: string): string {
 const inLink = (address: string): string => address.replace(/\(/g, '%28').replace(/\)/g, '%29')
 const PHOTO = /\.(?:jpe?g|jfif|png|heic|heif|tiff?|bmp|webp|nef|cr2|arw|dng)$/i
 /** Photos are called IMG_0042; their folder says more. A drawing or a film is known by its name. */
-const titleOf = (one: DoorPicture): string => oneLine(`${PHOTO.test(one.name) && one.folder ? one.folder.split(' / ').slice(-2).join(' / ') : one.name}${one.day ? ` (${one.day})` : ''}`)
+export const titleOf = (one: DoorPicture): string => oneLine(`${PHOTO.test(one.name) && one.folder ? one.folder.split(' / ').slice(-2).join(' / ') : one.name}${one.day ? ` (${one.day})` : ''}`)
 
 function picturesOf(reply: DoorReply, plain: boolean, site: string): string {
   if (plain) return reply.pictures.map((one) => `- ${titleOf(one)}${site ? `\n${site}${inLink(fileLink(one.file))}` : ''}`).join('\n')

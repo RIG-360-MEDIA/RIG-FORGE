@@ -13,6 +13,7 @@ import { openDoor } from './client'
 import { doorFor } from './config'
 import type { StoredTurn } from './talk'
 import { tellAdmins } from './wrong'
+import { keptView } from './view'
 import { askDoorInTeam, type TeamMember, type TeamMessage } from './team'
 
 export { holdsOfficeText } from './team'
@@ -62,8 +63,8 @@ export async function answerThroughDoor(q: { userId: string; conversationId: str
   return {
     text,
     ...(got.kept ? { kept: got.kept } : {}),
-    done: { type: 'done', provider, model, fallback: false, latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[source]], ...queryLogId },
-    saved: { provider, model, latencyMs, toolCalls: got.toolCalls.map((c) => ({ ...c, result: { ...c.result, ...queryLogId } })) },
+    done: { type: 'done', provider, model, fallback: false, latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[source]], ...queryLogId, ...(got.view ? { view: got.view } : {}) },
+    saved: { provider, model, latencyMs, toolCalls: got.toolCalls.map((c) => ({ ...c, result: { ...c.result, ...queryLogId, ...(got.view ? { view: keptView(got.view) } : {}) } })) },
   }
 }
 

@@ -10,6 +10,7 @@ import { prisma } from '@/lib/db'
 import { getTokenFromCookies } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { viewFrom } from '@/lib/rag/forge-door/view'
 
 interface RouteContext {
   params: { id: string }
@@ -52,8 +53,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
       // Tool calls stay server-side; only a document answer's query log id
-      // goes out, so the reloaded answer can still take feedback (gap G4).
-      messages: conversation.messages.map(({ toolCalls, ...m }) => ({ ...m, queryLogId: queryLogIdOf(toolCalls) })),
+      // goes out, so the reloaded answer can still take feedback (gap G4), and
+      // the answer of the new library in separate fields.
+      messages: conversation.messages.map(({ toolCalls, ...m }) => ({ ...m, queryLogId: queryLogIdOf(toolCalls), view: viewFrom(toolCalls) })),
     })
   } catch (error) {
     console.error('[GET /api/assistant/conversations/[id]]', error)
