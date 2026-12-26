@@ -39,7 +39,7 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
     run: async (a, ctx) => {
       const had = isShort(a.page) ? await o.kept.find(ctx, a.page) : null
       if (!had && isShort(a.page)) throw new NotDoneError('no-such-page')
-      const p = had ?? await o.opener(a.page, ctx.signal)
+      const p = had ?? await o.opener(a.page, ctx.signal, ctx)
       // Nothing was seen, so no question can be answered, not even with "it is not there".
       if (!wasSeen(p.kind)) return { result: { page: null, kind: p.kind, answers: a.questions.map((x) => ({ ask: x.ask, answer: null, quote: null })), readAll: false, notes: p.notes }, label: 'public', outsideText: true, known: [p.address] }
       const name = had?.page ?? (await o.kept.keep(ctx, a.page, p))?.page ?? null

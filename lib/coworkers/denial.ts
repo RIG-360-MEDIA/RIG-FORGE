@@ -26,7 +26,11 @@ const stem = (w: string): string => {
 }
 const tokens = (s: string): string[] => s.match(/[\p{L}\p{M}]+(?:'[\p{L}\p{M}]+)?|\d[\d.,/:-]*/gu) ?? []
 const matters = (w: string): boolean => !FILLERS.has(w) && !NOT.has(w) && !/^\d/.test(w) && !w.endsWith("n't")
-const content = (words: readonly string[]): Set<string> => new Set(words.filter(matters).map(stem))
+const content = (words: readonly string[]): Set<string> => new Set(words.filter(matters).map(stem).filter((w) => !COUNTED.has(w)))
+/** What is only counted says nothing that can be turned: "60 days". */
+const COUNTED = new Set(['day', 'week', 'month', 'year', 'hour', 'minut', 'metr', 'meter', 'feet', 'percent', 'rupe', 'rs', 'दिन', 'माह', 'महीने', 'वर्ष', 'साल', 'मीटर', 'प्रतिशत'])
+/** Papers that carry a "no" in their name. "No certificate was issued" is none of them. */
+const NAMES = /\bno[ -](objection|dues?|claims?|deviation|encumbrance|demand|liability|default|litigation|arrears|relationship)[ -](certificates?|cert\b|letters?|bonus|declaration|statement|undertaking|affidavit)/g
 const denies = (w: string): boolean => NOT.has(w) || /n't$/.test(w)
 
 interface Denial { /** What is denied. */ of: Set<string>; /** All that stands in the same part of the sentence. */ near: Set<string> }
@@ -77,6 +81,6 @@ function unlimited(a: string, b: string): boolean {
 
 /** True when one side denies or limits what the other says plainly. A hint, not a proof: ask again, and show the quote. */
 export function saysOpposite(claim: string, quote: string): boolean {
-  const [c, q] = [plainWords(claim.slice(0, MOST)), plainWords(quote.slice(0, MOST))]
+  const [c, q] = [claim, quote].map((s) => plainWords(s.slice(0, MOST)).replace(NAMES, '$1 $2')) as [string, string]
   return lost(q, c) || lost(c, q) || unlimited(q, c) || unlimited(c, q)
 }

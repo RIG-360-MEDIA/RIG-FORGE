@@ -30,6 +30,7 @@ import { ProgressWatch, readsText, type Stuck } from './watch'
 import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
+import { gapNote, saysNotFound, type GapFound } from './gap-note'
 import { lawLine, lawName, lawsNotLooked } from './law'
 import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOME, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isClosing, isPromise, isRecord, notYoursWords, ONE_FOR_ALL, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
@@ -129,6 +130,7 @@ const HELP_TOOLS = ['team.ask', 'team.again']
 const ANSWER = { tool: 'team', action: 'answer' }
 export const COLLECT = { tool: 'team', action: 'collect' }
 export const REVIEW = { tool: 'review', action: 'look' }
+export const GAPS = { tool: 'review', action: 'gaps' }
 export const MORE = { tool: 'team', action: 'more' }
 /** After these the model must first read the answer. */
 const isQuestion = (gateName: string | undefined): boolean => gateName === 'team.question' || (gateName?.startsWith('person.') ?? false)
@@ -272,6 +274,7 @@ class Run {
   private toldDiffer: string | null = null
   /** Finished work is looked at once by a reader that did not make it. */
   private reviewed = false
+  private askedGaps = false
   private counts = 0
   private readonly proof = new Map<number, string>()
   private toldUnproved = false
@@ -540,6 +543,7 @@ class Run {
     this.empty = 0
     this.checks = 0
     this.reviewed = false
+    this.askedGaps = false
     this.counts = 0
     this.toldUnread = null
     this.toldNowhere = false
@@ -738,6 +742,19 @@ class Run {
         return null
       }
     }
+    // "Not found" is asked of all pages once more, in every job that read any: a helper's words are the lead's facts.
+    if (this.input.review && !finish?.giveUp && !this.askedGaps && this.readPages() && (saysNotFound({ answer: text, open: finish?.notDone, files: [] }) || this.steps.some((s) => s.risk === 'D' && s.state === 'done'))) {
+      this.askedGaps = true
+      const got = await this.doors.act(`t${turn}g`, GAPS.tool, GAPS.action, { answer: text, ...(finish?.notDone ? { open: finish.notDone } : {}) })
+      if (isJobStop(got) && !outOfSteps(jobStopped(got))) return jobStopped(got)
+      const found = got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.found) ? (got.result.found as GapFound[]) : []
+      if (found.length > 0) {
+        this.think = 'deep'
+        this.answer = text
+        goOn(gapNote(found))
+        return null
+      }
+    }
     if (this.input.review && !finish?.giveUp && !this.reviewed && worthALook(this.steps, this.helpers.size)) {
       this.reviewed = true
       const got = await this.doors.act(`t${turn}r`, REVIEW.tool, REVIEW.action, { answer: text, ...(finish?.notDone ? { open: finish.notDone } : {}) })
@@ -758,6 +775,9 @@ class Run {
     const end: EngineResult = finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
     return (await this.beside(turn, answer, end)) ?? end
   }
+
+  /** Did this job or a helper of it open a page? */
+  private readPages = (): boolean => this.helpers.size > 0 || this.steps.some((s) => s.state === 'done' && /^web\.(?:read|ask|find)$/.test(s.gateName))
 
   /** Figures it states that stand in nothing it was given or has read. Without any reading, only rules, rates and prices are asked for a source. */
   private nowhere = (text: string): Unsourced[] => unsourced(text, this.read, this.helpers.size > 0 || this.steps.some((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)))

@@ -70,6 +70,17 @@ export class KeptPages {
     })
   }
 
+  /** All pages this job and its helpers read, the newest copy of each address, as many as fit into `most` letters. */
+  async all(who: Who, most = 4_000_000): Promise<KeptPage[]> {
+    return this.cfg.db.tx(async (q) => {
+      const root = await rootJob(q, who.orgId, who.jobId)
+      if (!root) return []
+      const rows = await q<Row>(
+        `SELECT ${COLUMNS} FROM (SELECT *, sum(length("text")) OVER (ORDER BY length("text"), "no") AS "upTo" FROM (SELECT DISTINCT ON ("askedHash") * FROM "CoworkerKeptPage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "userId" = $3 ORDER BY "askedHash", "no" DESC) n) s WHERE "upTo" <= $4::bigint ORDER BY "no"`, who.orgId, root, who.userId, most)
+      return rows.map(view)
+    })
+  }
+
   /** Which of these did this job read already? Address to short name. */
   async readBefore(who: Who, addresses: readonly string[]): Promise<Map<string, string>> {
     return this.cfg.db.tx(async (q) => {

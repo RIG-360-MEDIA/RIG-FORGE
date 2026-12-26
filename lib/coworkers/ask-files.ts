@@ -7,7 +7,7 @@ import { familyOf } from './file-kinds'
 import { cutParts, LINE_TEXT, LINES_ONLY, NO_OPEN, NO_TEXT, pageRuns, pagesWith, PART_TEXT, PartSearch, SCANNED, sectionsOf, type FileText, type Part } from './file-parts'
 import { tokensOf } from './fold'
 import { withoutOrders } from './planted'
-import { quoteTrouble } from './quotes'
+import { TURNED, quoteTrouble, type QuoteTrouble } from './quotes'
 import { notSaid, objectsIn, type AskReader } from './reader'
 import { NotDoneError, type ToolContext } from './tools'
 import { asData, isRecord, SHOWN_CHARS } from './words'
@@ -138,7 +138,10 @@ function heading(f: FileText, p: Part): string {
 }
 
 /** Where the quote really stands. The label the reader gives is only where to look first. Null when it stands nowhere, or does not hold the figures of the answer. */
-function prove(files: readonly FileText[], parts: readonly Part[], given: readonly number[], label: string, answer: string, quote: string): { file: string; place: string } | null {
+function prove(files: readonly FileText[], parts: readonly Part[], given: readonly number[], label: string, answer: string, quote: string): { file: string; place: string; doubt?: string } | null {
+  // "Seems to say the opposite" is a hint and no proof: such an answer is given with the doubt, never dropped in silence.
+  const stands = (t: QuoteTrouble | null): boolean => t === null || t === 'says-the-opposite'
+  const hint = (t: QuoteTrouble | null): { doubt?: string } => (t === null ? {} : { doubt: TURNED })
   const named = Number(/\d+/.exec(label)?.[0] ?? NaN)
   const tried = new Set<string>()
   for (const i of given.includes(named) ? [named, ...given.filter((x) => x !== named)] : given) {
@@ -151,10 +154,12 @@ function prove(files: readonly FileText[], parts: readonly Part[], given: readon
     const at = all.findIndex((s) => s.from <= p.from && p.from < s.to)
     const s = all[at]
     if (!s) continue
-    if (quoteTrouble(answer, quote, f.text.slice(s.from, s.to)) === null) return { file: `${f.id} ${f.name}`, place: scanned(s.place, f.text.slice(s.from, s.to)) }
+    const here = quoteTrouble(answer, quote, f.text.slice(s.from, s.to))
+    if (stands(here)) return { file: `${f.id} ${f.name}`, place: scanned(s.place, f.text.slice(s.from, s.to)), ...hint(here) }
     // A sentence may run over to the next page.
     const next = all[at + 1]
-    if (next && f.type === 'pdf' && quoteTrouble(answer, quote, f.text.slice(s.from, next.to)) === null && quoteTrouble(answer, quote, f.text.slice(next.from, next.to)) !== null) return { file: `${f.id} ${f.name}`, place: `${s.place} and ${next.place.slice(5)}` }
+    const over = next && f.type === 'pdf' ? quoteTrouble(answer, quote, f.text.slice(s.from, next.to)) : 'quote-not-on-the-page'
+    if (next && stands(over) && !stands(quoteTrouble(answer, quote, f.text.slice(next.from, next.to)))) return { file: `${f.id} ${f.name}`, place: `${s.place} and ${next.place.slice(5)}`, ...hint(over) }
   }
   return null
 }

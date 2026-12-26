@@ -89,6 +89,20 @@ export function putPage(text: string, page: number, words: string): string {
 export interface ScanConfig { db: CoworkerDb; office: Pick<Office, 'open'>; reader?: PageReader | undefined; now?: (() => number) | undefined }
 export interface ScanDone { text: string; read: number[]; left: number[]; /** Null when all is read. */ why: string | null }
 
+/** The words of one waiting page and how they are put into the text. `why`: it could not be read now. */
+export async function readPage(cfg: Pick<ScanConfig, 'office' | 'reader'>, ctx: ToolContext, key: string, bytes: Uint8Array, text: string, page: number): Promise<{ words: string; put: typeof putPage } | { why: string }> {
+  const lines = linesToRead(text, page)
+  const put = lines.length > 0 ? putLines : putPage
+  const got = await cfg.office.open({ do: 'page', bytes, page, ...(lines.length > 0 ? { lines } : {}) }, ctx.signal)
+  if (!got.ok) { if (got.why === 'cannot-be-opened' || got.why === 'took-too-long') return { words: lines.length > 0 ? '' : NO_OPEN, put }; throw new NotDoneError(got.why) }
+  const { is } = got.value
+  if (is !== 'picture') return { words: lines.length > 0 ? '' : is === 'lines' ? LINES_ONLY : is === 'empty' ? '(an empty page)' : NO_OPEN, put }
+  if (!cfg.reader) return { why: 'no-reader' }
+  const said = await cfg.reader.read(ctx, key, { type: got.value.type === 'png' ? 'image/png' : 'image/jpeg', bytes: got.value.bytes as Uint8Array }, lines.length > 0)
+  if (!said.ok) return { why: said.why }
+  return { words: lines.length > 0 ? said.text : `${SCANNED}\n${said.text || '(a picture without words)'}`, put }
+}
+
 /** Reads the waiting pages from `from` to `to`, some at a time, and keeps each one at once: a stop or a crash loses at most a page. */
 export async function readScans(cfg: ScanConfig, ctx: ToolContext, f: Pick<OpenFile, 'id' | 'type' | 'bytes'> & { text: string }, wish: { from?: number; to?: number; most?: number; forMs?: number } = {}): Promise<ScanDone> {
   const now = cfg.now ?? Date.now
@@ -110,17 +124,9 @@ export async function readScans(cfg: ScanConfig, ctx: ToolContext, f: Pick<OpenF
     done.add(page)
   }
   const one = async (page: number): Promise<void> => {
-    const lines = linesToRead(text, page)
-    const got = await cfg.office.open({ do: 'page', bytes: f.bytes, page, ...(lines.length > 0 ? { lines } : {}) }, ctx.signal)
-    if (!got.ok) { if (got.why === 'cannot-be-opened' || got.why === 'took-too-long') return lines.length > 0 ? keep(page, '', putLines) : keep(page, NO_OPEN); throw new NotDoneError(got.why) }
-    const { is } = got.value
-    if (is !== 'picture' && lines.length > 0) return keep(page, '', putLines)
-    if (is !== 'picture') return keep(page, is === 'lines' ? LINES_ONLY : is === 'empty' ? '(an empty page)' : NO_OPEN)
-    if (!cfg.reader) { why = 'no-reader'; return }
-    const said = await cfg.reader.read(ctx, `scan:${ctx.actionId}:${f.id}:${page}`, { type: got.value.type === 'png' ? 'image/png' : 'image/jpeg', bytes: got.value.bytes as Uint8Array }, lines.length > 0)
-    if (!said.ok) { why = said.why; return }
-    if (lines.length > 0) return keep(page, said.text, putLines)
-    await keep(page, `${SCANNED}\n${said.text || '(a picture without words)'}`)
+    const got = await readPage(cfg, ctx, `scan:${ctx.actionId}:${f.id}:${page}`, f.bytes, text, page)
+    if ('why' in got) { why = got.why; return }
+    await keep(page, got.words, got.put)
   }
   const line = [...todo]
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {

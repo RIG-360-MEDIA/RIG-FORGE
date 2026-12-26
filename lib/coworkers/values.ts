@@ -18,6 +18,21 @@ const UNITS: ReadonlyArray<readonly [string, string]> = [
 ]
 const UNIT = UNITS.map(([, u]) => u).join('|')
 const unitOf = (s: string | undefined): string | null => (s ? UNITS.find(([, u]) => new RegExp(`^(?:${u})$`, 'iu').test(s))?.[0] ?? null : null)
+/** Numbers written as words. They count only in front of what is counted: "sixty days", and never "one of them". */
+const ONES = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
+const HINDI_WORDS: Record<string, number> = { 'एक': 1, 'दो': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाँच': 5, 'छह': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'दस': 10, 'बारह': 12, 'पंद्रह': 15, 'पन्द्रह': 15, 'बीस': 20, 'इक्कीस': 21, 'तीस': 30, 'पैंतालीस': 45, 'साठ': 60, 'नब्बे': 90, 'सौ': 100 }
+const COUNTED = 'days?|weeks?|months?|years?|hours?|met(?:re|er)s?|feet|foot|per ?cent|rupees|दिनों|दिन|सप्ताह|महीने|महीना|माह|वर्षों|वर्ष|साल|घंटे|मीटर|प्रतिशत|रुपये'
+const [BEFORE, ONE] = ['(?<![\\p{L}\\p{M}\\p{N}-])', `(?:${ONES.join('|')})`]
+const SPELLED = new RegExp(`${BEFORE}(?:(${ONES.slice(0, 9).join('|')}) hundred(?: and)?(?: (?=\\p{L}+[ -])| ?))?(?:(${TENS.join('|')})(?:[ -](${ONES.slice(0, 9).join('|')}))?|(${ONE}))?(?=[ -]?(?:\\(\\d+\\) ?)?(?:${COUNTED})(?![\\p{L}\\p{M}\\p{N}]))`, 'giu')
+const SPELLED_HINDI = new RegExp(`${BEFORE}(${Object.keys(HINDI_WORDS).join('|')})(?= (?:\\(\\d+\\) ?)?(?:${COUNTED})(?![\\p{L}\\p{M}\\p{N}]))`, 'gu')
+const IN_BRACKETS = new RegExp(`(?:(?<![\\d.,])\\d+ ?)?\\((\\d+)\\) ?(?=(?:${COUNTED})(?![\\p{L}\\p{M}\\p{N}]))`, 'giu')
+const no = (list: readonly string[], w: string | undefined): number => (w ? list.indexOf(w.toLowerCase()) + 1 : 0)
+/** "within sixty (60) days" as "within 60 days". Laws write their periods in words, and people ask in figures. */
+export const inFigures = (s: string): string => plainDigits(s).replace(/\s+/g, ' ')
+  .replace(SPELLED, (all: string, hundreds?: string, tens?: string, ones?: string, alone?: string) => { const n = no(ONES, hundreds) * 100 + (tens ? (no(TENS, tens) + 1) * 10 : 0) + no(ONES, ones) + no(ONES, alone); return n > 0 ? String(n) : all })
+  .replace(SPELLED_HINDI, (_all, w: string) => String(HINDI_WORDS[w])).replace(IN_BRACKETS, '$1 ')
+
 const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 
 export interface Values { dates: string[]; times: string[]; numbers: Array<{ n: string; unit: string | null }> }
@@ -92,8 +107,8 @@ const sameUnit = (a: string | null, b: string | null): boolean => a === null || 
 
 /** Is every figure, date and time of `claim` also in `source`? A year or a day that is only in the claim is not. */
 export function heldBy(claim: string, source: string): boolean {
-  const [c, s] = [valuesIn(claim), valuesIn(source)]
-  const words = new Set(plainDigits(source).toLowerCase().match(/[a-z]+/g) ?? [])
+  const [c, s] = [valuesIn(inFigures(claim)), valuesIn(inFigures(source))]
+  const words = new Set(inFigures(source).toLowerCase().match(/[a-z]+/g) ?? [])
   const dates = c.dates.every((d) => s.dates.some((x) => x === d || (d.startsWith('-') && x.endsWith(d))))
   // "2027" alone is held by "15.01.2027", and 15 by nothing but 15.
   const years = new Set(s.dates.map((d) => d.slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
@@ -107,7 +122,7 @@ const hasFigures = (s: string): boolean => { const v = valuesIn(s); return v.dat
 
 /** The same value, however it is written. Words are compared without capitals, marks and small filling words. */
 export function sameValue(a: string, b: string): boolean {
-  const [x, y] = [valuesIn(a), valuesIn(b)]
+  const [x, y] = [valuesIn(inFigures(a)), valuesIn(inFigures(b))]
   const figures = (v: Values): number => v.dates.length + v.times.length + v.numbers.length
   const alike = <T>(p: readonly T[], q: readonly T[], same: (m: T, n: T) => boolean): boolean => p.every((m) => q.some((n) => same(m, n))) && q.every((n) => p.some((m) => same(m, n)))
   const times = x.times.length === 0 || y.times.length === 0 || alike(x.times, y.times, (m, n) => m === n)

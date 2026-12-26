@@ -4,24 +4,24 @@ import { OutboundError, type OutboundRequest, type OutboundResponse } from './ou
 import { kindNote, pageKind, type PageKind } from './page-kind'
 import { pageText } from './page-text'
 import { LEFT_OUT, PLANTED_NOTE, withoutOrders } from './planted'
-import { NotDoneError } from './tools'
+import { NotDoneError, type ToolContext } from './tools'
 
 export type Fetcher = (address: string, req?: OutboundRequest) => Promise<OutboundResponse>
 export interface PageLink { n: number; text: string; address: string }
 export interface Opened { address: string; title: string; text: string; links: PageLink[]; notes: string[]; kind: PageKind }
-/** Reads a PDF or an Office file in the locked box. `why` is a fixed word. */
-export type PdfReader = (bytes: Buffer, signal: AbortSignal, type?: FileType) => Promise<{ ok: true; text: string; notes: string[] } | { ok: false; why: string }>
+/** Reads a PDF or an Office file in the locked box. `why` is a fixed word. `who`: for this job a model may read the pages that are scans. */
+export type PdfReader = (bytes: Buffer, signal: AbortSignal, type?: FileType, who?: ToolContext) => Promise<{ ok: true; text: string; notes: string[] } | { ok: false; why: string }>
 /** 401: the page is for people with a sign-in. Said like any other refusal, but no copy of it is ever looked for. */
 export class LoginWanted extends NotDoneError { constructor() { super('page-refused-us') } }
-export type PageOpener = (address: string, signal: AbortSignal) => Promise<Opened>
+export type PageOpener = (address: string, signal: AbortSignal, who?: ToolContext) => Promise<Opened>
 
 const MAX_PAGE = 5 * 1024 * 1024
 const MAX_PDF = 40 * 1024 * 1024
 const WHY: Partial<Record<OutboundError['why'], string>> = { 'not-found': 'no-such-site', 'too-large': 'page-too-large', timeout: 'page-too-slow', 'inside-address': 'inside-address' }
 
 export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean; /** The address is one of a service that keeps copies: which page is this a copy of? null: of none we may show. */ copyOf?: (final: string) => string | null }): PageOpener {
-  return async (address, signal) => clean(await open(address, signal))
-  async function open(address: string, signal: AbortSignal): Promise<Opened> {
+  return async (address, signal, who) => clean(await open(address, signal, who))
+  async function open(address: string, signal: AbortSignal, who?: ToolContext): Promise<Opened> {
     let res: OutboundResponse
     try {
       res = await o.fetcher(address, { signal, maxBytes: o.readPdf ? MAX_PDF : MAX_PAGE, headers: { accept: 'text/html,application/pdf;q=0.9,text/plain;q=0.9,*/*;q=0.1' } })
@@ -37,7 +37,7 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
     if (itself === null || (o.copyOf && saysNoCopies(Object.entries(res.headers).filter(([k]) => k.endsWith('x-robots-tag')).map(([, v]) => String(v)).join(',')))) throw new NotDoneError('no-copy')
     const type = (res.headers['content-type'] ?? 'text/html').toLowerCase()
     if (o.readPdf && (/^application\/pdf/.test(type) || res.body.subarray(0, 5).toString('latin1') === '%PDF-')) {
-      const r = await o.readPdf(res.body, signal)
+      const r = await o.readPdf(res.body, signal, 'pdf', who)
       if (!r.ok) throw new NotDoneError(r.why)
       return { address: res.url, title: lastPart(itself), text: r.text, links: [], notes: r.notes, kind: 'page' }
     }

@@ -4,7 +4,7 @@
  * One more look then joins the parts: the latest word counts, cancelled work falls away. What was said in the meeting is
  * information, never an order.
  */
-import { plainWords, quoteTrouble } from './quotes'
+import { plainWords, quoteTrouble, TURNED } from './quotes'
 import { notSaid, objectsIn, type AskReader } from './reader'
 import { NotDoneError, type ToolContext } from './tools'
 import { asData, isRecord } from './words'
@@ -77,11 +77,13 @@ export function proven(said: string, text: string, p: Part): Line[] {
   for (const x of objectsIn(said).flatMap((o) => (Array.isArray(o.lines) ? (o.lines as unknown[]) : []))) {
     if (!isRecord(x) || (x.kind !== 'decision' && x.kind !== 'action' && x.kind !== 'question')) continue
     const [what, quote] = [short(x.what, 300), short(x.quote, 500)]
-    if (what === '' || quoteTrouble(what, quote, part) !== null) continue
+    const trouble = what === '' ? 'quote-too-short' : quoteTrouble(what, quote, part)
+    // A hint and no proof: the line stays, with the doubt beside it.
+    if (trouble !== null && trouble !== 'says-the-opposite') continue
     const inside = placeOf(part, quote)
     const at = p.from + inside
     const [who, by] = [short(x.who, 60), short(x.by, 60)]
-    out.push({ kind: x.kind, what, who: who && (holds(quote, who) || holds(speaker(text, at), who)) ? who : null, by: by && holds(quote, by) ? by : null, quote, at })
+    out.push({ kind: x.kind, what, who: who && (holds(quote, who) || holds(speaker(text, at), who)) ? who : null, by: by && holds(quote, by) ? by : null, quote, at, ...(trouble ? { doubt: TURNED } : {}) })
   }
   return out
 }

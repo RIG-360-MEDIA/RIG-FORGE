@@ -7,6 +7,8 @@ import { FRESH_RULES } from '../../../lib/coworkers/fresh-look'
 import type { ModelAsk, ModelReply } from '../../../lib/coworkers/model-door'
 import { keep } from '../../../lib/coworkers/files'
 import { defineAction, type ToolDef } from '../../../lib/coworkers/tools'
+import { KeptPages } from '../../../lib/coworkers/kept'
+import { GAP_RULES, PASSAGE_RULES } from '../../../lib/coworkers/not-found'
 import { planTool } from '../../../lib/coworkers/plan'
 import { reviewTool } from '../../../lib/coworkers/tools-review'
 import { personName, whoseNote } from '../../../lib/coworkers/whose'
@@ -21,11 +23,19 @@ let looks: Array<string | Error> = []
 let say: (turn: number, ask: ModelAsk) => ModelReply = () => reply('x')
 let asked: ModelAsk[] = []
 let now = Date.parse('2026-12-23T05:00:00Z')
+/** What the reader of gaps says. Without it nothing is missing. */
+let gaps: unknown[] = []
+let pageSays: { covers: string; quote: string } | null = null
+function readsPages(a: ModelAsk): unknown {
+  if (a.messages[0]!.text === GAP_RULES) return { gaps }
+  if (a.messages[0]!.text === PASSAGE_RULES) return { passages: pageSays ? [{ n: 1, ...pageSays }] : [] }
+  return null
+}
 const asha = { orgId: 'firm-a', userId: 'asha' }
 const TEXTS = new Map<string, string>()
 before(async () => { if (skip) return; t = await freshDatabase(); site = await openSite(); await addModel(t) })
 after(async () => { if (!skip) { await site.close(); await t.close() } })
-beforeEach(() => { asked = []; looks = []; TEXTS.clear() })
+beforeEach(() => { asked = []; looks = []; gaps = []; pageSays = null; TEXTS.clear() })
 
 /** Makes a small text file, as the real tool makes a Word file. */
 const docs: ToolDef = { id: 'docs', name: 'Papers', actions: { word: defineAction({ risk: 'D', args: z.strictObject({ name: z.string(), text: z.string() }), summary: (a) => `Make ${a.name}`, run: async (a, ctx) => {
@@ -35,9 +45,11 @@ const docs: ToolDef = { id: 'docs', name: 'Papers', actions: { word: defineActio
   return { result: { file: k.file.id }, label: 'private', outsideText: false }
 } }) } }
 const world = () => crew({
-  t, site, now: () => now, review: true, more: (ask) => [docs, planTool(t.db), reviewTool({ db: t.db, ask, words: async (_c, id) => TEXTS.get(id)!, now: () => now })],
+  t, site, now: () => now, review: true, more: (ask) => [docs, planTool(t.db), reviewTool({ db: t.db, ask, words: async (_c, id) => TEXTS.get(id)!, pages: (ctx) => new KeptPages({ db: t.db, now: () => now }).all(ctx), now: () => now })],
   say: (a) => {
     asked.push(a)
+    const other = readsPages(a)
+    if (other) return reply(JSON.stringify(other))
     if (a.messages[0]!.text !== FRESH_RULES) return say(a.messages.filter((m) => m.role === 'assistant').length + 1, a)
     const l = looks.shift() ?? '{"faults":[]}'
     if (l instanceof Error) throw l
@@ -225,4 +237,23 @@ test('a long research job: after eight rounds of reading it writes down what it 
   assert.equal(readers().length, 1)
   assert.ok(readers()[0]!.messages[1]!.text.includes('ward 12: 14 m'), 'it sees the finished answer, not the notes on the way')
   assert.ok(!readers()[0]!.messages[1]!.text.includes('So far: wards'))
+})
+
+test('"not found" goes back once with what a page of the job says, also for one page and a short answer', { skip }, async () => {
+  const quote = 'For buildings not falling in the above categories the licence is given within 60 days'
+  site.pages.set('/hall', html('Hall', `<p>Licences for halls below 9 m are given within 15 days. ${quote}.</p>`))
+  gaps = [{ said: 'the number of days was not found', ask: 'Within how many days is the licence given?', kind: 'number', words: ['days'] }]
+  pageSays = { covers: 'all other buildings', quote }
+  const TOLD = /asked all pages that were read in this job once more/
+  say = (n, a) => (n === 1 ? reply('', [['web__read', { address: site.at('/hall') }]]) : reply(TOLD.test(lastOf(a)) ? 'The licence is given within 60 days, the rule for all buildings that are not named [P1].' : 'I read the page, but the number of days was not found [P1].'))
+  const r = await run(`How many days does the licence for a 24 m hall take? ${site.at('/hall')}`, 'w03')
+  assert.equal(r.status, 'done', r.statusReason ?? '')
+  assert.match(r.answer, /within 60 days/)
+  assert.doesNotMatch(r.answer, /was not found/)
+  const steps = await t.q<{ action: string; result: { gaps: number; found: Array<{ page: string }> } }>(`SELECT "action","result" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'review'`, r.id)
+  assert.deepEqual(steps.map((s) => [s.action, s.result.gaps, s.result.found.map((f) => f.page)]), [['gaps', 1, ['P1']]], 'asked once')
+  // Nothing on the pages: the honest words stay, and nobody is sent round again.
+  pageSays = null
+  const none = await run(`How many days for a 24 m hall? ${site.at('/hall')}`, 'w03')
+  assert.match(none.answer, /was not found/)
 })

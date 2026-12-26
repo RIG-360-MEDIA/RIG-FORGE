@@ -119,7 +119,8 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
       }),
       read: defineAction({
         returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('page, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), rest: list({ title: T, from: N }).optional().describe('headings after this part'), notes: z.array(T) }),
-        risk: 'R', describe: 'Read a public web page as text. A long page comes in parts, with the headings of the rest: ask again with the "from" of the part you need, or with the words to "find" in it. Links are numbered.',
+        // The pages of a scan are read by a model, and that takes longer than opening a page.
+        asksModel: true, risk: 'R', describe: 'Read a public web page as text. A long page comes in parts, with the headings of the rest: ask again with the "from" of the part you need, or with the words to "find" in it. Links are numbered.',
         args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0), find: z.string().trim().min(2).max(100).optional().describe('Words to look for in the whole page, such as "Table I": shows every place where they stand') }),
         summary: (a) => (a.find ? `Look for "${a.find}" in ${a.address}` : `Read ${a.address}`),
         prepare: async (a, ctx) => (o.kept ? { ...a, address: await o.kept.asSeen(ctx, a.address) } : a),
@@ -128,7 +129,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         run: async (a, ctx) => {
           // Reading on stays in the copy that was begun: the page may have changed since, and it need not be asked twice.
           const begun = (a.from > 0 || a.find) && o.kept ? await o.kept.find(ctx, a.address) : null
-          const p = begun ?? await opener(a.address, ctx.signal)
+          const p = begun ?? await opener(a.address, ctx.signal, ctx)
           const kept = begun ? { page: begun.page, same: null } : (await o.kept?.keep(ctx, a.address, p)) ?? null
           const linksIn = (t: string) => p.links.filter((l) => t.includes(`[${l.n}]`))
           if (a.find && wasSeen(p.kind)) {

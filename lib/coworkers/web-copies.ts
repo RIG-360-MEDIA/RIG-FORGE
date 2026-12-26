@@ -4,7 +4,7 @@
  * note, and so in the list of sources too. Never for what is behind a sign-in, never where the site says no to programs
  * or to copies, and never for an address that holds a key of its own.
  */
-import { NotDoneError } from './tools'
+import { NotDoneError, type ToolContext } from './tools'
 import { holdsSecret } from './notes'
 import { LoginWanted, pageOpener, type Fetcher, type Opened, type PageOpener, type PdfReader } from './open-page'
 import { wasSeen } from './page-kind'
@@ -20,7 +20,7 @@ const KEY_IN_ADDRESS = /[?&#;](?:[\w-]*(?:token|secret|passw|signature|session|a
 const RULES_FOR_MS = 60 * 60_000
 const MOST_SITES = 200
 
-export type Copies = (address: string, signal: AbortSignal) => Promise<Opened | null>
+export type Copies = (address: string, signal: AbortSignal, who?: ToolContext) => Promise<Opened | null>
 
 const sameSite = (host: string): string => host.toLowerCase().replace(/^www\./, '')
 /** `https://copies.example/web/20260303101500id_/https://a.example/x`: when, and of what. null: not such an address. */
@@ -54,7 +54,7 @@ export function copiesFrom(o: { base: string; fetcher: Fetcher; readPdf?: PdfRea
     sites.set(site, { at: now(), rules })
     return rules
   }
-  return async (address, signal) => {
+  return async (address, signal, who) => {
     if (KEY_IN_ADDRESS.test(address) || holdsSecret(address)) return null
     const site = new URL(address)
     const rules = await rulesOf(site.origin, signal)
@@ -66,7 +66,7 @@ export function copiesFrom(o: { base: string; fetcher: Fetcher; readPdf?: PdfRea
       copyOf: (final) => { from = readCopyAddress(o.base, final); return from && sameSite(new URL(from.of).host) === sameSite(site.host) && o.usable(from.of) ? from.of : null },
     })
     // "2" is the newest there is; "id_" is the page as it was, without anything the service adds.
-    const page = await opener(`${root}/web/2id_/${address}`, signal)
+    const page = await opener(`${root}/web/2id_/${address}`, signal, who)
     const got = from as { at: Date; of: string } | null
     if (!got || !wasSeen(page.kind) || page.text.trim() === '') return null
     const day = dayInWords(got.at)
@@ -80,11 +80,11 @@ export const copyDay = (title: string): string | null => /^Copy of (\d{1,2} [A-Z
 /** Opens the page. When it does not let us in, a copy if there is one; else the reason why the page itself did not open. */
 export function withCopies(open: PageOpener, copies: Copies | null): PageOpener {
   if (!copies) return open
-  return async (address, signal) => {
-    try { return await open(address, signal) } catch (e) {
+  return async (address, signal, who) => {
+    try { return await open(address, signal, who) } catch (e) {
       if (!(e instanceof NotDoneError) || e instanceof LoginWanted || !AFTER.includes(e.message) || signal.aborted) throw e
       // Whatever goes wrong with the copy, the coworker hears about the page it asked for.
-      const copy = await copies(address, signal).catch(() => null)
+      const copy = await copies(address, signal, who).catch(() => null)
       if (!copy) throw e
       return { ...copy, notes: [`The page itself did not open: ${whyNot(e.message)}.`, ...copy.notes] }
     }

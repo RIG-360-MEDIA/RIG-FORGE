@@ -22,7 +22,7 @@ const BREAKS = [
   ['person-only programs get pressed', 'if (p.level == "person") return "person";', ''],
   ['buttons that are off get pressed', 'if (!i.enabled) throw new Refused("control-is-off");', ''],
   ['a window with a password box is read', 'var items = Shown(handle, out w, out p); // a sign-in is not read either', 'w = Open(handle, out p); var items = Read(w);'],
-  ['odd characters are typed', '|| text.Any(c => char.IsControl(c)', '|| false && text.Any(c => char.IsControl(c)'],
+  ['odd characters are typed', 'if (text == null || text.Length > MaxText || text.Any(', 'if (text == null || text.Length > MaxText || false && text.Any('],
   ['any folder when typing', 'if (i.fileBox) text = Folders.Check(text, cfg.folders);', 'if (false) { }'],
   ['folder not checked when Save is pressed', 'if (i.fileBox && kind != "free") foreach', 'if (false) foreach'],
   ['never list not read again at start', 'if (p == null || Never.Is(p.path))', 'if (p == null)'],

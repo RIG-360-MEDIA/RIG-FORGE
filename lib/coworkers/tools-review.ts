@@ -5,7 +5,9 @@ import type { CoworkerDb, Query } from './db'
 import { hasWords } from './file-kinds'
 import { jobFiles, rootJob } from './files'
 import { faultsIn, freshAsk, FRESH_RULES, type Finished } from './fresh-look'
-import { list, T } from './gives'
+import { list, N, T } from './gives'
+import type { KeptPage } from './kept'
+import { lookForGaps } from './not-found'
 import { objectsIn, type AskReader } from './reader'
 import { wantedOf } from './second-look'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
@@ -17,6 +19,8 @@ export interface ReviewConfig {
   ask: AskReader
   /** The words of a file of this job. */
   words: (ctx: ToolContext, fileId: string) => Promise<string>
+  /** All pages this job read. */
+  pages: (ctx: ToolContext) => Promise<readonly KeptPage[]>
   now?: () => number
 }
 
@@ -30,9 +34,7 @@ export function reviewTool(o: ReviewConfig): ToolDef {
         run: async (a, ctx) => {
           const got = await o.db.tx(async (q) => {
             const root = (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId
-            // The newest one of each name: an older one was replaced by it.
-            const files = [...new Map((await jobFiles(q, ctx.orgId, ctx.jobId)).filter((f) => f.source === 'coworker' && hasWords(f.type)).map((f) => [f.name, f])).values()].slice(-MOST_FILES)
-            return { files, facts: await goodFacts(q, ctx.orgId, root), want: await wantedOf(q, ctx.orgId, root, new Date(o.now?.() ?? Date.now())) }
+            return { files: await made(q, ctx), facts: await goodFacts(q, ctx.orgId, root), want: await wantedOf(q, ctx.orgId, root, new Date(o.now?.() ?? Date.now())) }
           })
           if (got.files.length === 0 && got.facts.length === 0 && a.answer.length < 400) return { result: { looked: false, faults: [] }, label: 'private', outsideText: false }
           const files: Array<{ name: string; text: string }> = []
@@ -45,9 +47,22 @@ export function reviewTool(o: ReviewConfig): ToolDef {
           return { result: { looked: true, faults }, label: 'private', outsideText: true }
         },
       }),
+      gaps: defineAction({
+        returns: z.strictObject({ gaps: N, found: list({ said: T, page: T, place: T, ask: T, covers: T, quote: T }) }),
+        asksModel: true, risk: 'R', describe: 'Asks all pages that were read once more for what the finished work calls not found.', args: z.strictObject({ answer: z.string().max(200_000), open: z.string().max(1000).optional() }), summary: () => 'Look once more for what was not found',
+        run: async (a, ctx) => {
+          const got = await o.db.tx(async (q) => ({ files: await made(q, ctx), want: await wantedOf(q, ctx.orgId, (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId, new Date(o.now?.() ?? Date.now())) }))
+          const files: Array<{ name: string; text: string }> = []
+          for (const f of got.files) files.push({ name: f.name, text: await o.words(ctx, f.id) })
+          return { result: await lookForGaps(o.ask, ctx, { said: got.want.said, answer: a.answer, open: a.open, files }, () => o.pages(ctx)), label: 'private', outsideText: true }
+        },
+      }),
     },
   }
 }
+
+/** The files of this job, the newest one of each name: an older one was replaced by it. */
+const made = async (q: Query, ctx: ToolContext) => [...new Map((await jobFiles(q, ctx.orgId, ctx.jobId)).filter((f) => f.source === 'coworker' && hasWords(f.type)).map((f) => [f.name, f])).values()].slice(-MOST_FILES)
 
 /** Facts that passed the check in this job or a helper's, newest first when there are many. */
 async function goodFacts(q: Query, orgId: string, rootId: string): Promise<Array<{ fact: string; quote: string }>> {

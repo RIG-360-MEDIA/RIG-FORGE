@@ -12,6 +12,7 @@ import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import { readersFor } from './readers'
 import { modelReader } from './scans'
+import { WebScans } from './web-scans'
 import { tidyOne } from './dictation-run'
 import { Ear, wipeRecordings } from './recordings'
 import type { SpeechPlace } from './speech'
@@ -204,7 +205,13 @@ export function assemble(parts: WorkerParts): Crew {
   const browserEnds = new Errands([{ name: 'close what is over in the browser', go: () => ends.go() }], p.onError)
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
-  const readPdf: PdfReader = async (bytes, signal, type = 'pdf') => { const r = await office.open({ do: 'read', type: boxOf(type), bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
+  const webScans = new WebScans({ office, reader: modelReader(askOpen), now: Date.now })
+  const readPdf: PdfReader = async (bytes, signal, type = 'pdf', who) => {
+    const r = await office.open({ do: 'read', type: boxOf(type), bytes }, signal)
+    if (!r.ok) return r
+    const plain = { text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] }
+    return { ok: true, ...(type === 'pdf' ? await webScans.read(bytes, plain, who && { ...who, signal }) : plain) }
+  }
   // Pages, folders and mail that are watched: seen through the same doors as everything else.
   const [watches, manners] = [new Watches({ db }), new SiteManners({ db, fetcher: p.fetcher })]
   const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), computer: (who: Person & { jobId: string }) => db.tx(async (q) => (await computerFor(q, who, 'windows', 'pc.list', Date.now())).id), mail: mailLook(accounts) }
@@ -215,7 +222,7 @@ export function assemble(parts: WorkerParts): Crew {
     ...autodeskTools(new Autodesk({ keys: autodeskKeys, fetcher: p.fetcher }), db),
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db, folders: (who, a) => p.google.drive.folders(who, a) }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, copiesUrl: p.copiesUrl, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts, db), ...siteTools({ hands, db, forgeHosts: p.forgeHosts, look, office }), ...recipeTools({ hands, db, recipes, forgeHosts: p.forgeHosts }), ...appTools(sender, windowActions({ db, sender, look, office })),
-    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...(p.code ? codeTools({ db, ...p.code }) : []), ...registerTools({ db, office }), ...folderTools({ db }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look, office }), ...forgeTools(p.forge, db), ...googleTools(accounts, db, ask), ...oneDriveTools({ drive: oneDrive(graph), graph, db, office }), ...dayTools({ google: accounts, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: accounts, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...(p.code ? codeTools({ db, ...p.code }) : []), ...registerTools({ db, office }), ...folderTools({ db }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look, office }), ...forgeTools(p.forge, db), ...googleTools(accounts, db, ask), ...oneDriveTools({ drive: oneDrive(graph), graph, db, office }), ...dayTools({ google: accounts, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: accounts, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, pages: (ctx) => kept.all(ctx), words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
