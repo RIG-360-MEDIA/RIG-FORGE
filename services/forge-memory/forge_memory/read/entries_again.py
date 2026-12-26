@@ -74,7 +74,7 @@ def main() -> int:
     args = parser.parse_args()
     count: Counter[str] = Counter()
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
-        files = [row[0] for row in con.execute("SELECT DISTINCT r.hash FROM reading r JOIN piece p ON p.reading_id = r.id WHERE r.live AND p.kind = 'table' ORDER BY 1")]
+        files = [row[0] for row in con.execute("SELECT DISTINCT r.hash FROM reading r JOIN piece p ON p.reading_id = r.id WHERE r.live ORDER BY 1")]
         for file_hash in files:
             if args.only and not file_hash.startswith(tuple(args.only)):
                 continue

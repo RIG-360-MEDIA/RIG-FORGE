@@ -32,5 +32,13 @@ def general_first(parts: Sequence[Part]) -> list[Part]:
     return [*general, *special]
 
 
+def _in_order(text: str) -> tuple[str, ...]:
+    return tuple(figure for word in text.split() for figure in sorted(_figures(word)))
+
+
 def really_differ(parts: Sequence[Part]) -> bool:
+    """"Up to 300 sq m: 70 %" and "above 300 sq m: 70 %" are two rules with one answer: nobody has to be asked for the plot. Without figures the words decide."""
+    told = {_in_order(part.text) for part in parts}
+    if len(parts) >= 2 and len(told) == 1 and len(next(iter(told))) >= 2:
+        return False
     return len(parts) >= 2 and len({(frozenset(_figures(part.text)), part.words) for part in parts}) >= 2

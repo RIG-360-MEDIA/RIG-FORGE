@@ -44,6 +44,24 @@ def on_top(words: str, known: set[str]) -> bool:
     return len(words) <= 160 and _letters(words) in known
 
 
+_ITEM = re.compile(r"\s*(?:\(?(?:[ivxlc]{1,8}|[a-z]{1,2}|\d{1,3}|[क-ह])\)|\d{1,3}(?:\.\d{1,3}){0,4}\.?(?=\s)|[•●▪➢–-](?=\s)|[\"“”‘'][\w ])", re.I)
+_MEANS = re.compile(r"\bmeans?\b|\bshall (?:mean|include)\b|\bincludes\b|अभिप्रेत|तात्पर्य|अर्थ|अंतर्गत|सम्मिलित")
+LONG_ITEM = 900  # letters of one definition in its search entry
+
+
+def definitions(body: str) -> list[str]:
+    """The single definitions of a passage that holds several of them. "Habitable room means a room of at least 9 sq m" is lost for a search when
+    five other meanings stand around it. Empty for all other passages."""
+    items: list[str] = []
+    for line in body.split("\n"):
+        if _ITEM.match(line) or not items:
+            items.append(line.strip())
+        else:
+            items[-1] += f" {line.strip()}"
+    told = [item[:LONG_ITEM] for item in items if len(item) >= 40 and _MEANS.search(item[:260])]
+    return told if len(told) >= 2 else []
+
+
 def words_above(words: str, passage: Sequence[float] | None, beside: Sequence[float] | None) -> str:
     """A table often stands in the middle of the passage before it, not under it. Then the last line of the passage belongs to the next table, and this one is
     named by a line further up. Where it stands on the page decides. The boxes are (left, bottom, right, top). The same rule in the database: words_above (law/0039)."""

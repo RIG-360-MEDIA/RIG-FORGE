@@ -265,7 +265,8 @@ class Answerer:
             cases = self._cases(asked, open_fact, language, used, parts)
             if cases or cases is None or verdict == "depends" or really_differ(parts):
                 return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases or parts, open_fact, warnings, note, seconds=seconds, place=place), used
-            warnings.append(say("hangs_on", language, fact=open_fact.rstrip(" .।")))  # the reading was sure and the pages know no other case: the figure is said, with what it hangs on
+            if len(parts) < 2 or really_differ(parts):  # both cases are told, with the same figure: nothing hangs on the fact
+                warnings.append(say("hangs_on", language, fact=open_fact.rstrip(" .।")))  # the reading was sure and the pages know no other case: the figure is said, with what it hangs on
         special = for_another(parts) if not once else ("", "")
         if special[0] == "special":  # code has seen in the title that all of it is made for one kind of project
             text = "\n\n".join([say("special_case", language, words=special[1]), _grouped(parts, language), *([rest] if (rest := beside_lines(parts, language)) else [])])

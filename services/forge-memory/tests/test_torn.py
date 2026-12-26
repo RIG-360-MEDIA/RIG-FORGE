@@ -91,3 +91,17 @@ def test_a_table_in_the_middle_of_a_passage_is_named_by_the_line_above_it():
     rows = [(1, "clause", "Rule 53", NORMS, "en", 70, [PASSAGE]), (2, "table", "Rule 53", "| Detached building | above 225 |", "en", 70, [inside]), (3, "table", "Rule 53", "| Cinema | 2000 |", "en", 70, [under])]
     got = {row[0]: row[2] for row in with_leads(rows)}
     assert "as given below" in got[2] and "Cinema" not in got[2] and "Cinema Halls" in got[3]
+
+
+def test_each_definition_of_a_list_has_its_own_search_entry():
+    from forge_memory.read.leads import definitions
+    from forge_memory.read.save import _entries
+    body = """(lxvi) "Ground Coverage" means the ground area covered by a building including
+cantilevered portion on any floor;
+(lxviii) " habitable room" means a room having area of not less than 9.0 square meters, width 2.4 meters (min.);
+(lxx)"""
+    assert [words[:8] for words in definitions(body)] == ["(lxvi) \"", "(lxviii)"] and "cantilevered" in definitions(body)[0]
+    assert definitions("(1) The front setback shall be 3 m.\n(2) The rear setback shall be 2 m, that is all there is to say.") == []
+    entries = list(_entries((5, "clause", "2. Definitions", body, "en", 7), {1: "Odisha | Rules, 2020"}))
+    assert [entry[1] for entry in entries] == ["text", "row", "row"] and entries[2][2].startswith("Odisha | Rules, 2020 | 2. Definitions\n(lxviii)")
+    assert definitions("(१) कृषि से अभिप्रेत है खेती, बागवानी और पशुपालन का काम करना\n(क) भवन से अभिप्रेत है कोई संरचना जो रहने के काम में आती हो") != []

@@ -39,3 +39,16 @@ def test_a_sentence_cut_by_the_form_is_read_to_its_end_on_the_page():
 def test_a_short_quote_is_not_made_longer():
     raw = [{"source": 1, "words": "Provided that, in case there is deficiency as per provisions of these Rules", "text": "The Secretary may allow up to 5%."}]
     assert check(raw, [hit(1, YARD)], "how much?", last=True)[1]
+
+
+def test_two_cases_with_the_same_figure_need_no_question_back():
+    from forge_memory.answer.cases import really_differ
+    from forge_memory.answer.check import Part
+
+    def points(*texts):
+        return [Part(text, f"row {n}", hit(n + 1, text)) for n, text in enumerate(texts)]
+
+    assert not really_differ(points("Up to 300 sq m the cover is 70 %.", "Above 300 sq m the cover is 70 %."))
+    assert really_differ(points("Up to 300 sq m the cover is 70 %.", "Above 300 sq m the cover is 65 %."))
+    assert really_differ(points("Up to 300 sq m: front 3 m, rear 2 m.", "Above 300 sq m: front 2 m, rear 3 m."))
+    assert really_differ(points("Allowed in a village.", "Not allowed in a town."))

@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 
 from ..search.torn import joined
 from .cut import DIGITS, Piece, cut_rows_from_body
-from .leads import lead_of, lines_on_top, on_top, title_again, words_above
+from .leads import definitions, lead_of, lines_on_top, on_top, title_again, words_above
 from .look.damage import damage
 from .look.seen import Seen
 from .numbers import UNCLEAR
@@ -167,6 +167,8 @@ def _entries(row: Sequence[Any], labels: Mapping[int, str]) -> Iterator[tuple[in
     top = " | ".join(part for part in (label, heading) if part)
     if kind != "table":
         yield piece, "text", f"{top}\n{body}", lang
+        for words in definitions(body or "") if kind != "page" else ():
+            yield piece, "row", f"{top}\n{words}", lang
         return
     yield piece, "table", f"{top}\n{body[:1500]}", lang
     for words in cut_rows_from_body(body):

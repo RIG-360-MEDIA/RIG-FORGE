@@ -18,7 +18,7 @@ from .words import tidy
 
 FORM, READER, READER_VERSION = 1, "office-fast", "1"
 HASH = re.compile(r"^[0-9a-f]{64}$")
-MOST_LINE, MOST_PAGES, MOST_PAGE, MOST_TABLES = 64_000_000, 5000, 400_000, 5000
+MOST_LINE, MOST_PAGES, MOST_PAGE, MOST_TABLES = 64_000_000, 20_000, 400_000, 5000
 FILES, LETTERS, MINUTES = 500, 60_000_000, 10  # a packet is closed at the first of these
 READY = "batch-*.jsonl.gz"
 OPENED_KINDS = ("archive", "mail", "map")  # opened by archives.py; old office papers are among ALL_KINDS already
