@@ -1,0 +1,10 @@
+[Unit]
+Description=Forge: new and changed office files become searchable
+
+[Service]
+Type=oneshot
+Nice=10
+EnvironmentFile=%h/forge-next/etc/intake.env
+ExecStart=/bin/bash %h/forge-next/run/forge-intake.sh
+TimeoutStartSec=2h
+MemoryMax=12G

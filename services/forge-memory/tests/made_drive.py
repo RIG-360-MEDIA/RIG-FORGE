@@ -106,7 +106,9 @@ class Drive:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                want = parse_qs(urlsplit(self.path).query)
+                want, route = parse_qs(urlsplit(self.path).query), urlsplit(self.path).path
+                if route != "/download":
+                    return self.told(drive.answer(route, {name: values[0] for name, values in want.items()}))
                 place = want["server"][0], want["path"][0]
                 drive.asked.append(place)
                 data = drive.files.get(place)
@@ -114,6 +116,13 @@ class Drive:
                 self.send_header("Content-Length", str(len(data or b"")))
                 self.end_headers()
                 self.wfile.write(data or b"")
+
+            def told(self, data: dict | None) -> None:
+                body = json.dumps(data).encode()
+                self.send_response(200 if data is not None else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
             def log_message(self, *_: object) -> None:
                 pass
@@ -124,6 +133,20 @@ class Drive:
 
     def put(self, path: str, data: bytes, server: str = "one", modified: int = DAY) -> None:
         self.files[server, path], self.dates[server, path] = data, modified
+
+    def answer(self, route: str, want: dict[str, str]) -> dict | None:
+        """What the connector says about its drives: which there are, its index of one, and one folder."""
+        if route == "/health":
+            return {"servers": sorted({server for server, _ in self.files})}
+        files = {path: (len(data), self.dates[server, path]) for (server, path), data in self.files.items() if server == want.get("server")}
+        if route == "/search":
+            return {"source": "index", "truncated": False,
+                    "results": [{"path": path, "isDir": False, "size": size, "mtime": when} for path, (size, when) in files.items()]}
+        above = want.get("path", "/").rstrip("/") + "/"
+        inside = [path[len(above):] for path in files if path.startswith(above)]
+        if route != "/list" or (not inside and above != "/"):
+            return None
+        return {"items": [{"name": name, "isDir": folder} for name, folder in {(one.split("/")[0], "/" in one) for one in inside}]}
 
     def move(self, old: str, new: str, server: str = "one") -> None:
         self.files[server, new], self.dates[server, new] = self.files.pop((server, old)), self.dates.pop((server, old))

@@ -1,0 +1,9 @@
+[Unit]
+Description=Forge: look at the office drive every 20 minutes
+
+[Timer]
+OnActiveSec=2min
+OnUnitInactiveSec=20min
+
+[Install]
+WantedBy=timers.target
