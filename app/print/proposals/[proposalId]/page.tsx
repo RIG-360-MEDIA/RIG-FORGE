@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { Poppins } from 'next/font/google'
+import { poppinsFamily } from '@/app/fonts/proposal'
 
 import type { ApiResponse } from '@/lib/types'
 import {
@@ -15,7 +15,6 @@ import {
 // named like their own: "81 - Mr. K C Singhal - Resort Proposal.pdf".
 // "Print" still opens the browser's print dialog.
 
-const poppins = Poppins({ subsets: ['latin'], weight: ['300', '400', '500', '600', '700'], display: 'swap' })
 
 type Payload = { proposal: ProposalView; settings: ProposalSettingsData }
 
@@ -157,12 +156,12 @@ function Document({ p, s }: { p: ProposalView; s: ProposalSettingsData }) {
     <>
       <style>{`
         @page { size: A4; margin: 24mm 17mm 25mm 17mm;
-          @top-left { content: ${cssString((firm.name || ' ').toUpperCase())}; font: 400 9.5pt ${poppins.style.fontFamily}; letter-spacing: 0.32em; color: #222; width: 95mm; vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid #ddd; }
-          @top-right { content: ${cssString(runningTitle)}; font: 300 7.5pt ${poppins.style.fontFamily}; color: #666; text-align: right; vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid #ddd; }
-          @bottom-left { content: ${cssString(footerRef)}; font: 300 6.5pt ${poppins.style.fontFamily}; color: #666; width: 34mm; white-space: nowrap; vertical-align: top; padding-top: 3mm; border-top: 0.6pt solid #ddd; }
+          @top-left { content: ${cssString((firm.name || ' ').toUpperCase())}; font: 400 9.5pt ${poppinsFamily}; letter-spacing: 0.32em; color: #222; width: 95mm; vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid #ddd; }
+          @top-right { content: ${cssString(runningTitle)}; font: 300 7.5pt ${poppinsFamily}; color: #666; text-align: right; vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid #ddd; }
+          @bottom-left { content: ${cssString(footerRef)}; font: 300 6.5pt ${poppinsFamily}; color: #666; width: 34mm; white-space: nowrap; vertical-align: top; padding-top: 3mm; border-top: 0.6pt solid #ddd; }
           @bottom-center { content: ${cssString(`This is a digitally generated document and does not require a signature.
-${contact}`)}; white-space: pre; font: 300 6.3pt ${poppins.style.fontFamily}; color: #666; text-align: center; vertical-align: top; padding-top: 3mm; border-top: 0.6pt solid #ddd; }
-          @bottom-right { content: "Page " counter(page); font: 300 6.5pt ${poppins.style.fontFamily}; color: #666; width: 20mm; text-align: right; vertical-align: top; padding-top: 3mm; border-top: 0.6pt solid #ddd; }
+${contact}`)}; white-space: pre; font: 300 6.3pt ${poppinsFamily}; color: #666; text-align: center; vertical-align: top; padding-top: 3mm; border-top: 0.6pt solid #ddd; }
+          @bottom-right { content: "Page " counter(page); font: 300 6.5pt ${poppinsFamily}; color: #666; width: 20mm; text-align: right; vertical-align: top; padding-top: 3mm; border-top: 0.6pt solid #ddd; }
         }
         @page :first { margin: 12mm 17mm 10mm 17mm;
           @top-left { content: none; border: 0; } @top-right { content: none; border: 0; }
@@ -170,7 +169,7 @@ ${contact}`)}; white-space: pre; font: 300 6.3pt ${poppins.style.fontFamily}; co
         }
         * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
         body { background: #e9e7e3; margin: 0; }
-        .pp-doc { font-family: ${poppins.style.fontFamily}; color: #222; font-size: 9.6pt; line-height: 1.55; background: #fff; width: 210mm; margin: 0 auto; padding: 14mm 17mm; }
+        .pp-doc { font-family: ${poppinsFamily}; color: #222; font-size: 9.6pt; line-height: 1.55; background: #fff; width: 210mm; margin: 0 auto; padding: 14mm 17mm; }
         .pp-doc p { margin: 0 0 2.4mm; }
         .pp-cover { min-height: 268mm; display: flex; flex-direction: column; }
         .pp-letterhead { text-align: center; }
@@ -344,7 +343,7 @@ export default function ProposalPrintPage({ params }: { params: { proposalId: st
   if (error) return <p style={{ padding: 40, fontFamily: 'system-ui' }}>{error}</p>
   if (!data) return <p style={{ padding: 40, fontFamily: 'system-ui' }}>Loading proposal...</p>
   return (
-    <div className={`${poppins.className} pp-shell`} style={{ background: "#e9e7e3", minHeight: "100vh" }}>
+    <div className="pp-shell" style={{ fontFamily: poppinsFamily, background: "#e9e7e3", minHeight: "100vh" }}>
       <div className="pp-toolbar">
         <span className="pp-ref">{data.proposal.refNo}</span>
         <a className="pp-download" href={`/api/proposals/${params.proposalId}/pdf`} download>Download PDF</a>
