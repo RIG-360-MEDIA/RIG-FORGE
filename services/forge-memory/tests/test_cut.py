@@ -8,7 +8,7 @@ pytest.importorskip("forge_ingest")
 
 from forge_ingest.layout import HEADING, LIST, TABLE, TEXT, Block, Table  # noqa: E402
 
-from forge_memory.read.cut import MAX_CHARS, cut, keep_lost_text  # noqa: E402
+from forge_memory.read.cut import MAX_CHARS, cut, cut_rows_from_body, keep_lost_text  # noqa: E402
 
 
 def text(page: int, words: str, kind: str = TEXT) -> Block:
@@ -142,3 +142,15 @@ def test_a_rule_with_a_letter_follows_its_number():
 def test_the_points_of_a_form_behind_the_rules_are_no_rules():
     rules = [f"{n}. Title of rule {n}.—The words" for n in range(1, 13)]
     assert keys(*rules, "FORM A for the owner", "1. Name", "2. Address", "3. Plot")[-1] in (None, "12")
+
+
+def test_a_row_in_the_place_of_the_titles_is_a_row():
+    # Jaipur 2025, Table 1: the titles stand at the foot of the page before
+    body = "\n| 1.(i) | up to 90 sq m | 10.0 |\n|---|---|---|\n| (iv) | 225 to 500 sq m | 12.5 |"
+    assert cut_rows_from_body(body) == ["1.(i); up to 90 sq m; 10.0", "(iv); 225 to 500 sq m; 12.5"]
+
+
+def test_real_titles_and_numbered_columns_stay_titles():
+    assert cut_rows_from_body("\n| S.No | Plot | Height |\n|---|---|---|\n| 1 | 90 sq m | 10 |") == ["S.No = 1; Plot = 90 sq m; Height = 10"]
+    assert cut_rows_from_body("\n| (1) | (2) | (3) |\n|---|---|---|\n| 12 | parks | 5 % |") == ["(1) = 12; (2) = parks; (3) = 5 %"]
+    assert cut_rows_from_body("\n| A | B |\n|---|---|\n| 1 | 2 |") == ["A = 1; B = 2"]

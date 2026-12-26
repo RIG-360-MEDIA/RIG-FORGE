@@ -26,6 +26,7 @@ MEASURE = re.compile(
     r"^(m|mm|cm|mts?|mtrs?|met(re|er)s?|sq|sqm|ft|feet|kg|kw|kva|ha|hectares?|acres?|times|percent|per|years?|days?|litres?|lakhs?|crores?|far|"
     r"fsi|or|and|to|x|%|मीटर|मी|वर्ग|प्रतिशत|लाख|दिन|वर्ष)\b|^[%×°/]", re.I)
 WORD = re.compile(r"[^\W_]{2,}")
+ROW_NUMBER = re.compile(r"^\(?(\d{1,3}|[ivxl]{1,5}|[a-z])[.)]*(\s*\(?([ivxl]{1,5}|[a-z])\)\.?)?$", re.I)
 COLUMN_NUMBERS = re.compile(r"^\(?[\divxa-h]{1,4}\)?\.?$", re.I)
 
 
@@ -285,5 +286,17 @@ def cut_rows_from_body(body: str) -> list[str]:
     rule = next((n for n, row in enumerate(cells) if row and all(re.fullmatch(r":?-{2,}:?", c) for c in row)), None)
     if rule is None:
         return []
-    header = cells[:rule] if any(any(row) for row in cells[:rule]) else []
-    return [words for row in cells[rule + 1:] if (words := _row_words(caption, header, row))]
+    header, rows = cells[:rule] if any(any(row) for row in cells[:rule]) else [], cells[rule + 1:]
+    if len(header) == 1 and rows and is_a_row(header[0], rows[0]):
+        header, rows = [], [*header, *rows]
+    return [words for row in rows if (words := _row_words(caption, header, row))]
+
+
+def is_a_row(titles: Sequence[str], below: Sequence[str]) -> bool:
+    """The line in the place of the titles is a row of the table: it has a number of its own, as the row below has ("1.(i)", "(ii)").
+    The titles stand on the page before then, and "90 sq m = 225 sq m" would be said of the wrong plot. A line that only numbers the
+    columns ("(1) | (2) | (3)") is not a row."""
+    one, two = titles[0].strip() if titles else "", below[0].strip() if below else ""
+    if one == two or not (ROW_NUMBER.match(one) and ROW_NUMBER.match(two)) or not re.search(r"[\d(]", one):
+        return False
+    return not all(COLUMN_NUMBERS.match(c.strip().split(" ")[0]) for c in titles if c.strip())
