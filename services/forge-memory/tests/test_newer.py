@@ -83,9 +83,9 @@ def test_the_steps_after_the_cards_run_in_order_and_one_that_falls_over_is_told(
     ran = []
     monkeypatch.setattr(newer, "_run", lambda *words: ran.append(words) or int("left_out" in words[0]))
     assert newer._after_cards("forge_law_x", tmp_path) == ["left out"]
-    assert [words[0].rsplit(".", 1)[1] for words in ran] == ["links", "left_out", "events"] and "events.jsonl" not in " ".join(ran[2])
+    assert [words[0].rsplit(".", 1)[1] for words in ran] == ["links", "again", "left_out", "events"] and "events.jsonl" not in " ".join(ran[3])
     (tmp_path / "events.jsonl").write_text("")
     (tmp_path / "open-points.jsonl").write_text("")
     ran.clear()
     newer._after_cards("forge_law_x", tmp_path)
-    assert len(ran) == 4 and str(tmp_path / "events.jsonl") in ran[2]
+    assert len(ran) == 5 and str(tmp_path / "events.jsonl") in ran[3]

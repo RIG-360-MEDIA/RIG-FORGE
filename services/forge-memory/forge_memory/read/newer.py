@@ -138,7 +138,7 @@ def _run(*words: str) -> int:
 def _after_cards(database: str, work: Path) -> list[str]:
     """What hangs on the cards: links from piece to piece, places left out, what happened later, open points. Before the search copy. Returns the steps that fell over."""
     events, points = work / "events.jsonl", work / "open-points.jsonl"
-    steps = {"links": ("forge_memory.read.links", database), "left out": ("forge_memory.read.left_out", database),
+    steps = {"links": ("forge_memory.read.links", database), "printed again": ("forge_memory.read.again", database), "left out": ("forge_memory.read.left_out", database),
              "events": ("forge_memory.read.events", database, *([str(events)] if events.exists() else []), "--by", "list in the work folder, made by AI"),
              **({"open points": ("forge_memory.read.open_points", database, str(points), "--by", "list in the work folder, made by AI")} if points.exists() else {})}
     return [name for name, words in steps.items() if _run(*words)]

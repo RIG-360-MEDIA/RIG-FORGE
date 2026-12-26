@@ -15,6 +15,7 @@ from rapidfuzz import fuzz
 
 from ..index.store import MEANING, WORDS, IndexStore
 from ..index.words import sparse_question
+from ..phrases import repeats
 from ..read.leads import last_lines
 from ..read.numbers import UNCLEAR, numbers
 from .found import Ask, Draft, Found, Hit
@@ -40,9 +41,6 @@ AT_ONCE = 400  # changes the database takes in one question
 CHANGES = 3  # passages of a later paper that a changed clause brings along
 TORN, PER_TABLE = 8, 2  # the first passages whose other halves are brought, and halves for each
 MAYBE_BROUGHT, MAYBE_WITHIN = 2, 80  # and of papers that only may change it: so many, from the first places of the search
-SAME_PHRASES = 3  # so many rows of four words in common, and a change speaks of this very rule
-OF_ANY_CHANGE = frozenset("following substituted inserted omitted namely figure figures words after shall clause rules under these building buildings government minimum maximum exceed exceeding where which there"
-                          " amendment municipality panchayat municipal corporation".split())
 
 
 class QuestionEmbedder(Protocol):
@@ -141,18 +139,6 @@ def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
     general = [hit for hit in pool if hit.piece not in aside]
     seats = max(how_many - LEFT_IN, 1)
     return [*general[:seats], *schemes[:LEFT_IN], *general[seats:], *schemes[LEFT_IN:]]
-
-
-def _phrases(text: str) -> set[tuple[str, ...]]:
-    """Four words in a row that say something: two of them are longer ones, and not those that every changing paper and every limit uses."""
-    words = re.findall(r"[^\W\d_]+", text.lower())
-    rows = [tuple(words[n:n + 4]) for n in range(len(words) - 3)]
-    return {row for row in rows if sum(len(word) > 4 and word not in OF_ANY_CHANGE for word in row) >= 2}
-
-
-def repeats(rule: str, change: str) -> bool:
-    """The change prints a sentence of this very rule again."""
-    return len(_phrases(rule) & _phrases(change)) >= SAME_PHRASES
 
 
 def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None, standing: Sequence[str] = USABLE) -> m.Filter:
@@ -370,14 +356,26 @@ class Finder:
     def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit], dict[int, list[int]]]:
         """The changes that surely belong to each piece, all of them opened, and those that only may belong to it."""
         pairs = [(main, change) for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, list(pieces), day))] if pieces else []
+        again = self._printed_later(seal, pieces, day)
+        pairs = list(dict.fromkeys([*pairs, *again]))
         if not pairs:
             return {}, {}, {}
-        certain = self._sure(seal, pairs)
+        certain = self._sure(seal, pairs) | {pair for pair, sure in again.items() if sure}
         links: dict[int, list[int]] = {}
         maybe: dict[int, list[int]] = {}
         for main, change in pairs:
             (links if (main, change) in certain else maybe).setdefault(main, []).append(change)
         return links, self.open(seal, sorted({change for _, change in pairs}), ask, day), maybe
+
+    def _printed_later(self, seal: str, pieces: Sequence[int], day: date) -> dict[tuple[int, int], bool]:
+        """Later papers that print a passage again, and whether that is certain (law 0043). An older copy of the library knows none."""
+        found: dict[tuple[int, int], bool] = {}
+        try:
+            for start in range(0, len(pieces), 200):
+                found |= {(main, change): sure for main, change, sure in self.con.execute("SELECT for_piece, piece_id, sure FROM printed_later(%s, %s, %s)", (seal, list(pieces[start:start + 200]), day))}
+        except psycopg.errors.UndefinedFunction:
+            return {}
+        return found
 
     def _sure(self, seal: str, pairs: Sequence[tuple[int, int]]) -> set[tuple[int, int]]:
         """law 0030. A library that can not say it has no certain pair."""

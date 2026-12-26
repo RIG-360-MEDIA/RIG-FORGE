@@ -70,6 +70,8 @@ class Con:
     def execute(self, sql, values):
         if "rule_changes" in sql:
             return [(1, 2, "5"), (1, 3, "5")] if 1 in values[1] else []
+        if "printed_later" in sql:
+            return []
         if self.sure is None:
             import psycopg
 
