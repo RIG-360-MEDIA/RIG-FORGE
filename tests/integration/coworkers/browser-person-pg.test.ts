@@ -196,6 +196,8 @@ test('ready steps: suggested from what was done, asleep until the person keeps t
   await w.good('back', { page: w.now().page })
   await w.good('search', { page: w.now().page, values: { 'Search words': 'road' }, n: w.n('Search'), name: 'Search' })
   await w.press('Road repair 2')
+  // The clock of the server was put right in between: the order of the turns counts.
+  await t.q(`UPDATE "CoworkerAction" SET "createdAt" = "createdAt" + interval '1 hour' WHERE "jobId" = $1 AND "action" = 'back'`, w.job.jobId)
   const made = await w.good('save', { name: 'Find a tender', changing: { Tender: 'Road repair 2' } }, 'recipe') as unknown as { steps: string[]; needs: string[] }
   assert.deepEqual(made.steps, [`Open ${at('/tenders')}`, 'Search with: Search words', 'Press "{{Tender}}"'], 'the way back and what was typed are not in it')
   assert.deepEqual(made.needs, ['Search words', 'Tender'])

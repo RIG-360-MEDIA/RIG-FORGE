@@ -16,6 +16,9 @@ const MOST_PER_PERSON = 100
 const SUGGESTED_DAYS = 30
 const steps = (raw: unknown): RecipeStep[] | null => { const p = z.array(recipeStep).safeParse(raw); return p.success ? p.data : null }
 
+/** By turn, not by the clock: a server that puts its clock right goes back a little, and then "back" would stand before what it took back. */
+const BY_TURN = `substring(a."requestKey" from '^t([0-9]+)c')::int NULLS LAST, substring(a."requestKey" from '^t[0-9]+c([0-9]+)')::int NULLS LAST, a."createdAt", a."id"`
+
 export class Recipes {
   constructor(private readonly d: { db: CoworkerDb; now?: () => Date }) {}
   private get now(): Date { return (this.d.now ?? (() => new Date()))() }
@@ -25,7 +28,7 @@ export class Recipes {
     const showed = await this.d.db.tx((q) => shownOf(q, w))
     const rows = showed ? doneFromShown(showed) : await this.d.db.tx((q) => q<DoneStep>(
       `SELECT a."action", a."args", a."result" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
-       WHERE a."organizationId" = $1 AND j."userId" = $2 AND a."jobId" = $3 AND a."tool" = 'site' AND a."status" = 'done' AND jsonb_typeof(a."result") = 'object' ORDER BY a."createdAt", a."id"`, w.orgId, w.userId, w.jobId))
+       WHERE a."organizationId" = $1 AND j."userId" = $2 AND a."jobId" = $3 AND a."tool" = 'site' AND a."status" = 'done' AND jsonb_typeof(a."result") = 'object' ORDER BY ${BY_TURN}`, w.orgId, w.userId, w.jobId))
     const got = recipeFrom(rows, a.changing)
     if (!got.ok) return got
     // The step's own number: a step done twice after a crash writes one recipe.

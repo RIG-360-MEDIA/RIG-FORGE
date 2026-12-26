@@ -71,7 +71,7 @@ export function windowActions(cfg: WindowConfig): ToolDef['actions'] {
     }),
     point: defineAction({
       returns: all({ press: T, control: T.optional(), key: T.optional(), x: N.optional(), y: N.optional(), spot: T.optional() }),
-      asksModel: true, risk: 'R', describe: 'Find where something is in the picture from apps.see. Gives the named button there, or the place when there is none.', args: z.strictObject({ window, seen, picture, what: z.string().trim().min(1).max(300).describe('What to find, in a few words'), words: z.string().trim().min(2).max(120).optional().describe('Only when it has words on it, such as a drawn button: exactly those words. Then it is found surely and at once') }),
+      asksModel: true, risk: 'R', describe: 'Find where something is in the picture from apps.see. Gives the named button there, or the place when there is none.', args: z.strictObject({ window, seen, picture, what: z.string().trim().min(1).max(300).describe('What to find, in a few words'), words: z.string().trim().min(2).max(120).optional().describe('Only when words are drawn on it: exactly those words. Then it is found surely and at once') }),
       summary: (a) => `Find "${a.what.slice(0, 80)}" in the picture`,
       run: async (a, ctx) => {
         const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.picture))
