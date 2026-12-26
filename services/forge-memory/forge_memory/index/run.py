@@ -20,6 +20,17 @@ from .store import IndexStore
 from .worker import Embedder, Worker, home_of
 
 
+FEWEST, MOST = 4, 256  # files of one round
+SHORT, LONG = 20.0, 60.0  # seconds; a claim on a file runs out after ten minutes
+
+
+def next_share(many: int, seconds: float) -> int:
+    """Asking what is waiting costs the same for four files as for hundreds, and is slow while much waits: small files are taken in large rounds, large papers in small ones."""
+    if seconds < SHORT:
+        return min(MOST, many * 2)
+    return max(FEWEST, many // 4) if seconds > LONG else many
+
+
 def open_store(con: psycopg.Connection, database: str, build: str) -> IndexStore:
     client = QdrantClient(url=os.environ["FORGE_QDRANT_URL"], api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(),
                           check_compatibility=False, timeout=60)
@@ -36,8 +47,12 @@ def bring_up(con: psycopg.Connection, store: IndexStore, embedder: Embedder, nam
         raise ValueError(f"build {name} was made with {made_with}, not {embedder.name}")
     store.make(dims)
     worker, start, files = Worker(con, store, embedder, number), time.monotonic(), 0
-    while not compare_only and (taken := worker.run_once(4)):
-        files += taken
+    many = FEWEST
+    while not compare_only:
+        begun = time.monotonic()
+        if not (taken := worker.run_once(many)):
+            break
+        files, many = files + taken, next_share(many, time.monotonic() - begun)
         tell(f"{files} files, {time.monotonic() - start:.0f}s")
     return compare(con, store, number)
 

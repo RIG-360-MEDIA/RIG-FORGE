@@ -14,6 +14,7 @@ from .store import Entry, IndexStore
 from .words import sparse_passage
 
 log = logging.getLogger("forge.index")
+TOGETHER = 2000  # texts that are measured in one go
 
 
 class Embedder(Protocol):
@@ -75,6 +76,7 @@ class Worker:
     def run_once(self, how_many: int = 16) -> int:
         """Returns how many files were taken, so the caller knows whether there is more."""
         taken = self.con.execute("SELECT hash, token FROM take_index(%s, %s)", (self.build_id, how_many)).fetchall()
+        self._measure_together([file_hash for file_hash, _ in taken])
         for file_hash, token in taken:
             try:
                 self._one(file_hash, token)
@@ -115,6 +117,22 @@ class Worker:
         if not ticked:
             # Someone else took over while we were slow. What we wrote may be old, so ask for one more look.
             self.con.execute("SELECT index_again(%s, 'slow worker')", ([file_hash],))
+
+    def _measure_together(self, files: Sequence[str]) -> None:
+        """The numbers of many small files at once: a graphics card is slow with six short texts at a time. They go into the store of numbers; every file is still written by itself."""
+        if len(files) < 2:
+            return
+        try:
+            entries: list[Entry] = []
+            texts: list[str] = []
+            for n, file_hash in enumerate(files, 1):
+                state = read_file(self.con, file_hash)
+                entries, texts = [*entries, *state.entries], [*texts, *state.texts]
+                if entries and (len(entries) >= TOGETHER or n == len(files)):
+                    self._meanings(FileState(0, entries, texts))
+                    entries, texts = [], []
+        except Exception:  # then each file makes its own, and the one that is at fault is named
+            log.exception("measuring together failed")
 
     def _meanings(self, state: FileState) -> list[list[float]]:
         """Vectors are kept by text and model, so a new build does not pay twice for the same words."""

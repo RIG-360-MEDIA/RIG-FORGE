@@ -18,7 +18,7 @@ from typing import Any
 
 from ..config import Settings
 from ..db import login
-from . import save
+from . import carry, lost_pages, save
 from .cut import cut, keep_lost_text
 from .paper import READER, READER_VERSION, read_pdf
 from .vault import Found, files_of, papers
@@ -48,8 +48,8 @@ def printed_copy(fingerprint: str) -> Path | None:
     return copy if copy and copy.is_file() else None
 
 
-def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
-    settings, database, found, threads, again = job
+def _read_one(job: tuple[Settings, str, Found, int, bool, bool]) -> str:
+    settings, database, found, threads, again, lost = job
     start = time.monotonic()
     more = {"site": found.site, "state": found.state, "printed_date": found.printed_date}
     with login(settings, database, "loader", autocommit=True) as con:
@@ -62,22 +62,28 @@ def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
             return f"skipped {file_hash[:10]} another reader has it open"
         done = con.execute("SELECT 1 FROM reading WHERE hash = %s AND live AND reader = %s AND reader_version = %s",
                            (file_hash, READER, READER_VERSION)).fetchone()
-        if done and not again:
+        if done and not (again or lost):
             return f"skipped {file_hash[:10]} already read"
         kind = found.file.suffix.lower()
         ready = found.file if kind == ".pdf" else None if kind in PICTURES else printed_copy(file_hash)
         if ready is None and kind not in PICTURES:
             return f"FAILED {file_hash[:10]} not a PDF: {found.file.suffix}"
+        if lost and done:
+            with tempfile.TemporaryDirectory() as folder:
+                said = lost_pages.find(con, file_hash, ready or as_pdf(found.file, Path(folder)), threads)
+            return f"read {file_hash[:10]} {said} {time.monotonic() - start:.0f}s"
         with tempfile.TemporaryDirectory() as folder:
             paper = read_pdf(ready or as_pdf(found.file, Path(folder)), threads=threads)
         pieces, share = keep_lost_text(cut(paper.blocks), {page.n: page.text for page in paper.pages})
         if not pieces:  # saved like this it would count as read, and nobody would ever miss it
             return f"FAILED {file_hash[:10]} no words came out of its {len(paper.pages)} pages; problems {list(paper.problems)[:3]}"
-        save.save_reading(con, file_hash, paper.pages, pieces)
+        with con.transaction():  # a new reading without its search entries would take the paper out of the search
+            save.save_reading(con, file_hash, paper.pages, pieces)
+            carried = carry.carry(con, file_hash)
     low = [n for n, kept in share.items() if kept < 0.85]
     kinds = {how: sum(p.how == how for p in paper.pages) for how in ("text", "font_fixed", "scan_read", "not_read")}
     return (f"read {file_hash[:10]} pages {len(paper.pages)} {({k: v for k, v in kinds.items() if v})} pieces {len(pieces)} "
-            f"tables {sum(p.kind == 'table' for p in pieces)} pages kept whole {low[:12]} problems {list(paper.problems)[:3]} "
+            f"tables {sum(p.kind == 'table' for p in pieces)} pages kept whole {low[:12]} problems {list(paper.problems)[:3]} {carried} "
             f"{time.monotonic() - start:.0f}s")
 
 
@@ -110,6 +116,7 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--threads", type=int, default=6)
     parser.add_argument("--again", action="store_true")
+    parser.add_argument("--lost-pages", action="store_true", help="only the pages that could not be read before; the rest of the reading stays as it is")
     parser.add_argument("--small-first", action="store_true", help="many papers soon, the long ones at the end")
     parser.add_argument("--as-listed", action="store_true", help="in the order of --only")
     parser.add_argument("--only", nargs="*", default=[], help="beginnings of fingerprints")
@@ -118,7 +125,7 @@ def main() -> int:
     settings, vault = Settings.from_env(), Path(os.environ["FORGE_PAPERS_DIR"])
     extra = [Path(p) for p in os.environ.get("FORGE_PAPERS_MORE", "").split(":") if p]
     held = files_of((vault, *extra))
-    jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, held=held)
+    jobs = [(settings, args.database, found, args.threads, args.again, args.lost_pages) for state in args.states for found in papers(vault, state, held=held)
             if not args.only or found.fingerprint.startswith(tuple(args.only))]
     jobs.sort(key=lambda job: job[2].file.stat().st_size * (1 if args.small_first else -1))
     if args.as_listed:

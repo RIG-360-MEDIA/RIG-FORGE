@@ -75,18 +75,24 @@ def save_reading(con: psycopg.Connection, file_hash: str, pages: Sequence[Page],
                             [(reading, page.n, page.how, page.score) for page in pages])
         ids: list[int] = []
         for number, piece in enumerate(pieces, 1):
-            quality = [scores[p] for p in piece.pages if scores.get(p) is not None]
-            ids.append(con.execute(
-                "INSERT INTO piece (reading_id, parent_id, seq, kind, clause_key, heading, body, lang, read_quality) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                (reading, ids[piece.parent] if piece.parent is not None else None, number, piece.kind, piece.clause_key,
-                 piece.heading or None, piece.body, language(piece.body or ""), min(quality) if quality else None)).fetchone()[0])
-        with con.cursor() as cur:
-            cur.executemany("INSERT INTO piece_place (piece_id, page, box) VALUES (%s, %s, %s)",
-                            [(ids[n], page, list(box) or None) for n, piece in enumerate(pieces) for page, box in piece.spots])
-        _save_tables(con, reading, pieces, ids)
+            ids.append(put_piece(con, reading, number, piece, ids[piece.parent] if piece.parent is not None else None, scores))
+        put_places_and_tables(con, reading, pieces, ids)
         con.execute("SELECT use_reading(%s)", (reading,))
     return reading
+
+
+def put_piece(con: psycopg.Connection, reading: int, number: int, piece: Piece, parent: int | None, scores: Mapping[int, float | None]) -> int:
+    quality = [score for page in piece.pages if (score := scores.get(page)) is not None]
+    return con.execute(
+        "INSERT INTO piece (reading_id, parent_id, seq, kind, clause_key, heading, body, lang, read_quality) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        (reading, parent, number, piece.kind, piece.clause_key, piece.heading or None, piece.body, language(piece.body or ""), min(quality) if quality else None)).fetchone()[0]
+
+
+def put_places_and_tables(con: psycopg.Connection, reading: int, pieces: Sequence[Piece], ids: Sequence[int]) -> None:
+    with con.cursor() as cur:
+        cur.executemany("INSERT INTO piece_place (piece_id, page, box) VALUES (%s, %s, %s)",
+                        [(ids[n], page, list(box) or None) for n, piece in enumerate(pieces) for page, box in piece.spots])
+    _save_tables(con, reading, pieces, ids)
 
 
 def damage_of(table: Any) -> list[str]:
