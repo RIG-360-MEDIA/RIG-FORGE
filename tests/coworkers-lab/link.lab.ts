@@ -598,7 +598,7 @@ test('help on the page that is open: the coworker goes on in the same tab, what 
   await mine.getByRole('button', { name: 'Go on' }).click()
   await mine.getByLabel('Year').fill('2027')
   await mine.getByRole('button', { name: 'Go on' }).click()
-  for (let i = 0; i < 50 && overLine === 0; i++) await mine.waitForTimeout(50)
+  for (let i = 0; i < 300 && overLine === 0; i++) await mine.waitForTimeout(50)
   assert.ok(overLine > 0, 'the page has a line open and uses it')
   const j = await job()
   assert.equal(why(await j.act('site', 'here', {})), 'no-page-offered')

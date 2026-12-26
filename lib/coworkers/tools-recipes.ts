@@ -91,9 +91,11 @@ export function recipeTools(p: { hands: BrowserHands; db: CoworkerDb; recipes: R
           if (lacking.length > 0) throw new NotDoneError(`missing-values: ${lacking.join(', ')}`)
           const where: Where = a.browser ?? 'own'
           const { w, done, why } = await walk(ctx, where, r, a.values ?? {})
-          await p.recipes.ran(ctx, r.id, why === null || why === SENDS)
+          // Only the last step may be the sending. Before it, a press that would change something means the page is another one now.
+          const sends = why === SENDS && done === r.steps.length - 1
+          await p.recipes.ran(ctx, r.id, why === null || sends)
           const at = w.last ?? (await p.hands.ask(ctx, where, 'site.look', { most: see.room(ctx) }, seen, { part: 'r-end' }))
-          const words = why === null ? `All ${done} ready steps are done.` : why === SENDS ? `The ready steps are done up to the sending, ${done} of ${r.steps.length}. Go on with site__send.` : `The ready steps stopped after ${done} of ${r.steps.length}: ${why}. Go on from this page yourself.`
+          const words = why === null ? `All ${done} ready steps are done.` : sends ? `The ready steps are done up to the sending, ${done} of ${r.steps.length}. Go on with site__send.` : `The ready steps stopped after ${done} of ${r.steps.length}: ${why}. Go on from this page yourself.`
           return see.shown(ctx, where, at.value, at.personal, { steps: { done, of: r.steps.length } }, [words])
         },
       }),
