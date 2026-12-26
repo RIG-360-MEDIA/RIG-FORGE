@@ -164,7 +164,7 @@ test('names: with the list at least 9 of 10 are right, and no other word is anot
   assert.deepEqual(other, [])
 })
 
-test('a long recording: part by part to its end, every sentence once', async () => {
+test('a long recording: part by part to its end, every sentence once', async (t) => {
   const list = path.join(dir, 'all.txt')
   writeFileSync(list, SAID.map((_, i) => `file '${VOICES[0]}-${i}.wav'`).join('\n'))
   const long = path.join(dir, 'meeting.webm')
@@ -183,7 +183,14 @@ test('a long recording: part by part to its end, every sentence once', async () 
   }
   const all = SAID.flatMap(([, words]) => words)
   assert.ok(parts >= 1 && all.filter((w) => w.split('|').some((x) => plain(text).includes(` ${x}`))).length / all.length >= 0.9, text)
-  assert.equal(plain(text).split(' toughened').length, 2, 'a sentence at the edge of two parts stands there once')
+  t.diagnostic(`a long recording in ${parts + 1} parts:${plain(text)}`)
+  // One word can be misheard, a whole sentence cannot be missing; and one at the edge of two parts stands there once.
+  const times = (w: string): number => Math.max(...w.split('|').map((x) => plain(text).split(` ${x}`).length - 1))
+  const said = (w: string): number => all.filter((o) => o === w).length
+  for (const [sentence, words] of SAID) {
+    assert.ok(words.some((w) => times(w) > 0), `missing: ${sentence}`)
+    assert.ok(words.some((w) => times(w) <= said(w)), `twice: ${sentence}`)
+  }
 })
 
 test('silence and plain noise give no made-up words', async () => {
