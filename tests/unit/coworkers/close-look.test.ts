@@ -98,10 +98,23 @@ test('small print: the model asks for a close-up itself, at most three times, an
   const asked: Array<{ rule: string; question: string; nth: number }> = []
   const never: AskEyes = async (rule, question, _p, nth) => { asked.push({ rule, question, nth }); return 'ZOOM 0 0 100 100' }
   assert.deepEqual(await lookClosely({ ask: never, office, rule: 'Look.' }, jpg, 'Which colour?'), { text: 'It is too small to read, also from close up.', closeups: 3 })
-  assert.deepEqual(asked.map((a) => a.nth), [1, 2, 3, 4])
+  assert.deepEqual(asked.map((a) => a.nth), [1, 2, 3, 4, 5])
   assert.equal(asked.at(-1)!.rule, 'Look.', 'no more close-ups are offered at the end')
   assert.ok(asked.every((a) => a.question.startsWith('Which colour?')))
   assert.equal((await lookClosely({ ask: async (_r, _q, _p, n) => (n === 1 ? 'ZOOM 1 1 100 100' : 'Blue.'), office: { open: async () => ({ ok: false, why: 'away' }) }, rule: 'Look.' }, jpg, 'x')).text, 'Blue.')
+})
+
+test('after the last close-up it sees the whole picture again, with what it wrote down', async () => {
+  const jpg = await jpeg(drawn(1400, 900, [[700, 300, 20, 14, RED]]))
+  const seen: Array<{ width: number; question: string }> = []
+  const doors: AskEyes = async (_r, question, picture, nth) => {
+    seen.push({ width: (await opened(picture)).width, question })
+    return nth <= 3 ? `I read ${nth} doors here.\nZOOM ${nth * 100} 0 100 100` : nth === 4 ? 'One more door.' : 'There are 6 doors.'
+  }
+  assert.deepEqual(await lookClosely({ ask: doors, office, rule: 'Look.' }, jpg, 'How many doors?'), { text: 'There are 6 doors.', closeups: 3 })
+  assert.deepEqual(seen.map((x) => x.width === 1400), [true, false, false, false, true])
+  for (const w of ['I read 2 doors here.', 'I read 3 doors here.', 'One more door.']) assert.ok(seen.at(-1)!.question.includes(w), w)
+  assert.ok(!seen.at(-1)!.question.includes('ZOOM'))
 })
 
 test('what counts as asking for a close-up', () => {

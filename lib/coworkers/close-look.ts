@@ -97,18 +97,31 @@ export function wantsCloser(text: string): Box | null {
   return { x, y, w: size(x, Number(m[3])), h: size(y, Number(m[4])) }
 }
 
-/** An answer about a picture, with up to three close-ups on the model's own wish. The model sees one picture at a time. */
+/** What was said before the wish for a close-up. */
+const noted = (text: string): string => (wantsCloser(text) ? text.replace(/[*`]*ZOOM[^A-Za-z]*$/i, '') : text).replace(/\s+/g, ' ').trim().slice(0, 600)
+
+/**
+ * An answer about a picture, with up to three close-ups on the model's own wish. The model sees one picture at a time, so
+ * what it read in each close-up goes along in words, and after the last one it gets the whole picture back: an answer
+ * from the last piece alone counts one door where there are five.
+ */
 export async function lookClosely(o: { ask: AskEyes; office: Cutter; rule: string; signal?: AbortSignal }, picture: Buffer, question: string): Promise<{ text: string; closeups: number }> {
   let text = await o.ask(o.rule + MAY_ZOOM, question, picture, 1)
-  let seen = picture
+  const notes: string[] = []
+  const soFar = (): string => (notes.length > 0 ? `\n\nWhat you wrote down before:\n${notes.join('\n')}` : '')
   for (let n = 1; ; n++) {
     const part = wantsCloser(text)
     if (!part) return { text, closeups: n - 1 }
     const near = n <= MOST_CLOSEUPS ? await cut(o.office, picture, part, o.signal) : null
-    if (near) seen = Buffer.from(near.bytes)
-    const last = !near || n === MOST_CLOSEUPS
-    const told = near ? `This is the close-up you asked for: ${part.x} to ${part.x + part.w} from the left and ${part.y} to ${part.y + part.h} from the top of the whole picture.` : 'There is no other close-up.'
-    text = await o.ask(last ? o.rule : o.rule + MAY_ZOOM, `${question}\n\n${told}${last ? ' Answer now, and say what you still cannot read.' : ' Answer, or ask for another part of the whole picture.'}`, seen, n + 1)
-    if (last) return { text: wantsCloser(text) ? 'It is too small to read, also from close up.' : text, closeups: Math.min(n, MOST_CLOSEUPS) }
+    if (!near) {
+      text = await o.ask(o.rule, `${question}${soFar()}\n\nThere is no other close-up. This is the whole picture. Answer now, and say what you still cannot read.`, picture, n + 1)
+      return { text: wantsCloser(text) ? 'It is too small to read, also from close up.' : text, closeups: n - 1 }
+    }
+    const where = `${part.x} to ${part.x + part.w} from the left and ${part.y} to ${part.y + part.h} from the top of the whole picture`
+    const next = n === MOST_CLOSEUPS ? 'It was the last one. Write down in one or two lines what you read here that matters for the question. After that you see the whole picture again.' : 'Answer for the whole picture, or write down in one line what you read here and ask for another part of the whole picture.'
+    text = await o.ask(n === MOST_CLOSEUPS ? o.rule : o.rule + MAY_ZOOM, `${question}${soFar()}\n\nThis is the close-up you asked for: ${where}. ${next}`, Buffer.from(near.bytes), n + 1)
+    const said = noted(text)
+    if (said !== '') notes.push(`${where}: ${said}`)
+    if (n === MOST_CLOSEUPS) text = 'ZOOM 0 0 50 50'
   }
 }
