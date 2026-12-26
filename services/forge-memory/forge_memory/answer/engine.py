@@ -212,7 +212,7 @@ class Answerer:
         """One search, one reading, one wider try. Right for most questions, and the first step of all others.
         once: only one reading, when the agent looks up every single thing at the same time."""
         place, language, full = asked.place, asked.language, asked.full
-        ask = Ask(full, place.id, asked.day, asked.also, FIRST, bool(place.not_held)) if place else None
+        ask = Ask(full, place.id, asked.day, asked.also, FIRST, place.strict) if place else None
         ask, found = self._rules(asked.seal, ask, asked.village)
         if asked.show and found.hits:
             self._shown(asked.show, found.hits)
@@ -375,7 +375,7 @@ class Answerer:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
         def look(place: Place, question: str, rule_words: str = "") -> Looked:
             also = (rule_words,) if rule_words else ()
-            ask = Ask(question, place.id, asked.day, also, FEW, bool(place.not_held))
+            ask = Ask(question, place.id, asked.day, also, FEW, place.strict)
             told = f"{question} (rule books may call it: {rule_words})" if rule_words else question
             found = self._rules(asked.seal, ask)[1]
             drafts.extend(found.drafts[:1])
