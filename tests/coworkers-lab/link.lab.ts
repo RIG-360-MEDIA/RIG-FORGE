@@ -21,6 +21,8 @@ import { ToolRegistry } from '../../lib/coworkers/tools'
 import { browserTools } from '../../lib/coworkers/tools-browser'
 import { BrowserHands } from '../../lib/coworkers/browser-hands'
 import { siteTools } from '../../lib/coworkers/tools-site'
+import { recipeTools } from '../../lib/coworkers/tools-recipes'
+import { Recipes } from '../../lib/coworkers/browser-recipes'
 import { issueTicket } from '../../lib/coworkers/ticket'
 import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { copyAddOn, unpackAddOn } from './add-on-copy'
@@ -120,7 +122,7 @@ before(async () => {
   at = `http://127.0.0.1:${port}`
   far = `http://localhost:${port}`
   const sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
-  const registry = new ToolRegistry([...browserTools(sender, [FORGE]), ...siteTools({ hands: new BrowserHands(null, sender), db: t.db, forgeHosts: [FORGE] })])
+  const registry = new ToolRegistry([...browserTools(sender, [FORGE]), ...siteTools({ hands: new BrowserHands(null, sender), db: t.db, forgeHosts: [FORGE] }), ...recipeTools({ hands: new BrowserHands(null, sender), db: t.db, recipes: new Recipes({ db: t.db }), forgeHosts: [FORGE] })])
   gate = new Gate({ oddResult, db: t.db, tools: registry, keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_DIR ?? os.tmpdir(), 'link-'))
@@ -314,6 +316,75 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
   assert.match(await popup.locator('#said').innerText(), /Not on this page/)
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerShown"`)).length, 1)
   await page.close()
+})
+
+test('shown once, then repeated by the program with other values, up to the sending; the yes sends exactly those', { skip, timeout: 120_000 }, async () => {
+  const page = await ctx.newPage()
+  await page.goto(`${at}/portal`)
+  await popup.reload(); await page.bringToFront()
+  await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /do your work/.test(document.getElementById('said')!.textContent ?? ''))
+  await page.locator('[name=q]').fill('road')
+  await page.getByRole('button', { name: 'Find' }).click()
+  await page.waitForURL(/portalfound/); await page.waitForTimeout(400)
+  await page.getByRole('link', { name: 'Road repair 1' }).click()
+  await page.waitForURL(/portalform/); await page.waitForTimeout(400)
+  await page.locator('[name=firm]').fill('Rao & Sons')
+  await page.locator('#z').focus(); await page.keyboard.press('N')
+  await page.locator('#j').click()
+  await page.getByRole('button', { name: 'Hand in' }).click()
+  await page.waitForTimeout(400)
+  await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''))
+  await page.close()
+  const [row] = await t.q<{ id: string; steps: unknown }>(`SELECT "id","steps" FROM "CoworkerShown" ORDER BY "createdAt" DESC LIMIT 1`)
+  for (const w of ['Rao', 'road"', 'North', '?q=']) assert.ok(!JSON.stringify(row).includes(w), `${w} was sent`)
+  assert.deepEqual(got.map((g) => g.body), ['Rao & Sons|North|true'])
+  got = []
+
+  // The job that makes the skill suggests the steps; the person keeps them.
+  const maker = await job({ skillId: `shown:${row!.id}` })
+  const saved = await maker.act('recipe', 'save', { name: 'Offer for a work', changing: { Work: 'Road repair 1' } })
+  assert.equal(saved.status, 'done', JSON.stringify(saved))
+  const { result } = saved as { result: { steps: string[]; needs: string[] } }
+  assert.deepEqual(result.steps, [`Open ${at}/portal`, 'Search with: Kind of work', 'Press "{{Work}}"', 'Fill in: Firm, Zone, Joint bid', 'Press "Hand in"'])
+  assert.deepEqual(result.needs, ['Kind of work', 'Firm', 'Zone', 'Joint bid', 'Work'])
+  const recipes = new Recipes({ db: t.db })
+  const [mine] = await recipes.list(who)
+  assert.equal(await recipes.decide(who, mine!.id, true), true)
+
+  const user = await job({ goal: 'Hand in the bus stop offer in my Chrome.' })
+  const ran = await user.act('recipe', 'run', { recipe: mine!.id, browser: 'person', values: { 'Kind of work': 'bus', Work: 'Bus stop 2', Firm: 'Mehta Works', Zone: 'South', 'Joint bid': 'no' } })
+  assert.equal(ran.status, 'done', JSON.stringify(ran))
+  const shown = (ran as { result: { steps: { done: number; of: number }; notes: string[]; text: string; page: string } }).result
+  assert.match(shown.notes[0]!, /done up to the sending, 4 of 5/)
+  assert.deepEqual(got, [], 'nothing was sent without a yes')
+  const n = Number(/\[(\d+) button\] Hand in/.exec(shown.text)?.[1])
+  assert.ok(n > 0, shown.text)
+  // The person watches the coworker's tab and opens tabs of their own: those stay. An empty window is one a page may write in: it goes.
+  interface Tab { id: number; url: string; pendingUrl?: string; openerTabId?: number }
+  const tabs = (): Promise<Tab[]> => popup.evaluate(() => (globalThis as unknown as { chrome: { tabs: { query: (q: object) => Promise<Tab[]> } } }).chrome.tabs.query({}))
+  const theirs = (await tabs()).find((x) => x.url.includes('/portalform'))!.id
+  const cdp = await ctx.newCDPSession(popup)
+  const kept: Array<[boolean, boolean]> = []
+  // Opened by Chrome itself, in front of the tab they look at, as with Ctrl+T.
+  for (const url of ['chrome://newtab/', `${at}/teach`, 'about:blank']) {
+    await popup.evaluate((id) => (globalThis as unknown as { chrome: { tabs: { update: (id: number, o: object) => Promise<unknown> } } }).chrome.tabs.update(id, { active: true }), theirs)
+    const had = (await tabs()).map((x) => x.id)
+    await cdp.send('Target.createTarget', { url })
+    const born = (await tabs()).find((x) => !had.includes(x.id))
+    await popup.waitForTimeout(1_500)
+    kept.push([born?.openerTabId === theirs, (await tabs()).some((x) => x.id === born?.id)])
+    await popup.evaluate((id) => (globalThis as unknown as { chrome: { tabs: { remove: (id: number) => Promise<unknown> } } }).chrome.tabs.remove(id).catch(() => {}), born?.id ?? -1)
+  }
+  await cdp.detach()
+  assert.deepEqual(kept, [[true, true], [true, true], [true, false]])
+  assert.equal((await user.yes(await user.act('site', 'send', { page: shown.page, n, name: 'Hand in' }))).status, 'done')
+  assert.deepEqual((got as Array<{ body: string }>).map((g) => g.body), ['Mehta Works|South|false'])
+  assert.notEqual((await recipes.list(who))[0]!.lastRun, null)
+  // The site is free again for the next job.
+  await popup.evaluate((id) => (globalThis as unknown as { chrome: { tabs: { remove: (id: number) => Promise<unknown> } } }).chrome.tabs.remove(id).catch(() => {}), theirs)
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'done' WHERE "id" = ANY($1::text[])`, [maker.id, user.id])
 })
 
 test('showing how over several tabs: the mail, the portal in a new tab, and back; the written reason in its place; no password', { skip, timeout: 120_000 }, async () => {

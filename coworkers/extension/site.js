@@ -11,7 +11,7 @@ import { fitting, takes } from './fits.js'
 import { pressKey } from './keys.js'
 import { leave, takeOffered } from './open-tab.js'
 import { seeOf, standsAt } from './picture.js'
-import { readSite, rowWords, readTable, restOf } from './page-code.js'
+import { naming, readSite, rowWords, readTable, restOf } from './page-code.js'
 
 const MAX_TEXT = 200_000
 const MAX_ITEMS = 1_500
@@ -90,7 +90,7 @@ async function readAll(s) {
   s.tableFrames = []
   const hiddenFields = []
   for (const f of frames) {
-    const r = await guard.lookIn(s.tab, f, `(${readSite.toString()})(${items.size + 1},${MAX_TEXT},${MAX_ITEMS - items.size})`).catch((e) => { if (f.parent) return null; throw e })
+    const r = await guard.lookIn(s.tab, f, `(${readSite.toString()})(${items.size + 1},${MAX_TEXT},${MAX_ITEMS - items.size},${naming.toString()})`).catch((e) => { if (f.parent) return null; throw e })
     if (!r) continue
     head ??= r
     if (f.parent && !r.text && r.items.length === 0) continue

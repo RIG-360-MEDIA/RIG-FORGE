@@ -21,6 +21,8 @@ interface RunArgs { recipe: string; values?: Record<string, string>; browser?: W
 const given = z.record(z.string().min(1).max(250), z.string().max(20_000)).refine((v) => Object.keys(v).length <= 100, 'at most 100').describe('Name → value, for everything it needs')
 const secret = (label: string): boolean => fieldKind({ label, type: 'text' }) !== 'ordinary'
 
+/** Where ready steps end by themselves: from here on the person's yes is needed. */
+const SENDS = 'this would change something on the site'
 interface Walk { page: string | null; last: { value: Seen; personal: boolean } | null }
 
 export function recipeTools(p: { hands: BrowserHands; db: CoworkerDb; recipes: Recipes; forgeHosts: readonly string[] }): ToolDef[] {
@@ -49,7 +51,7 @@ export function recipeTools(p: { hands: BrowserHands; db: CoworkerDb; recipes: R
     const got = await p.hands.ask(ctx, where, `site.${step.do}`, { most: see.room(ctx), ...args }, seen, { part: `r${no}` })
     if (got.value.last) return 'there is no next page'
     w.page = got.value.page; w.last = got
-    return got.value.stopped ? 'this would change something on the site' : null
+    return got.value.stopped ? SENDS : null
   }
 
   const walk = async (ctx: ToolContext, where: Where, r: Recipe, values: Readonly<Record<string, string>>): Promise<{ w: Walk; done: number; why: string | null }> => {
@@ -89,9 +91,9 @@ export function recipeTools(p: { hands: BrowserHands; db: CoworkerDb; recipes: R
           if (lacking.length > 0) throw new NotDoneError(`missing-values: ${lacking.join(', ')}`)
           const where: Where = a.browser ?? 'own'
           const { w, done, why } = await walk(ctx, where, r, a.values ?? {})
-          await p.recipes.ran(ctx, r.id, why === null)
+          await p.recipes.ran(ctx, r.id, why === null || why === SENDS)
           const at = w.last ?? (await p.hands.ask(ctx, where, 'site.look', { most: see.room(ctx) }, seen, { part: 'r-end' }))
-          const words = why === null ? `All ${done} ready steps are done.` : `The ready steps stopped after ${done} of ${r.steps.length}: ${why}. Go on from this page yourself.`
+          const words = why === null ? `All ${done} ready steps are done.` : why === SENDS ? `The ready steps are done up to the sending, ${done} of ${r.steps.length}. Go on with site__send.` : `The ready steps stopped after ${done} of ${r.steps.length}: ${why}. Go on from this page yourself.`
           return see.shown(ctx, where, at.value, at.personal, { steps: { done, of: r.steps.length } }, [words])
         },
       }),
@@ -101,7 +103,7 @@ export function recipeTools(p: { hands: BrowserHands; db: CoworkerDb; recipes: R
           name: z.string().trim().min(3).max(120).describe('What it does, such as "Find a tender by words"'),
           changing: z.record(z.string().trim().min(1).max(120).regex(/^[^{}]+$/), z.string().min(1).max(200)).refine((v) => Object.keys(v).length <= 10, 'at most 10').optional().describe('Words you pressed that are different every time: a name for them → the words'),
         }),
-        describe: 'Suggest what you just did on this website as ready steps for next time. The person decides. What you typed is not kept, only the names of the fields.',
+        describe: 'Suggest what you just did on this website, or what the person showed you, as ready steps for next time. The person decides. What you typed is not kept, only the names of the fields.',
         summary: (a) => `Suggest ready steps: ${a.name}`,
         run: async (a, ctx) => {
           const got = await p.recipes.suggest(ctx, { name: a.name, changing: a.changing ?? {} })

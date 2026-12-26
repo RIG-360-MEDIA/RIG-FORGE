@@ -740,7 +740,12 @@ async function onOpened(tabId, by, url) {
   await chrome.tabs.remove(tabId).catch(() => {})
 }
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId, url }) => void onOpened(tabId, sourceTabId, url))
-chrome.tabs.onCreated.addListener((tab) => { if (tab.openerTabId !== undefined) void pause(150).then(() => onOpened(tab.id, tab.openerTabId, tab.pendingUrl ?? tab.url)).catch(() => {}) })
+/**
+ * An empty window a page opens is not told above. But Chrome also names an opener for a tab the person opens while they
+ * watch the coworker's: that one has an address from the start, and it is theirs.
+ */
+const isEmpty = (tab) => ['', 'about:blank'].includes(tab.pendingUrl || tab.url || '')
+chrome.tabs.onCreated.addListener((tab) => { if (tab.openerTabId !== undefined && isEmpty(tab)) void pause(150).then(() => onOpened(tab.id, tab.openerTabId, tab.pendingUrl ?? tab.url)).catch(() => {}) })
 
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (source.tabId !== undefined) void lock(source.tabId, `debugger-${reason}`)

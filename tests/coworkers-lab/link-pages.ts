@@ -37,5 +37,10 @@ export const PAGES: Record<string, (p: P) => string> = {
     <script>const line = new WebSocket(location.origin.replace('http', 'ws') + '/line'); let n = 0; const all = [...document.querySelectorAll('.p')]
     document.addEventListener('input', (e) => { if (line.readyState === 1) line.send(e.target.value) })
     on.onclick = () => { all[n].hidden = true; n++; all[n].hidden = false; if (n === 2) { on.hidden = true; last.hidden = false } }</script>`,
+  // A small portal: a search, a list, and a form with old and new kinds of fields.
+  portal: () => `<title>Works portal</title><form action="/portalfound"><table><tr><td>Kind of work</td><td><input name=q></td></tr></table><button>Find</button></form>`,
+  portalfound: () => `<title>Found</title><ul><li><a href="/portalform">Road repair 1</a></li><li><a href="/portalform">Bus stop 2</a></li></ul>`,
+  portalform: () => `<title>Offer</title><table><tr><td>Firm:</td><td><input name=firm></td></tr></table><label>Zone <select id=z><option value="">Select</option><option>North</option><option>South</option></select></label>
+    <div role=switch tabindex=0 aria-checked=false aria-label="Joint bid" id=j onclick="j.setAttribute('aria-checked',j.getAttribute('aria-checked')!=='true')">o</div><button onclick="fetch('/send',{method:'POST',body:[document.querySelector('[name=firm]').value,z.value,j.getAttribute('aria-checked')].join('|')})">Hand in</button>`,
   teach2: () => '<title>Issue</title><button>Issue drawings</button>',
 }

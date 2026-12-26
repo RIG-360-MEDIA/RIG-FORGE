@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { recipeFrom, recipeStep, stepWords, type DoneStep, type RecipeStep } from './browser-steps'
 import type { CoworkerDb, Query } from './db'
 import { appendRecord } from './record'
+import { doneFromShown } from './shown-steps'
+import type { ShownStep } from './step-words'
 
 export interface Recipe { id: string; site: string; name: string; steps: RecipeStep[]; inputs: string[] }
 export interface RecipeOwner { orgId: string; userId: string }
@@ -20,7 +22,8 @@ export class Recipes {
 
   /** Written from the job's own finished steps. It waits for the person. */
   async suggest(w: RecipeOwner & { jobId: string; actionId: string }, a: { name: string; changing: Readonly<Record<string, string>> }): Promise<{ ok: true; recipe: Recipe } | { ok: false; why: string }> {
-    const rows = await this.d.db.tx((q) => q<DoneStep>(
+    const showed = await this.d.db.tx((q) => shownOf(q, w))
+    const rows = showed ? doneFromShown(showed) : await this.d.db.tx((q) => q<DoneStep>(
       `SELECT a."action", a."args", a."result" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
        WHERE a."organizationId" = $1 AND j."userId" = $2 AND a."jobId" = $3 AND a."tool" = 'site' AND a."status" = 'done' AND jsonb_typeof(a."result") = 'object' ORDER BY a."createdAt", a."id"`, w.orgId, w.userId, w.jobId))
     const got = recipeFrom(rows, a.changing)
@@ -68,6 +71,14 @@ export class Recipes {
   async tidy(): Promise<void> {
     await this.d.db.tx((q) => q(`DELETE FROM "CoworkerRecipe" WHERE "status" = 'suggested' AND "createdAt" < $1::timestamptz`, new Date(this.now.getTime() - SUGGESTED_DAYS * 86_400_000).toISOString()))
   }
+}
+
+/** What the person showed on their computer, when this job was made from it. */
+async function shownOf(q: Query, w: RecipeOwner & { jobId: string }): Promise<ShownStep[] | null> {
+  const [r] = await q<{ steps: ShownStep[] }>(
+    `SELECT s."steps" FROM "CoworkerJob" j JOIN "CoworkerShown" s ON s."organizationId" = j."organizationId" AND s."userId" = j."userId" AND j."skillId" = 'shown:' || s."id"
+     WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."id" = $3`, w.orgId, w.userId, w.jobId)
+  return r?.steps ?? null
 }
 
 /** Kept recipes of this person only: all of one site, or one by its id. */

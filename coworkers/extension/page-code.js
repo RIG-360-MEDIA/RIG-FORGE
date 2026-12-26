@@ -95,23 +95,9 @@ export function rowWords(n, twins) {
   return text.length > 240 ? `${text.slice(0, 239)}…` : text
 }
 
-export function readSite(first, maxText, maxItems) {
-  const f = globalThis.forge
-  f.items.clear(); f.names.clear(); f.prints.clear(); f.rows.clear(); f.look += 1
-  const out = [], items = [], links = [], tables = []
-  let rows = 0, hiddenText = false, tooMany = false
+/** What a visitor calls each thing on a page: one way for reading a page and for noting what a person shows, so what was shown is found again. */
+export function naming() {
   const clean = (t, max = 160) => { const s = (t ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '').replace(/\s+/g, ' ').trim(); return s.length > max ? `${s.slice(0, max - 1)}…` : s }
-  const inSight = (e) => {
-    if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
-    const s = getComputedStyle(e)
-    if (parseFloat(s.fontSize) < 1 || s.clipPath === 'inset(100%)' || s.clip === 'rect(0px, 0px, 0px, 0px)') return false
-    const r = e.getBoundingClientRect()
-    if (r.width === 0 && r.height === 0) return true // it may hold floating parts that are in sight
-    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0) return false
-    return !(s.overflow === 'hidden' && (r.width <= 1 || r.height <= 1))
-  }
-  const BLOCK = /^(P|DIV|SECTION|ARTICLE|HEADER|FOOTER|MAIN|NAV|ASIDE|UL|OL|DL|DT|DD|LI|TABLE|TR|BLOCKQUOTE|PRE|FIGURE|FIGCAPTION|FORM|FIELDSET|LEGEND|ADDRESS|DETAILS|SUMMARY|DIALOG|H[1-6]|HR|CAPTION)$/
-  const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|OBJECT|EMBED|CANVAS|AUDIO|VIDEO|IFRAME|FRAME|OPTION|DATALIST)$/
   const words = (e) => clean(e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.querySelector('img[alt]')?.alt || e.querySelector('svg title')?.textContent, 120)
   const labelOf = (e) => {
     const by = (e.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map((i) => document.getElementById(i)?.innerText).join(' ')
@@ -122,9 +108,6 @@ export function readSite(first, maxText, maxItems) {
     const group = e.type === 'radio' || (isDrawnTick(e) && role(e) === 'radio') ? clean(e.closest('fieldset')?.querySelector('legend')?.innerText) || clean(e.closest('[role=radiogroup]')?.getAttribute('aria-label')) || clean(e.name) : ''
     return (group && group !== own ? `${group}: ${own}` : own).replace(/\s*[:*]+$/, '')
   }
-  const valueOf = (e) => (isDrawnTick(e) ? (e.getAttribute('aria-checked') === 'true' ? 'yes' : 'no') : e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'yes' : 'no') : e.type === 'file' ? [...e.files].map((x) => x.name).join(', ') : e.tagName === 'SELECT' ? [...e.selectedOptions].filter((o) => !(o.value === '' && !e.multiple)).map((o) => clean(o.text)).join(', ') : e.isContentEditable && !('value' in e) ? clean(e.innerText, 2000) : e.value)
-  const used = new Map()
-  const unique = (name) => { const base = name || 'no name'; const n = (used.get(base) ?? 0) + 1; used.set(base, n); return n === 1 ? base : `${base} (${n})` }
   /** Ticks and switches the site draws itself: they say how they stand. From nanobrowser: outline.ts statesOf, probe/source.ts state. */
   const isDrawnTick = (e) => e.tagName !== 'INPUT' && /^(checkbox|switch|radio)$/.test(role(e)) && e.hasAttribute('aria-checked')
   const isField = (e) => isDrawnTick(e) || /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !['submit', 'button', 'image', 'reset'].includes(e.type) || (e.isContentEditable && !e.parentElement?.isContentEditable)
@@ -136,6 +119,29 @@ export function readSite(first, maxText, maxItems) {
   /** The words beside a drawn list say what it is for; the words in it say what is chosen. */
   const listName = (e) => { const near = e.previousElementSibling; const own = labelOf(e), plain = own !== clean(e.id) ? own : ''; return plain || (near && !near.querySelector('input,select,textarea,button') && (near.innerText ?? '').length <= 60 ? clean(near.innerText).replace(/\s*[:*]+$/, '') : '') || own }
   const isPress = (e) => e.tagName === 'BUTTON' || (e.tagName === 'INPUT' && ['submit', 'button', 'image', 'reset'].includes(e.type)) || (e.tagName === 'A' && (e.hasAttribute('href') || e.hasAttribute('onclick'))) || e.tagName === 'SUMMARY' || ['button', 'link', 'tab', 'menuitem', 'option', 'checkbox', 'radio', 'switch', 'treeitem'].includes(role(e)) || e.hasAttribute('onclick') || isDrawn(e)
+  return (globalThis.forgeNaming = { clean, words, labelOf, isDrawnTick, isField, role, listName, isDrawn, isPress })
+}
+
+export function readSite(first, maxText, maxItems, naming) {
+  const { clean, words, labelOf, isDrawnTick, isField, role, listName, isDrawn, isPress } = naming()
+  const f = globalThis.forge
+  f.items.clear(); f.names.clear(); f.prints.clear(); f.rows.clear(); f.look += 1
+  const out = [], items = [], links = [], tables = []
+  let rows = 0, hiddenText = false, tooMany = false
+  const inSight = (e) => {
+    if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
+    const s = getComputedStyle(e)
+    if (parseFloat(s.fontSize) < 1 || s.clipPath === 'inset(100%)' || s.clip === 'rect(0px, 0px, 0px, 0px)') return false
+    const r = e.getBoundingClientRect()
+    if (r.width === 0 && r.height === 0) return true // it may hold floating parts that are in sight
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0) return false
+    return !(s.overflow === 'hidden' && (r.width <= 1 || r.height <= 1))
+  }
+  const BLOCK = /^(P|DIV|SECTION|ARTICLE|HEADER|FOOTER|MAIN|NAV|ASIDE|UL|OL|DL|DT|DD|LI|TABLE|TR|BLOCKQUOTE|PRE|FIGURE|FIGCAPTION|FORM|FIELDSET|LEGEND|ADDRESS|DETAILS|SUMMARY|DIALOG|H[1-6]|HR|CAPTION)$/
+  const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|OBJECT|EMBED|CANVAS|AUDIO|VIDEO|IFRAME|FRAME|OPTION|DATALIST)$/
+  const valueOf = (e) => (isDrawnTick(e) ? (e.getAttribute('aria-checked') === 'true' ? 'yes' : 'no') : e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'yes' : 'no') : e.type === 'file' ? [...e.files].map((x) => x.name).join(', ') : e.tagName === 'SELECT' ? [...e.selectedOptions].filter((o) => !(o.value === '' && !e.multiple)).map((o) => clean(o.text)).join(', ') : e.isContentEditable && !('value' in e) ? clean(e.innerText, 2000) : e.value)
+  const used = new Map()
+  const unique = (name) => { const base = name || 'no name'; const n = (used.get(base) ?? 0) + 1; used.set(base, n); return n === 1 ? base : `${base} (${n})` }
   const isLink = (e) => e.tagName === 'A' && /^(https?|blob|data):/.test(e.href) && !/^(#|javascript:)/i.test(e.getAttribute('href') ?? '')
   const add = (e, kind, name, more = {}) => {
     if (items.length >= maxItems) { tooMany = true; return null }

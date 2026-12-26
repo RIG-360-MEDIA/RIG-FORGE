@@ -18,7 +18,7 @@ export const MAX_STEPS = 300
 
 export const shownSchema = z.strictObject({
   place: z.string().min(1).max(200),
-  steps: z.array(z.strictObject({ how: z.enum(HOW), what: z.string().max(1_000), where: z.string().max(300) })).min(1).max(MAX_STEPS),
+  steps: z.array(z.strictObject({ how: z.enum(HOW), what: z.string().max(1_000), where: z.string().max(300), address: z.string().max(2_000).optional(), came: z.enum(['typed', 'back', 'tab', 'asked']).optional() })).min(1).max(MAX_STEPS),
 })
 export type ShownIn = z.infer<typeof shownSchema>
 export interface ShownView { id: string; place: string; steps: ShownStep[]; createdAt: Date; expiresAt: Date }
@@ -27,10 +27,13 @@ type Owner = { orgId: string; userId: string }
 /** Long numbers, emails and keys on a button or in a title belong to one job, not to a way of working. */
 const clean = (s: string, max: number): string => redact(noHidden(s.normalize('NFC'), ' ').replace(/\s+/g, ' ').trim()).slice(0, max)
 
+/** Only the way to a page: no name or password in front, nothing after "?". */
+const pageOf = (address: string | undefined): string | null => { if (!address || !URL.canParse(address)) return null; const u = new URL(address); return /^https?:$/.test(u.protocol) ? `${u.origin}${u.pathname}` : null }
+
 /** Called with the computer's own signed request. */
 export async function keepShown(q: Query, who: Owner & { computerId: string }, raw: ShownIn, now: Date): Promise<string | null> {
   const place = clean(raw.place, 120)
-  const steps = raw.steps.map((s) => ({ how: s.how, what: clean(s.what, s.how === 'said' ? 600 : 160), where: clean(s.where, 160) })).filter((s) => s.what !== '' || s.how === 'open')
+  const steps = raw.steps.map((s) => ({ how: s.how, what: clean(s.what, s.how === 'said' ? 600 : 160), where: clean(s.where, 160), ...(pageOf(s.address) ? { address: pageOf(s.address)! } : {}), ...(s.came ? { came: s.came } : {}) })).filter((s) => s.what !== '' || s.how === 'open')
   if (place === '' || steps.length === 0) return null
   const have = await q(`SELECT 1 AS x FROM "CoworkerShown" WHERE "organizationId" = $1 AND "userId" = $2 AND "expiresAt" > $3::timestamptz`, who.orgId, who.userId, now.toISOString())
   if (have.length >= MAX_KEPT) return null
