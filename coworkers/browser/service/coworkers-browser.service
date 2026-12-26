@@ -39,7 +39,10 @@ ProtectSystem=strict
 ProtectHome=tmpfs
 BindReadOnlyPaths=%h/coworkers/versions %h/coworkers/current %h/coworkers/node %h/coworkers/browsers %h/coworkers/browser.json
 BindPaths=%h/coworkers/browser-folders
-InaccessiblePaths=-/mnt -/media -/srv -/opt -/run/user -/run/dbus -/run/docker.sock -/var/run/docker.sock -/run/containerd -/run/WSL -/run/tailscale -/var/lib
+# Under WSL the list of name servers stands beside the Windows drives: that one file stays.
+TemporaryFileSystem=/mnt:ro
+BindReadOnlyPaths=-/mnt/wsl/resolv.conf
+InaccessiblePaths=-/media -/srv -/opt -/run/user -/run/dbus -/run/docker.sock -/var/run/docker.sock -/run/containerd -/run/WSL -/run/tailscale -/var/lib
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
