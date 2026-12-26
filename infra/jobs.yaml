@@ -505,6 +505,25 @@ jobs:
     health: {expect_success_within: 26h, alert: crit}
     data: {writes: []}
     review_by: null
+  - id: media-backup
+    purpose: "Second copy of the chat pictures and files"
+    owner: ops
+    kind: timer
+    state: active
+    state_since: 2026-12-26
+    state_reason: "starts with the next deploy of the ops scripts"
+    placement: t8
+    schedule: "22:50"
+    run: {argv: ["media-backup.sh"]}
+    found_by: "ops/media-backup.sh"
+    gate: none
+    class: light
+    pools: []
+    overlap: skip
+    retries: 0
+    health: {expect_success_within: 30h, alert: crit}
+    data: {writes: []}
+    review_by: null
   - id: pg-backup-catchup
     purpose: "Runs the backup again when it was missed"
     owner: ops

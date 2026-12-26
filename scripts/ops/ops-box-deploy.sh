@@ -19,6 +19,7 @@
 #       checks) · 21:20 UTC offbox-sync.sh
 #   t3 also: =hourly :47 backup-catchup.sh qdrant; t8 also: =hourly :17 backup-catchup.sh pg (R-02)
 #   t8: 2-59/15 forge_monitor.py · =22:30 UTC pg-backup.sh (PG_REQUIRE_READONLY) ·
+#       =22:50 UTC media-backup.sh ·
 #       Sun 23:30 UTC pg-restore-drill.sh · 2nd of the month 01:00 UTC search-restore-drill.sh
 #
 # Run from the repo root on a machine with SSH to both boxes:
@@ -92,7 +93,7 @@ done <<'CRONS'
 $crons
 CRONS
 rm -rf ~/forge-ops-stage
-echo "installed \$SHA on \$(hostname); crons: \$(crontab -l | grep -cE 'box_report|offbox-|pg-backup|pg-restore-drill|forge_monitor|qdrant-backup')"
+echo "installed \$SHA on \$(hostname); crons: \$(crontab -l | grep -cE 'box_report|offbox-|pg-backup|pg-restore-drill|forge_monitor|qdrant-backup|media-backup')"
 REMOTE
 }
 
@@ -108,6 +109,7 @@ if [ "${ONLY:-t8}" != "t3" ]; then
     "2-59/15 * * * * python3 \$HOME/forge-ops/scripts/ops/forge_monitor.py >> \$HOME/forge-ops/monitor.log 2>&1" \
     "=30 22 * * * PG_REQUIRE_READONLY=$PG_RO bash \$HOME/forge-ops/scripts/ops/pg-backup.sh >> \$HOME/forge-ops/pg-backup.log 2>&1" \
     "=17 * * * * PG_REQUIRE_READONLY=$PG_RO bash \$HOME/forge-ops/scripts/ops/backup-catchup.sh pg >> \$HOME/forge-ops/catchup.log 2>&1" \
+    "=50 22 * * * bash \$HOME/forge-ops/scripts/ops/media-backup.sh >> \$HOME/forge-ops/media-backup.log 2>&1" \
     "30 23 * * 0 bash \$HOME/forge-ops/scripts/ops/pg-restore-drill.sh >> \$HOME/forge-ops/pg-drill.log 2>&1" \
     "0 1 2 * * bash \$HOME/forge-ops/scripts/ops/search-restore-drill.sh >> \$HOME/forge-ops/restore-drill.log 2>&1"
 fi

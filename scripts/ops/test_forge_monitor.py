@@ -228,5 +228,31 @@ class EarlyWarning(unittest.TestCase):
         self.assertEqual(list(state["checks"]), ["backup"])
 
 
+class MediaBackup(unittest.TestCase):
+    def test_missing_setting_is_a_warning(self):
+        r = m.check_media_backup(None, False, AT)
+        self.assertEqual((r.ok, r.severity), (False, "warn"))
+        self.assertIn("CRON_SECRET", r.msg)
+
+    def test_no_good_run_or_an_old_one_is_critical(self):
+        for data in (None, {"ok": False, "error": "HTTP 401"}, {"ok": True, "lastSuccess": iso(31)}):
+            r = m.check_media_backup(data, True, AT)
+            self.assertEqual((r.ok, r.severity), (False, "crit"), data)
+
+    def test_a_good_run_within_30_hours_passes(self):
+        r = m.check_media_backup({"ok": True, "lastSuccess": iso(29), "files": 12}, True, AT)
+        self.assertTrue(r.ok, r.msg)
+        self.assertIn("12", r.msg)
+
+    def test_a_failed_run_after_a_good_one_is_a_warning(self):
+        r = m.check_media_backup({"ok": False, "lastSuccess": iso(2), "error": "list much smaller"}, True, AT)
+        self.assertEqual((r.ok, r.severity), (False, "warn"))
+        self.assertIn("list much smaller", r.msg)
+
+    def test_copies_that_do_not_unlock_are_critical(self):
+        r = m.check_media_backup({"ok": True, "lastSuccess": iso(2), "check": {"ok": False, "bad": 3, "checked": 20}}, True, AT)
+        self.assertEqual((r.ok, r.severity), (False, "crit"))
+
+
 if __name__ == "__main__":
     unittest.main()
