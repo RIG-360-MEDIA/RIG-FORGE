@@ -23,7 +23,13 @@ interface BylawsMatch {
   fileName: string
   /** Position in its document: with server + path, the passage's id for the source view. */
   chunkIndex?: number
-  score: number
+  /** Missing with the new library: it gives an order, no share. */
+  score?: number
+  /** New library: the page as a picture, whose rule it is, and how the paper stands. */
+  pageUrl?: string
+  stateName?: string
+  page?: number
+  note?: string
   excerpt: string
   /** The table row (or line) that answers the question, as printed. */
   matchedRow?: string
@@ -49,8 +55,8 @@ interface AnswerSource {
   year?: number
   quote: string
   pdfUrl: string
-  /** The source view link: SourceDetails reads the exact lines and position from it. */
-  sourceUrl: string
+  /** The source view link: SourceDetails reads the exact lines and position from it. New library: none, pdfUrl is the page itself. */
+  sourceUrl?: string
 }
 
 interface BylawsResult {
@@ -283,7 +289,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
           <div className="px-3 py-2 text-xs font-mono text-text-secondary flex justify-between">
             <span>{general ? <>Answer for “{asked}”</> : <>
               {matches.length} result{matches.length === 1 ? '' : 's'} for “{asked}”
-              {central ? <> in the central codes only</> : askedState ? <> in {askedState}&apos;s own bylaws only</> : <> in state bylaws (all states)</>}
+              {central ? <> in the central codes only</> : askedState ? matches.some((m) => m.pageUrl) ? <> for {askedState}</> : <> in {askedState}&apos;s own bylaws only</> : <> in state bylaws (all states)</>}
             </>}</span>
             <button onClick={() => { searchId.current++; setMatches(null); setMeta(null); setAnswer(''); setSources([]); setGeneral(false); setAnswering(false) }} className="hover:text-text-primary">✕ clear</button>
           </div>
@@ -316,7 +322,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                       {s.year && <span className="text-xs text-text-secondary"> ({s.year})</span>}
                       {s.section && <span className="text-xs text-text-secondary"> — clause {s.section}</span>}
                       {/* Exact line / Paragraph / Page dropdowns, as in the chat. */}
-                      <SourceDetails href={s.sourceUrl} />
+                      {s.sourceUrl ? <SourceDetails href={s.sourceUrl} /> : s.quote && <blockquote className="border-l-2 border-border-default pl-2 text-xs text-text-secondary whitespace-pre-wrap">{s.quote}</blockquote>}
                     </div>
                   ))}
                 </div>
@@ -343,19 +349,19 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
             <div key={`${m.path}-${i}`} className="px-3 py-3 text-sm space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <a
-                  href={viewUrl(m.server, m.path)}
+                  href={m.pageUrl ?? viewUrl(m.server, m.path)}
                   target="_blank"
                   rel="noreferrer"
                   className="text-text-primary font-medium truncate hover:underline"
                   title={m.path}
                 >
                   <span className="font-mono text-text-secondary mr-1.5">[{i + 1}]</span>
-                  <ScrollText className="inline h-4 w-4 mr-1.5 -mt-0.5 align-middle" aria-hidden="true" />{m.fileName}
+                  <ScrollText className="inline h-4 w-4 mr-1.5 -mt-0.5 align-middle" aria-hidden="true" />{m.fileName}{m.page ? `, page ${m.page}` : ''}
                 </a>
                 <span className="flex items-center gap-2 shrink-0">
-                  {(central || stateOfPath(m.path)) && (
+                  {(central || m.stateName || stateOfPath(m.path)) && (
                     <span className="text-[11px] px-1.5 py-0.5 rounded border border-border-default text-text-secondary">
-                      {central ? 'Central' : stateOfPath(m.path)}
+                      {central ? 'Central' : m.stateName ?? stateOfPath(m.path)}
                     </span>
                   )}
                   {(m.docDate || m.year) && (
@@ -368,7 +374,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                       Superseded
                     </span>
                   )}
-                  <span className="text-text-secondary text-xs font-mono">{Math.round(m.score * 100)}% match</span>
+                  {typeof m.score === 'number' && <span className="text-text-secondary text-xs font-mono">{Math.round(m.score * 100)}% match</span>}
                 </span>
               </div>
               {m.section && (
@@ -376,6 +382,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                   Clause <span className="text-text-primary">{m.section}</span>
                 </p>
               )}
+              {m.note && <p className="text-xs text-text-secondary">{m.note}</p>}
               {m.values && (
                 <p className="text-sm px-2 py-1 rounded bg-surface-raised text-text-primary font-medium">{m.values}</p>
               )}

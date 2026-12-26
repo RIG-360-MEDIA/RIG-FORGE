@@ -5,6 +5,9 @@ import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { statesScreen } from '@/lib/rag/forge-door/bylaws'
+import { getOrgId } from '@/lib/tenant-context'
 import { bylawsStates, bylawsStatesWithOwnDocuments } from '@/lib/rag/answer'
 
 export const runtime = 'nodejs'
@@ -16,7 +19,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    if (!await verifyActiveToken(token)) return errorResponse('Invalid or expired session', 401)
+    const claims = await verifyActiveToken(token)
+    if (!claims) return errorResponse('Invalid or expired session', 401)
+    const door = doorFor(getOrgId())
+    if (door) return await statesScreen(door, claims.userId)
     if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
     // withBylaws: the states with bylaws of their own, not only a BIS model

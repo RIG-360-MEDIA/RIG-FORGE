@@ -6,6 +6,9 @@ import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { documentsScreen } from '@/lib/rag/forge-door/bylaws'
+import { getOrgId } from '@/lib/tenant-context'
 import { centralDocuments } from '@/lib/rag/answer'
 
 export const runtime = 'nodejs'
@@ -21,6 +24,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (!rlClaims) return errorResponse('Invalid or expired session', 401)
     const limited = await rateLimitResponse(rlClaims.userId, 'rag-search')
     if (limited) return limited
+    const door = doorFor(getOrgId())
+    if (door) return await documentsScreen(door, rlClaims.userId, { central: true })
     if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
     const documents = (await centralDocuments()).map((path) => ({ path, fileName: path.split('/').pop() ?? path }))

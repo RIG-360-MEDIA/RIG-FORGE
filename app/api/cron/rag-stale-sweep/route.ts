@@ -7,6 +7,8 @@ import { isNasEnabled, nasOrgId, nasServers, nasTombstones } from '@/lib/nas/cli
 import { BYLAWS_MAX_FILES, findBylawsFolder, listFilesRecursiveWithStatus } from '@/lib/nas/bylaws-crawl'
 import { parseIndexFolders, INDEX_FOLDER_MAX_FILES } from '@/lib/nas/index-folders'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { FILLED_ELSEWHERE } from '@/lib/rag/forge-door/library'
 import { pruneStaleChunks, BYLAWS_COLLECTION, COLLECTION } from '@/lib/rag/qdrant'
 import { runWithOrg } from '@/lib/tenant-context'
 
@@ -182,6 +184,7 @@ async function applyBoxTombstones(organizationId: string): Promise<TombstoneTall
 // file outside that scope is never considered here.
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isCronAuthorized(request)) return errorResponse('Unauthorized', 401)
+  if (doorFor(nasOrgId())) return successResponse({ skipped: FILLED_ELSEWHERE })
   // Switched off cleanly until RAG is configured: no database or NAS calls.
   if (!isRagIndexingEnabled()) return successResponse({ skipped: 'RAG indexing is not configured' })
   try {

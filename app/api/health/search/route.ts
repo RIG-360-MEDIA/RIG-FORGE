@@ -6,6 +6,8 @@ import { errorResponse } from '@/lib/api-helpers'
 import { ragConfigProblems } from '@/lib/rag/config'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { BYLAWS_COLLECTION, COLLECTION, collectionStatus, isQdrantConfigured, searchChunks } from '@/lib/rag/qdrant'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { searchHealth } from '@/lib/rag/forge-door/health'
 import { queryLogHealth, queryLogSelfTest } from '@/lib/rag/query-log'
 import { runWithOrg } from '@/lib/tenant-context'
 
@@ -32,6 +34,25 @@ export async function GET(request: NextRequest) {
   const report: Record<string, unknown> = { ok: false, at: new Date().toISOString() }
   const failures: string[] = []
 
+  const qlOrg = process.env.NAS_ORG_ID?.trim() || 'trijya'
+  const door = doorFor(qlOrg)
+  if (door) {
+    const asked = await searchHealth(door)
+    Object.assign(report, asked.report)
+    failures.push(...asked.failures)
+  } else await checkOldLibrary(report, failures)
+
+  // Gap G3: the question log must be writable, and writes must not be failing.
+  const selfTest = await queryLogSelfTest(qlOrg)
+  report.queryLog = { selfTest, ...queryLogHealth() }
+  if (!selfTest.ok) failures.push('query log: write failed')
+
+  report.ok = failures.length === 0
+  if (failures.length) report.failures = failures
+  return NextResponse.json(report, { status: failures.length ? 503 : 200, headers: { 'Cache-Control': 'no-store' } })
+}
+
+async function checkOldLibrary(report: Record<string, unknown>, failures: string[]): Promise<void> {
   const problems = ragConfigProblems()
   report.config = problems.length ? problems : 'ok'
   // Not secret; lets the owner confirm production matches the index (F3).
@@ -66,14 +87,4 @@ export async function GET(request: NextRequest) {
       failures.push('search: failed')
     }
   }
-
-  // Gap G3: the question log must be writable, and writes must not be failing.
-  const qlOrg = process.env.NAS_ORG_ID?.trim() || 'trijya'
-  const selfTest = await queryLogSelfTest(qlOrg)
-  report.queryLog = { selfTest, ...queryLogHealth() }
-  if (!selfTest.ok) failures.push('query log: write failed')
-
-  report.ok = failures.length === 0
-  if (failures.length) report.failures = failures
-  return NextResponse.json(report, { status: failures.length ? 503 : 200, headers: { 'Cache-Control': 'no-store' } })
 }

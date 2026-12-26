@@ -9,7 +9,7 @@ import {
 interface NasEntry { name: string; isDir: boolean; size: number; mtime: number }
 interface SearchHit { name: string; path: string; isDir: boolean; size: number; server?: string }
 // A passage found INSIDE a document (content search), not a filename match.
-interface ContentHit { server: string; path: string; fileName: string; score: number; excerpt: string; matchedRow?: string }
+interface ContentHit { server: string; path: string; fileName: string; score?: number; excerpt: string; matchedRow?: string }
 interface ContentResult { requirement: string | null; allMatched: boolean; matches: ContentHit[] }
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -263,7 +263,7 @@ export default function FilesPanel() {
       const r = await fetch(`/api/nas/upload?server=${encodeURIComponent(server)}&path=${encodeURIComponent(path)}`,
         { method: 'POST', body: form, credentials: 'include' })
       const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || 'Upload failed')
-      await fetchList(server, path); flash('Uploaded')
+      await fetchList(server, path); flash(j.data?.note ?? 'Uploaded')
     } catch (e) { setErr(e instanceof Error ? e.message : 'Upload failed') }
     finally { setUploading(false); if (fileInput.current) fileInput.current.value = '' }
   }
@@ -409,7 +409,7 @@ export default function FilesPanel() {
                   className="shrink-0 text-xs text-text-secondary hover:text-text-primary" title="Open the folder this file is in">
                   Open folder
                 </button>
-                <span className="text-text-secondary text-xs font-mono shrink-0">{Math.round(m.score * 100)}%</span>
+                {typeof m.score === 'number' && <span className="text-text-secondary text-xs font-mono shrink-0">{Math.round(m.score * 100)}%</span>}
               </div>
               <div className="text-text-secondary text-xs font-mono truncate">{m.server} {m.path}</div>
               {m.matchedRow && (

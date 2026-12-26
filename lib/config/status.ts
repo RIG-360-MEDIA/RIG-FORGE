@@ -13,6 +13,9 @@
  *   data_hash     = see lib/config/data-hash.ts (separate, not in config_hash)
  *   code_tree_hash is computed at build time (scripts/ops/code-tree-hash.mjs)
  */
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { getOrgId } from '@/lib/tenant-context'
+
 import { hashOf } from './canonical'
 import type { DataHashResult } from './data-hash'
 import { resolveFlags, switchProblems, type FlagValue, type ResolvedFlag } from './flags'
@@ -118,16 +121,18 @@ export function pickAliases(body: unknown): Record<string, string> {
 async function readRemotes(deps: ConfigStatusDeps) {
   const { env, fetchJson, store, now } = deps
   const get = (url: string, headers: Record<string, string>) => fetchJson(url, { headers, timeoutMs: REMOTE_TIMEOUT_MS })
-  const aliasesUrl = qdrantAliasesUrl(env)
-  const ragUrl = ragCoreVersionUrl(env)
+  // With the new library on (FORGE_DOOR) nothing asks the old one, not even for its names.
+  const oldLibrary = doorFor(getOrgId(), env) === null
+  const aliasesUrl = oldLibrary ? qdrantAliasesUrl(env) : null
+  const ragUrl = oldLibrary ? ragCoreVersionUrl(env) : null
   const embUrl = env.EMBEDDER_VERSION_URL?.trim()
   const brainUrl = env.BRAIN_VERSION_URL?.trim()
   const qdrantKey = env.QDRANT_API_KEY?.trim()
   const [aliases, ragCore, embedder, brain] = await Promise.all([
     observe('qdrant.aliases', aliasesUrl
       ? async () => pickAliases(await get(aliasesUrl, { ...(qdrantKey ? { 'api-key': qdrantKey } : {}), ...cfHeaders(aliasesUrl, env) }))
-      : notConfigured('QDRANT_URL'), store, now),
-    observe('rag-core.version', ragUrl ? async () => pickRagCore(await get(ragUrl, cfHeaders(ragUrl, env, true))) : notConfigured('RAG_CORE_URL'), store, now),
+      : notConfigured(oldLibrary ? 'QDRANT_URL' : 'the old library is switched off (FORGE_DOOR)'), store, now),
+    observe('rag-core.version', ragUrl ? async () => pickRagCore(await get(ragUrl, cfHeaders(ragUrl, env, true))) : notConfigured(oldLibrary ? 'RAG_CORE_URL' : 'the old library is switched off (FORGE_DOOR)'), store, now),
     observe('embedder.version', embUrl ? async () => pickEmbedder(await get(embUrl, cfHeaders(embUrl, env))) : notConfigured('EMBEDDER_VERSION_URL'), store, now),
     observe('brain.version', brainUrl ? async () => pickBrain(await get(brainUrl, cfHeaders(brainUrl, env))) : notConfigured('BRAIN_VERSION_URL'), store, now),
   ])

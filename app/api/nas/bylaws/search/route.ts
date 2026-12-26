@@ -9,6 +9,8 @@ import { getOrgId } from '@/lib/tenant-context'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { searchScreen } from '@/lib/rag/forge-door/bylaws'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 
 export const runtime = 'nodejs'
@@ -25,8 +27,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!rlClaims) return errorResponse('Invalid or expired session', 401)
     const limited = await rateLimitResponse(rlClaims.userId, 'rag-search')
     if (limited) return limited
-    if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
-    if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
+    const door = doorFor(getOrgId())
+    if (!door && !isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
+    if (!door && !isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
 
     const body = await request.json().catch(() => null)
     const query = typeof body?.query === 'string' ? body.query.trim() : ''
@@ -38,6 +41,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const limit = typeof body?.limit === 'number' && Number.isFinite(body.limit)
       ? Math.min(Math.max(Math.floor(body.limit), 1), 20)
       : 8
+
+    if (door) return await searchScreen(door, rlClaims.userId, query, limit)
 
     const vector = await embedQuery(query)
     // Every part of the question (topic + plot area) must hold for the same

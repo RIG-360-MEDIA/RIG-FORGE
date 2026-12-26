@@ -11,6 +11,8 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { answerScreen } from '@/lib/rag/forge-door/bylaws'
 import { logRagQuery } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
@@ -39,8 +41,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!rlClaims) return errorResponse('Invalid or expired session', 401)
   const limited = await rateLimitResponse(rlClaims.userId, 'rag-answer')
   if (limited) return limited
-  if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
-  if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
+  const door = doorFor(getOrgId())
+  if (!door && !isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
+  if (!door && !isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
 
   const body = await request.json().catch(() => null)
   const query = typeof body?.query === 'string' ? body.query.trim() : ''
@@ -54,6 +57,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (body?.area !== undefined && body.area !== 'central') return errorResponse('area must be "central"', 400)
   const area = body?.area === 'central' ? ('central' as const) : undefined
   const state = !area && typeof body?.state === 'string' && body.state.trim() ? body.state.trim() : undefined
+
+  // The new library answers (FORGE_DOOR); below is the old one, which is then never asked.
+  if (door) return answerScreen(door, rlClaims.userId, query, area ? { central: true } : { state }, isAssistantEnabled())
 
   let retrieval
   try {

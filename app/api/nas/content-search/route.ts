@@ -10,6 +10,8 @@ import { getOrgId } from '@/lib/tenant-context'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { searchChunksConstrained } from '@/lib/rag/qdrant'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { contentScreen } from '@/lib/rag/forge-door/files'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 
 export const runtime = 'nodejs'
@@ -28,7 +30,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const limited = await rateLimitResponse(rlClaims.userId, 'rag-search')
     if (limited) return limited
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
-    if (!isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)
+    const door = doorFor(getOrgId())
+    if (!door && !isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)
 
     const body = await request.json().catch(() => null)
     const query = typeof body?.query === 'string' ? body.query.trim() : ''
@@ -41,6 +44,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Gap A4: folder access policies; passages from refused folders are dropped.
     const access = await folderAccessOrError(rlClaims.userId)
     if (access instanceof Response) return access
+    if (door) return await contentScreen(door, rlClaims.userId, query, limit, access)
 
     const vector = await embedQuery(query)
     const found = await searchChunksConstrained(getOrgId(), vector, query, limit)

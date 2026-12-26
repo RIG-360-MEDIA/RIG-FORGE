@@ -4,6 +4,8 @@ import { errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
 import { healthLimitResponse } from '@/lib/ops/health-limit'
 import { RECALL_PROBES, type ProbeResult, rankOf, recallSummary } from '@/lib/ops/recall-check'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { recallHealth } from '@/lib/rag/forge-door/health'
 import { retrieve } from '@/lib/rag/answer'
 import { runWithOrg } from '@/lib/tenant-context'
 
@@ -22,6 +24,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (limited) return limited
   const org = process.env.NAS_ORG_ID?.trim() || 'trijya'
   const t0 = Date.now()
+  const door = doorFor(org)
+  if (door) {
+    const asked = await recallHealth(door)
+    return NextResponse.json({ at: new Date().toISOString(), ms: Date.now() - t0, ...asked }, { status: asked.ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } })
+  }
   const results: ProbeResult[] = []
   // One at a time: this shares the embedder with real users.
   for (const probe of RECALL_PROBES) {

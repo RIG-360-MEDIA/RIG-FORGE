@@ -6,6 +6,9 @@ import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { documentsScreen } from '@/lib/rag/forge-door/bylaws'
+import { getOrgId } from '@/lib/tenant-context'
 import { bylawsDocumentList } from '@/lib/rag/document-list'
 
 export const runtime = 'nodejs'
@@ -24,13 +27,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (!claims) return errorResponse('Invalid or expired session', 401)
     const limited = await rateLimitResponse(claims.userId, 'rag-search')
     if (limited) return limited
-    if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
-    if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
+    const door = doorFor(getOrgId())
+    if (!door && !isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
+    if (!door && !isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
     const params = request.nextUrl.searchParams
     const state = params.get('state')?.trim() || undefined
     const area = params.get('area')?.trim() || undefined
     if (state && !STATE.test(state)) return errorResponse('Unknown state', 400)
     if (area && area !== 'central' && area !== 'all-states') return errorResponse('Unknown area', 400)
+    if (door) return await documentsScreen(door, claims.userId, state ? { state } : { central: area === 'central', statesOnly: area === 'all-states' })
     const documents = await bylawsDocumentList({ state, area: state ? undefined : (area as 'central' | 'all-states' | undefined) })
     return successResponse({ documents })
   } catch (error) {
