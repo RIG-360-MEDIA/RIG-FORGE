@@ -45,6 +45,9 @@ jobs:
         run: python3 test_forge_probes.py
       - name: Install age (backup encryption tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - name: Chat picture copy tests (fake app and store; real age for one)
+        working-directory: scripts/ops
+        run: python3 test_media_backup.py
       - name: Backup encryption tests (ST7.05.02, T7-S4)
         run: bash tests/ops/backup-encryption.test.sh
       - name: Backup catch-up tests (G-S7.05 R-02)
