@@ -78,6 +78,30 @@ def test_a_clause_printed_again_without_any_change_is_no_change(lib, settings): 
     assert _later(lib, *m) == set()
 
 
+def test_one_passage_of_a_change_may_print_two_clauses_again(lib, settings):  # noqa: F811
+    place, family = lib.place("Two city"), "Two City Building Rules"
+    main, m = lib.written(("clause", "6", "", "6. Validity: the permit once issued shall remain valid for three years without extension."), ("clause", "74", "", f"74. {COVER} may reach forty percent of the plot."),
+                          ("clause", "7", "", "7. Completion: the applicant hands over the completion report in white paper."))
+    change, a = lib.written(("clause", "74", "", f"74. {COVER} may reach sixty percent of the plot. (6) Validity: the permit once issued exclusively for wells shall remain valid for five years without extension."),)
+    lib.sort(main, part(place, family, "main", "2020-01-01", 3))
+    lib.sort(change, part(place, family, "change", "2024-01-01", 1))
+    write(settings, lib.database, [change])
+    assert {(row[0], row[1]) for row in _later(lib, *m)} == {(m[0], a[0]), (m[1], a[0])}
+
+
+def test_a_model_rule_that_many_towns_copied_is_still_a_rule(lib, settings):  # noqa: F811
+    mains = []
+    for n in range(6):
+        place = lib.place(f"Copy city {n}")
+        paper, ids = lib.written(("clause", "4.13", "", OLD),)
+        lib.sort(paper, part(place, f"Copy Law {n}", "main", "2020-01-01", 1))
+        mains.append(ids[0])
+    change, _ = lib.written(("clause", "4.13", "", NEW),)
+    lib.sort(change, part(place, "Copy Law 5", "change", "2024-01-01", 1))
+    write(settings, lib.database, [change])
+    assert {row[0] for row in _later(lib, *mains)} == {mains[-1]}
+
+
 def test_the_search_takes_a_sure_one_as_the_change_and_an_unsure_one_as_maybe(monkeypatch):
     pytest.importorskip("qdrant_client")
     from forge_memory.search.find import Ask, Finder

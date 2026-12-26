@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -23,8 +23,9 @@ from .labels import tidy
 from .links import Card, Library, read_library
 
 IN_A_RULE = 3  # a sentence that stands in more passages of the rule than this points at none of them
-IN_FAMILIES = 4  # and one that stands in more laws than this is a letterhead, a signature or a phrase of office
-CLEARLY = 2  # the best passage must share so many times more than the next one
+IN_FAMILIES = 4  # and one that stands without a clause number in more laws than this is a letterhead, a signature or a phrase of office
+HALF = 0.5  # when another passage of the rule has more than this of the same words, nobody can say which one is meant
+PLACES = 6  # one passage of a change may print several clauses again
 SURE_ROWS = 5
 MAINS = 2
 SAME_TEXT = 0.85  # so much of both passages in common and no other figure: the later paper changes nothing here
@@ -40,6 +41,22 @@ def _same_text(rule: Piece, change: Piece) -> bool:
     return len(ours & theirs) >= SAME_TEXT * max(len(ours), len(theirs)) and Counter(re.findall(r"\d+", rule.body)) == Counter(re.findall(r"\d+", change.body))
 
 
+def _places(held: Mapping[tuple[str, ...], set[int]]) -> list[tuple[int, int]]:
+    """The passages of the rule that these rows of words come from, the clearest first, each with its count. A row speaks for one passage only."""
+    out: list[tuple[int, int]] = []
+    left = dict(held)
+    while len(out) < PLACES:
+        count = Counter(one for some in left.values() for one in some)
+        if not count or (best := max(count.items(), key=lambda pair: (pair[1], -pair[0])))[1] < SAME_PHRASES:
+            break
+        own = [row for row, some in left.items() if best[0] in some]
+        also = Counter(one for row in own for one in left[row] if one != best[0])
+        if not also or max(also.values()) <= HALF * len(own):
+            out.append(best)
+        left = {row: some for row, some in left.items() if best[0] not in some}
+    return out
+
+
 class Again:
     def __init__(self, lib: Library) -> None:
         self.lib = lib
@@ -49,12 +66,12 @@ class Again:
         self._key = {piece.id: tidy("clause", piece.key) if piece.key else "" for pieces in lib.pieces.values() for piece in pieces}
 
     def _in_many_laws(self) -> set[int]:
-        """The rows of words that stand in rules of many different laws."""
+        """The rows of words that stand in many different laws, outside their numbered clauses. The clauses themselves may be copies: many towns take over one model rule."""
         laws: dict[int, set[str]] = defaultdict(set)
         for cards in self.lib.cards.values():
             for card in cards:
                 if card.role in ("main", "consolidated"):
-                    for row in {row for piece in self.lib.of(card.hash, card)[1] if piece.kind != "page" for row in phrases(piece.body)}:
+                    for row in {row for piece in self.lib.of(card.hash, card)[1] if piece.kind != "page" and not piece.key for row in phrases(piece.body)}:
                         if len(laws[hash(row)]) <= IN_FAMILIES:
                             laws[hash(row)].add(f"{card.family}|{card.place}")
         return {key for key, some in laws.items() if len(some) > IN_FAMILIES}
@@ -78,15 +95,10 @@ class Again:
             rows = phrases(piece.body)
             for law in laws:
                 rule = self._rule(law)
-                shared = Counter(one for row in rows for one in rule.get(row, ()))
-                best = shared.most_common(2)
-                if not best or best[0][1] < SAME_PHRASES or (len(best) > 1 and best[0][1] < CLEARLY * best[1][1]):
-                    continue
-                to, count = best[0]
-                if _same_text(self._piece[to], piece):
-                    continue
-                same_number = bool(self._key[piece.id]) and self._key[piece.id] == self._key[to]
-                out.append({"piece": piece.id, "to": to, "shared": count, "sure": same_number and count >= SURE_ROWS and bool(self.lib.cites(card, law))})
+                for to, count in _places({row: rule[row] for row in rows if row in rule}):
+                    if not _same_text(self._piece[to], piece):
+                        same_number = bool(self._key[piece.id]) and self._key[piece.id] == self._key[to]
+                        out.append({"piece": piece.id, "to": to, "shared": count, "sure": same_number and count >= SURE_ROWS and bool(self.lib.cites(card, law))})
         return out
 
 
