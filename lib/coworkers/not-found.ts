@@ -123,5 +123,14 @@ export async function lookForGaps(ask: AskReader, ctx: ToolContext, w: Work, pag
   const each = order.flatMap((q) => found.filter((f, i) => f.ask === q && found.findIndex((x) => x.ask === q && x.quote === f.quote) === i).slice(0, EACH))
   return { gaps: gaps.length, found: each }
 }
-/** A figure was looked for, so a passage without one is no answer. "No fee" is one. */
-const bearsOn = (g: Gap, quote: string): boolean => quote.length >= 12 && ((g.kind !== 'number' && g.kind !== 'date') || /\p{Nd}/u.test(inFigures(quote)) || /\b(?:no|nil|free|without)\b|निःशुल्क|नि:शुल्क|निशुल्क|मुफ्त/iu.test(quote))
+/** A figure was looked for, so a passage without one is no answer. "No fee" is one. An area is no answer to "how many days". */
+const NONE = /\b(?:no|nil|free|without)\b|निःशुल्क|नि:शुल्क|निशुल्क|मुफ्त/iu
+const ABOUT = [
+  { asks: /\bhow many (?:\w+ )?(?:hours|days|weeks|months|years)\b|\bhow long\b|\b(?:period|time limit|valid(?:ity)?|deadline)\b/i, says: /\b(?:hour|day|week|month|year|annual)|दिन|दिवस|सप्ताह|माह|महीन|वर्ष|साल|घंट/iu },
+  { asks: /\b(?:fees?|charges?|costs?|price)\b/i, says: /₹|\brs(?:\b|(?=\d))|\binr\b|\brupees?\b|\bfees?\b|\bcharge|\bcost|\bprice|\bpaid\b|\bpay|रुपय|रूपय|रु|शुल्क|फीस/iu },
+]
+const bearsOn = (g: Gap, quote: string): boolean => {
+  if (quote.length < 12 || (g.kind !== 'number' && g.kind !== 'date')) return quote.length >= 12
+  const about = ABOUT.filter((x) => x.asks.test(g.ask))
+  return (/\p{Nd}/u.test(inFigures(quote)) || NONE.test(quote)) && (about.length === 0 || about.some((x) => x.says.test(quote) || (NONE.test(quote) && x === ABOUT[1])))
+}

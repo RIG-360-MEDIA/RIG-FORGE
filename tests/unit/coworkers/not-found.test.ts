@@ -77,3 +77,16 @@ test('a page in other letters is not lost because no word of the question stands
   const got = pagesFor([...PAGES, hindi], [GAP])
   assert.ok(got.some((g) => g.page.page === 'P3'))
 })
+
+test('an area is no answer to "how many days", and a time is no answer to a fee', async () => {
+  const try_ = async (ask: string, quote: string): Promise<number> => {
+    const gap = { ...GAP, ask }
+    const read = reader((key) => (key === 'gaps:a1' ? { gaps: [gap] } : { passages: [{ n: 1, quote, covers: 'x' }] }))
+    return (await lookForGaps(read, ctx, WORK, async () => [page(1, `The rules of the town hall for each licence. ${quote} So it stands.`)])).found.length
+  }
+  const [days, fee] = ['Within how many days is the licence for a 24 m hall given?', 'What is the fee for the licence of a 24 m hall?']
+  for (const [ask, quote, n] of [
+    [days, 'halls with a floor of more than 500 square metres', 0], [days, 'The licence is given within sixty days.', 1], [days, 'लाइसेंस 15 कार्य दिवस में दिया जाता है', 1],
+    [fee, 'The licence is given within 15 days.', 0], [fee, 'Portal amount Nil for all licences', 1], [fee, 'Rs500 for each floor of the hall', 1], [fee, 'लाइसेंस निःशुल्क दिया जाता है', 1],
+  ] as const) assert.equal(await try_(ask, quote), n, `${ask} ${quote}`)
+})
