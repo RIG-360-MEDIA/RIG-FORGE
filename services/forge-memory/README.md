@@ -47,6 +47,7 @@ Passwords and keys are read from files, never from the settings themselves.
 - A pass (who is asking, for how long) is made by the app and checked by the database. It works in one database only.
 - The search copy holds no words of a file. Rights are checked again in Postgres when a passage is opened.
 - One question searches the official papers and the office's files together; every part of an answer says which of them it comes from.
+- A later paper that changes a rule is always named. If its place in the rule could not be found, the answer says so and gives its page (`unplaced_changes`, law 0036).
 - A ready figure is never told while the same paper, a paper of the same law or a paper of the asked place holds something doubtful, waiting or unread that may be the rule for the same case.
 - Draft, replaced and "not sure" papers are never given as today's rule.
 

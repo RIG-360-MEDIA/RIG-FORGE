@@ -273,6 +273,7 @@ class Finder:
     def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
         """A clause never comes without the later paper that changes it.
         rank: how well a passage fits the question. With it a clause brings the best passages of the change, and always one of every page."""
+        hits = self._with_unplaced(seal, hits, ask, day)
         links, extra, maybe = self._changes_of(seal, [hit.piece for hit in hits if hit.code in USABLE], ask, day)
         if not links and not maybe:
             return hits
@@ -311,6 +312,21 @@ class Finder:
             out.append(replace(hit, maybe_changed_by=tuple(papers.values()), maybe_changes=tuple(later), unseen_change=any(c not in extra for c in maybe.get(hit.piece, ()))))
             out += [extra[change] for change in brought]
         return out
+
+    def _with_unplaced(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
+        """Later papers of the same law whose place in it nobody could find (law 0036). They touch no clause we can name, so the rule itself must say that they exist."""
+        pieces, lost = [hit.piece for hit in hits if hit.code in USABLE], {}
+        try:
+            for start in range(0, len(pieces), 200):
+                for main, change in self.con.execute("SELECT for_piece, piece_id FROM unplaced_changes(%s, %s, %s)", (seal, pieces[start:start + 200], day)):
+                    lost.setdefault(main, []).append(change)
+        except psycopg.errors.UndefinedFunction:  # an older copy of the library
+            return hits
+        if not lost:
+            return hits
+        seen = self.open(seal, sorted({change for changes in lost.values() for change in changes}), ask, day)
+        return [replace(hit, unplaced=tuple(seen[c] for c in lost[hit.piece] if c in seen), unseen_change=hit.unseen_change or any(c not in seen for c in lost[hit.piece]))
+                if hit.piece in lost else hit for hit in hits]
 
     def _changes_of(self, seal: str, pieces: Sequence[int], ask: Ask, day: date) -> tuple[dict[int, list[int]], dict[int, Hit], dict[int, list[int]]]:
         """The changes that surely belong to each piece, all of them opened, and those that only may belong to it."""

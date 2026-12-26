@@ -35,6 +35,7 @@ from .reading import CLOSE, TONGUE, Reader, not_sure_tables, speak_of_it
 from .ready import Ready
 from .reply import Reply, Turn
 from .tell import MAYBE_SHOWN, _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
+from .tell import unplaced_lines
 from .side import side_by_side
 from .understand import SEVERAL, understand
 from .where import Where
@@ -72,8 +73,10 @@ def _with_maybe_changes(reply: Reply) -> Reply:
     shown = [page for part in reply.parts for page in (part.based_on or (part.source,))] or reply.closest
     maybe = [(page, one) for page in shown for one in page.maybe_changed_by[:MAYBE_SHOWN]]
     there = {(hit.origin, hit.piece) for hit in reply.closest}
-    more = {one.piece: one for _, one in maybe if (one.origin, one.piece) not in there}
+    unplaced = [one for page in shown for one in page.unplaced[:MAYBE_SHOWN]]
+    more = {one.piece: one for one in [*(one for _, one in maybe), *unplaced] if (one.origin, one.piece) not in there}
     lines = [] if reply.parts else [say("maybe_changed", reply.language, page=page.page, paper=_name(one), at=one.page) for page, one in maybe]
+    lines += [] if reply.parts else [line for page in shown for line in unplaced_lines(page, reply.language)]
     return replace(reply, closest=[*reply.closest, *more.values()], warnings=list(dict.fromkeys([*reply.warnings, *lines])))
 
 

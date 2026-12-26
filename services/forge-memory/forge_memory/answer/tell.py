@@ -47,6 +47,7 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     for page in pages:
         lines += [say("unseen_change", language, page=page.page)] if page.unseen_change else []
         lines += [say("maybe_changed", language, page=page.page, paper=_name(one), at=one.page) for one in page.maybe_changed_by[:MAYBE_SHOWN]]
+        lines += unplaced_lines(page, language)
         if page.code == "change" and page.file in older and page.piece not in sure:  # its figure is told as the one of today: the reader must be able to compare both pages
             old = older[page.file]
             lines.append(say("maybe_new", language, page=page.page, paper=_name(page), old=_name(old), at=old.page))
@@ -65,6 +66,17 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     later["changed_seen"] = {paper: numbers for paper, numbers in later["changed_seen"].items() if paper not in later["changed_by"]}
     changes = [say(kind, language, papers=_papers(papers, language)) for kind, papers in later.items() if papers]
     return list(dict.fromkeys([*changes, *lines]))
+
+
+def unplaced_lines(page: Hit, language: str) -> list[str]:
+    """One sentence for the newest papers that change this law at a place nobody could find, and how many more there are."""
+    told = {one.file for one in page.maybe_changed_by[:MAYBE_SHOWN]}
+    papers = [one for one in page.unplaced if one.file not in told]
+    if not papers:
+        return []
+    named = "; ".join(say("page_of", language, paper=_name(one), pages=one.page) for one in papers[:MAYBE_SHOWN])
+    more = say("unplaced_more", language, count=len(papers) - MAYBE_SHOWN) if len(papers) > MAYBE_SHOWN else ""
+    return [say("unplaced", language, paper=_name(page), papers=named + more)]
 
 
 def clash_lines(found: Sequence[Clash], language: str) -> list[str]:

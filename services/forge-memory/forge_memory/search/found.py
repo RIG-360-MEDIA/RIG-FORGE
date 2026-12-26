@@ -41,6 +41,7 @@ class Hit:
     changes: tuple[int, ...] = ()  # pieces it is changed by
     maybe_changed_by: tuple[Hit, ...] = ()  # later papers that may belong to it, one passage of each: which rule they change is not certain
     maybe_changes: tuple[int, ...] = ()  # all passages of those papers that may change it
+    unplaced: tuple[Hit, ...] = ()  # later papers that change this law, and nobody could find which clause they mean: one passage of each, the newest first
     unseen_change: bool = False  # a later paper changes it, and that paper can not be shown to this reader here
     origin: str = "law"  # law | office | project
     project: str = ""

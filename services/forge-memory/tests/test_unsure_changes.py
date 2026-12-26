@@ -99,3 +99,19 @@ def test_a_later_paper_the_search_found_further_down_is_brought_behind_the_rule(
     monkeypatch.setattr(finder, "open", lambda seal, ids, ask, day: {i: known[i] for i in ids})
     got = finder.with_changes("seal", [known[1], known[5]], Ask("front gap", 1), date.today(), rank={1: 0, 5: 1, 2: 30, 3: 400})
     assert [one.piece for one in got] == [1, 2, 5]  # 3 stood too far down: it is only named
+
+
+def test_a_later_paper_whose_place_nobody_found_is_named_all_the_same():
+    lost = [replace(CHANGE, piece=n, file=f"lost{n}", paper=f"Lost Paper {n}", page=n) for n in (7, 8, 9)]
+    main = replace(hit(1, RULE), unplaced=tuple(lost))
+    got = Answerer(StandFinder([main]), StandModel(says("3 m.", RULE)), {}.get).answer("seal", "Front gap of a house?", HERE)
+    told = [line for line in got.warnings if "could not find out which clause" in line]
+    assert got.status == "answered" and len(told) == 1, "one sentence, not one for each paper"
+    assert "Lost Paper 7" in told[0] and "Lost Paper 8" in told[0] and "Lost Paper 9" not in told[0] and "1 more" in told[0]
+    assert [page.piece for page in got.closest] == [7, 8]
+
+
+def test_under_not_found_the_paper_without_a_place_is_named_too():
+    main = replace(hit(1, RULE), unplaced=(replace(CHANGE, file="lost"),))
+    got = Answerer(StandFinder([main]), StandModel(says("", "", verdict="not_there")), {}.get).answer("seal", "Lift size?", HERE)
+    assert got.status == "not_found" and any("could not find out which clause" in line for line in got.warnings)

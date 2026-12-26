@@ -300,6 +300,16 @@ SAID = {
         "hi": "यह बाद के काग़ज़ {paper}, पन्ना {page} से है। लगता है कि यह {old} के पन्ना {at} के नियम को बदलता है, पर ठीक किस नियम को, यह पक्का नहीं है। इस्तेमाल से पहले दोनों पन्ने मिला लें।",
         "hinglish": "Yeh baad ke paper {paper}, page {page} se hai. Lagta hai ki yeh {old} ke page {at} ke niyam ko badalta hai, par theek kis niyam ko, yeh pakka nahi hai. Istemal se pehle dono page mila lein.",
     },
+    "unplaced": {
+        "en": "Later papers also change {paper}, and I could not find out which clause they mean: {papers}. Look there before you use this rule.",
+        "hi": "बाद के काग़ज़ भी {paper} को बदलते हैं, पर किस नियम को, यह मुझे पता नहीं चला: {papers}। इस नियम का इस्तेमाल करने से पहले वहाँ देख लें।",
+        "hinglish": "Baad ke papers bhi {paper} ko badalte hain, par kis niyam ko, yeh mujhe pata nahi chala: {papers}. Is niyam ka istemal karne se pehle wahan dekh lein.",
+    },
+    "unplaced_more": {
+        "en": "; and {count} more",
+        "hi": "; और {count} और",
+        "hinglish": "; aur {count} aur",
+    },
     "unseen_change": {
         "en": "Careful: a later paper changes the rule on page {page}, and I can not show it here (it may be for office use only, or not count in this place). This may be the old rule. Check it before you use it.",
         "hi": "सावधान: बाद का एक काग़ज़ पन्ना {page} के नियम को बदलता है, और वह काग़ज़ मैं यहाँ नहीं दिखा सकता (हो सकता है वह सिर्फ़ दफ़्तर के लिए हो, या इस जगह लागू न हो)। यह पुराना नियम हो सकता है। इस्तेमाल से पहले जाँच लें।",

@@ -272,3 +272,42 @@ def test_a_whole_rule_printed_behind_its_change_is_a_rule_of_its_own(lib, settin
     lib.sort(paper, {**part(place, name, "change", "2020-09-24", 1), "title": f"{name}: change of 2020-09-24"}, {**part(place, name, "main", "2019-11-02", 3), "from": 2, "title": name})
     write(settings, lib.database, [paper])
     assert lib.changes(ids[2]) == {(ids[2], ids[0])} and not lib.changes(ids[1])
+
+
+def unplaced(lib, *ids: int, day: str = "2026-12-23") -> list[tuple[int, int, int]]:
+    with lib.login("chat") as con:
+        return con.execute("SELECT for_piece, piece_id, places FROM unplaced_changes(%s, %s, %s)", (lib.seal(), list(ids), day)).fetchall()
+
+
+@pytest.fixture(scope="module")
+def lost(lib, settings):
+    """A main rule and four later papers: one is tied, one names a clause and a table that the main text does not have, one is of another year's rules, one names nothing."""
+    place = lib.place("Lost city")
+    main, m = lib.written(("clause", "12", "12. Setbacks", "12. The setback is 2 m."), ("clause", "13", "13. Height", "13. Height is 15 m."))
+    good, _ = lib.written(("clause", "1", "", "1. In the said rules, in rule 13, for \"15 m\", the figure \"16 m\" shall be substituted."),)
+    bad, b = lib.written(("clause", "1", "", "1. In rule 77, the figure \"18 m\" shall be substituted."), ("clause", "2", "", "2. Table 9 shall be substituted by the following:"))
+    mute, q = lib.written(("clause", None, "", "The setbacks of plots near the lake are doubled."),)
+    for paper, role, day, pages in ((main, "main", "2017-01-01", 2), (good, "change", "2020-01-01", 1), (bad, "change", "2021-01-01", 2), (mute, "change", "2023-01-01", 1)):
+        lib.sort(paper, part(place, "Lost City Building Rules", role, day, pages))
+    write(settings, lib.database, [main, good, bad, mute])
+    return {"main": m, "bad": b, "mute": q}
+
+
+def test_a_change_without_a_place_is_told_with_every_clause_of_the_rule(lib, lost):
+    for piece in lost["main"]:
+        assert unplaced(lib, piece) == [(piece, lost["mute"][0], 1), (piece, lost["bad"][0], 2)], "the newest first, one row for each paper; the tied paper is not in it"
+
+
+def test_a_change_of_a_later_day_is_not_told_for_an_earlier_one(lib, lost):
+    assert [row[1] for row in unplaced(lib, lost["main"][0], day="2021-06-01")] == [lost["bad"][0]]
+
+
+def test_where_every_change_has_its_place_nothing_is_told(lib, town):
+    assert unplaced(lib, *town["main"]) == []
+
+
+def test_unplaced_changes_need_a_pass(lib, lost):
+    with lib.login("chat") as con, pytest.raises(psycopg.Error, match="pass not valid"):
+        con.execute("SELECT * FROM unplaced_changes('user:1|1|x', '{1}')")
+    with lib.login("worker") as con, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        con.execute("SELECT * FROM unplaced_changes('x', '{1}')")
