@@ -67,7 +67,10 @@ def _by_language(image: Any, languages: str, program: str) -> tuple[ocr.OcrResul
     """Asked for two languages at once, the reader loses digits on English pages: 139 of 145 numbers confirmed with English
     alone, about half with both. So a page without Hindi is read again in English only."""
     first = _tesseract(image, languages, program)
-    return first if is_hindi(first[0].text) or languages == ENGLISH else _tesseract(image, ENGLISH, program)
+    if languages == ENGLISH or is_hindi(first[0].text) and not first[0].catastrophic:
+        return first
+    second = _tesseract(image, ENGLISH, program)  # an unclear English page can look like Hindi: then the Hindi words are without sense
+    return second if not is_hindi(first[0].text) or second[0].confidence > first[0].confidence and _is_english(second[2]) else first
 
 
 def _tesseract(image: Any, languages: str, program: str) -> tuple[ocr.OcrResult, bytes, tuple[Line, ...]]:
@@ -127,7 +130,7 @@ def read_scans(doc: Any, pages: Sequence[int], languages: str, workers: int, pro
 
 def _choose(index: int, image: Any, first: tuple[ocr.OcrResult, bytes, tuple[Line, ...]], picture: tuple[Line, ...]) -> ScanPage | None:
     result, behind, lines = first
-    if is_hindi(result.text):
+    if is_hindi(result.text) and not (result.catastrophic and _is_english(picture)):
         return None if result.catastrophic else ScanPage(index, _words(behind), round(result.confidence / 100, 3), behind, picture, True)
     if not picture:
         return None
@@ -135,6 +138,12 @@ def _choose(index: int, image: Any, first: tuple[ocr.OcrResult, bytes, tuple[Lin
     letters = sum(len(line.text) for line in picture)
     score = sum(line.score * len(line.text) for line in picture) / max(1, letters)
     return ScanPage(index, _words(made), round(score, 3), made, lines, False)
+
+
+def _is_english(picture: Sequence[Line]) -> bool:
+    """Tesseract can take an unclear English page for Hindi and give letters without sense. The picture reader knows no Hindi: what it reads as real words is English."""
+    found = triage.text_stats("\n".join(line.text for line in picture))
+    return found["letters"] >= 40 and found["dict_hit"] >= 0.5
 
 
 def put_behind(image: Any, lines: Sequence[Line]) -> bytes:
