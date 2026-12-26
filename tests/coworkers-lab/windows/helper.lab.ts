@@ -14,6 +14,7 @@ import { after, before, test } from 'node:test'
 import JSZip from 'jszip'
 
 import { buildGuard, compile } from '../../../coworkers/windows/build.mjs'
+import { colourAt } from '../scan-made'
 
 type Obj = Record<string, unknown>
 interface Said { status: 'going' | 'done' | 'failed' | 'unsure'; result: Obj }
@@ -125,7 +126,7 @@ after(async () => {
 })
 
 test('it says what it can do, and never a full path', { skip }, () => {
-  assert.deepEqual(hellos.at(-1), { version: 4, programs: ['draw'], folders: ['approved'] })
+  assert.deepEqual(hellos.at(-1), { version: 5, programs: ['draw'], folders: ['approved'] })
 })
 
 test('a drawing program an admin added: ticked here, signed into the command, and signed by the right maker, or not at all', { skip }, async () => {
@@ -455,6 +456,9 @@ test('a place in a picture: the nearest named button first; a press only with a 
   // Where things stand in the window, taken from its size: it is 620 by 560 without scaling.
   const k = pic.width / 620
   const spotAt = (x: number, y: number): [number, number] => [(x + 8) * k, (y + 31) * k]
+  // What the picture shows at a place is what a press there would hit, also on a screen set to 125 percent.
+  const block = [[80, 220], [50, 190], [150, 250], [80, 300], [200, 220]].map(([x, y]) => { const [a, b] = spotAt(x!, y!); return [a / pic.width, b / pic.height] as const })
+  assert.deepEqual(await colourAt(jpg, block), ['blue', 'blue', 'blue', 'white', 'white'])
   const zoom = await near(...spotAt(175, 72))
   assert.deepEqual([zoom.name, zoom.press, zoom.spot, zoom.key], ['Zoom', 'free', null, key(l, 'Zoom')])
   assert.equal((await near(...spotAt(130 + 90 + 6, 95))).name, 'Zoom', 'a little beside it')
@@ -467,7 +471,13 @@ test('a place in a picture: the nearest named button first; a press only with a 
   assert.equal((await press(...right, { spot: 'p0' })).result.why, 'window-changed')
   assert.equal(drawn().length, n)
   const before_ = await near(...right)
-  assert.equal((await press(...right)).status, 'done')
+  const first = await press(...right)
+  assert.equal(first.status, 'done', JSON.stringify(first.result).slice(0, 300))
+  const did = first.result as unknown as { changed: string; data: string }
+  assert.equal(did.changed, 'yes', 'a mark was drawn there')
+  const sheet = Buffer.from(did.data, 'base64')
+  assert.equal(sheet.subarray(0, 2).toString('hex'), 'ffd8')
+  if (process.env.COWORKERS_LAB_SHOW) writeFileSync(`${process.env.COWORKERS_LAB_SHOW}-after.jpg`, sheet)
   await until('it was drawn', () => drawn().length === n + 1)
   const [x, y] = /DRAWN (\d+),(\d+)/.exec(drawn().at(-1)!)!.slice(1).map(Number) as [number, number]
   assert.ok(Math.abs(x - 370) <= 4 && Math.abs(y - 100) <= 4, `pressed at ${x},${y}`)

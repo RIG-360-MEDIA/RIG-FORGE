@@ -38,7 +38,7 @@ async function world(script: Script, eyes: (question: string) => string, o: { se
   const look = (c: ToolContext, ask: ModelAsk) => box.door!.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, clock.now()), `look:${c.actionId}`, ask)
   const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? (shown.length > 0 && shown.at(-1)!.question === h.brief ? eyes(h.brief) : 'A short title') : script(h)), {
     saw: (model, ask) => { for (const m of ask.messages) if (m.role === 'user' && m.image) shown.push({ model, question: m.text, picture: Buffer.from(m.image.data, 'base64') }) },
-    more: (now) => { clock.now = now; return [...appTools(l.sender, windowActions({ db: t.db, sender: l.sender, look })), ...pictureTools({ db: t.db, look, office: { open: async () => ({ ok: false, why: 'not-here' }) } })] },
+    more: (now) => { clock.now = now; return [...appTools(l.sender, windowActions({ db: t.db, sender: l.sender, look, office: { open: async () => ({ ok: false, why: 'not-here' }) } })), ...pictureTools({ db: t.db, look, office: { open: async () => ({ ok: false, why: 'not-here' }) } })] },
   })
   box.door = w.door
   if (o.sees !== 'nobody') await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','eyes','e','e','https://x.example',$1,true,true,100000,4000,0,0,'{pictures}',true)`, o.sees !== 'outside')
@@ -113,6 +113,29 @@ test('a place in a drawing: seen with a yes, found by the model that sees, press
   assert.deepEqual([row.status, row.sawOutsideText], ['done', true], 'words in a picture are someone else’s')
   assert.deepEqual(await bytesOf(job), [0], 'the picture is gone when the job ends')
   assert.ok((await t.db.tx((q) => jobFiles(q, 'firm-a', job)))[0]!.gone)
+})
+
+test('after a press at a place the coworker hears what changed, and an answer that got lost or a blind model does not undo the press', { skip }, async () => {
+  const SHEET = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('BEFORE-AND-AFTER')])
+  const press: [string, unknown] = ['apps.pressat', { window: 7, program: 'draw', title: 'Plan.dwg - Pretend Drawing', picture: 'F1', x: 412, y: 655, spot: 'p1a2b3c4d', what: 'the north staircase' }]
+  const go = async (said: FakePc['after'], sees: 'own' | 'nobody', eyes: string) => {
+    const { w, pc, shown, rows, through } = await world((h) => (h.turn === 1 ? [press] : 'Ready.'), () => eyes, { sees })
+    pc.after = said
+    const { jobId } = await w.job()
+    await through()
+    const [r] = await rows(jobId)
+    assert.deepEqual([r!.status, pc.pressed.length], ['done', 1], String(r!.reason))
+    return { r: r!.result as { after: string; inThePicture?: string }, shown }
+  }
+  const yes = await go({ changed: 'yes', data: SHEET.toString('base64') }, 'own', 'A box with the length of the stairs opened.')
+  assert.equal(yes.r.inThePicture, 'A box with the length of the stairs opened.')
+  assert.equal(yes.r.after, 'the window changed')
+  assert.ok(yes.shown[0]!.picture.equals(SHEET), 'the sheet with before and after')
+  const no = await go({ changed: 'no', data: SHEET.toString('base64') }, 'own', 'nothing changed')
+  assert.match(no.r.after, /nothing changed.*do not press the same place again/)
+  const blind = await go({ changed: 'yes', data: SHEET.toString('base64') }, 'nobody', '')
+  assert.deepEqual([blind.r.after, blind.r.inThePicture, blind.shown.length], ['the window changed', undefined, 0])
+  for (const [said, words] of [[null, /could not be seen/], [{ changed: 'window-closed', data: null }, /window closed/]] as const) assert.match((await go(said, 'own', 'x')).r.after, words)
 })
 
 test('where a named button is, that one is given and never the place', { skip }, async () => {

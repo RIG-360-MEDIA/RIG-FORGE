@@ -31,6 +31,8 @@ export class FakePc {
   readonly parts = new Map<string, Buffer>()
   readonly bin: string[] = []
   /** Its open windows. `near` says which named button is at a place, if any. */
+  /** What the PC says about a press at a place, when it is a new enough helper. */
+  after: { changed: string; data: string | null } | null = null
   readonly windows = new Map<number, { program: string; title: string; seen: string; jpg: Buffer; drawn: boolean; near: (x: number, y: number) => string | null; look?: { filled: Record<string, string>; items: unknown[] } }>()
   /** What was really pressed at a place without a name. */
   readonly pressed: Array<{ window: number; x: number; y: number }> = []
@@ -200,7 +202,7 @@ export class FakePc {
         if (!w.drawn) throw new No('not-allowed-in-this-program')
         if (w.program !== a.program || w.title !== a.title || a.spot !== 'p1a2b3c4d') throw new No('not-on-the-card')
         this.pressed.push({ window: Number(a.window), x, y })
-        return { pressed: 'a place in the picture' }
+        return { pressed: 'a place in the picture', ...(this.after ?? {}) }
       }
       default: throw new No('not-known-here')
     }

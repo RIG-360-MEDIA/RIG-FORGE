@@ -11,6 +11,7 @@ import { siteProof } from './browser-proof'
 import { keptRecipes } from './browser-recipes'
 import { siteOf } from './browser-steps'
 import { reached } from './browser-typed'
+import type { Cutter } from './close-look'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { all, maybe, N, T, YES } from './gives'
@@ -42,7 +43,7 @@ const tableShape = z.object({ columns: z.array(z.string()), rows: z.array(z.arra
 const isSecret = (label: string): boolean => fieldKind({ label, type: 'text' }) !== 'ordinary'
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
-export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: readonly string[]; /** A model of our own that can see. */ look?: Eyes }): ToolDef[] {
+export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: readonly string[]; /** A model of our own that can see, and the program that makes close-ups for it. */ look?: Eyes; office?: Cutter }): ToolDef[] {
   if (p.forgeHosts.length === 0) throw new Error("Forge's own addresses are needed, so coworkers can be kept off them")
   const refusePage = (a: string): RefusalId | null => pageRefusal(a, p.forgeHosts)
   const see = new SiteAnswers(p)
@@ -50,7 +51,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
   return [{
     id: 'site', name: 'Websites', about: 'work through a website: open, read, press, fill in, send, get files', oneAtATime: true,
     actions: {
-      ...(p.look ? pictureActions({ hands: p.hands, db: p.db, see, look: p.look }) : {}),
+      ...(p.look && p.office ? pictureActions({ hands: p.hands, db: p.db, see, look: p.look, office: p.office }) : {}),
       open: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ address, browser: z.enum(['own', 'person']).optional().describe('own: your own browser (normal). person: their Chrome, only when their sign-ins there are needed. If they said they sign in themselves, use your own and ask with person__help') }),
         describe: 'Open a page to work on it. You get its text; what can be pressed or filled has a number in front.',

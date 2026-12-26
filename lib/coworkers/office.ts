@@ -35,6 +35,8 @@ export type OfficeWork =
   | { do: 'picture'; bytes: Uint8Array; most?: number }
   /** Two to four pictures on one sheet, each with its number. */
   | { do: 'beside'; pictures: Uint8Array[] }
+  /** A part of a picture, larger: from 0 to 1000 each way, or a square of `side` points around a place. */
+  | { do: 'closeup'; bytes: Uint8Array; part: { x: number; y: number; w: number; h: number } | { x: number; y: number; side: number } }
   /** Comments and tracked changes of a Word file; and some of them settled. */
   | { do: 'remarks'; bytes: Uint8Array }
   | { do: 'settle'; bytes: Uint8Array; what: { accept: string[]; refuse: string[]; answers: Array<{ comment: string; text: string | null; close: boolean }>; remove: string[]; at: string } }

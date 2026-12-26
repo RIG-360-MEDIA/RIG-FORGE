@@ -4,12 +4,12 @@
  */
 import { z } from 'zod'
 
+import { eyesOf, lookClosely, type LookAt } from './close-look'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
-import type { DoorAnswer, ModelAsk } from './model-door'
 import type { Office } from './office'
 import { all, T } from './gives'
-import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
+import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 const MAX_PICTURE = 8 * 1024 * 1024
 const TYPES: Record<string, 'image/png' | 'image/jpeg'> = { png: 'image/png', jpg: 'image/jpeg' }
@@ -21,7 +21,7 @@ const placeIn1000 = (p: { left: number; top: number }): string => `This is about
 /** The model takes one picture at a time, so several stand on one sheet, each under its number. */
 const sideBySide = (names: readonly string[]): string => `The picture shows ${names.length} pictures side by side. White figures on black stand above each: ${names.map((n, i) => `${i + 1} is ${n}`).join(', ')}. Compare them. Name them by their file names. A difference you are not sure of is one you say you are not sure of.`
 
-export interface PictureToolsConfig { db: CoworkerDb; office: Pick<Office, 'open'>; look: (ctx: ToolContext, ask: ModelAsk) => Promise<DoorAnswer> }
+export interface PictureToolsConfig { db: CoworkerDb; office: Pick<Office, 'open'>; look: LookAt }
 
 export function pictureTools(cfg: PictureToolsConfig): ToolDef[] {
   return [{
@@ -52,10 +52,8 @@ export function pictureTools(cfg: PictureToolsConfig): ToolDef[] {
             shown = { type: 'image/jpeg', bytes: Buffer.from(sheet.value.bytes as Uint8Array) }
           }
           const about = a.at ? `${placeIn1000(a.at)}\n\n` : pictures.length > 1 ? `${sideBySide(names)}\n\n` : ''
-          const said = await cfg.look(ctx, { messages: [{ role: 'system', text: HOW }, { role: 'user', text: `${about}${a.question}`, image: { type: shown.type, data: shown.bytes.toString('base64') } }], maxOutput: 2000 })
-          if (!said.ok) throw new NotDoneError(said.why === 'no-model-for-pictures' ? 'no-model-here-can-see-pictures' : said.why)
-          if (said.reply.text.trim() === '') throw new NotDoneError('no-answer')
-          return { result: { seen: said.reply.text }, label: 'private', outsideText: true }
+          const seen = await lookClosely({ ask: eyesOf(cfg.look, ctx, shown.type), office: cfg.office, rule: HOW, signal: ctx.signal }, Buffer.from(shown.bytes), `${about}${a.question}`)
+          return { result: { seen: seen.text }, label: 'private', outsideText: true }
         },
       }),
     },

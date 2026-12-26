@@ -7,6 +7,7 @@ import { Buffer } from 'node:buffer'
 import { fileURLToPath } from 'node:url'
 
 import { beside } from './beside.mjs'
+import { closeup } from './closeup.mjs'
 import { change, places, remarksOf, settle } from './change.mjs'
 import { COLOURS, putCharts } from './charts.mjs'
 import { asShown, looked } from './look.mjs'
@@ -295,6 +296,7 @@ async function run(m) {
   if (m.do === 'look') return looked(m.kind, m.bytes)
   if (m.do === 'picture') return upright(m.bytes, m.most)
   if (m.do === 'beside') return beside(m.pictures)
+  if (m.do === 'closeup') return closeup(m.bytes, m.part)
   if (m.do === 'remarks') return remarksOf(m.bytes)
   if (m.do === 'settle') return settle(m.bytes, m.what)
   if (m.do === 'unpack') return unpackZip(m.bytes, m.only)

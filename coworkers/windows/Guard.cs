@@ -540,19 +540,51 @@ class Guard {
     Spot was;
     lock (spots) if (!spots.TryGetValue(spot, out was)) throw new Refused("window-changed");
     if (was.window != handle || was.x != x || was.y != y) throw new Refused("not-on-the-card");
-    using (var b = Shot.Take(w)) {
+    var before = Shot.Take(w);
+    try {
+      var b = before;
       if (!Shot.Same(Shot.Look(b, at), was.look)) throw new Refused("window-changed");
       var place = handle + " " + x + " " + y + " " + Shot.Look(b, null);
       if (lastPlace != null && lastPlace.Substring(0, lastPlace.LastIndexOf(' ')) == place.Substring(0, place.LastIndexOf(' ')) && Shot.Same(lastPlace.Substring(lastPlace.LastIndexOf(' ') + 1), place.Substring(place.LastIndexOf(' ') + 1))) throw new Refused("same-press-same-screen");
       lastPlace = place;
+      var pid = items[0].process; int other;
+      Hands.MustBeFree(pid);
+      Shot.PressAt(w, r.left + at.X, r.top + at.Y, h => Win.GetWindowThreadProcessId(h, out other) != 0 && other == pid);
+      return After(handle, before, at);
+    } finally { before.Dispose(); }
+  }
+  /// What a press at a place did. The press itself is over, so nothing here may fail it: when it cannot be seen, that is said.
+  object After(int handle, System.Drawing.Bitmap before, System.Drawing.Point at) {
+    const string done = "a place in the picture";
+    System.Drawing.Bitmap now = null;
+    try {
+      var near = Shot.Look(before, at); var whole = Shot.Look(before, null);
+      // Until something changed, at most three seconds, and then until it stands still.
+      string last = null;
+      for (var n = 0; n < 12; n++) {
+        Thread.Sleep(250);
+        IntPtr w; Program_ p;
+        Shown(handle, out w, out p); // a sign-in or a bank that came up is not looked at
+        if (now != null) now.Dispose();
+        now = Shot.Take(w);
+        var look = Shot.Look(now, null);
+        var moved = now.Size != before.Size || !Shot.Same(look, whole) || !Shot.Same(Shot.Look(now, at), near);
+        if (moved && last != null && Shot.Same(look, last)) return new { pressed = done, changed = "yes", data = Convert.ToBase64String(Shot.Jpeg(before, now, at)) };
+        last = moved ? look : null;
+      }
+      return new { pressed = done, changed = last == null ? "no" : "still-changing", data = Convert.ToBase64String(Shot.Jpeg(before, now, at)) };
     }
-    var pid = items[0].process; int other;
-    Hands.MustBeFree(pid);
-    Shot.PressAt(w, r.left + at.X, r.top + at.Y, h => Win.GetWindowThreadProcessId(h, out other) != 0 && other == pid);
-    return new { pressed = "a place in the picture" };
+    catch (Refused e) { return new { pressed = done, changed = e.Message == "window-gone" ? "window-closed" : "not-seen", data = (string)null }; }
+    catch (COMException) { return new { pressed = done, changed = "not-seen", data = (string)null }; }
+    finally { if (now != null) now.Dispose(); }
   }
 
+  /// A window that is busy for a moment is looked at once more: a look changes nothing.
   public object Look(int handle) {
+    try { return LookOnce(handle); }
+    catch (COMException) { Thread.Sleep(900); return LookOnce(handle); }
+  }
+  object LookOnce(int handle) {
     Program_ p;
     IntPtr w;
     var items = Shown(handle, out w, out p); // a sign-in is not read either
@@ -755,7 +787,7 @@ class Guard {
       catch (Refused e) { answer = new { ok = false, why = e.Message }; }
       catch (TimeoutException) { answer = new { ok = false, why = "unsure" }; }
       catch (InvalidOperationException e) { answer = new { ok = false, why = "unsure", kind = (e.InnerException ?? e).GetType().Name  }; }
-      catch (COMException) { answer = new { ok = false, why = "not-answering" }; } // closed, or busy: look again later
+      catch (COMException e) { answer = new { ok = false, why = "not-answering", kind = e.ErrorCode.ToString("x") + " " + e.StackTrace }; } // closed, or busy: look again later
       catch (Exception e) { answer = new { ok = false, why = "failed", kind = e.GetType().Name }; }
       Console.WriteLine(json.Serialize(answer));
     }

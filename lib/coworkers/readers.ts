@@ -4,6 +4,7 @@
  * only to a model that may see it. `open` is for pages anybody can open and for what the job has seen already.
  * Words written for AI programs are taken out of the text in both, so no tool can forget it (S15).
  */
+import type { LookAt } from './close-look'
 import type { CoworkerDb } from './db'
 import { labelRank } from './labels'
 import type { DoorAnswer, ModelAsk } from './model-door'
@@ -20,7 +21,7 @@ export interface Readers {
   closed: AskReader
   open: AskReader
   /** One picture and one question. A picture of a screen can hold anything. */
-  look: (ctx: ToolContext, ask: ModelAsk) => Promise<DoorAnswer>
+  look: LookAt
 }
 
 const BLOCK = /<data>\n([^]*?)\n<\/data>/g
@@ -34,5 +35,5 @@ export function readersFor(o: ReadersConfig): Readers {
     `UPDATE "CoworkerJob" SET "label" = $3::smallint WHERE "organizationId" = $1 AND "id" = $2 AND "label" < $3::smallint`, c.orgId, c.jobId, labelRank('private')))
   const open: AskReader = (ctx, key, ask) => o.ask(subject(ctx), key, cleanAsk(ask), ctx.signal)
   const closed: AskReader = async (ctx, key, ask) => { await mark(ctx); return open(ctx, key, ask) }
-  return { open, closed, look: (ctx, ask) => closed(ctx, `look:${ctx.actionId}`, ask) }
+  return { open, closed, look: (ctx, ask, nth = 1) => closed(ctx, `look:${ctx.actionId}${nth > 1 ? `:${nth}` : ''}`, ask) }
 }
