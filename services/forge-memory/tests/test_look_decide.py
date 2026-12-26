@@ -65,12 +65,6 @@ def test_many_open_cells_make_it_picture_only():
     assert got.state == PICTURE_ONLY
 
 
-def test_a_few_open_cells_of_a_small_table_do_not_shut_the_proven_ones():
-    """Two doubtful cells of a small table shut it as a whole, also the figures on which two readers agree."""
-    got = decide(verdict(words=lacking("4.5", "7.5", "1.0")), stored(changed(1, 2, "7.0")))
-    assert got.state == DIFFERS and got.open and len(got.readers) > 1 and (3, 1) not in got.open
-
-
 def test_a_lost_row_is_never_only_a_few_open_cells():
     got = decide(verdict(ROWS[:2] + ROWS[3:]), None)
     assert got.state == PICTURE_ONLY and "3.0" in got.why

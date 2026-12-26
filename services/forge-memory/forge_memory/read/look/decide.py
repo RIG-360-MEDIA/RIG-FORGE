@@ -19,7 +19,6 @@ from .words import parts
 GOOD, DIFFERS, PICTURE_ONLY = "good", "differs", "picture only"
 NO_TABLE = "no table"  # running text that the first reader took for a table; its words are read as text
 FEW = 0.2  # share of the cells with figures that may be open in a table that is still used
-HALF = 0.5  # the same where two readers agree on all the others and nothing else is wrong: two doubtful cells of eight do not make the other six wrong
 NEARLY = 0.85  # how much of a cell without another figure must be the same
 GARBLED = 0.3  # share of the words found; below it the words of the page are of no use, as with old fonts
 FOOTNOTE = re.compile(r"[\d\u00b2\u00b3\u00b9\u2070-\u2079]+(?=\s?\[)")
@@ -220,8 +219,6 @@ def _one(verdict: Verdict, stored: Verdict | None, eyes: Seen | None = None) -> 
     strange = unheard(table, eyes, stored.table if stored else None, verdict.heard) if eyes else set()
     open_cells = tuple(sorted({*still, *beside, *blank, *strange}))
     why = "; ".join(filter(None, (why, f"{len(strange)} cells have a word that the readers spell differently" if strange else "")))
-    if many and len(readers) > 1 and len(still) <= HALF * len(figures) and not any(r < table.heads for r, _ in open_cells):
-        many = False
     if lost or crossed or text_lost or not figures and not verdict.proved and not both or many:
         return Decision(PICTURE_ONLY, table, open_cells, (), why or "read by one reader only, and its words are not on the page")
     if table.width == 1:
