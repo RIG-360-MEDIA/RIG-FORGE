@@ -23,7 +23,7 @@ It replaces the old one everywhere. It is **not** used by the live app: the swit
 | Read all papers with one reader version | nearly done; 2,918 of 2,955 papers on version 5 | no paper on an older version |
 | Read tables from the picture with two readers | reader frozen after its exam: of 100 tables it had never seen it called 59 good, none with a wrong figure; the others are marked doubtful or shown as a picture. The pages of today's rules are being read | all pages with a table read |
 | Tie each change to the rule it changes | 5,429 of 6,897 change instructions tied; the rest are being asked | every one is tied, shown to be no change, or named as "main rulebook missing", with a warning to the reader |
-| Nothing lost from the old library | first look: some of its 380 papers, and up to 38 papers behind today's rules, are not in the new one | every missing paper is in, or on a list with a reason the owner has seen |
+| Nothing lost from the old library | first look: some of its 380 papers and 10 newer papers are not in the new one; for three of the ten the new library still holds only the older rule | every missing paper is in, or on a list with a reason the owner has seen |
 | Exam with hidden questions | 139 of 200 right, 18 dangerous | 95 of 100 right, none dangerous |
 | Judge and a week of trial | waits | the judge says PASS and the trial has no open fault |
 | Switch chat, Bylaws tab and Files search | waits for the owner's yes | the old search is off |
