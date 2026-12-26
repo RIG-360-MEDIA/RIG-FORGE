@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import type { KeptPage } from '../../../lib/coworkers/kept'
 import { gapNote, saysNotFound } from '../../../lib/coworkers/gap-note'
 import { GAP_RULES, gapsIn, lookForGaps, pagesFor } from '../../../lib/coworkers/not-found'
+import { asOnPage } from '../../../lib/coworkers/quotes'
 import type { ModelAsk } from '../../../lib/coworkers/model-door'
 import type { ToolContext } from '../../../lib/coworkers/tools'
 
@@ -102,4 +103,39 @@ test('an area is no answer to "how many days", and a time is no answer to a fee'
     [days, 'halls with a floor of more than 500 square metres', 0], [days, 'The licence is given within sixty days.', 1], [days, 'लाइसेंस 15 कार्य दिवस में दिया जाता है', 1],
     [fee, 'The licence is given within 15 days.', 0], [fee, 'Portal amount Nil for all licences', 1], [fee, 'Rs500 for each floor of the hall', 1], [fee, 'लाइसेंस निःशुल्क दिया जाता है', 1],
   ] as const) assert.equal(await try_(ask, quote), n, `${ask} ${quote}`)
+})
+
+test('a time limit deep in a long law is shown to the reader, although it is written in words and does not name the thing again', async () => {
+  const LIMIT = 'The authority shall consider the recommendations and convey its decision to the applicant within forty five days of the receipt of the recommendations.'
+  const filler = (i: number): string => `Paragraph ${i}. A licence for a hall project of 30,000 sq m in the lake town, item 8(a), is entered in book ${i} of the lake town office with its plan and its map. `.repeat(5)
+  const law = `${Array.from({ length: 120 }, (_, i) => filler(i)).join('\n')}\n${LIMIT}\n${Array.from({ length: 80 }, (_, i) => filler(i + 200)).join('\n')}`
+  const gaps = [
+    { said: 'The fee was not found', ask: 'What is the exact fee for the licence for a hall project of 30,000 sq m, item 8(a), in the lake town?', kind: 'number', words: ['fee schedule'] },
+    { said: 'The total number of days was not found', ask: 'What is the total in days for the licence for a hall project of 30,000 sq m, item 8(a), in the lake town?', kind: 'number', words: ['time limit'] },
+    { said: 'The list of papers was not found', ask: 'Which papers does the lake town office want for a hall project of 30,000 sq m?', kind: 'quote', words: ['checklist'] },
+  ]
+  const log: ModelAsk[] = []
+  const say: Say = (key, ask) => (key === 'gaps:a1' ? { gaps } : { passages: ask.messages[1]!.text.includes('forty five days') && /total in days/.test(ask.messages[1]!.text) ? [{ n: 1, quote: LIMIT, covers: 'every application' }] : [] })
+  const r = await lookForGaps(reader(say, log), ctx, { said: ['How long does it take?'], answer: gaps.map((g) => g.said).join('. '), files: [] }, async () => [page(1, law)])
+  assert.deepEqual(r.found.map((f) => f.quote), [LIMIT])
+  assert.equal(new Set(r.found.map((f) => f.ask)).size, 1)
+  assert.ok(log.length <= 4, 'one look for the time, one for the other two')
+})
+
+test('a quote that left out words comes back in the words of the page; one with other words does not', async () => {
+  const law = 'The authority shall consider the recommendations of the EAC or SEAC or DEAC \nconcerned and convey  its decision to the applicant within forty five days of the receipt of the recommendations.'
+  assert.equal(asOnPage('The authority shall consider the recommendations of the EAC or SEAC concerned and convey its decision to the applicant within forty five days', law),
+    'The authority shall consider the recommendations of the EAC or SEAC or DEAC concerned and convey its decision to the applicant within forty five days')
+  assert.equal(asOnPage('The authority shall consider the recommendations of the EAC or SEAC concerned and convey its decision to the applicant within sixty days', law), null, 'another figure')
+  assert.equal(asOnPage('The licence is given within thirty days of the receipt of all papers', `The licence is not given within thirty days of the receipt of all papers`), 'The licence is not given within thirty days of the receipt of all papers', 'a "not" that was left out is seen')
+  assert.equal(asOnPage('within forty days', law), null, 'a short one has to stand there word for word')
+  assert.equal(asOnPage(`The authority shall consider ${'the recommendations of the applicant within forty five days'}`, law), null, 'pieces from here and there are no quote')
+})
+
+test('one page with many weak passages does not push out the page with the answer', async () => {
+  const weak = Array.from({ length: 7 }, (_, i) => `Step ${i + 1} of the licence for a hall takes ${i + 2} days at the desk of clerk ${i + 1}.`)
+  const pages = [page(1, weak.join('\n')), page(2, RULE)]
+  const say: Say = (key, ask) => (key === 'gaps:a1' ? { gaps: [GAP] } : { passages: (ask.messages[1]!.text.includes('clerk') ? weak : ['For buildings not falling in the above categories the licence is given within 60 days']).map((quote) => ({ n: 1, quote, covers: 'halls' })) })
+  const r = await lookForGaps(reader(say), ctx, WORK, async () => pages)
+  assert.ok(r.found.length <= 8 && r.found.some((f) => f.page === 'P2'), JSON.stringify(r.found.map((f) => f.page)))
 })

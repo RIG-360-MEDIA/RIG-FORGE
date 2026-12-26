@@ -9,8 +9,8 @@ import { middle } from './fold'
 import { saysNotFound, type GapFound, type GapOpen } from './gap-note'
 import type { KeptPage } from './kept'
 import { placeOf } from './quote-place'
-import { quoteIn } from './quotes'
-import { KINDS, objectsIn, partsFor, type AskReader, type Question } from './reader'
+import { asOnPage, quoteIn } from './quotes'
+import { ASKS_TIME, KINDS, objectsIn, partsFor, type AskReader, type Question } from './reader'
 import { NotDoneError, type ToolContext } from './tools'
 import { inFigures } from './values'
 import { asData, isRecord } from './words'
@@ -24,16 +24,21 @@ const MOST_WORK = 30_000
 const PAGES_EACH = 3
 const MOST_PAGES = 16
 const PER_PAGE = 8
+/** Of a long page only parts are shown. Six things at once would leave each of them one part: so few go together, with more room, and a time that is looked for goes alone: its words stand far from the name of the thing. */
+const PER_LOOK = 2
+const LOOK_TOKENS = 12_000
 /** Pages in other letters than the questions are not found by their words: this many are asked about everything. */
 const OTHER_LETTERS = 4
 /** So many passages for one point are enough to judge it. */
-const EACH = 3
+const EACH = 5
+/** A time is often the sum of many steps, each with its own days. */
+const EACH_TIME = 8
 const LONGEST_QUOTE = 400
 const AT_ONCE = 4
 /** So many open figures are looked for once more on the web. */
 const MOST_OPEN = 6
 /** The person waits. After this long no further page is asked. */
-const FOR_MS = 150_000
+const FOR_MS = 240_000
 export const GAP_RULES = `You read finished work and list what it says was NOT found, not stated, not confirmed or could not be opened or checked. You judge nothing and answer nothing.
 For each such place give:
 - "said": the words of the work that say so, copied exactly, in one piece, at most 25 words
@@ -63,7 +68,7 @@ function gapAsk(w: Work): string {
 }
 
 export const PASSAGE_RULES = `Somebody read a page and then wrote that some things were not found. You look at that page once more for them. The first line says what page it is.
-Copy every passage that bears on one of these things: one that gives a figure, a time, a fee, a form, a condition or a paper for the very case, for all cases, for "all others", or for a wider kind that this case belongs to. The passage need not name the case, and you need not be sure: a person decides. Look hardest at times and fees.
+Copy every passage that bears on one of these things: one that gives a figure, a time, a fee, a form, a condition or a paper for the very case, for all cases, for "all others", or for a wider kind that this case belongs to. The passage need not name the case, and you need not be sure: a person decides. Look hardest at times and fees. Where a time is asked for, give first the time for the whole and the time within which the decision itself is given, then the times of single steps.
 Leave out passages about another town, state or office, about a kind that this case is not, and those that only say that the thing exists.
 Give for each passage:
 - "n": the number of the thing
@@ -93,6 +98,9 @@ export function pagesFor(pages: readonly KeptPage[], gaps: readonly Gap[]): Arra
   return [...out].map(([file, mine]) => ({ page: pages[file]!, gaps: mine }))
 }
 
+/** The parts of a page that speak of these things, also in the other words that an office uses for them. */
+const partsOf = (page: KeptPage, gaps: readonly Gap[]): { text: string; whole: boolean } => partsFor(page.text, gaps.map((g) => ({ ask: [g.ask, ...g.words].join(' '), kind: g.kind })), LOOK_TOKENS)
+
 /** What the pages of this job say about the things the work calls not found. Empty: nothing, or nothing was called so. */
 export async function lookForGaps(ask: AskReader, ctx: ToolContext, w: Work, pages: () => Promise<readonly KeptPage[]>): Promise<{ gaps: number; found: GapFound[]; open: GapOpen[] }> {
   if (!saysNotFound(w)) return { gaps: 0, found: [], open: [] }
@@ -104,25 +112,34 @@ export async function lookForGaps(ask: AskReader, ctx: ToolContext, w: Work, pag
   if (gaps === null) throw new NotDoneError('not-answering')
   if (gaps.length === 0) return { gaps: 0, found: [], open: [] }
   const until = Date.now() + FOR_MS
-  const line = pagesFor(read, gaps)
+  const line = pagesFor(read, gaps).flatMap(({ page, gaps: mine }) => {
+    if (partsOf(page, mine).whole) return [{ page, gaps: mine, part: 0 }]
+    const [alone, rest] = [mine.filter((g) => ASKS_TIME.test(g.ask)), mine.filter((g) => !ASKS_TIME.test(g.ask))]
+    return [...alone.map((g) => [g]), ...Array.from({ length: Math.ceil(rest.length / PER_LOOK) }, (_, i) => rest.slice(i * PER_LOOK, (i + 1) * PER_LOOK))].map((few, part) => ({ page, gaps: few, part }))
+  }).sort((a, b) => a.part - b.part)
   const found: GapFound[] = []
   const lane = async (): Promise<void> => {
     while (line.length > 0 && Date.now() < until && !ctx.signal.aborted) {
-      const { page, gaps: mine } = line.shift()!
-      const text = partsFor(page.text, mine).text
+      const { page, gaps: mine, part } = line.shift()!
+      const text = partsOf(page, mine).text
       // Many pages say only in their name which place and office they speak for.
-      const said = await ask(ctx, `gaps:${ctx.actionId}:${page.page}`, { messages: [{ role: 'system', text: PASSAGE_RULES }, { role: 'user', text: `The page:\n${asData(`${nameOf(page)}\n\n${text}`, { shown: text.length + 400 })}\n\nNot found:\n${mine.map((g, i) => `${i + 1}. ${g.ask}`).join('\n')}` }], tools: [], maxOutput: 2500, think: 'light' })
+      const said = await ask(ctx, `gaps:${ctx.actionId}:${page.page}${part > 0 ? `:${part}` : ''}`, { messages: [{ role: 'system', text: PASSAGE_RULES }, { role: 'user', text: `The page:\n${asData(`${nameOf(page)}\n\n${text}`, { shown: text.length + 400 })}\n\nNot found:\n${mine.map((g, i) => `${i + 1}. ${g.ask}`).join('\n')}` }], tools: [], maxOutput: 2500, think: 'light' })
       if (!said.ok) continue
       for (const x of objectsIn(said.reply.text).flatMap((o) => (Array.isArray(o.passages) ? (o.passages as unknown[]).filter(isRecord) : []))) {
-        const [gap, quote] = [mine[Number(x.n) - 1], tidy(x.quote, LONGEST_QUOTE)]
-        if (!gap || !quoteIn(quote, page.text) || !bearsOn(gap, quote)) continue
+        const [gap, quote] = [mine[Number(x.n) - 1], asOnPage(tidy(x.quote, LONGEST_QUOTE), page.text)]
+        if (!gap || quote === null || !bearsOn(gap, quote)) continue
         found.push({ said: gap.said, page: page.page, place: placeOf(page.text, quote) ?? '', ask: gap.ask, covers: tidy(x.covers, 160), quote })
       }
     }
   }
   await Promise.all(Array.from({ length: AT_ONCE }, lane))
   const order = gaps.map((g) => g.ask)
-  const each = order.flatMap((q) => found.filter((f, i) => f.ask === q && found.findIndex((x) => x.ask === q && x.quote === f.quote) === i).slice(0, EACH))
+  // In turns between the pages, so that one page with many weak passages does not push out the one that has the answer.
+  const each = order.flatMap((q) => {
+    const mine = found.filter((f, i) => f.ask === q && found.findIndex((x) => x.ask === q && x.quote === f.quote) === i)
+    const turn = mine.map((f, i) => mine.slice(0, i).filter((x) => x.page === f.page).length)
+    return mine.map((f, i) => ({ f, turn: turn[i]! })).sort((a, b) => a.turn - b.turn).slice(0, ASKS_TIME.test(q) ? EACH_TIME : EACH).map((x) => x.f)
+  })
   // Times, fees and dates that no page read so far gives. A name or a condition that is missing is not worth another round.
   const open = gaps.filter((g) => (g.kind === 'number' || g.kind === 'date') && !each.some((f) => f.ask === g.ask)).slice(0, MOST_OPEN).map((g) => ({ ask: g.ask, words: g.words }))
   return { gaps: gaps.length, found: each, open }
@@ -135,6 +152,7 @@ const ABOUT = [
 ]
 const bearsOn = (g: Gap, quote: string): boolean => {
   if (quote.length < 12 || (g.kind !== 'number' && g.kind !== 'date')) return quote.length >= 12
-  const about = ABOUT.filter((x) => x.asks.test(g.ask))
+  const named = ABOUT.filter((x) => x.asks.test(g.ask))
+  const about = named.length > 0 ? named : ABOUT.filter((x) => x.asks.test(g.words.join(' ')))
   return (/\p{Nd}/u.test(inFigures(quote)) || NONE.test(quote)) && (about.length === 0 || about.some((x) => x.says.test(quote) || (NONE.test(quote) && x === ABOUT[1])))
 }

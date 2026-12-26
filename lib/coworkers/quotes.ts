@@ -57,6 +57,32 @@ export function quoteIn(quote: string, page: string): boolean {
   return stands(q2, text2) || inGlued(q2, text2)
 }
 
+const WORD = /[\p{L}\p{M}\p{N}]+/gu
+/**
+ * The words of the page for a quote that left some of them out: "the EAC or SEAC concerned" where the page has "the EAC or SEAC or DEAC concerned".
+ * What comes back is always cut out of the page itself, never the reader's version. Null: the quote has a word that does not stand there in this order.
+ */
+export function asOnPage(quote: string, page: string): string | null {
+  if (quoteIn(quote, page)) return quote
+  const mine = unmarked(quote).toLowerCase().match(WORD) ?? []
+  if (mine.length < 10) return null
+  const text = page.normalize('NFKC')
+  const all = [...text.matchAll(WORD)].map((m) => ({ w: m[0].toLowerCase(), from: m.index!, to: m.index! + m[0].length }))
+  const spare = Math.ceil(mine.length / 4)
+  for (let s = 0; s < all.length; s++) {
+    if (all[s]!.w !== mine[0]) continue
+    let [at, left] = [s + 1, spare]
+    let n = 1
+    while (n < mine.length && at < all.length && left >= 0) {
+      if (all[at]!.w === mine[n]) n += 1
+      else left -= 1
+      at += 1
+    }
+    if (n === mine.length && left >= 0) return text.slice(all[s]!.from, all[at - 1]!.to).replace(/\s+/g, ' ')
+  }
+  return null
+}
+
 /** `words`: how many the quote must have at least. A reader that copies a cell of a table may give fewer. */
 export function quoteTrouble(claim: string, quote: string, page: string, words = 3): QuoteTrouble | null {
   const q = unmarked(quote)

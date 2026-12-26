@@ -83,6 +83,13 @@ const PART = 1000
 const GAP = '\n[part left out]\n'
 const wordsIn = (s: string): string[] => [...new Set(s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? [])]
 
+/** "Within forty five days", "60 (sixty) days", "15 दिन": a law often writes its time limits in words. */
+const A_TIME = /(?:[\d०-९]+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred))\W{0,3}(?:\([^)]{1,30}\)\s*)?(?:(?:working|clear|calendar)\s+)?(?:hours?|days?|weeks?|months?|years?|दिन|दिवस|सप्ताह|माह|महीन|वर्ष|साल|घंट)/iu
+/** "How many days does it take": an office writes "within … of the receipt", often without naming the thing again. */
+const A_LIMIT = new RegExp(`(?:\\b(?:within|not later than|not exceeding|maximum of)\\b[^.;]{0,30}?${A_TIME.source}|के भीतर|के अन्दर|के अंदर)`, 'iu')
+const ASKS_LIMIT = /\b(?:within|in) (?:how )?(?:many )?(?:hours|days|weeks|months)\b|\btime limit\b|\bhow (?:many (?:\w+ )?days|long does it take)\b|समय सीमा|कितने दिन/iu
+export const ASKS_TIME = /\b(?:hours|days|weeks|months|years|how long)\b|\b(?:period|time limit|valid(?:ity)?|deadline)\b|दिनों|कितने (?:दिन|वर्ष|साल|माह|महीन)|समय सीमा/iu
+
 /** The parts of a long text that speak of the questions, in their own order, its beginning always among them. */
 export function partsFor(text: string, questions: readonly Question[], most = MOST_TOKENS): { text: string; whole: boolean } {
   if (tokensOf(text) <= most) return { text, whole: true }
@@ -92,7 +99,10 @@ export function partsFor(text: string, questions: readonly Question[], most = MO
   const best = questions.map((q) => {
     const words = wordsIn(q.ask).map((w) => ({ w: w.length > 5 ? w.slice(0, -1) : w, in: 0 }))
     for (const w of words) w.in = held.filter((h) => h.includes(w.w)).length
-    const score = (h: string): number => words.reduce((n, w) => n + (w.in > 0 && h.includes(w.w) ? Math.log(1 + parts.length / w.in) : 0), 0) * (q.kind === 'date' || q.kind === 'number' ? (/\d|[०-९]/.test(h) ? 1.3 : 1) : 1)
+    // Who asks for a time needs the parts that name one, whatever other words stand round it.
+    const time = ASKS_TIME.test(q.ask)
+    const limit = ASKS_LIMIT.test(q.ask)
+    const score = (h: string): number => words.reduce((n, w) => n + (w.in > 0 && h.includes(w.w) ? Math.log(1 + parts.length / w.in) : 0), 0) * (q.kind === 'date' || q.kind === 'number' ? (/\d|[०-९]/.test(h) || A_TIME.test(h) ? 1.3 : 1) : 1) * (time && A_TIME.test(h) ? 2 : 1) * (limit && A_LIMIT.test(h) ? 1.6 : 1)
     return held.map((h, i) => [i, score(h)] as const).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([i]) => i)
   })
   const chosen = new Set([0])

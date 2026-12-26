@@ -49,7 +49,9 @@ export const timeWays = (h: number, m = 0): string[] => { const x = h % 12 === 0
 /** 1250000 as people write it: plain, with Indian or other commas, in lakh or crore. */
 export function moneyWays(n: number): string[] {
   const short = (by: number): string[] => (n % (by / 100) === 0 ? [String(n / by), (n / by).toFixed(2)] : [])
-  return [String(n), n.toLocaleString('en-IN'), n.toLocaleString('en-US'), ...(n >= 100_000 ? short(100_000).flatMap((x) => [`${x} lakh`, `${x} lac`, `${x} लाख`]) : []), ...(n >= 10_000_000 ? short(10_000_000).flatMap((x) => [`${x} crore`, `${x} करोड़`]) : [])]
+  const plain = [String(n), n.toLocaleString('en-IN'), n.toLocaleString('en-US')]
+  // A bill writes 1,05,000.00 for the same amount.
+  return [...plain, ...plain.map((x) => `${x}.00`), ...(n >= 100_000 ? short(100_000).flatMap((x) => [`${x} lakh`, `${x} lac`, `${x} लाख`]) : []), ...(n >= 10_000_000 ? short(10_000_000).flatMap((x) => [`${x} crore`, `${x} करोड़`]) : [])]
 }
 export const text = (name: string, s: string): { name: string; bytes: Buffer } => ({ name, bytes: Buffer.from(s, 'utf8') })
 /** Asks for the next part of a long file until there is none. */
