@@ -279,7 +279,7 @@ class Answerer:
         ordered = general_first(parts) if verdict == "depends" else []
         if ordered:
             parts = ordered
-        elif verdict == "depends" and detail.strip(" .।") and really_differ(parts) and not OF_PAPERS.search(detail):  # without a fact to ask for, all cases are told
+        elif verdict == "depends" and detail.strip(" .।") and really_differ(parts) and not one_figure(parts) and not OF_PAPERS.search(detail):  # without a fact to ask for, or with one figure in every case, all cases are told
             return Reply("ask", language, say("ask", language, detail=detail.rstrip(" .।")), parts, detail, warnings, note, seconds=seconds, place=place), used
         left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
         text = "\n\n".join(t for t in (_grouped(parts, language), beside_lines(parts, language), _still_open(left[:1], language)) if t)

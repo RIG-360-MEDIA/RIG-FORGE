@@ -123,6 +123,9 @@ def test_it_asks_back_only_when_the_pages_really_give_different_answers():
     assert got.status == "ask" and got.missing == "plot size" and len(got.parts) == 2
     one = {**two, "parts": two["parts"][:1]}
     assert reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel(one)).status == "answered"
+    # In both cases it is the same figure: nothing hangs on the fact
+    same = {**two, "parts": [{"words": "| 100 to 200 | 2.5 | 1.5 |", "source": 1, "text": "Group A: 2.5 m"}, {"words": "| 100 to 200 | 2.5 | 1.5 |", "source": 1, "text": "Group B also: 2.5 m"}]}
+    assert reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel(same), question="front setback for a 150 sq m plot?").status == "answered"
     # "It depends on: ." asks for nothing: both cases are told instead
     unnamed = reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel({**two, "detail": " "}))
     assert unnamed.status == "answered" and "100 to 200" in unnamed.text and "200 to 300" in unnamed.text

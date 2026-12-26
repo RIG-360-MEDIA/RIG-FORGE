@@ -26,6 +26,8 @@ SCHEMES: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = tuple((name,
     ("floors built with bought rights (TDR)", r"\btdrs?\b|transfer(?:able|red|ring)?\s+(?:of\s+)?development\s+rights?|विकास\s+अधिकार", r"\btdrs?\b|development rights?|विकास\s+अधिकार"),
     ("green buildings", r"green building\w* (?:incentive|rating|certif)|incentives? for green|\bigbc\b|\bgriha\b", r"green|igbc|griha|leed|incentive"),
     ("rural areas", r"\brural\b|gram panchayat|village|ग्रामीण|ग्राम पंचायत", r"rural|panchayat|village|gaon|ग्राम|गाँव|गांव"),
+    ("land of a state industrial corporation", r"\b(?:riico|midc|wbiidc|psiec|hsiidc|upsida|siidcul)\b|\b(?:state|maharashtra|uttar pradesh|uttarakhand|uttarakhand general|haryana|west bengal) industrial (?:area )?development\b",
+     r"\b(?:riico|midc|wbiidc|psiec|hsiidc|upsida|siidcul|noida|gida|yeida|upeida)\b|industr|factor|warehouse|godown|manufactur|workshop|औद्योगिक|कारखान|इंडस्ट्र|रीको|[फ\u095e]\u093c?ैक्ट|karkhan"),
     ("industrial plots", r"industrial (?:plots?|areas?|estates?|parks?)|औद्योगिक (?:क्षेत्र|आस्थान)", r"industr|factor|warehouse|godown|manufactur|workshop|औद्योगिक|कारखान|इंडस्ट्र|[फ\u095e]\u093c?ैक्ट|karkhan"),
 ))
 BOTH = {"rural areas": re.compile(r"municipal|\burban|\btowns?\b|corporation|नगर", re.I)}  # a rule for towns and villages alike is no special one

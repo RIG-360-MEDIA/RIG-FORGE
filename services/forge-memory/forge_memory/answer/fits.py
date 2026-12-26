@@ -237,6 +237,7 @@ _SUBJECT = re.compile(r"(?:^|(?<=[.;:]\s))[^.;:|]*?(?=\s(?:shall|must|should|may
 # "For jails and sub-stations, ...": a kind of building that is in no list of ours still is a condition.
 _FRONT = re.compile(r"^\s*(?:[\d.]+|\(\w{1,4}\))?\s*(?:for|in\s+(?:the\s+)?case\s+of|in\s+respect\s+of|in)\s+((?!th(?:e|is|ese)\s+(?:purpose|above|table)|calculat|comput|each|every|all|any|such|both|other|addition|general|no case)[^,;|]{4,90}),", re.I)
 EXCEPTED = re.compile(r"\b(?:except(?:ing)?|other than|excluding|provided that)\b(?=[^.;]*\d)[^.;]*", re.I)
+PARKING, EVERY = re.compile(r"\bparking\b", re.I), re.compile(r"\bfor (?:every|each)\b|\bper\b", re.I)
 HEADS = 3  # so many headings above a rule are read: one further up is now and then left over from an earlier chapter
 
 
@@ -262,6 +263,8 @@ def _row_ranges(row: str, top: str, body: str, figures: Sequence[str], case: Cas
     if any(unit in COUNTRY_UNITS for *_, unit in _measures(" ".join(titles))):
         return [], ""
     for n, (cell, title) in enumerate(zip(cells[:4], titles, strict=False)):
+        if PARKING.search(title) or EVERY.search(cell):  # "Off-street parking: 1 for every 2 flats" is no width of a street
+            continue
         what, held = next((name for name, words in SUBJECT.items() if words.search(title)), ""), parse_range(cell)
         if what in values or held is None or re.search(r"\d\D*[x×]\s*\d", cell, re.I) or _LIMIT_COLUMN.search(title) and n or not any(set(figures) & {f"{value:g}" for _, _, value, _ in _measures(one)} for one in cells[n + 1:]):
             continue

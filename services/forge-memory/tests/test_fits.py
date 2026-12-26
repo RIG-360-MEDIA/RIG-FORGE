@@ -208,3 +208,22 @@ def test_a_table_in_a_paper_of_changes_that_names_no_building_carries_no_answer_
     assert not fit(row, page(SMALL_LAW, kind="table", lead="The limits are these:"), case, ["40"]).unsure
     named = page(SMALL_LAW, kind="table", lead="Clause 4.12, residential plotted, is substituted by following:", paper="Sample Building Rules: change of 2019-12-31")
     assert not any(kind == "scheme" for kind, _ in fit(row, named, case, ["40"]).unsure)
+
+
+def test_a_rate_of_parking_is_no_width_of_a_street():
+    table = page("| Floor area of the flat | Off-street parking spaces at the rate of |\n|---|---|\n| Up to 75 sq m | 1 for every 2 dwelling units |\n| 75 to 185 sq m | 1 for every dwelling unit |\n| 185 to 300 sq m | 1.5 for every dwelling unit |", kind="table")
+    got = fit("| Up to 75 sq m | 1 for every 2 dwelling units |\n| 75 to 185 sq m | 1 for every dwelling unit |", table, case_of("Every flat is around 150 sqm. How many car spaces per flat?"), ["1"])
+    assert not any(kind == "road" for kind, _ in got.unsure)
+
+
+@pytest.mark.parametrize(("paper", "asked", "special"), [
+    ("RIICO Building Regulations 2025", "Rear gap for a house on 200 sq m in Sikar?", True),
+    ("RIICO Building Regulations 2025", "Rear gap for a factory in a RIICO area?", False),
+    ("Comprehensive Development Control and Promotion Regulations for Maharashtra Industrial Development Corporation, 2023", "Front gap of a bungalow in Pune?", True),
+    ("Uttar Pradesh State Industrial Development Area Land Development and Building Regulations, 2018", "Front gap of a house?", True),
+    ("New Okhla Industrial Development Area Building Regulations, 2010", "Front gap of a house in Noida?", False),
+    ("Model Rajasthan Building Regulations, 2025", "Rear gap for a house?", False)])
+def test_the_rules_of_an_industrial_corporation_are_no_rules_for_every_house(paper, asked, special):
+    from forge_memory.search.schemes import scheme_named
+
+    assert (scheme_named(paper, asked) == "land of a state industrial corporation") == special
