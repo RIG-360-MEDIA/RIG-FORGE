@@ -30,6 +30,8 @@ export const eyesOf = (look: LookAt, ctx: ToolContext, type: 'image/jpeg' | 'ima
 
 /** Points around the first place for the second look, as in openSkydive. */
 const FINE_SIDE = 448
+/** The height of the strip for the third look, from 0 to 1000. */
+const ROW = 400
 export const MOST_CLOSEUPS = 3
 const pair = (l: readonly number[]): [number, number] | null => (l.length === 2 ? [l[0]!, l[1]!] : l.length === 4 ? [(l[0]! + l[2]!) / 2, (l[1]! + l[3]!) / 2] : null)
 const list = z.array(z.number()).optional()
@@ -74,10 +76,15 @@ export async function findPlace(o: { ask: AskEyes; office: Cutter; of: string; s
   const rule = POINT(o.of)
   const first = placeIn(await o.ask(rule, `Where is this: ${what}`, picture, 1))
   if (!first) return null
-  const near = await cut(o.office, picture, { ...first, side: FINE_SIDE }, o.signal)
-  if (!near || near.whole) return first
-  const fine = placeIn(await o.ask(rule, `Where is this: ${what}\n${CLOSE}`, Buffer.from(near.bytes), 2))
-  return fine && { x: Math.round(near.region.x + (fine.x * near.region.w) / 1000), y: Math.round(near.region.y + (fine.y * near.region.h) / 1000) }
+  // Five buttons of a table all say "Upload". Only the start of the row tells them apart, and a tight close-up cuts it off. So before "none" counts, the whole row is looked at.
+  const row = { x: 0, y: Math.min(Math.max(0, first.y - ROW / 2), 1000 - ROW), w: 1000, h: ROW }
+  for (const [i, part] of [{ ...first, side: FINE_SIDE }, row].entries()) {
+    const near = await cut(o.office, picture, part, o.signal)
+    if (!near || near.whole) return i === 0 ? first : null
+    const fine = placeIn(await o.ask(rule, `Where is this: ${what}\n${CLOSE}`, Buffer.from(near.bytes), i + 2))
+    if (fine) return { x: Math.round(near.region.x + (fine.x * near.region.w) / 1000), y: Math.round(near.region.y + (fine.y * near.region.h) / 1000) }
+  }
+  return null
 }
 
 export const MAY_ZOOM = ` When something is too small to read or to be sure of, do not guess: answer only with ZOOM and a part of the picture, as four whole numbers from 0 to 1000: its left, its top, its width and its height, each of the last two from 50 to 500, such as ZOOM 400 300 200 150. You then get that part from close up. At most ${MOST_CLOSEUPS} times.`

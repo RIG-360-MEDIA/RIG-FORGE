@@ -50,6 +50,22 @@ test('not there is not there: in the first look, and when the close-up shows tha
   assert.equal(await findPlace({ ask: guess, office, of: 'one window' }, jpg, 'the red button'), null)
 })
 
+test('buttons that look alike are told apart by the start of their row, which a tight close-up cuts off', async () => {
+  // Red: the button. Blue at the far left: the name of its row. The reader answers only where it sees both.
+  const jpg = await jpeg(drawn(1400, 900, [[1100, 600, 60, 30, RED], [20, 600, 120, 30, BLUE]]))
+  const asked: number[] = []
+  const reader: AskEyes = async (_r, _q, picture, nth) => {
+    asked.push(nth)
+    const [p, red] = [await opened(picture), await redIn(picture)]
+    let blue = 0
+    for (let y = 0; y < p.height; y += 3) for (let x = 0; x < p.width; x += 3) { const o = [0, 0, 0, 0]; p.at(x, y, o); if (o[2]! > 150 && o[0]! < 90 && o[1]! < 120) blue++ }
+    return red && blue > 20 ? `${Math.round(red.x)} ${Math.round(red.y)}` : 'none'
+  }
+  const at = await findPlace({ ask: reader, office, of: 'one window' }, jpg, 'the button in the blue row')
+  assert.ok(at && Math.abs(at.x - 807) < 6 && Math.abs(at.y - 683) < 6, JSON.stringify(at))
+  assert.deepEqual(asked, [1, 2, 3])
+})
+
 test('a small picture is looked at once, and without the program for close-ups the first look counts', async () => {
   const asked: number[] = []
   const small = await jpeg(drawn(400, 300, [[100, 100, 60, 60, RED]]))
