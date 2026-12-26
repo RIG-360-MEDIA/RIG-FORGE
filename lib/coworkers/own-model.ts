@@ -19,16 +19,20 @@ export function qwenModel(env: Readonly<Record<string, string | undefined>>): { 
   if (missing.length > 0) return { ok: false, why: `not set: ${missing.join(', ')}` }
   const url = webAddress(env.QWEN_BASE_URL!)
   if (!url) return { ok: false, why: 'QWEN_BASE_URL is not a web address' }
+  const [context, atOnce] = [whole(env.QWEN_CONTEXT, 16_000), whole(env.QWEN_AT_ONCE, 1)]
+  if (context === null || context < 8_000 || atOnce === null || atOnce < 1) return { ok: false, why: 'QWEN_CONTEXT and QWEN_AT_ONCE must be whole numbers, at least 8000 and 1' }
   const { plain } = PRESETS['qwen3.8']!
   return {
     ok: true,
     model: {
       organizationId: '*', id: 'qwen-own', name: 'Qwen 3.8 on our own computer', remoteModel: env.QWEN_MODEL!.trim(), address: url, keyRef: null,
-      isPrivate: true, workAllowed: true, paidNoTraining: true, contextTokens: 16_000, maxOutput: 4_000, inMicros: BigInt(0), outMicros: BigInt(0),
-      marks: ['chat', 'tools'], backupId: null, settings: { plain, atOnce: 1 },
+      isPrivate: true, workAllowed: true, paidNoTraining: true, contextTokens: context, maxOutput: Math.min(12_000, Math.floor(context / 4)), inMicros: BigInt(0), outMicros: BigInt(0),
+      marks: ['chat', 'tools'], backupId: null, settings: { plain, atOnce },
     },
   }
 }
+
+const whole = (text: string | undefined, plain: number): number | null => (text?.trim() ? (/^\d{1,7}$/.test(text.trim()) ? Number(text) : null) : plain)
 
 /** "localhost" may be looked up as an address the connector does not listen on. */
 function webAddress(text: string): string | null {

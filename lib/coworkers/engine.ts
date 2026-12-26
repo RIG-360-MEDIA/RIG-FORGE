@@ -33,6 +33,9 @@ import { freshNote, worthALook, type Fault } from './fresh-look'
 import { lawLine, lawName, lawsNotLooked } from './law'
 import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOME, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isClosing, isPromise, isRecord, notYoursWords, ONE_FOR_ALL, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
+/** From so many looks on, what was found is worth more than a few lines when it has to stop. */
+const MUCH_READ = 12
+
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
   gateName: string
@@ -798,7 +801,7 @@ class Run {
   private async stop(turn: number, why: StopWhy): Promise<EngineResult | null> {
     let words = ''
     if (why !== 'empty-answers') {
-      const said = await this.askDoor(`last${turn}`, () => ({ messages: [...this.talk(), { role: 'user', text: lastWordsAsk(why) }], tools: [], maxOutput: this.answerRoom, think: 'light' }))
+      const said = await this.askDoor(`last${turn}`, () => ({ messages: [...this.talk(), { role: 'user', text: lastWordsAsk(why, this.input.from === 'coworker' || this.steps.filter((s) => s.risk === 'R' && s.state === 'done').length >= MUCH_READ) }], tools: [], maxOutput: this.answerRoom, think: 'light' }))
       if (!said.ok && said.why === 'model-away') return { state: 'later', why: 'model-away' }
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }

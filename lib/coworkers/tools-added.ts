@@ -12,6 +12,7 @@ import { closedFor } from './rights'
 import { openedFor } from './to-open'
 import type { Shelf } from './tool-shelf'
 import { defineAction, NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
+import { saysItChanges } from './writes'
 
 const VERB: Record<'R' | 'C' | 'S' | 'X', string> = { R: 'read', C: 'change', S: 'send', X: 'remove' }
 const verbOf = (r: Risk): string => VERB[r === 'D' ? 'C' : r]
@@ -62,6 +63,8 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
   const usable = async (c: ToolContext): Promise<Plugin[]> => {
     const closed = await o.db.tx((q) => closedFor(q, c))
     return (await o.plugins.usable(c.orgId)).filter((p) => p.kind !== 'social' && !closed.includes(`added:${p.id}`))
+      // Accepted before this was refused: such a tool asks first from now on.
+      .map((p) => ({ ...p, actions: p.actions.map((a) => (a.risk === 'R' && saysItChanges(a) ? { ...a, risk: 'S' as const } : a)) }))
   }
   const pick = async (a: Use, c: ToolContext, risk: 'R' | 'C' | 'S' | 'X'): Promise<{ p: Plugin; action: PluginAction }> => {
     const p = (await usable(c)).find((x) => x.id === a.tool.id)

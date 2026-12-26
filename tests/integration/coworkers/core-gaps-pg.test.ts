@@ -59,6 +59,18 @@ test('a job with little left lends little, and one with nothing left lends nothi
   assert.deepEqual([kid!.status, kid!.answer], ['done', 'looked at some'])
 })
 
+test('the one that joins the parts keeps enough to write the file, look it over and put it right', { skip }, async () => {
+  const w = await makeWorld(t, () => 'end')
+  const lead = await w.job('lead', { maxSteps: 60 })
+  const kids = await Promise.all(['a', 'b', 'c'].map((n) => w.job(n, { maxSteps: 10 })))
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'working' WHERE "id" = ANY($1::text[])`, [lead, ...kids].map((j) => j.jobId))
+  await t.q(`UPDATE "CoworkerJob" SET "parentJobId" = $2 WHERE "id" = ANY($1::text[])`, kids.map((j) => j.jobId), lead.jobId)
+  const got = []
+  for (const k of kids) got.push(await w.gate.request({ ticket: w.s.ticket(k), requestKey: 't1m', tool: 'team', action: 'more', args: {} }))
+  assert.deepEqual(got.map((g) => [g.status, 'why' in g ? g.why : null]), [['done', null], ['done', null], ['failed', 'not enough steps left']])
+  assert.equal((await job(lead.jobId)).maxSteps, 40)
+})
+
 test('only a helper whose lead still works gets steps; the same request twice gives them once', { skip }, async () => {
   const w = await makeWorld(t, () => 'end')
   const lead = await w.job('lead', { maxSteps: 200 })

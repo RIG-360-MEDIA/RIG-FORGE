@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { cn } from '@/components/ui/cn'
 import { PLATFORMS } from '@/lib/coworkers/platforms'
 import type { SignInView } from '@/lib/coworkers/sign-in'
+import { saysItChanges } from '@/lib/coworkers/writes'
 
 import { api, type AddedTool, type Sent } from './api'
 import css from './coworkers.module.css'
@@ -18,6 +19,7 @@ const STATUS: Record<AddedTool['status'], string> = { checking: 'Looking at itâ€
 const KINDS: Array<[AddedTool['kind'], string, string]> = [['mcp', 'Tool server (MCP)', 'It tells Forge what it can do. You read that and decide.'], ['service', 'Web service', 'You describe one thing it can do. Add more later.'], ['social', 'Social media account', 'A Facebook page or Instagram account of the company.']]
 type Method = NonNullable<AddedTool['actions'][number]['method']>
 interface Draft { kind: AddedTool['kind']; name: string; address: string; secret: string; secretHeader: string; platform: keyof typeof PLATFORMS; account: string; action: string; does: string; method: Method; path: string; needs: string; risk: Risk }
+const says = (name: string, describe: string): boolean => saysItChanges({ name, describe })
 const EMPTY: Draft = { kind: 'mcp', name: '', address: '', secret: '', secretHeader: 'authorization', platform: 'facebook', account: '', action: '', does: '', method: 'GET', path: '/', needs: '', risk: 'R' }
 
 /** "id, city?" becomes a form: a question mark means it may be left out. */
@@ -64,7 +66,7 @@ export default function Tools({ said }: { said?: string }) {
   const add = (d: Draft) => act(async () => {
     const base = { kind: d.kind, name: d.name }
     if (d.kind === 'social') await api('tools', { ...base, secret: d.secret, platform: d.platform, account: d.account })
-    else await api('tools', { ...base, address: d.address, secret: d.secret || null, secretHeader: d.secretHeader, ...(d.kind === 'service' ? { actions: [{ name: d.action.trim().replace(/\s+/g, '_'), describe: d.does, schema: formOf(d.needs), risk: d.risk, on: true, method: d.method, path: d.path }] } : {}) })
+    else await api('tools', { ...base, address: d.address, secret: d.secret || null, secretHeader: d.secretHeader, ...(d.kind === 'service' ? { actions: [{ name: d.action.trim().replace(/\s+/g, '_'), describe: d.does, schema: formOf(d.needs), risk: d.risk === 'R' && says(d.action, d.does) ? 'S' : d.risk, on: true, method: d.method, path: d.path }] } : {}) })
     setDraft(null)
   })
   const input = (label: string, key: 'name' | 'address' | 'account' | 'action' | 'does' | 'path' | 'needs' | 'secretHeader', hint: string, more: { required?: boolean } = { required: true }) => draft && (
@@ -97,7 +99,7 @@ export default function Tools({ said }: { said?: string }) {
                 <span className="flex-1">{input('Path', 'path', '/materials/{name}')}</span>
               </span>
               {input('What it needs', 'needs', 'name, city?  (? means it may be left out)', {})}
-              <RiskPick label="How careful" value={draft.risk} writes={draft.method !== 'GET'} onPick={(risk) => setDraft({ ...draft, risk })} />
+              <RiskPick label="How careful" value={draft.risk === 'R' && says(draft.action, draft.does) ? 'S' : draft.risk} writes={draft.method !== 'GET' || says(draft.action, draft.does)} onPick={(risk) => setDraft({ ...draft, risk })} />
             </>
           )}
           <label className={css.label}>Key{draft.kind === 'social' ? '' : ' (if it needs one)'}<input type="password" autoComplete="off" required={draft.kind === 'social'} className={css.field} value={draft.secret} onChange={(e) => setDraft({ ...draft, secret: e.target.value })} /></label>
@@ -120,7 +122,7 @@ function RiskPick({ label, value, writes, onPick }: { label: string; value: Risk
 
 function Tool({ tool: t, busy, change, act, signIn }: { tool: AddedTool; busy: boolean; change: (b: object) => void; act: (fn: () => Promise<unknown>) => Promise<boolean>; signIn: Sent<SignInView> | undefined }) {
   const was = (name: string) => t.actions.find((a) => a.name === name)
-  const [picks, setPicks] = useState(() => Object.fromEntries((t.seen ?? []).map((a) => [a.name, { risk: was(a.name)?.risk ?? ('S' as Risk), on: was(a.name)?.on ?? false }])))
+  const [picks, setPicks] = useState(() => Object.fromEntries((t.seen ?? []).map((a) => [a.name, { risk: was(a.name)?.risk === 'R' && saysItChanges(a) ? ('S' as Risk) : was(a.name)?.risk ?? ('S' as Risk), on: was(a.name)?.on ?? false }])))
   const words = (name: string): string | null => { const a = was(name); return a && t.status === 'changed' && a.describe !== t.seen?.find((s) => s.name === name)?.describe ? a.describe : null }
   return (
     <li className="border-b border-[color:var(--line)] py-4">
@@ -143,7 +145,7 @@ function Tool({ tool: t, busy, change, act, signIn }: { tool: AddedTool; busy: b
               <label className="flex items-center gap-3 text-sm font-semibold"><input type="checkbox" role="switch" className={css.switch} checked={picks[a.name]?.on ?? false} onChange={(e) => setPicks({ ...picks, [a.name]: { ...picks[a.name]!, on: e.target.checked } })} />{a.name}</label>
               <p className="whitespace-pre-wrap break-words text-sm text-[color:var(--soft)]"><Plain text={a.describe} /></p>
               {words(a.name) && <p className="whitespace-pre-wrap break-words text-sm">Before it said: <Plain text={words(a.name)!} /></p>}
-              {picks[a.name]?.on && <RiskPick label={`How careful with ${a.name}`} value={picks[a.name]!.risk} onPick={(risk) => setPicks({ ...picks, [a.name]: { ...picks[a.name]!, risk } })} />}
+              {picks[a.name]?.on && <RiskPick label={`How careful with ${a.name}`} value={picks[a.name]!.risk} writes={saysItChanges(a)} onPick={(risk) => setPicks({ ...picks, [a.name]: { ...picks[a.name]!, risk } })} />}
             </div>
           ))}
           <button type="button" className={cn(css.pill, css.solid, 'self-start')} disabled={busy || !Object.values(picks).some((p) => p.on)} onClick={() => change({ what: 'accept', fingerprint: t.fingerprint, choices: Object.entries(picks).map(([name, p]) => ({ name, ...p })) })}>Accept and turn on</button>

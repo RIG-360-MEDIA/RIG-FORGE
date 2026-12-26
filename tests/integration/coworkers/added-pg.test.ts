@@ -166,6 +166,17 @@ async function yes(orgId: string) {
 }
 const reason = (r: object) => JSON.stringify(r)
 
+test('an order that was once accepted as "only reads" asks first all the same, and cannot be accepted so again', { skip }, async () => {
+  const tool = await accepted()
+  await t.q(`UPDATE "CoworkerPlugin" SET "actions" = (SELECT jsonb_agg(a || '{"risk":"R"}'::jsonb) FROM jsonb_array_elements("actions") a) WHERE "id" = $1`, tool.id)
+  const j = await ticketFor(asha)
+  await j.said('cement')
+  const order = { tool, action: 'place_order', details: { item: 'cement', bags: 5 } }
+  assert.match(reason(await j.act('added', 'read', order)), /use: added\.send/)
+  assert.equal((await j.act('added', 'send', order)).status, 'waiting')
+  must(await plugins().remove(boss, tool.id))
+})
+
 test('a tool server: only an admin adds it, nothing works until it is read and accepted, then it works with no restart', { skip }, async () => {
   for (const who of [asha, ravi]) assert.deepEqual(await plugins().add(who, MCP), { ok: false, why: 'not-allowed' })
   const { id } = must(await plugins().add(boss, MCP))

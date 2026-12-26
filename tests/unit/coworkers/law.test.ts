@@ -18,6 +18,8 @@ test('a law counts as looked at when a search named it and asked whether it hold
   const text = 'It follows the Sample Fire Service Act, 2009.'
   assert.equal(lawsNotLooked(text, ['{"words":"Sample fire service act 2009 section 15"}']).length, 1)
   assert.equal(lawsNotLooked(text, ['{"words":"Other Building Act repealed"}']).length, 1)
+  // A replaced law had amendments too, and a search for them does not tell that it is gone.
+  assert.equal(lawsNotLooked(text, ['{"words":"Sample Fire Service Act 2009 amendment 2020 section 15"}']).length, 1)
   assert.equal(lawsNotLooked(text, ['{"words":"Sample Fire Service Act 2009 repealed or replaced by"}']).length, 0)
   assert.equal(lawLine(lawsNotLooked(text, [])), 'Not checked whether still in force: Sample Fire Service Act, 2009.')
   assert.equal(lawLine([]), null)

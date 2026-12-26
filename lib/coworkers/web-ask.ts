@@ -33,6 +33,7 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
     asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about one page. Gives short answers with their quotes, not the page. Better than reading it all when you need only a few facts.',
     args: z.strictObject({ page: z.union([o.webAddress, short]).describe('Its address, or its short name, such as P1'), questions }),
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} on ${a.page}`,
+    prepare: async (a, ctx) => (isShort(a.page) ? a : { ...a, page: await o.kept.asSeen(ctx, a.page) }),
     refuse: (a) => (isShort(a.page) ? null : o.refuse(a.page)),
     outgoing: (a) => (isShort(a.page) ? [] : [{ kind: 'address', value: a.page }]),
     run: async (a, ctx) => {

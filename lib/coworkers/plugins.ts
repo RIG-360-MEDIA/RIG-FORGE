@@ -17,6 +17,7 @@ import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { endSignIns } from './sign-in'
 import { RISKS, type Risk } from './tools'
+import { saysItChanges } from './writes'
 
 export type PluginKind = 'mcp' | 'service' | 'social'
 export interface PluginAction { name: string; describe: string; schema: Record<string, unknown>; /** What comes back, in short. */ gives?: string; risk: Risk; on: boolean; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path?: string; /** Only these parts of the answer, like "user.login". */ keep?: string[]; /** The form of answer to ask for. */ accept?: string }
@@ -69,7 +70,7 @@ export function checkActions(kind: PluginKind, raw: unknown): PluginAction[] | n
   if (!r.success || new Set(r.data.map((a) => a.name)).size !== r.data.length) return null
   if (r.data.some((a) => argsOf(a.schema) === null || (kind === 'service') !== (a.method !== undefined && a.path !== undefined) || (kind !== 'service' && (a.keep || a.accept)))) return null
   // A request that only fetches can still be called a change; one that writes can never be called a look.
-  if (r.data.some((a) => a.risk === 'R' && a.method !== undefined && a.method !== 'GET')) return null
+  if (r.data.some((a) => a.risk === 'R' && ((a.method !== undefined && a.method !== 'GET') || (a.on && saysItChanges(a))))) return null
   return r.data
 }
 

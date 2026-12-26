@@ -122,6 +122,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         risk: 'R', describe: 'Read a public web page as text. A long page comes in parts, with the headings of the rest: ask again with the "from" of the part you need, or with the words to "find" in it. Links are numbered.',
         args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0), find: z.string().trim().min(2).max(100).optional().describe('Words to look for in the whole page, such as "Table I": shows every place where they stand') }),
         summary: (a) => (a.find ? `Look for "${a.find}" in ${a.address}` : `Read ${a.address}`),
+        prepare: async (a, ctx) => (o.kept ? { ...a, address: await o.kept.asSeen(ctx, a.address) } : a),
         refuse: (a) => pageRefusal(a.address, o.forgeHosts),
         outgoing: (a) => [{ kind: 'address', value: a.address }],
         run: async (a, ctx) => {

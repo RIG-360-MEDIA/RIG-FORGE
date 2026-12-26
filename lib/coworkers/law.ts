@@ -6,7 +6,8 @@ const WORD = String.raw`(?:\p{Lu}[\p{L}\d'’&/.-]*|of|and|for|the|to|in|on|&|\(
 const LAW = new RegExp(String.raw`(?<![\p{L}\d])((?:${WORD}[ \u00a0]+){1,12}?(?:Act|Rules|Code|Regulations?|Bye-?[ ]?[Ll]aws|Byelaws|Ordinance))(?:[ ]?\([^()\n]{2,40}\))?,?[ ]+(${YEAR})(?!\d)`, 'gu')
 /** Words that stand in the name of every law. */
 const EVERY = new Set(['act', 'rules', 'code', 'regulation', 'regulations', 'byelaws', 'bye', 'laws', 'ordinance', 'the', 'and', 'for', 'of', 'to', 'in', 'on', 'under', 'section', 'rule', 'see', 'per', 'as'])
-const LOOKED = /repeal|supersed|replac|in force|still valid|valid today|amend|current(?:ly)? (?:law|version|act|rules)|निरस्त|संशोधन/iu
+/** Looking for its amendments is not enough: a law that was replaced had amendments too. */
+const LOOKED = /repeal|supersed|replac|in force|still valid|valid today|new (?:act|law|rules)|current(?:ly)? (?:law|act|rules)|निरस्त/iu
 const MOST = 4
 
 export interface Law { name: string; year: string }

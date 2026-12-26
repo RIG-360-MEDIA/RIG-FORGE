@@ -235,16 +235,20 @@ async function drawMore(q: Query, ctx: ToolContext, now: () => number): Promise<
   if (!parent || !child || FINISHED.includes(parent.status) || FINISHED.includes(child.status)) throw new NotDoneError('this job has ended')
   const [drawn] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'team' AND "action" = 'more' AND "status" = 'done'`, ctx.orgId, ctx.jobId)
   if (Number(drawn?.n ?? 0) >= MAX_MORE) throw new NotDoneError('it got more steps often enough')
-  const steps = await takeSteps(q, parent, MAX_AGAIN_STEPS)
+  const steps = await takeSteps(q, parent, MAX_AGAIN_STEPS, KEPT_FOR_LEAD)
   const at = new Date(now())
   await q(`UPDATE "CoworkerJob" SET "maxSteps" = "maxSteps" + $3::int, "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, ctx.jobId, steps, at.toISOString())
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-more-steps', jobId: ctx.jobId, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${steps} more steps` }, at)
   return steps
 }
 
+/** What a helper that asks for more leaves to the one that asked it: enough to join the parts, write the file, look it over and put it right. */
+export const KEPT_FOR_LEAD = 40
+
 /** A helper's steps come out of the job's own, so helpers never add to what a job may do. */
-async function takeSteps(q: Query, parent: FullJob, most: number): Promise<number> {
-  const steps = Math.min(most, Math.floor((parent.maxSteps - parent.steps) / 2))
+async function takeSteps(q: Query, parent: FullJob, most: number, kept = 0): Promise<number> {
+  const left = parent.maxSteps - parent.steps
+  const steps = Math.min(most, Math.floor(left / 2), left - kept)
   if (steps < 1) throw new NotDoneError('not enough steps left')
   await q(`UPDATE "CoworkerJob" SET "maxSteps" = GREATEST(1, "maxSteps" - $3::int) WHERE "organizationId" = $1 AND "id" = $2`, parent.organizationId, parent.id, steps)
   return steps

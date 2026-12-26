@@ -32,6 +32,26 @@ const ok = <T>(a: unknown): T => { assert.equal((a as { status: string }).status
 const NOTICE = html('Tender 14 of 2026', '<h1>Tender 14 of 2026</h1><table><tr><td>Last date for bids</td><td>15.01.2027 up to 17:00 hrs</td></tr><tr><td>Earnest money</td><td>Rs. 5,00,000/-</td></tr></table><p>The bid document costs Rs. 2,000 and is not refundable. Only firms with ten years of work may bid.</p><p>निविदा की अंतिम तिथि १५ जनवरी २०२७ है।</p>')
 const fact = (about: string, f: string, quote: string, page = 'P1') => ({ about, fact: f, quote, page })
 
+test('an address copied with a wrong dot or dash opens the page that was seen, and the person is not asked; another figure is another page', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'find the act')
+  found = { act: [site.at('/laws/ActNo.16of2022U.P.html'), site.at('/part/1.2')] }
+  site.pages.set('/laws/ActNo.16of2022U.P.html', NOTICE)
+  site.pages.set('/part/1.2', NOTICE)
+  await c.act(asha, job, 'web.search', { words: 'act' })
+  for (const [i, wrong] of ['/laws/ActNo.16of2022.U.P.html', '/laws/ActNo-16of2022UP.html'].entries()) {
+    const p = ok<Page>(await c.act(asha, job, 'web.read', { address: site.at(wrong) }))
+    assert.equal(p.address, site.at('/laws/ActNo.16of2022U.P.html'), `${i}`)
+  }
+  for (const other of ['/part/12', '/laws/ActNo.17of2022U.P.html']) {
+    const a = await c.act(asha, job, 'web.read', { address: site.at(other) }) as { status: string }
+    assert.equal(a.status, 'failed', `${other}: ${JSON.stringify(a)}`)
+    assert.ok(site.hits.some((h) => h.endsWith(other)), 'it is asked for as it was written')
+  }
+  await c.act(asha, job, 'web.ask', { page: site.at('/laws/ActNo-16of2022UP.html'), questions: [{ ask: 'What does it cost?', kind: 'number' }] })
+  assert.ok(site.hits.every((h) => !h.includes('ActNo-16') && !h.includes('2022.U.P')), site.hits.join(' '))
+})
+
 test('a page that was read gets a short name; the same words keep it, new words get a new one; two addresses with one text are not two sources', { skip }, async () => {
   const c = world()
   const job = await c.start(asha, 'find the last date')

@@ -48,6 +48,18 @@ function twins(address: string): string[] {
   return /^[\d.]+$/.test(m[3]!) ? ways.slice(0, 1) : ways
 }
 
+const letters = (a: string): string => a.toLowerCase().replace(/(?<=\d)[^\p{L}\p{N}]+(?=\d)/gu, '|').replace(/[^\p{L}\p{N}|]/gu, '')
+/**
+ * A coworker copies an address and gets a dot or a dash wrong: "Act.2022.pdf" for "Act2022.pdf". Such a page does not exist,
+ * and asking the person about it helps nobody. When one seen address has the same letters and figures on the same site, that
+ * one is meant. "/1.2" and "/12" are never taken for each other, and nothing new leaves: what is opened was seen before.
+ */
+export function asSeen(address: string, seen: readonly string[]): string {
+  if (!URL.canParse(address) || seen.includes(address)) return address
+  const host = new URL(address).host
+  return seen.findLast((s) => letters(s) === letters(address) && URL.canParse(s) && new URL(s).host === host) ?? address
+}
+
 function cut(s: string, at: string): [string, string | null] {
   const i = s.indexOf(at)
   return i < 0 ? [s, null] : [s.slice(0, i), s.slice(i + 1)]

@@ -8,6 +8,7 @@ import { typedAddresses } from './coverage'
 import { rootJob } from './files'
 import type { Opened } from './open-page'
 import { pageKind, wasSeen } from './page-kind'
+import { asSeen } from './web-address'
 import { dayInWords } from './when'
 
 export interface KeptPage extends Opened { page: string; asked: string; readAt: Date; goneAt: Date | null }
@@ -91,6 +92,19 @@ export class KeptPages {
          WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM team) AND a."tool" = 'web' AND a."action" = 'search' AND a."status" = 'done' AND r->>'address' = ANY($3::text[])`, who.orgId, root, [...addresses])
       return new Set(rows.map((r) => r.address))
     })
+  }
+
+  /** The address as this job saw it, when it was copied with a slip: see `asSeen`. */
+  async asSeen(who: Who, address: string): Promise<string> {
+    if (!URL.canParse(address)) return address
+    const rows = await this.cfg.db.tx(async (q) => {
+      const root = await rootJob(q, who.orgId, who.jobId)
+      return root === null ? [] : q<{ address: string }>(
+        `WITH RECURSIVE team AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN team t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
+         SELECT DISTINCT s #>> '{}' AS "address" FROM "CoworkerAction" a CROSS JOIN LATERAL jsonb_path_query(a."result", '$.**.address ? (@.type() == "string")') s
+         WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM team) AND a."tool" = 'web' AND a."status" = 'done' AND strpos(s #>> '{}', $3) > 0 LIMIT 3000`, who.orgId, root, new URL(address).host)
+    })
+    return asSeen(address, rows.map((r) => r.address))
   }
 
   /** Facts with their quotes that an earlier check of this job has seen already. */

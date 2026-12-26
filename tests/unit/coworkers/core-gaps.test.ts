@@ -130,6 +130,18 @@ test('it draws more steps before the last are gone, at most twice, and is not to
   assert.ok(j.w.asks.some((a) => /This job may take only \d+ more steps?\. Bring it to an end/.test(a.note)), 'at the real end it is told')
 })
 
+test('at the last step a helper hands over all it found; for a person that is only after much reading, else a few lines', async () => {
+  const lastAsk = async (from: 'coworker' | 'person', maxTurns: number, id = ''): Promise<string> => {
+    const j = lent(500, [], (a) => (/You must stop now/.test(a.last) ? 'The fee is 500 (P1).' : [['web.read', { id: id || `p${a.n}` }]]), { from, maxTurns })
+    const end = await j.w.end()
+    assert.equal(end.state, 'stopped')
+    return j.w.asks.map((a) => a.last).filter((t) => /You must stop now/.test(t)).at(-1) ?? ''
+  }
+  assert.match(await lastAsk('coworker', 5), /everything you found that the task asks for[^]*each with its source/)
+  assert.match(await lastAsk('person', 20), /At most 900 words/)
+  assert.match(await lastAsk('person', 20, 'same'), /at most 120 words/)
+})
+
 test('one that goes in circles, only searches, or works for the person gets no more', async () => {
   const same = lent(12, [15], (a) => (a.n <= 8 ? [['web.read', { id: 'same' }]] : 'Nothing.'))
   await same.w.end()

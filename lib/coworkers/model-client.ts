@@ -26,8 +26,8 @@ const ownForm = (m: ModelRow): Wire | null => OWN_FORM[(m.isPrivate ? null : ser
 const thought = { reasoning_content: z.string().nullish(), reasoning: z.string().nullish() }
 const thoughtOf = (m: { reasoning_content?: string | null; reasoning?: string | null } | null | undefined): string => m?.reasoning_content ?? m?.reasoning ?? ''
 const MOST_THOUGHT = 100_000
-/** A long question is read for a while before the first word comes. After that a machine at work never pauses this long. */
-const PACE = { firstMs: 6 * 60_000, nextMs: 120_000 }
+/** A long question is read for a while before the first word comes. After that a machine at work never pauses as long as `nextMs`. But some hand over what goes into a tool only when it is whole: a long report is minutes of silence. */
+const PACE = { firstMs: 6 * 60_000, nextMs: 120_000, toolMs: 10 * 60_000 }
 /** A machine that is busy or restarts is asked again after these pauses. Then the job waits, and tries again later by itself. */
 const AGAIN_MS = [1000, 3000, 9000]
 /** How often the growing answer is looked at, and how much of its end. */
@@ -155,7 +155,7 @@ export interface ModelClientConfig {
   keyFor: (keyRef: string, model: Pick<ModelRow, 'organizationId' | 'id'>) => Promise<string | null>
   outbound?: OutboundDeps
   /** For our own machines: how long until the first sign, and at most between two. */
-  pace?: { firstMs: number; nextMs: number }
+  pace?: { firstMs: number; nextMs: number; toolMs: number }
   /** The pauses before it is asked again. */
   againMs?: readonly number[]
   now?: () => number
@@ -236,6 +236,8 @@ function askOnce(cfg: ModelClientConfig): ModelCaller {
     const pieces = model.isPrivate
     const keep = model.settings.thinking?.keep ?? false
     const watch = pieces ? new PieceWatch() : null
+    const { toolMs, ...plain } = cfg.pace ?? PACE
+    const pace = ask.tools.length ? { ...plain, nextMs: toolMs } : plain
     const utf8 = new TextDecoder()
     const question = own ? own.body(model, ask) : {
       model: model.remoteModel, max_tokens: ask.maxOutput, ...wireSettings(model.settings, ask.think), messages: ask.messages.map((m) => toWire(m, keep)),
@@ -246,7 +248,7 @@ function askOnce(cfg: ModelClientConfig): ModelCaller {
       `${model.address.replace(/\/+$/, '')}${own ? own.path(model) : '/chat/completions'}`,
       {
         method: 'POST', signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 15 * 60 * 1000, maxBytes: 20 * 1024 * 1024,
-        ...(watch ? { pace: how?.firstMs ? { ...(cfg.pace ?? PACE), firstMs: Math.min(how.firstMs, (cfg.pace ?? PACE).firstMs) } : cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
+        ...(watch ? { pace: how?.firstMs ? { ...pace, firstMs: Math.min(how.firstMs, pace.firstMs) } : pace, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
         headers: { 'content-type': 'application/json', ...headersFor(model.isPrivate ? null : serviceOf(model.service), key) },
         body: JSON.stringify(question),
       },
