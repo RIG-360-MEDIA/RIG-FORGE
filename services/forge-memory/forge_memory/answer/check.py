@@ -255,8 +255,29 @@ def _names(text: str, fits: Fit) -> bool:
     return any(_figures(words) and _figures(words) <= _figures(text) for kind, words in fits.unsure if kind == fits.decides)
 
 
-def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, case: Case | None = None, language: str = "en") -> tuple[list[Part], list[str]]:
-    """The parts that hold, and for the others what is wrong with them. case: what the person said about the building, when more is known than these words."""
+LONGEST = 400  # letters that the model may copy for one point (sources.ANSWER_FORM, plan.FINAL_FORM)
+CONCLUDES = re.compile(r"\s*(?:so|therefore|thus|hence|that is|this means|which means|isliye|yaani|yani|matlab|toh?|इसलिए|इसलिये|अतः|अत:|यानी|यानि|मतलब|तो)[\s,:]", re.I)
+
+
+def _to_its_end(words: str, source: Hit) -> str:
+    """A long sentence of a law does not fit into the form and is cut off in the middle, often right before its figure. The page has the rest."""
+    if len(words) < LONGEST - 10 or source.kind == "table" or "|" in words:
+        return words
+    full = whole(words, source.body)
+    return full if len(full) > len(words) and all(_found(piece, source.body) is not None for piece in pieces(full)) else words
+
+
+def _without(text: str, unproven: set[str], *, last: bool) -> str:
+    """The text without the sentences whose figures nobody can show. "300 / 100 = 3 trees" is worked out by code later on (quick_sum), so such a conclusion may go at once;
+    any other sentence only when the model has been asked again and still cannot show it."""
+    lines = [line for line in re.split(r"(?<=[^\W\d_]{2}[.।!?])\s+|(?<=।)\s*|\n+", text) if line.strip()]
+    kept = [line for line in lines if not (_figures(line) & unproven and (last or CONCLUDES.match(line)))]
+    return " ".join(kept).strip() if len(kept) < len(lines) else text
+
+
+def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, case: Case | None = None, language: str = "en", *, last: bool = False) -> tuple[list[Part], list[str]]:
+    """The parts that hold, and for the others what is wrong with them. case: what the person said about the building, when more is known than these words.
+    last: the model has been asked again already, so a point is kept without the sentences that it cannot prove, as long as a proven figure is left in it."""
     good, wrong, facts = [], [], facts_of(question)
     case = case or case_of(question)
     for part in raw:
@@ -272,7 +293,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, 
         if strange is not None:
             wrong.append(f'"{text[:80]}": the words "{strange[:80]}" do not stand in source {number}. Copy them exactly.')
             continue
-        words = source.body if source.kind == "sum" else words  # the whole line of a sum is made by code
+        words = source.body if source.kind == "sum" else _to_its_end(words, source)  # the whole line of a sum is made by code
         problem = _untrue(text, words, source, sources, question, facts)
         if problem:
             wrong.append(f'"{text[:80]}": {problem}.')
@@ -283,6 +304,11 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, 
         missing = sorted(said - backed)
         if missing and source.kind == "sum":  # the model told the sum in its own words and got a figure wrong: the line that the code made is right
             text, said, missing = source.body, proof, []
+        if missing:
+            shorter = _without(text, set(missing), last=last)
+            left = _figures(POINTER.sub(" ", shorter))
+            if shorter and left & proof and left <= backed:
+                text, said, missing = shorter, left, []
         if missing:
             wrong.append(f'"{text[:80]}": the figure {", ".join(missing)} is not in the words you copied. '
                          'Copy the whole passage that holds it, two places of the source joined with "...", or leave it out.')

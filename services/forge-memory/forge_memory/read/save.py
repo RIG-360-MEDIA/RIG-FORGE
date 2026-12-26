@@ -12,8 +12,9 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ..search.torn import joined
 from .cut import DIGITS, Piece, cut_rows_from_body
-from .leads import lead_of, title_again
+from .leads import lead_of, lines_on_top, on_top, title_again, words_above
 from .look.damage import damage
 from .look.seen import Seen
 from .numbers import UNCLEAR
@@ -123,7 +124,8 @@ def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[
         con.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", VIEW_RECIPE)
         recipe = con.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", VIEW_RECIPE).fetchone()[0]
         rows = con.execute(
-            "SELECT p.id, p.kind, coalesce(p.heading, ''), coalesce(k.body, f.body, p.body), p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id) "
+            "SELECT p.id, p.kind, coalesce(p.heading, ''), coalesce(k.body, f.body, p.body), p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id), "
+            "(SELECT array_agg(l.box::float8[]) FROM piece_place l WHERE l.piece_id = p.id AND l.box IS NOT NULL) "
             "FROM piece p JOIN reading r ON r.id = p.reading_id LEFT JOIN filled_table f ON f.piece_id = p.id "
             "LEFT JOIN table_look k ON k.piece_id = p.id AND k.state IN ('good', 'differs') WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
         rows = with_leads(rows)
@@ -142,13 +144,19 @@ def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[
 
 
 def with_leads(rows: Sequence[Sequence[Any]]) -> list[tuple[Any, ...]]:
-    """A table is searched together with the sentence above it: "corridor" may stand only there. A long table in several pieces has it in each."""
-    done, above, table = [], "", ""
-    for piece, kind, heading, body, lang, page in rows:
+    """A table is searched together with the sentence above it: "corridor" may stand only there. A long table in several pieces has it in each,
+    and its later pieces get the title and the headings of the first one: without them "Up to 12m = 4" is all that a search would know."""
+    done, above, table, began, stood = [], "", "", 0, (0, None)
+    tops = lines_on_top(row[3] or "" for row in rows if row[1] not in ("table", "page"))
+    for piece, kind, heading, body, lang, page, *boxes in rows:
+        box = boxes[0][0] if boxes and boxes[0] and (kind == "table" or len(boxes[0]) == 1) else None  # a passage over a page turn has no one place
         if kind == "table":
-            heading, table = "\n".join(part for part in (heading, lead_of(above, heading)) if part), body
-        elif kind != "page" and not title_again(body or "", table):
-            above, table = body or "", ""
+            if table and 0 <= (page or 0) - began <= 1:
+                body = joined(table, body or "") or body
+            lead = lead_of(words_above(above, stood[1], box) if stood[0] == page else above, heading)
+            heading, table, began = "\n".join(part for part in (heading, lead) if part), body or "", page or 0
+        elif kind != "page" and not title_again(body or "", table) and not on_top(body or "", tops):
+            above, table, stood = body or "", "", (page, box)
         done.append((piece, kind, heading, body, lang, page))
     return done
 

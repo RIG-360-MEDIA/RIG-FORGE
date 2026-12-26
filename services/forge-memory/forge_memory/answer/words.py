@@ -186,6 +186,11 @@ SAID = {
         "hi": "यहाँ दो काग़ज़ एक जैसा नहीं कहते। {one}, पन्ना {first}: “{words}”। {two}, पन्ना {second}: “{others}”। जहाँ तक हमें पता है दोनों लागू हैं{newer}। प्राधिकरण से पूछें कि वह किसे मानता है।",
         "hinglish": "Yahan do papers ek jaisa nahi kehte. {one}, page {first}: “{words}”. {two}, page {second}: “{others}”. Jahan tak hume pata hai dono lagu hain{newer}. Authority se poochein ki woh kaunsa maanti hai.",
     },
+    "state_newer": {
+        "en": "The rules of {state} are newer than the town's own book here, and they give another figure. The newer one stands first: {newer}. The older one: {older}. Ask the authority whether the town's own figure still counts.",
+        "hi": "यहाँ {state} के नियम शहर की अपनी किताब से नए हैं और उनका आँकड़ा अलग है। नया पहले लिखा है: {newer}। पुराना: {older}। प्राधिकरण से पूछें कि शहर का अपना आँकड़ा अब भी मान्य है या नहीं।",
+        "hinglish": "Yahan {state} ke niyam sheher ki apni kitaab se naye hain aur unka figure alag hai. Naya pehle likha hai: {newer}. Purana: {older}. Authority se poochein ki sheher ka apna figure ab bhi chalta hai ya nahi.",
+    },
     "clash_newer": {"en": "; the newer one is {paper}", "hi": "; नया वाला {paper} है", "hinglish": "; naya wala {paper} hai"},
     "as_of_day": {
         "en": "These are the rules as they counted on {day}, not those of today. Whether an approval from then still holds, only the authority can say.",

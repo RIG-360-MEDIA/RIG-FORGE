@@ -85,7 +85,7 @@ class Reader:
         if wrong and not parts and repair:
             again = self.model.ask(system, f"{asked}\n\nYour last answer was refused:\n" + "\n".join(wrong[:4]), form)
             diary.note("refused", raw=raw, wrong=wrong)
-            raw, (parts, wrong) = again, check(again["parts"], hits, said, case, language)
+            raw, (parts, wrong) = again, check(again["parts"], hits, said, case, language, last=True)
         diary.note("read", **read, raw=raw, wrong=wrong, held=[part.text for part in parts])
         named = [n - 1 for n in (*(part["source"] for part in raw["parts"]), *map(int, re.findall(r"\[(\d{1,2})\]", raw.get("where", "")))) if 0 < n <= len(hits)]
         if raw["verdict"] == "not_there":

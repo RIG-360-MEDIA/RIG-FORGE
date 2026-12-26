@@ -143,3 +143,19 @@ def test_a_table_brings_the_sentence_above_it_but_not_from_a_paper_that_is_shut(
     assert "substituted" in got[again[3]] and got[again[5]] == "Table-8 Heights", "a title printed again on the next page is not the sentence above; the title of a new table is"
     run = {(row[0], row[1]) for row in shelf.chat.execute("SELECT * FROM table_run(%s, %s)", (shelf.seal(), [*open_ids, *shut, *again])).fetchall() if row[0] != row[1]}
     assert run == {(open_ids[1], open_ids[2]), (open_ids[2], open_ids[1]), (again[1], again[3]), (again[3], again[1])}, "words between two tables part them; a title printed again does not; nothing of a shut paper"
+    topped = paper("group:everyone", ("clause", "GOVT GAZETTE, 1 MAY 2020"), ("table", "| a | b |"), ("clause", "GOVT GAZETTE, 2 MAY 2020"), ("table", "| c | d |"), ("clause", "GOVT GAZETTE, 3 MAY 2020"), ("clause", "A door."), ("table", "| e | f |"))
+    run = {(row[0], row[1]) for row in shelf.chat.execute("SELECT * FROM table_run(%s, %s)", (shelf.seal(), topped)).fetchall() if row[0] != row[1]}
+    assert run == {(topped[1], topped[3]), (topped[3], topped[1])}, "the line on top of every page parts nothing"
+
+
+def test_the_database_and_the_reader_name_a_table_by_the_same_line(lib):
+    from test_torn import NORMS, PASSAGE
+
+    from forge_memory.db import admin
+    from forge_memory.read.leads import words_above
+    places = ([55.9, 597.2, 546.4, 693.7], [55.8, 169.9, 546.2, 358.2], [55.8, 770.0, 546.2, 800.0], [55.8, 400.0, 546.2, 450.0], None)
+    with admin(lib.settings, lib.database) as con:
+        for box in places:
+            for words in (NORMS, "Every shop needs a door.", "Heights are as follows:"):
+                there = con.execute("SELECT words_above(%s, %s::float8[]::numeric[], %s::float8[]::numeric[])", (words, PASSAGE, box)).fetchone()[0]
+                assert there == words_above(words, PASSAGE, box), (words[:20], box)

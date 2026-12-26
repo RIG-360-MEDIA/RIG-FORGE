@@ -23,6 +23,7 @@ from . import diary
 from .asked import Asked, land_line
 from .cases import classes_of, general_first, really_differ
 from .check import Part
+from .above import from_above
 from .clash import clashes
 from .companions import Companions, ComesAlong
 from .days import day_of
@@ -242,17 +243,20 @@ class Answerer:
             look = [say("text_broken_maybe" if hit.look == BROKEN else "table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe]  # first of all where to look
             return Reply("not_found", language, "\n\n".join([*look, self._nothing(asked, self.office is not None and not away)]), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*maybe, *(hit for hit in [*found.hits[:3], *files[:3]] if hit not in maybe)], seconds=seconds, place=place), used
-        stop, pointers, sums = None, [], []
+        stop, pointers, sums, newer = None, [], [], []
         if not once:
             found_parts, worked = parts, "sum" in asked.needs and not self._undecided(asked, parts)
-            stop, (parts, pointers), sums = side_by_side([
+            stop, (parts, pointers), sums, newer = side_by_side([
                 lambda: self._stopped(asked, place, full, found_parts), lambda: self._with_them(asked, ask, found_parts, language),
-                lambda: quick_sums(self.model, found_parts, full, asked.said) if worked else []], self.at_once)
+                lambda: quick_sums(self.model, found_parts, full, asked.said) if worked else [], lambda: self._from_above(asked, language, found_parts, used)], self.at_once)
         if stop and place:
             return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
                          closest=[stop.page], seconds=seconds, place=place, stopped=True), used
-        parts = [*parts, *sums]
+        if newer:
+            older = next(part.source for part in parts if part.source.origin == "law")
+            warnings = [say("state_newer", language, state=place.state, newer=_name(newer[0].source), older=_name(older)), *warnings]
+        parts = [*newer, *parts, *sums]
         warnings = warnings + clash_lines(clashes(parts, used, self._case(asked)), language) + about(parts, used, language, asked.said) + pointers + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
@@ -293,6 +297,17 @@ class Answerer:
 
     def _with_them(self, asked: Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
         return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
+
+    def _from_above(self, asked: Asked, language: str, parts: Sequence[Part], hits: Sequence[Hit]) -> list[Part]:
+        """What newer rules of the state say about a town whose own book is older."""
+        def once(found: Sequence[Hit]) -> Sequence[Part]:
+            try:
+                verdict, others, _, _ = self.reader.once(asked.full, asked.said, language, found, asked.also, repair=False)
+            except NoAnswer:
+                return []
+            return others if verdict == "answer" else []
+
+        return from_above(once, asked.place, parts, hits, f"{asked.question} {asked.full}")
 
     @staticmethod
     def _undecided(asked: Asked, parts: Sequence[Part]) -> str:

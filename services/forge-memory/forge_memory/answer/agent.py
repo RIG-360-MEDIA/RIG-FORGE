@@ -78,7 +78,7 @@ class Agent:
                 why = ("\n\nThese parts were refused:\n" + "\n".join(wrong[:5]) if wrong else "")
                 why += "\n\nYour answer left these out, write it again with all of them:\n" + "\n".join(f"{_clean(thing)} [{n}]" for thing, n, _ in lacks) if lacks else ""
                 again = self.model.ask(FINAL, asked + why, FINAL_FORM, longest=2500)
-                better, still = check(again["parts"], hits, task.said, case, language)
+                better, still = check(again["parts"], hits, task.said, case, language, last=True)
                 if len(run.left_out(better)) <= len(lacks) and (len(better) > len(parts) or (len(better) == len(parts) and len(still) < len(wrong))):
                     raw, parts = again, better
         except NoAnswer:
