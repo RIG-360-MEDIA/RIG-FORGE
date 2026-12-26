@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Sequence
+
 import psycopg
 
 from . import secrets_store
@@ -13,6 +16,27 @@ SEAL = "seal.{n}.key"
 
 def firm_id(database: str) -> str:
     return check_name(database).removeprefix("forge_")
+
+
+def ours(settings: Settings, database: str) -> bool:
+    """Built by this program. Another program may have made a database with a name like ours."""
+    with admin(settings, database, autocommit=True) as con:
+        return con.execute("SELECT to_regclass('public.firm_info') IS NOT NULL").fetchone()[0]
+
+
+def load_all(settings: Settings, databases: Sequence[str]) -> list[str]:
+    """Each database on its own: one that cannot be opened must not keep the others shut. Gives back those that failed."""
+    failed = []
+    for database in databases:
+        try:
+            if ours(settings, database):
+                load(settings, database)
+            else:
+                print(f"{database}: not one of ours, left out")
+        except (psycopg.Error, OSError) as fault:
+            print(f"{database}: no keys, {type(fault).__name__}: {str(fault).strip().splitlines()[0] if str(fault).strip() else ''}", file=sys.stderr)
+            failed.append(database)
+    return failed
 
 
 def load(settings: Settings, database: str) -> None:

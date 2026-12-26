@@ -60,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.databases and not args.all:
         parser.error("name a database, or say --all")
+    if args.command == "keys" and args.all and not args.databases:
+        return 1 if keys.load_all(settings, all_databases(settings, wait=args.wait)) else 0
     for database in args.databases or all_databases(settings, wait=args.wait):
         if args.command == "upgrade":
             done = migrate.upgrade(settings, database)
