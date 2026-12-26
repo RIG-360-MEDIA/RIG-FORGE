@@ -4,6 +4,8 @@ import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
 import { isNasEnabled, nasOrgId } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { FILLED_ELSEWHERE } from '@/lib/rag/forge-door/library'
 import { startBylawsBackfill } from '@/lib/rag/bylaws-backfill'
 import { runWithOrg } from '@/lib/tenant-context'
 
@@ -17,6 +19,7 @@ import { runWithOrg } from '@/lib/tenant-context'
 // is at GET /api/nas/bylaws/reindex. Called by .github/workflows/forgie-crons.yml.
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isCronAuthorized(request)) return errorResponse('Unauthorized', 401)
+  if (doorFor(nasOrgId())) return successResponse({ skipped: FILLED_ELSEWHERE })
   // Switched off cleanly until RAG is configured: no database or NAS calls.
   if (!isBylawsIndexingEnabled()) return successResponse({ skipped: 'Bylaws indexing is not configured' })
   try {

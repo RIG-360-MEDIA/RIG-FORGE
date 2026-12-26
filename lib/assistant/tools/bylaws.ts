@@ -13,9 +13,12 @@ import { getOrgId } from '@/lib/tenant-context'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { SearchIndexUnavailableError, searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { APP_READER, rulesForTool } from '@/lib/rag/forge-door/tools'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 
-export function buildBylawsTools(): ToolSet {
+/** `caller`: who asks; only the new library (FORGE_DOOR) needs it. */
+export function buildBylawsTools(caller?: { userId: string }): ToolSet {
   return {
     bylaws_search: tool({
       description:
@@ -26,6 +29,8 @@ export function buildBylawsTools(): ToolSet {
         limit: z.number().int().min(1).max(12).optional().describe('Max passages to return (default 6, at most 12).'),
       }),
       execute: async ({ query, limit }) => {
+        const door = doorFor(getOrgId())
+        if (door) return rulesForTool(door, caller?.userId ?? APP_READER, query, limit ?? 6)
         if (!isNasEnabled()) return { error: 'Bylaws search is not available' }
         if (!isBylawsIndexingEnabled()) return { error: 'Bylaws search is not configured for this deployment.' }
         try {

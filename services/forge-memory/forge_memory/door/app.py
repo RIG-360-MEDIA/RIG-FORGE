@@ -30,6 +30,7 @@ from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from ..search.office import Person
 from ..search.pictures import WANTED, Eyes, Picture, kinds_wanted, only_pictures
+from . import library
 from .appfacts import AppFacts
 from .facts import ask_back, facts_for, picked_for, reply_with, understood
 from .rooms import Busy, FirmRoom, Plan, Pool
@@ -68,6 +69,7 @@ class Where(Strict):
     name: str = Field(default="", max_length=120)
     number: int | None = None
     not_held: str = Field(default="", max_length=120)
+    country: bool = False  # the rules of the whole country, never those of one state
 
 
 class Question(Strict):
@@ -79,6 +81,7 @@ class Question(Strict):
     day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     grant: str = Field(default="", max_length=4000)  # the app's slip for app facts; handed back as it is
     app_only: bool = False  # answer only if app facts do
+    rules_only: bool = False  # the screen of the bylaws: no office files, no pictures, no app facts
 
 
 class Pickup(Strict):
@@ -107,6 +110,32 @@ class Look(Strict):
     readers: list[Reader] = Field(min_length=1, max_length=30)
 
 
+class Search(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    question: str = Field(min_length=1, max_length=4000)
+    place: Where | None = None  # None: in the one place the question names, else everywhere
+    how_many: int = Field(default=12, ge=1, le=30)
+
+
+class FileSearch(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    question: str = Field(min_length=1, max_length=4000)
+    how_many: int = Field(default=12, ge=1, le=40)
+
+
+class Papers(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    place: Where | None = None  # None: all we hold
+
+
+class PaperAsk(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    paper: int
+    place: int  # as it came with the paper
+    first: int = Field(default=1, ge=1)
+    last: int = Field(default=library.MOST_PAGES, ge=1)
+
+
 class Attached(Strict):
     picture: str = Field(min_length=1, max_length=BIGGEST_PICTURE)
 
@@ -121,9 +150,7 @@ class Mark(Strict):
 Body = TypeVar("Body", bound=Strict)
 
 
-def _source(hit: Hit) -> dict[str, Any]:
-    return {"origin": hit.origin, "piece": hit.piece, "paper": hit.paper, "page": None if hit.kind == "name" else hit.page, "spots": hit.spots, "dated": hit.dated and hit.dated.isoformat(),
-            "clause": hit.clause, "project": hit.project, "standing": hit.words, "place": hit.of_place, "read_from": hit.how}
+_source = library.source_of
 
 
 def _shown(one: Picture) -> dict[str, Any]:
@@ -190,7 +217,7 @@ class Door:
 
     def _answer(self, firm: str, asked: Question, tell: Tell | None = None, show: Show | None = None) -> dict[str, Any]:
         room = self.plan.firms[firm]
-        picked = picked_for(self.app, self.model, asked.question, asked.grant)
+        picked = picked_for(None if asked.rules_only else self.app, self.model, asked.question, asked.grant)
         if picked.unsure and not picked.papers:
             return ask_back(picked)
         facts, failed = facts_for(self.app, firm, picked, asked.grant)
@@ -204,16 +231,16 @@ class Door:
             if asked.project and project is None:
                 raise HTTPException(404, "this project is not known, or not everyone here may see it")
             here = self._here(law, asked.place)
-            kinds = kinds_wanted(asked.question) if only_pictures(asked.question) else ()
+            kinds = kinds_wanted(asked.question) if only_pictures(asked.question) and not asked.rules_only else ()
             files = own.finder.files(readers, asked.question, [ending for ending, kind in KINDS.items() if kind in kinds]) if kinds else []
-            pictures = self._pictures(own, readers, asked.question, kinds, files)
+            pictures = None if asked.rules_only else self._pictures(own, readers, asked.question, kinds, files)
             if pictures is not None and only_pictures(asked.question):
                 language = _language(asked.question)
                 reply = Reply("pictures" if pictures or files else "not_found", language, _said(bool(kinds), bool(pictures or files), language), place=here, closest=files,
                               note=say("files_note" if kinds else "pictures_note", language) if pictures or files else "")
                 number = own.save(asked.readers[0].names(), asked.question, reply, "pictures")
                 return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here), "facts": facts, "library": self._library(law)}
-            answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
+            answerer = law.answerer(here, None if asked.rules_only else lambda question, also: own.finder.find(readers, question, also, project=project))
             early = _early(answerer.answer, show)
             reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell, **early,
                                     before=[Turn(turn.question, turn.answer) for turn in asked.before])
@@ -231,6 +258,55 @@ class Door:
         room = self.plan.firms[firm]
         with self.law.desk() as law:
             return {"changes": changes_of(law, law.seal(room.in_house), asked.pieces)}
+
+    def search(self, firm: str, asked: Search) -> dict[str, Any]:
+        room = self.plan.firms[firm]
+        with self.law.desk() as law:
+            place = library.meant(law.places, asked.question) if asked.place is None else None
+            place = place or self._where(law, asked.place)
+            return {"library": self._library(law), "place": place.name, "held": law.places.holds(place), "passages": library.search(law, law.seal(room.in_house), asked.question, place, asked.how_many)}
+
+    def papers(self, firm: str, asked: Papers) -> dict[str, Any]:
+        room = self.plan.firms[firm]
+        with self.law.desk() as law:
+            place = self._where(law, asked.place)
+            return {"library": self._library(law), "place": place.name, "papers": library.papers(law, law.seal(room.in_house), place, library.country_of(law.places))}
+
+    def paper(self, firm: str, asked: PaperAsk) -> dict[str, Any]:
+        room = self.plan.firms[firm]
+        with self.law.desk() as law:
+            if asked.place not in law.places.by_id:
+                raise HTTPException(404, "this place is not known")
+            return library.paper(law, law.seal(room.in_house), asked.paper, asked.place, asked.first, max(asked.first, asked.last))
+
+    def passage(self, firm: str, asked: PageAsk) -> dict[str, Any]:
+        """The words of one passage, for the page that shows where an answer comes from."""
+        got = None
+        if asked.origin == "law":
+            with self.law.desk() as law:
+                country = library.country_of(law.places)
+                got = library.passage(law, law.seal(self.plan.firms[firm].in_house), asked.piece, country) if country is not None else None
+        else:
+            with self.firms[firm].desk() as own:
+                got = library.office_passage(own, [own.person(reader.names()) for reader in asked.readers], asked.piece)
+        if got is None:
+            raise HTTPException(404, "no such page for you")
+        return got
+
+    def files(self, firm: str, asked: FileSearch) -> dict[str, Any]:
+        with self.firms[firm].desk() as own:
+            return {"files": library.office_files(own, [own.person(reader.names()) for reader in asked.readers], asked.question, asked.how_many)}
+
+    def _where(self, law: Desk, where: Where | None) -> Place:
+        """A place that was named and is not known is said, never searched somewhere else."""
+        if where is None:
+            country = library.country_of(law.places)
+            place = law.places.place(country) if country is not None else None
+        else:
+            place = self._here(law, where)
+        if place is None:
+            raise HTTPException(404, "this place is not known")
+        return place
 
     def _library(self, law: Desk) -> dict[str, Any]:
         """Which library answered and how much is in it: the app takes no answer from a wrong or an empty one."""
@@ -260,6 +336,10 @@ class Door:
     def _here(law: Desk, where: Where | None) -> Place | None:
         if where is None:
             return None
+        if where.country:
+            if (country := library.country_of(law.places)) is None:
+                raise HTTPException(404, "this place is not known")
+            return replace(law.places.place(country), alone=True)
         if where.number is not None:
             found = law.places.place(where.number, where.not_held) if where.number in law.places.by_id else None
             if found is None:
@@ -417,6 +497,31 @@ def create_app(door: Door) -> FastAPI:
     async def changed(request: Request) -> dict[str, Any]:
         firm, asked = await _let_in(request, Changed)
         return await _work(door.changed, firm, asked)
+
+    @app.post("/v1/search")
+    async def search(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, Search)
+        return await _work(door.search, firm, asked)
+
+    @app.post("/v1/papers")
+    async def papers(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, Papers)
+        return await _work(door.papers, firm, asked)
+
+    @app.post("/v1/paper")
+    async def paper(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, PaperAsk)
+        return await _work(door.paper, firm, asked)
+
+    @app.post("/v1/passage")
+    async def passage(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, PageAsk)
+        return await _work(door.passage, firm, asked)
+
+    @app.post("/v1/files")
+    async def files(request: Request) -> dict[str, Any]:
+        firm, asked = await _let_in(request, FileSearch)
+        return await _work(door.files, firm, asked)
 
     @app.post("/v1/mark")
     async def mark(request: Request) -> dict[str, bool]:

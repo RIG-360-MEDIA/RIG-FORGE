@@ -7,6 +7,8 @@ import { getOrgId } from '@/lib/tenant-context'
 import { isNasEnabled, nasBylawsJob } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { bylawsRunsOnBox, startBylawsBackfill } from '@/lib/rag/bylaws-backfill'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { FILLED_ELSEWHERE } from '@/lib/rag/forge-door/library'
 import { getRun, runView } from '@/lib/rag/reindex-runs'
 
 export const runtime = 'nodejs'
@@ -26,6 +28,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const payload = await authenticateActive(request)
     if (!payload) return errorResponse('Authentication required', 401)
     if (!isAdminRole(payload.role)) return errorResponse('Admin access required', 403)
+    if (doorFor(getOrgId())) return errorResponse(FILLED_ELSEWHERE, 409)
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws content search is not configured (HF_API_KEY/QDRANT_URL unset)', 503)
 
@@ -46,6 +49,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const payload = await authenticateActive(request)
     if (!payload) return errorResponse('Authentication required', 401)
     if (!isAdminRole(payload.role)) return errorResponse('Admin access required', 403)
+    if (doorFor(getOrgId())) return errorResponse(FILLED_ELSEWHERE, 409)
     // Same switch as POST: until RAG is configured there is nothing to report
     // (and the run table may not exist yet on this database).
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws content search is not configured (HF_API_KEY/QDRANT_URL unset)', 503)

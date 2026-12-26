@@ -9,6 +9,8 @@ import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-acc
 import { isBylawsPath } from '@/lib/nas/bylaws-crawl'
 import { isExtractable } from '@/lib/nas/extract'
 import { getOrgId } from '@/lib/tenant-context'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { UPLOAD_NOTE } from '@/lib/rag/forge-door/files'
 import { indexNasFile, isRagIndexingEnabled, markNasPending } from '@/lib/rag/index-nas-file'
 import { indexBylawsFile, isBylawsIndexingEnabled, markBylawsPending } from '@/lib/rag/index-bylaws-file'
 
@@ -69,6 +71,8 @@ export async function POST(request: NextRequest) {
     // The connector saves under the file's base name; index it under the same one.
     const fullPath = `${path.replace(/\/$/, '')}/${baseName(file.name)}`
     const inBylawsFolder = isBylawsPath(fullPath)
+    // The new library takes files in by its own listing of the office drive; the old one is not filled any more.
+    if (doorFor(getOrgId())) return successResponse({ ...res, ...(isExtractable(file.name) ? { note: UPLOAD_NOTE } : {}) })
 
     // Bylaws files go ONLY into the separate bylaws index, never the general
     // one — keeps the two RAG pipelines fully independent (see lib/rag/index-bylaws-file.ts).

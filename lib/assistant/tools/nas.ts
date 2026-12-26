@@ -15,6 +15,8 @@ import { getOrgId } from '@/lib/tenant-context'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { SearchIndexUnavailableError, searchChunksConstrained } from '@/lib/rag/qdrant'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { filesForTool } from '@/lib/rag/forge-door/tools'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 import { FOLDER_DENIED_MESSAGE, folderAccessFor, joinNasPath } from '@/lib/nas/folder-access'
 
@@ -130,6 +132,15 @@ export function buildNasTools(caller: { userId: string }): ToolSet {
       }),
       execute: async ({ query, limit }) => {
         if (!isNasEnabled()) return { error: 'NAS not available' }
+        const door = doorFor(getOrgId())
+        if (door) {
+          try {
+            return await filesForTool(door, caller.userId, query, limit ?? 6, await access())
+          } catch (e) {
+            console.error('[nas_semantic_search]', e instanceof Error ? e.message : e)
+            return { error: 'Document search failed. Try again in a moment.' }
+          }
+        }
         if (!isRagIndexingEnabled()) return { error: 'Content search is not configured for this deployment.' }
         try {
           const a = await access()

@@ -15,6 +15,8 @@ export interface BylawsDocumentEntry {
   supersededBy: string | null
   amendedBy: string[]
   latest: boolean
+  /** New library: how the paper stands, when it is not simply the one that counts. */
+  note?: string
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -70,6 +72,7 @@ export default function BylawsDocumentList({ state, area }: { state?: string; ar
             {!d.superseded && d.amendedBy.length > 0 && (
               <span className="rounded border border-border-default px-1 text-[10px] uppercase tracking-wide" title={`Amended by ${d.amendedBy.join(', ')}`}>Amended</span>
             )}
+            {d.note && !d.superseded && <span className="text-[10px] text-text-secondary">{d.note}</span>}
             {d.latest && <span className="text-[10px] uppercase tracking-wide text-emerald-700">Latest</span>}
             {(d.superseded || d.latest || d.amendedBy.length > 0) && (
               <a href={`/dashboard/redline?path=${encodeURIComponent(d.path)}`} className="text-[10px] uppercase tracking-wide text-text-secondary underline hover:text-text-primary">Compare versions</a>

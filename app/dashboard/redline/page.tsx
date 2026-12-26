@@ -12,7 +12,7 @@ type Seg =
   | { kind: 'added'; paras: string[]; hidden?: number; hiddenAt?: number }
 interface NumberChange { segment: number; context: string; from: string[]; to: string[] }
 interface Result {
-  older: Doc; newer: Doc; passages: [number, number]; segments: Seg[]; numbers: NumberChange[]; truncated: boolean; rewritten: boolean
+  older: Doc; newer: Doc; passages: [number, number]; segments: Seg[]; numbers: NumberChange[]; truncated: boolean; rewritten: boolean; incomplete?: boolean
   stats: { paragraphsA: number; paragraphsB: number; same: number; changed: number; removed: number; added: number; unchangedShareA: number; unchangedShareB: number }
 }
 
@@ -97,6 +97,7 @@ function Redline() {
               From <b className="text-text-primary">{label(result.older)}</b> to <b className="text-text-primary">{label(result.newer)}</b>.{' '}
               {Math.round(result.stats.unchangedShareA * 100)}% of the older text is unchanged; {result.stats.changed} sentences edited, {result.stats.removed} removed, {result.stats.added} added.
               {result.truncated ? ' Very long document: compared up to the first 900,000 characters.' : ''}
+              {result.incomplete ? ' Some very full pages could not be read whole, so a difference there may be missing or wrong.' : ''}
               {result.rewritten ? ' This is a rewritten edition rather than an amended one: unchanged sentences are matched wherever they sit, and only excerpts of the removed and added text are shown.' : ''}
             </p>
             <div className="flex h-3 w-full overflow-hidden rounded-sm" role="img" aria-label="Where in the document the changes are">

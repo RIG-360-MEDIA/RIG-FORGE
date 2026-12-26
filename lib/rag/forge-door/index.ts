@@ -29,6 +29,9 @@ async function recent(conversationId: string): Promise<StoredTurn[]> {
   })
 }
 
+/** With it on, nothing of the app reads or fills the old library. */
+export const forgeDoorOn = (): boolean => doorFor(getOrgId()) !== null
+
 /** Null: answer it as always. */
 export function askForgeDoor(q: ChatQuestion): Promise<DoorAnswer | null> {
   return askDoor(q, { access: doorFor, open: openDoor, recent, report: tellAdmins })

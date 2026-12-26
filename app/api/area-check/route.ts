@@ -5,6 +5,8 @@ import { authenticateActive } from '@/lib/authz'
 import { checkAreaStatement } from '@/lib/area/check'
 import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 import { joinPassages } from '@/lib/redline/diff'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { areaScreen } from '@/lib/rag/forge-door/files'
 import { COLLECTION, listDocumentPassages } from '@/lib/rag/qdrant'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { getOrgId } from '@/lib/tenant-context'
@@ -27,6 +29,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const access = await folderAccessOrError(caller.userId)
   if (access instanceof Response) return access
   if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
+  if (doorFor(getOrgId())) return areaScreen(server, path)
   try {
     const rows = (await listDocumentPassages(getOrgId(), COLLECTION, path, 2000)).filter((r) => r.server === server)
     if (rows.length === 0) return errorResponse('This file is not indexed yet', 404)

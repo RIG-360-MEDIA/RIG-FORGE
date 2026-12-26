@@ -60,7 +60,7 @@ import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/
 import { clarifyScope } from '@/lib/assistant/clarify-v2/slots'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
-import { answerThroughDoor } from '@/lib/rag/forge-door'
+import { answerThroughDoor, forgeDoorOn } from '@/lib/rag/forge-door'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -193,9 +193,10 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         })
 
         // ── The new chat engine (FORGE_DOOR, off by default) ───────────────
-        // Null: switched off, no document question, or the engine cannot
-        // answer it; everything below then runs as always. Stored before it is
-        // sent: it can take minutes, and the person may have left the chat.
+        // Null: switched off, or no document question; everything below then
+        // runs as always, but with the switch on without the old library.
+        // Stored before it is sent: it can take minutes, and the person may
+        // have left the chat.
         const viaDoor = await answerThroughDoor({ userId: args.user.id, conversationId: args.conversationId, question: args.content, write: (frame) => write(controller, frame) })
         if (viaDoor) {
           await persistAssistant(args.conversationId, viaDoor.kept ?? viaDoor.text, viaDoor.saved)
@@ -212,7 +213,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // found, with no tools. Runs before the filename fast-lane (which
         // would treat "find the parking rules in the bylaws" as a filename)
         // and before the cache, so the answer always reflects the index.
-        const docs = await prepareDocumentAnswer(args.conversationId, args.content, args.user.id)
+        const docs = forgeDoorOn() ? null : await prepareDocumentAnswer(args.conversationId, args.content, args.user.id)
         if (docs && 'unavailable' in docs) {
           const msg = docs.source === 'bylaws'
             ? 'Bylaws search is unavailable right now (the office search server is not answering), so I cannot answer this from the bylaws. I do not answer bylaw questions from memory. Please try again in a few minutes.'

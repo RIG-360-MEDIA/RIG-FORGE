@@ -4,6 +4,8 @@ import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
 import { isNasEnabled, nasOrgId } from '@/lib/nas/client'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
+import { doorFor } from '@/lib/rag/forge-door/config'
+import { FILLED_ELSEWHERE } from '@/lib/rag/forge-door/library'
 import { runRetryQueue } from '@/lib/rag/retry-queue'
 import { runWithOrg } from '@/lib/tenant-context'
 
@@ -14,6 +16,7 @@ import { runWithOrg } from '@/lib/tenant-context'
 // GitHub Actions workflow (.github/workflows/forgie-crons.yml).
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isCronAuthorized(request)) return errorResponse('Unauthorized', 401)
+  if (doorFor(nasOrgId())) return successResponse({ skipped: FILLED_ELSEWHERE })
   // Switched off cleanly until RAG is configured: no database or NAS calls at
   // all, so the schedule can run before the feature is set up.
   if (!isRagIndexingEnabled()) return successResponse({ skipped: 'RAG indexing is not configured' })

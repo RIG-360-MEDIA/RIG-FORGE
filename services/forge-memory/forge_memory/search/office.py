@@ -88,6 +88,12 @@ class OfficeFinder:
         keep = set(_one_of_each(hits))
         return [hit for hit in hits if hit.piece in keep][:how_many]
 
+    def opened(self, readers: Sequence[Person], ids: Sequence[int]) -> dict[int, Hit]:
+        """These passages, as far as every reader may see them."""
+        if not readers:
+            raise ValueError("who is asking?")
+        return self._open(readers, ids)
+
     @staticmethod
     def _with_names(passages: list[int], names: list[int], question: str, how_many: int) -> list[int]:
         """Files we only know by name never push out what we have read, unless a file itself is wanted."""

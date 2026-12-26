@@ -238,13 +238,12 @@ test('chat: a part of the engine is down: one honest line, no thumbs, no other s
   assert.deepEqual(strangers, [])
 })
 
-test('chat: switch off, no entry, or a door in trouble streams exactly what it streams today', async () => {
+test('chat: switch off or no entry streams exactly what it streams today', async () => {
   process.env.FORGE_DOOR = 'off'
   const today = await ask(NO_PLACE)
   assert.deepEqual(today.frames.map((f) => f.type), ['start', 'text', 'done'])
   assert.equal(today.frames[2]!.provider, 'rule')
   assert.equal(door.seen.length, 0)
-  const stored = messages[0]
 
   delete process.env.FORGE_DOOR
   messages = []
@@ -254,18 +253,26 @@ test('chat: switch off, no entry, or a door in trouble streams exactly what it s
   messages = []
   assert.equal((await ask(NO_PLACE)).raw, today.raw)
   assert.equal(door.seen.length, 0)
+})
 
-  Object.assign(process.env, ENV)
+test('chat, switch on: a door in trouble is said, and the old library is not asked', async () => {
   for (const trouble of [503, 429, 401, 500]) {
     door = fakeDoor(undefined, { '/v1/start': () => new Response('{}', { status: trouble }) })
     messages = []
-    assert.equal((await ask(NO_PLACE)).raw, today.raw, String(trouble))
-    assert.deepEqual(messages[0], stored)
+    const { frames } = await ask(NO_PLACE)
+    assert.deepEqual(frames.map((f) => f.type), ['start', 'text', 'done'])
+    assert.equal(frames[1]!.delta, 'The library cannot be reached right now. Please try again in a few minutes.')
+    assert.equal('queryLogId' in frames[2]!, false)
+    assert.equal(messages[0]!.model, 'forge-door')
     assert.equal(door.seen.length, 1)
   }
-  door = fakeDoor([{ state: 'done', steps: [], reply: reply({ held: false }) }])
-  messages = []
-  assert.equal((await ask(NO_PLACE)).raw, today.raw)
+  assert.deepEqual(strangers, [])
+})
+
+test('chat, switch on: a question the door does not take never reaches the old library either', async () => {
+  await ask('thanks, and good morning')
+  assert.equal(door.seen.length, 0)
+  assert.deepEqual(strangers.filter((u) => /qdrant|embed|huggingface|\/rag/.test(u)), [])
 })
 
 const wa = (body: string, more: Row = {}) => whatsapp.handleIncomingWhatsapp({ from: '911234567890@c.us', chatJid: '911234567890@c.us', body, isGroup: false, pushName: 'x', timestamp: 0, ...more })

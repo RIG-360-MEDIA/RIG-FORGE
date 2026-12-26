@@ -34,7 +34,8 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { buildAllToolsAsync } from './ai-sdk-tools'
 import { reserveRateLimit, recordUsage } from './rate-limit'
 import { sendWhatsappMessage } from '@/lib/whatsapp/bridge'
-import { askForgeDoor } from '@/lib/rag/forge-door'
+import { askForgeDoor, forgeDoorOn } from '@/lib/rag/forge-door'
+import { withoutOfficeSearch } from '@/lib/rag/forge-door/tools'
 
 // Kept modest for WhatsApp: combined with the trimmed WA tool guidance this
 // keeps the request under Groq's free-tier 12k tokens/minute cap so the fast
@@ -319,7 +320,8 @@ async function replyToSender(msg: IncomingWaMessage, user: WaSender): Promise<Ha
       ].join('\n')
 
       const allTools = await buildAllToolsAsync({ userId: user.id, role: user.role })
-      const tools = readOnly(allTools)
+      // In a group, or for a client, the new library shows no office text.
+      const tools = withoutOfficeSearch(readOnly(allTools), forgeDoorOn() && (msg.isGroup || user.customRole?.isExternal === true))
 
       // Step 7 — load the last few exchanges so Forgie has memory.
       const history = await prisma.assistantMessage.findMany({

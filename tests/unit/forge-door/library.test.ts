@@ -1,11 +1,13 @@
-// Plan step 36: a wrong or empty library, and an office box that is away, leave
-// the question to the present search. Never an answer, never "not found".
+// A wrong or empty library, and an office box that is away: the person is told
+// that the library cannot be reached. Never an answer, never "not found", and
+// never an answer of the old library instead.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { askDoor, type ChatDeps } from '../../../lib/rag/forge-door/chat'
 import { openDoor, type DoorFetch } from '../../../lib/rag/forge-door/client'
 import { doorFor } from '../../../lib/rag/forge-door/config'
+import { LIBRARY_AWAY } from '../../../lib/rag/forge-door/library'
 import { ENV, QUESTION, fakeDoor, reply } from './fake-door'
 
 const deps = (fetch: DoorFetch, env: Record<string, string> = ENV): ChatDeps => ({
@@ -16,27 +18,31 @@ const deps = (fetch: DoorFetch, env: Record<string, string> = ENV): ChatDeps => 
 })
 const ask = (d: ChatDeps) => askDoor({ organizationId: 'org-a', user: { id: 'u1' }, conversationId: 'c1', question: QUESTION }, d)
 const done = (more: Record<string, unknown>) => fakeDoor([{ state: 'done', steps: [], reply: reply(more) }]).fetch
+const away = async (d: ChatDeps): Promise<void> => {
+  const got = await ask(d)
+  assert.deepEqual([got?.outcome, got?.text], ['unavailable', LIBRARY_AWAY])
+}
 const NOT_FOUND = { status: 'not_found', parts: [], text: 'Not found.' }
 
 test('an empty library never answers, not even "not found"', async () => {
-  assert.equal(await ask(deps(done({ ...NOT_FOUND, library: { name: 'law_live', states: 0 } }))), null)
+  await away(deps(done({ ...NOT_FOUND, library: { name: 'law_live', states: 0 } })))
 })
 
 test('a library that is not the one meant never answers', async () => {
   const env = { ...ENV, FORGE_DOOR_LIBRARY: 'law_live' }
-  assert.equal(await ask(deps(done({ library: { name: 'law_try', states: 24 } }), env)), null)
-  assert.equal(await ask(deps(done({}), env)), null)
+  await away(deps(done({ library: { name: 'law_try', states: 24 } }), env))
+  await away(deps(done({}), env))
   assert.ok(await ask(deps(done({ library: { name: 'law_live', states: 24 } }), env)))
 })
 
-test('an office box that is away: the present search answers, at once or in the middle', async () => {
+test('an office box that is away, at once or in the middle', async () => {
   const gone: DoorFetch = async () => { throw new TypeError('fetch failed') }
-  assert.equal(await ask(deps(gone)), null)
+  await away(deps(gone))
   for (const code of [502, 503, 530]) {
-    assert.equal(await ask(deps(async () => new Response('', { status: code }))), null)
+    await away(deps(async () => new Response('', { status: code })))
   }
   const fine = fakeDoor().fetch
   let calls = 0
   const dies: DoorFetch = async (url, init) => { if (++calls > 1) throw new TypeError('gone'); return fine(url, init) }
-  assert.equal(await ask(deps(dies)), null)
+  await away(deps(dies))
 })

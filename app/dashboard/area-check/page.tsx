@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 
 interface Check { sheet: string; label: string; kind: string; stated: number; computed: number; status: 'ok' | 'wrong' | 'unreconciled'; how: string; row: number; col: number }
-interface Report { fileName: string; path: string; sheets: Array<{ name: string; rows: string[][]; checks: Check[] }>; checked: number; wrong: number; unreconciled: number }
+interface Report { fileName: string; path: string; sheets: Array<{ name: string; rows: string[][]; checks: Check[] }>; checked: number; wrong: number; unreconciled: number; incomplete?: boolean }
 
 const fmt = (n: number) => (Math.abs(n) >= 100 ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : String(Math.round(n * 10000) / 10000))
 
@@ -63,6 +63,7 @@ function AreaCheck() {
                   {report.unreconciled > 0 ? <>; {report.unreconciled} totals could not be traced to the rows above them (dotted), so check those by hand</> : ''}.
                 </>}
           </p>
+          {report.incomplete && <p className="text-sm text-status-danger">This file is very long: only its first part was checked.</p>}
           <p className="text-[11px] text-text-muted">Checks totals against the rows above them, sq m against sq ft (x 10.7639), and the FAR and ground-coverage arithmetic. It does not check the numbers against the bylaws.</p>
           {report.sheets.filter((s) => s.rows.length).map((s) => {
             const at = new Map(s.checks.map((c) => [`${c.row}:${c.col}`, c]))

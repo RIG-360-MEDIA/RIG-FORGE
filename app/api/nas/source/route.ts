@@ -9,6 +9,7 @@ import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-acc
 import { getOrgId } from '@/lib/tenant-context'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { BYLAWS_COLLECTION, COLLECTION, getPassage } from '@/lib/rag/qdrant'
+import { doorFor } from '@/lib/rag/forge-door/config'
 import { downloadUrl } from '@/lib/rag/answer'
 import { quotePhrases } from '@/lib/rag/highlight'
 
@@ -46,7 +47,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const limited = await rateLimitResponse(rlClaims.userId, 'nas-file')
     if (limited) return limited
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
-    if (!isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)
+    const door = doorFor(getOrgId())
+    if (!door && !isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)
 
     const q = new URL(request.url).searchParams
     const collection = q.get('c') === 'bylaws' ? BYLAWS_COLLECTION : q.get('c') === 'nas' ? COLLECTION : null
@@ -63,7 +65,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (access instanceof Response) return access
     if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
-    const passage = await getPassage(getOrgId(), server, path, chunkIndex, collection)
+    // With the new library on, a link in an older answer shows the lines it carries, and their page on the
+    // office drive; the old library is not asked for the rest of the passage.
+    const passage = door ? (keyLines.trim() ? { text: keyLines, fileName: path.split('/').pop() ?? path } : null) : await getPassage(getOrgId(), server, path, chunkIndex, collection)
+    if (!passage && door) return errorResponse('This is a link of the old library and holds no lines to show. Open the document itself, or ask again.', 404)
     if (!passage) return errorResponse('This passage is no longer in the index. The document may have been re-indexed or removed.', 404)
 
     // page=0: the passage only (the chat's Paragraph section), skipping the
