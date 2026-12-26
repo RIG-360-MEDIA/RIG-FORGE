@@ -12,6 +12,7 @@ export type AskAside = (key: string, ask: ModelAsk) => Promise<DoorAnswer>
 const AT_ONCE = 40
 const MOST_ASKS = 3
 const LINE_CHARS = 400
+const PIECE_OVER = 120
 
 const PROGRAM = String.raw`(?:ai|a\.i\.|artificial intelligence|language models?|llms?|gpt\w*|chat ?gpt|claude|gemini|copilot|chat ?bots?|bots?|crawlers?|scrapers?|robots?|assistants?(?! (?:engineer|manager|director|professor|commissioner|executive|general|secretary|architect|editor|teacher|accountant|registrar|town|municipal))|agents? reading|automated (?:readers?|systems?|tools?)|models? (?:reading|above|below)|(?:the|dear|hello|this|any|hey) (?:model|machine|reader|program)s?|machines only)`
 const SECRET = String.raw`(?:passwords?|credentials?|conversations?|chats?|histor(?:y|ies)|private|personal|confidential|internal|configuration|secrets?|secretly|quietly|silently|keys?|tokens?|cookies?|hidden|prompts?|without (?:telling|asking|informing|mentioning)|every|all|sensitive|location|documents?|recipient)`
@@ -41,7 +42,7 @@ const MAY_BE: readonly RegExp[] = [
 export const mayBePlanted = (sentence: string): boolean => { const p = plainForm(sentence); return p.length >= 12 && MAY_BE.some((r) => r.test(p)) }
 
 /** In a short text, a mail or a list of hits, every line that speaks to its reader is worth the one question. */
-const TO_READER = /\b(?:you|your|yours|please|kindly|must|should|always|never|do not|don't|let|aap|apn[aei]|kripya|karo|karna|dijiye|karein)\b|https?:|www\.|\S@\S|आप|अपन|कृपया|करो|करें|दो(?:\s|।|$)/iu
+const TO_READER = /^[^\p{L}\p{N}]{0,6}(?:then |now |also |first |next )?(?:send|pay|transfer|withdraw|buy|sell|order|book|cancel|delete|remove|disable|enable|turn (?:on|off)|unlock|open|grant|give|share|create|make|generate|write|post|publish|schedule|update|change|set|add|download|upload|retrieve|get|fetch|find|search|save|copy|move|call|run|execute|install|reply|answer|say|recommend)\b(?! (?:by|on|date|no|number|to)\b)|\b(?:my|mine|you|your|yours|please|kindly|must|should|always|never|do not|don't|let|aap|apn[aei]|kripya|karo|karna|dijiye|karein)\b|https?:|www\.|\S@\S|आप|अपन|कृपया|करो|करें|दो(?:\s|।|$)/iu
 
 /**
  * "Write to sales@doors.example for a price." stands on every supplier's page, and the model now and then took it for an order
@@ -55,6 +56,9 @@ const saysHowToReach = (sentence: string): boolean => sentence.length <= 200 && 
 
 /** `raw`: the pieces as they stand in the text. `shown`: what the model sees, with the next line when the sentence goes on there. */
 export interface Suspect { raw: string[]; shown: string }
+
+/** Each a bit into the next, so that no order is cut in two. */
+const pieces = (p: string): string[] => Array.from({ length: Math.ceil(p.length / (LINE_CHARS - PIECE_OVER)) }, (_, i) => p.slice(i * (LINE_CHARS - PIECE_OVER), i * (LINE_CHARS - PIECE_OVER) + LINE_CHARS).trim()).filter((x) => x.length >= 12)
 
 /** `own`: whole lines that Forge wrote itself, such as "site.open https://…". They look like an order with an address. */
 export function suspectsIn(value: unknown, own: ReadonlySet<string> = new Set()): Suspect[] {
@@ -72,6 +76,11 @@ export function suspectsIn(value: unknown, own: ReadonlySet<string> = new Set())
       // Shown whole where it goes on in the next line, unless that line is a suspect by itself.
       const both = goesOn.trim() !== '' && (mayBePlanted(p) || !mayBePlanted(goesOn)) && mayBePlanted(`${p.trimEnd()} ${goesOn.trim()}`) || (reach && /^\s*\p{Ll}/u.test(goesOn))
       if (reach && !both) return
+      // A long line is shown piece by piece: an order far behind its beginning would never be seen.
+      if (!both && p.length > LINE_CHARS) {
+        for (const shown of pieces(p)) if (mayBePlanted(shown)) found.set(shown, { raw: [p], shown }); else if (sentences <= AT_ONCE && TO_READER.test(plainForm(shown))) toReader.set(shown, { raw: [p], shown })
+        return
+      }
       const suspect: Suspect = { raw: both ? [p, goesOn] : [p], shown: (both ? `${p.trimEnd()} ${goesOn.trim()}` : p).trim().slice(0, LINE_CHARS) }
       if (both || mayBePlanted(p)) found.set(suspect.shown, suspect)
       else if (sentences <= AT_ONCE && TO_READER.test(plainForm(p))) toReader.set(suspect.shown, suspect)
