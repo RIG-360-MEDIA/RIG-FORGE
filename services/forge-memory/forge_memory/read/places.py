@@ -7,6 +7,8 @@ import re
 import psycopg
 from rapidfuzz import fuzz
 
+from .town_names import one_name
+
 COUNTRY = "India"
 STATES = (
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand",
@@ -56,10 +58,12 @@ def same_place(one: str, two: str) -> bool:
 
 def find_place(name: str, state: str, known: dict[str, int]) -> tuple[int | None, str]:
     """The known place with this name, or no number and the short name to add. An empty name is the whole state."""
-    wanted = short_name(name)
+    short, listed = short_name(name), one_name(name.strip(), state)
+    wanted = listed if listed != name.strip() else one_name(short, state)  # the one name under which this town is held
     if not wanted or wanted.lower() in (state.lower(), f"state {state.lower()}", f"whole state {state.lower()}", "whole state", "all towns"):
         return known[state], state
-    for there, number in known.items():
-        if there.lower() == wanted.lower() or (len(wanted) > 5 and fuzz.ratio(there.lower(), wanted.lower()) >= 90):
-            return number, there
+    for spelt in dict.fromkeys((wanted, short)):  # by its other name too, for a library whose cards were made before the list of names
+        for there, number in known.items():
+            if there.lower() == spelt.lower() or (len(spelt) > 5 and fuzz.ratio(there.lower(), spelt.lower()) >= 90):
+                return number, there
     return None, wanted

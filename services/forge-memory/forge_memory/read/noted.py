@@ -21,6 +21,7 @@ from .certain import number_stands
 from .days import NOT_SHOWN, settle
 from .places import COUNTRY, STATES
 from .sorter import page_texts, store
+from .town_names import SEVERAL
 
 KIND = {"main": "rule", "change": "change", "consolidated": "whole_text_with_changes", "notice": "notice", "other": "other"}
 NEEDED = {"id", "law", "place", "role", "stage", "dated", "replaces", "replaced_by", "sure"}
@@ -92,6 +93,8 @@ def clauses_in(texts: Mapping[int, str], law: str) -> tuple[dict[str, Any], ...]
 
 def no_one_place(name: str) -> bool:
     """A kind of area, and not the name of a town or a region."""
+    if " ".join(name.lower().replace(",", " ").split()) in SEVERAL:
+        return True
     words = re.findall(r"[^\W\d_]+", name.lower())
     if words and all(word in GENERAL for word in words):
         return True

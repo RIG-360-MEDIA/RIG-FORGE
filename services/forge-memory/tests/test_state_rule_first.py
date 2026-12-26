@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from test_answer import StandFinder, StandModel, hit, says
 
-from forge_memory.answer.above import besides, general_rules, only_of_towns
+from forge_memory.answer.above import besides, for_everybody, general_rules, only_of_towns
 from forge_memory.answer.check import Part
 from forge_memory.answer.engine import Answerer
 from forge_memory.answer.place import Place
@@ -70,3 +70,22 @@ def test_a_hindi_wording_that_is_not_hindi_is_left_out():
     model = StandModel(says("Up to 150 sq m.", "35 per cent or 150 sq m"), english="Office at home?", hindi="none")
     Answerer(finder, model, lambda name: None, second_look=False).answer("seal", "How big may my office at home be?", STATE)
     assert finder.asked[0].also == ("Office at home?",)
+
+
+def test_when_both_are_read_the_state_stands_first_and_nobody_is_asked():
+    both = {"verdict": "depends", "detail": "the city", "parts": [*says("Ajmer: up to 50 sq m.", "35 per cent or 50 sq m", source=1)["parts"], *says("Up to 150 sq m.", "35 per cent or 150 sq m", source=2)["parts"]]}
+    got = Answerer(StandFinder([CITY, ALL]), StandModel({**says("x", "y"), **both}), lambda name: None, second_look=False).answer("seal", "How much of my own house can be my office?", STATE)
+    assert got.status == "answered" and [part.source.paper for part in got.parts] == ["State Rules", "Ajmer Book"]
+
+
+def test_a_rule_for_one_kind_of_building_is_kept_when_there_is_no_other():
+    tall, all_ = point("9 m", ALL, only_for="other than low-risk buildings"), point("10 m", ALL)
+    assert for_everybody([tall]) == [tall] and for_everybody([tall, all_]) == [all_]
+
+
+def test_two_papers_of_the_state_with_the_same_figure_ask_nothing_back():
+    again = replace(ALL, piece=3, body="For an office at home 35 per cent or 150 sq m of the house is the most", paper="Older State Rules")
+    both = {"verdict": "depends", "detail": "the city", "parts": [*says("Up to 150 sq m.", "35 per cent or 150 sq m", source=1)["parts"], *says("The most is 150 sq m.", "35 per cent or 150 sq m of the house is the most", source=2)["parts"],
+                                                                   *says("Ajmer: up to 50 sq m.", "35 per cent or 50 sq m", source=3)["parts"]]}
+    got = Answerer(StandFinder([ALL, again, CITY]), StandModel({**says("x", "y"), **both}), lambda name: None, second_look=False).answer("seal", "How much of my own house can be my office?", STATE)
+    assert got.status == "answered" and got.parts[0].source.paper == "State Rules" and got.parts[-1].source.paper == "Ajmer Book"

@@ -2,7 +2,7 @@
 Then the newer rules of the state are read as well, and when they give another figure, that figure stands first and the difference is said.
 
 And the other way round: somebody asks about a state and names no town, and the search brings the book of one town. Then the general rules of the state are read,
-and what they say stands first."""
+and what they say stands first. When the answer holds both, the rule for the whole state stands first and the towns that say the same are left out."""
 
 from __future__ import annotations
 
@@ -39,6 +39,28 @@ def only_of_towns(place: Place | None, parts: Sequence[Part], said: str) -> bool
         return False
     towns = [part.source.only_in for part in parts if part.source.origin == "law" and part.source.kind != "sum"]
     return bool(towns) and all(towns) and not any(town.lower() in said.lower() for town in towns)
+
+
+def own_rules(place: Place | None, parts: Sequence[Part], said: str) -> list[Part]:
+    """The question is about a state, nobody spoke of a town, and the answer holds rules for the whole state beside those of single towns: the rules for the whole state."""
+    if place is None or place.state or place.strict:
+        return []
+    law = [part for part in parts if part.source.origin == "law" and part.source.kind != "sum"]
+    towns = [part.source.only_in for part in law if part.source.only_in]
+    if not towns or any(town.lower() in said.lower() for town in towns):
+        return []
+    return for_everybody([part for part in law if part.source.of_place == place.name and not part.source.only_in])
+
+
+def for_everybody(parts: Sequence[Part]) -> list[Part]:
+    """Without those that count only for one kind of building, unless there are no others."""
+    return [part for part in parts if not part.only_for] or list(parts)
+
+
+def one_figure(parts: Sequence[Part]) -> bool:
+    """Several papers of the state print the same figures, each in its own words: no question back hangs on that."""
+    told = {frozenset(_figures(part.text)) for part in parts}
+    return len(told) == 1 and bool(next(iter(told)))
 
 
 def general_rules(place: Place, hits: Sequence[Hit]) -> list[Hit]:

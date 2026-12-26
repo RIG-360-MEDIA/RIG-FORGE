@@ -11,7 +11,8 @@ import psycopg
 from rapidfuzz import fuzz
 
 from ..read.places import ALSO_CALLED, find_place, names_no_place, short_name
-from ..read.towns import state_of
+from ..read.town_names import ALIASES, NEEDS_CAPITALS, everywhere, one_name, short_forms
+from ..read.towns import TWICE, state_of
 from .engine import Place
 
 
@@ -64,11 +65,36 @@ class Known:
 
     def named(self, name: str) -> Place | None:
         """The one place with this name. Two towns with one name are never guessed."""
-        wanted = name.lower().strip()
-        same = [number for number, (there, _, _) in self.by_id.items() if there.lower() == wanted]
+        wanted = " ".join(name.lower().split())
+        same = {self._today(number) for number, (there, _, _) in self.by_id.items() if there.lower() == wanted}
+        also = {number for town, state in everywhere(wanted) if (number := self._held(town, state)) is not None}
+        if same or wanted not in TWICE:
+            same |= also  # held in one state under this name and in another one under today's: not guessed
         if not same and wanted in ALSO_CALLED:
             return self.named(ALSO_CALLED[wanted])
-        return self.place(same[0]) if len(same) == 1 else None
+        same = same or {number for number, (there, _, _) in self.by_id.items() if wanted in short_forms(there) and self._today(number) == number}
+        return self.place(same.pop()) if len(same) == 1 else None
+
+    def _held(self, town: str, state: str) -> int | None:
+        """The place with exactly this name in this state."""
+        return next((number for number, (there, up, _) in self.by_id.items() if up is not None and there == town and self.by_id[self.state_above(number)][0] == state), None)
+
+    def _today(self, number: int) -> int:
+        """The place under today's name of the same town: old cards stood under "Greater Mumbai", new ones stand under "Mumbai"."""
+        name, state = self.by_id[number][0], self.by_id[self.state_above(number)][0]
+        town = one_name(name, state)
+        now = self._held(town, state) if town != name else None
+        return number if now is None else now
+
+    def _in_state(self, town: str, state: int) -> int | None:
+        """The town in this state, by its name, by another name, or by the part of its name that people say. Two that fit equally are not guessed."""
+        inside = self.inside(state)
+        number, _ = find_place(town, self.by_id[state][0], inside)
+        if number is not None:
+            return number
+        wanted = short_name(one_name(town, self.by_id[state][0])).lower()
+        fits = {there for name, there in inside.items() if wanted in short_forms(name) and self._today(there) == there}
+        return fits.pop() if len(fits) == 1 else None
 
     def said_in(self, text: str) -> tuple[str, ...]:
         """The known places whose names stand in a text, longest first, each word used once. Short names (UP, MP) count only in capital letters.
@@ -78,6 +104,9 @@ class Known:
         short = [ALSO_CALLED[word.lower()] for word in sorted(capitals) if word.lower() in ALSO_CALLED]
         names = {" ".join(WORD.findall(name.lower())): name for name, up, _ in self.by_id.values() if up is not None and len(name) > 2 and not names_no_place(name)}
         names |= {" ".join(WORD.findall(other)): state for other, state in ALSO_CALLED.items() if len(other) > 3}
+        said = [other for others in ALIASES.values() for other in others if len(other) > 3 or other.upper() in capitals]
+        names = {**{" ".join(WORD.findall(other)): other.title() for other in said if other not in NEEDS_CAPITALS or other.title() in text}, **names}
+        names = {**{form: form.title() for name, up, _ in self.by_id.values() if up is not None for form in short_forms(name) if form.title() in text and not names_no_place(form)}, **names}
         for spelt in sorted(names, key=len, reverse=True):
             if spelt and f" {spelt} " in small and self.named(names[spelt]):
                 small = small.replace(f" {spelt} ", " | ")
@@ -88,7 +117,7 @@ class Known:
         """The town whose name, or one spelt almost like it, stands in the papers of one state. Nothing when two states name it about as often."""
         home = self.named(state_of(name)) if state_of(name) else None
         if home is not None:  # its state is well known: the papers of another state may name it too, but its rules do not count there
-            number, _ = find_place(name, home.name, self.inside(home.id))
+            number = self._in_state(name, home.id)
             return self.place(number) if number is not None else self.place(home.id, not_held=name)
         proper, states = [], []
         for word in short_name(name).split():
@@ -107,7 +136,7 @@ class Known:
         if not states or len(set(states)) > 1:
             return None
         town = " ".join(proper)
-        number, _ = find_place(town, self.by_id[states[0]][0], self.inside(states[0]))
+        number = self._in_state(town, states[0])
         return self.place(number) if number is not None else self.place(states[0], not_held=town)
 
     def finder(self, here: Place | None) -> Callable[[str], Place | None]:
@@ -120,12 +149,12 @@ class Known:
             state = self.state_above(said.id) if said else self.state_above(here.id) if here else None
             if state is None:
                 return self.named(town)
-            number, _ = find_place(town, self.by_id[state][0], self.inside(state))
+            number = self._in_state(town, state)
             if number is not None:
                 return self.place(number)
             home = self.named(state_of(town)) if state_of(town) else None
             if home is not None and home.id != state:  # "Khammam, Andhra Pradesh": the town lies in Telangana, and only the rules of that state count there
-                number, _ = find_place(town, home.name, self.inside(home.id))
+                number = self._in_state(town, home.id)
                 return self.place(number) if number is not None else self.place(home.id, not_held=town)
             return (None if said else self.named(town)) or self.place(state, not_held=town)
 

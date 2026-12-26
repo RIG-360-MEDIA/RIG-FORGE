@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from rapidfuzz import fuzz
@@ -287,7 +287,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, 
         if not 1 <= number <= len(sources):
             wrong.append(f'"{text[:80]}": there is no source {number}.')
             continue
-        source = _really_from(words, sources[number - 1], sources)
+        source = _with_lead(words, _really_from(words, sources[number - 1], sources))
         words = from_body(words, source)
         strange = next((piece for piece in pieces(words) if quoted(piece, source.body) is None), None)
         if strange is not None:
@@ -335,10 +335,25 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str, 
     return good, wrong
 
 
+def _with_lead(words: str, source: Hit) -> Hit:
+    """The lines right above a table are shown to the model with the table, and often hold the rule itself: "mandatory for all plots of more than 115 square meters".
+    When the copied words stand there, those lines are the source, and not the rows of the table under them."""
+    def holds(body: str) -> bool:
+        return all(quoted(piece, body) is not None for piece in pieces(words))
+
+    if not source.lead or holds(source.body) or holds(from_body(words, source)) and source.kind == "sum":
+        return source
+    if holds(source.lead):
+        return replace(source, body=source.lead, kind="clause", lead="", look=source.look if source.look == BROKEN else "")
+    both = f"{source.lead}\n{source.body}"  # the sentence and a row of the table under it
+    return replace(source, body=both, lead="") if "..." in words and holds(both) else source
+
+
 def _really_from(words: str, named: Hit, sources: Sequence[Hit]) -> Hit:
     """The right words with the wrong number: when they stand in exactly one other source, that one is meant. All other checks then look there."""
     def holds(source: Hit) -> bool:
-        return all(quoted(piece, source.body) is not None for piece in pieces(from_body(words, source)))
+        there = _with_lead(words, source)
+        return all(quoted(piece, there.body) is not None for piece in pieces(from_body(words, there)))
 
     if len(_plain(words)) < 15 or holds(named):
         return named

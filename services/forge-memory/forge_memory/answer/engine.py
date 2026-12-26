@@ -23,7 +23,7 @@ from . import diary
 from .asked import Asked, land_line
 from .cases import classes_of, general_first, really_differ
 from .check import Part
-from .above import besides, from_above, general_rules, only_of_towns
+from .above import besides, for_everybody, from_above, general_rules, one_figure, only_of_towns, own_rules
 from .clash import clashes
 from .companions import Companions, ComesAlong
 from .days import day_of
@@ -250,7 +250,7 @@ class Answerer:
             stop, (parts, pointers), sums, newer, general = side_by_side([
                 lambda: self._stopped(asked, place, full, found_parts), lambda: self._with_them(asked, ask, found_parts, language),
                 lambda: quick_sums(self.model, found_parts, full, asked.said) if worked else [], lambda: self._from_above(asked, language, found_parts, used),
-                lambda: self._for_all(asked, ask, language, found_parts)], self.at_once)
+                lambda: self._for_all(asked, ask, language, found_parts, verdict)], self.at_once)
         if stop and place:
             return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
@@ -304,17 +304,20 @@ class Answerer:
     def _with_them(self, asked: Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
         return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
 
-    def _for_all(self, asked: Asked, ask: Ask | None, language: str, parts: Sequence[Part]) -> tuple[str, list[Part], str] | None:
+    def _for_all(self, asked: Asked, ask: Ask | None, language: str, parts: Sequence[Part], verdict: str = "answer") -> tuple[str, list[Part], str] | None:
         """Only towns answered a question about their state: what do the rules for the whole state say?"""
-        if ask is None or asked.place is None or not only_of_towns(asked.place, parts, f"{asked.question} {asked.full} {asked.said}"):
+        told = f"{asked.question} {asked.full} {asked.said}"
+        if own := own_rules(asked.place, parts, told):
+            return "depends" if verdict == "depends" and really_differ(own) and not one_figure(own) else "answer", own, ""
+        if ask is None or asked.place is None or not only_of_towns(asked.place, parts, told):
             return None
         found = general_rules(asked.place, self._rules(asked.seal, replace(ask, strict=True), asked.village)[1].hits)
         try:
             verdict, others, detail, _ = self.reader.once(asked.full, asked.said, language, found, asked.also, repair=True) if found else ("", [], "", [])
         except NoAnswer:
             return None
-        others = [part for part in others if not part.only_for]
-        return ("depends" if verdict == "depends" and really_differ(others) else "answer", others, detail) if others else None
+        others = for_everybody(others)
+        return ("depends" if verdict == "depends" and really_differ(others) and not one_figure(others) else "answer", others, detail) if others else None
 
     def _from_above(self, asked: Asked, language: str, parts: Sequence[Part], hits: Sequence[Hit]) -> list[Part]:
         """What newer rules of the state say about a town whose own book is older."""
