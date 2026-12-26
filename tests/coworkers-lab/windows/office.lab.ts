@@ -22,6 +22,12 @@ async function start(id: string, exe: string, file: string, title: RegExp): Prom
   w = await l.window(title, 60_000)
   for (let i = 0; i < 20; i++) { if ((await look()).items.length > 100) return; await sleep(500) }
 }
+/** For about a second after a cell is filled in, Excel turns a button of its title bar off and on. Until then a press is rightly refused as "changed". */
+async function calm(): Promise<Seen> {
+  let k = await look()
+  for (let [same, i] = [0, 0]; same < 3 && i < 40; i++) { await sleep(400); const now = await look(); same = now.seen === k.seen ? same + 1 : 0; k = now }
+  return k
+}
 const at = (k: Seen, c: Control | undefined) => { assert.ok(c); return { window: w, key: c.key, seen: k.seen } }
 
 before(() => { if (!skip) l = new Lab() })
@@ -39,7 +45,7 @@ test('Excel: a cell is filled in and shows on the card; a formula is refused; Sa
   k = await look()
   assert.equal((await l.ask({ do: 'type', ...at(k, k.items.find((i) => i.name === 'B4')), text: '1' })).why, 'formula-there')
   assert.equal(k.filled.B4, '62450', 'the book itself has the new figure, and counts with it')
-  k = await look()
+  k = await calm()
   assert.deepEqual([k.filled.A1, k.filled.A2, k.filled.B2, k.filled.B3], ['Item', 'Cement', '450', '62000'])
   assert.match(readFileSync(file, 'utf8'), /Cement,400/, 'nothing is saved yet')
   const save = k.items.find((i) => i.name === 'Save' && i.role === 'button')
