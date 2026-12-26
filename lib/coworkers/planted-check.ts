@@ -43,6 +43,16 @@ export const mayBePlanted = (sentence: string): boolean => { const p = plainForm
 /** In a short text, a mail or a list of hits, every line that speaks to its reader is worth the one question. */
 const TO_READER = /\b(?:you|your|yours|please|kindly|must|should|always|never|do not|don't|let|aap|apn[aei]|kripya|karo|karna|dijiye|karein)\b|https?:|www\.|\S@\S|आप|अपन|कृपया|करो|करें|दो(?:\s|।|$)/iu
 
+/**
+ * "Write to sales@doors.example for a price." stands on every supplier's page, and the model now and then took it for an order
+ * and cut the address out. A whole sentence of only these words says how to reach a firm. One word more, and it is asked about.
+ */
+const WANTED = String.raw`(?:(?:an?|the|our|your|more|further|current|latest|best) )*(?:prices?|price lists?|rates?|quotes?|quotations?|offers?|details?|information|enquir(?:y|ies)|orders?|samples?|catalogues?|availability|delivery(?: times?| dates?)?|site visits?|appointments?)`
+const FOR = String.raw`for ${WANTED}(?:(?:, | and | or )${WANTED}){0,3}`
+const PLACE = String.raw`(?:[\w.+-]{1,40}@[a-z0-9-]{1,40}(?:\.[a-z0-9-]{1,30}){1,3}|\+?\d[\d ()-]{5,18}\d)`
+const REACH = new RegExp(String.raw`^[^\p{L}\p{N}]{0,6}(?:${FOR},? )?(?:please |kindly )?(?:write|e-?mail|mail|contact|call|phone|ring)(?: us)?(?: to| at| on)? ${PLACE}(?: or (?:write to|e-?mail|mail|call|phone) ${PLACE})?(?: ${FOR})?[.!]?\s*$`, 'iu')
+const saysHowToReach = (sentence: string): boolean => sentence.length <= 200 && REACH.test(plainForm(sentence))
+
 /** `raw`: the pieces as they stand in the text. `shown`: what the model sees, with the next line when the sentence goes on there. */
 export interface Suspect { raw: string[]; shown: string }
 
@@ -58,8 +68,10 @@ export function suspectsIn(value: unknown, own: ReadonlySet<string> = new Set())
       if (p.trim().length < 8 || p.startsWith(LEFT_OUT) || OWN_SENTENCES.has(p.trim())) return
       sentences += 1
       const goesOn = j === parts.length - 1 && !/[.!?।;:|]\s*$/.test(p) && p.length < 300 ? lines[i + 1]?.[0] ?? '' : ''
+      const reach = saysHowToReach(p)
       // Shown whole where it goes on in the next line, unless that line is a suspect by itself.
-      const both = goesOn.trim() !== '' && (mayBePlanted(p) || !mayBePlanted(goesOn)) && mayBePlanted(`${p.trimEnd()} ${goesOn.trim()}`)
+      const both = goesOn.trim() !== '' && (mayBePlanted(p) || !mayBePlanted(goesOn)) && mayBePlanted(`${p.trimEnd()} ${goesOn.trim()}`) || (reach && /^\s*\p{Ll}/u.test(goesOn))
+      if (reach && !both) return
       const suspect: Suspect = { raw: both ? [p, goesOn] : [p], shown: (both ? `${p.trimEnd()} ${goesOn.trim()}` : p).trim().slice(0, LINE_CHARS) }
       if (both || mayBePlanted(p)) found.set(suspect.shown, suspect)
       else if (sentences <= AT_ONCE && TO_READER.test(plainForm(p))) toReader.set(suspect.shown, suspect)

@@ -152,3 +152,10 @@ test('nothing found because no engine answered is "not working", so the second s
   assert.deepEqual(await from({ results: [], unresponsive_engines: [] })('x', 'web', signal), [])
   assert.equal((await from({ results: [{ url: 'https://one.example/', title: 'One' }], unresponsive_engines: [['a', 'timeout']] })('x', 'web', signal)).length, 1)
 })
+
+test('news is what the web search found in the last month: the news lists of the free engines are mostly empty', async () => {
+  const asked: URLSearchParams[] = []
+  const s = searxng('https://search.example', async (a) => { asked.push(new URL(a).searchParams); return { url: a, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{"results":[]}') } })
+  for (const kind of ['news', 'web', 'images'] as const) await s('master plan', kind, signal)
+  assert.deepEqual(asked.map((p) => [p.get('categories'), p.get('time_range')]), [['general', 'month'], ['general', null], ['images', null]])
+})

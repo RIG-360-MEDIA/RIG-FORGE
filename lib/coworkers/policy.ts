@@ -16,6 +16,8 @@ export interface PolicyInput {
   unknownPlaces: number
   /** All unknown ones are short searches made only of words the person typed, and this job has not used up its few of those. */
   ownWords?: boolean
+  /** All that leaves is words to search for, and the program saw that none of them is private. */
+  nothingPrivate?: boolean
   /** An admin's live allow rule matches this person, tool, action and place. */
   allowRule: boolean
   /** The same change or send was already asked for, done, or may have been done, in this job. */
@@ -28,7 +30,7 @@ export interface PolicyInput {
 }
 
 export type PolicyDecision =
-  | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' | 'own-words' }
+  | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' | 'own-words' | 'nothing-private' }
   /** `question` and `plan` come from the gate itself: the coworker asks the person something, or shows the plan first. */
   | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'same-person' | 'own-rule' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
   | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'no-web-now' | 'done-already' | 'waits-already' | 'done-by-person' | 'site-resting' | 'own-browser-first' | 'page-stands-still' | 'person-did-this' | HeldBack }
@@ -43,7 +45,7 @@ export function decide(i: PolicyInput): PolicyDecision {
   if (senior) return { kind: 'ask', why: 'senior', needsStepUp: true, seniorUserId: senior }
   // Work data may be searched for in plain words. An address, file or message it did not get from anywhere is asked about.
   const unknown = i.sawOutsideText && labelRank(i.label) >= labelRank('private') && i.unknownOutgoing > 0
-  const leaving = (unknown && !(i.ownWords && i.risk === 'R' && i.label === 'private')) || (i.sawOutsideText && labelRank(i.label) >= labelRank('work') && i.unknownPlaces > 0)
+  const leaving = (unknown && !((i.ownWords || i.nothingPrivate) && i.risk === 'R' && i.label === 'private')) || (i.sawOutsideText && labelRank(i.label) >= labelRank('work') && i.unknownPlaces > 0)
   if (leaving) return { kind: 'ask', why: 'leaving-check', needsStepUp: true, seniorUserId: null }
   if (i.risk === 'C') {
     if (i.repeat) return { kind: 'ask', why: 'repeat', needsStepUp: false, seniorUserId: null }
@@ -51,5 +53,5 @@ export function decide(i: PolicyInput): PolicyDecision {
     if (!i.askFirst) return { kind: 'allow', why: 'allow-rule' }
   }
   if (i.askFirst) return { kind: 'ask', why: 'own-rule', needsStepUp: false, seniorUserId: null }
-  return { kind: 'allow', why: unknown ? 'own-words' : i.risk === 'R' ? 'read' : 'draft' }
+  return { kind: 'allow', why: unknown ? (i.nothingPrivate ? 'nothing-private' : 'own-words') : i.risk === 'R' ? 'read' : 'draft' }
 }

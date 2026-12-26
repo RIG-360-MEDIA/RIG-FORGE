@@ -18,7 +18,7 @@ $json | & ssh -o BatchMode=yes -o ConnectTimeout=20 trijya-8 'umask 077; mkdir -
 if ($LASTEXITCODE -ne 0) { throw 't8 did not take the report' }
 
 # The new library lives on t7 only, and t7 cannot reach t8. So once a week its newest sealed copy goes to t8
-# through this laptop (never stored here, and locked with a key that is not here). t8 keeps the newest two.
+# through this laptop (never stored here, and locked with a key that is not here). t8 keeps only the newest: its drive is nearly full.
 $young = & ssh -o BatchMode=yes trijya-8 'find ~/forge-backups/new-library -name "*.age" -mtime -6 | head -1'
 if (-not $young) {
   $name = & ssh -o BatchMode=yes trijya-7-embed 'ls -1 /mnt/d/forge-next/offsite | grep "[.]age$" | tail -1'
@@ -28,6 +28,6 @@ if (-not $young) {
   $a = (& ssh -o BatchMode=yes trijya-7-embed "sha256sum /mnt/d/forge-next/offsite/$name").Split(' ')[0]
   $b = (& ssh -o BatchMode=yes trijya-8 "sha256sum $to.part").Split(' ')[0]
   if (-not $a -or $a -ne $b) { throw 'the copy on t8 is not the same' }
-  & ssh -o BatchMode=yes trijya-8 "mv $to.part $to; ls -1t ~/forge-backups/new-library/*.age | tail -n +3 | xargs -r rm --"
+  & ssh -o BatchMode=yes trijya-8 "mv $to.part $to; ls -1t ~/forge-backups/new-library/*.age | tail -n +2 | xargs -r rm --"
 }
 exit $LASTEXITCODE

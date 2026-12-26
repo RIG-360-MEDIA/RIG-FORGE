@@ -12,7 +12,7 @@ export const statusesOf = (o: Outcome): string[] => Object.keys(OUTCOMES).filter
 export const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = { done: 'Done', blocked: 'Blocked', 'not-done': 'Did not happen', open: 'Still open', unsure: 'Not sure', unknown: 'Not known' }
 
 const ASKED: Readonly<Record<string, string>> = {
-  read: 'Only looked something up, which needs no yes.', draft: 'Only made a draft, which needs no yes.', 'own-words': 'A search made only of words you typed yourself, which needs no yes.', 'allow-rule': 'The firm allows this one change without asking.', change: 'It changes something, so it needs a yes.', send: 'It leaves the firm, so it needs a yes each time.',
+  read: 'Only looked something up, which needs no yes.', draft: 'Only made a draft, which needs no yes.', 'own-words': 'A search made only of words you typed yourself, which needs no yes.', 'nothing-private': 'A search with nothing private in it, which needs no yes.', 'allow-rule': 'The firm allows this one change without asking.', change: 'It changes something, so it needs a yes.', send: 'It leaves the firm, so it needs a yes each time.',
   delete: 'It deletes something, so it needs a yes each time.', senior: 'The firm wants a senior to say yes to this.', 'own-rule': 'The person wants to be asked first about this.', repeat: 'The same thing was already asked for in this job.', 'same-person': 'Something was already asked for to the same person in this job.', 'leaving-check': 'It would have used an address or details that nobody gave, after reading text from outside.',
 }
 const ENDED: Readonly<Record<string, string>> = {
