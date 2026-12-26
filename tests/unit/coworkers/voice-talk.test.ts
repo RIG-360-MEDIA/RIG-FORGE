@@ -26,7 +26,9 @@ test('turns: after a few words it waits longer; a very long turn is closed; loud
   assert.equal(run(t, 0.1, 400)[0]![0], 'began')
   assert.deepEqual(run(t, 0.003, 1000), [])
   assert.deepEqual(run(t, 0.003, 400).map((x) => x[0]), ['ended'])
-  assert.equal(run(t, 0.1, LIMITS.longestMs + 1000).map((x) => x[0]).slice(0, 2).join(), 'began,too-long')
+  // People leave small gaps between words; a sound without any is a machine.
+  const words = Array.from({ length: Math.ceil(LIMITS.longestMs / 1000) + 1 }, () => [...run(t, 0.1, 840), ...run(t, 0.004, 160)]).flat()
+  assert.equal(words.map((x) => x[0]).slice(0, 2).join(), 'began,too-long')
   const fan = new Turns()
   run(fan, 0.011, 6000)
   assert.deepEqual(run(fan, 0.025, 1000), []) // the fan a little louder
@@ -63,12 +65,40 @@ test('reading aloud: no signs, no addresses, no tables, and every piece knows it
   assert.deepEqual(aloudParts(''), [])
 })
 
+test('a fan that starts while somebody speaks does not hold the turn, and a fan alone is nobody', () => {
+  const t = new Turns()
+  run(t, 0.003, 4000)
+  assert.equal(run(t, 0.2, 1000)[0]![0], 'began')
+  // From now on the room itself is louder than the old limit.
+  const talk: Array<[Turn, number]> = []
+  for (let i = 0; i < 6; i++) { talk.push(...run(t, 0.2, 500)); talk.push(...run(t, 0.03, 200)) }
+  assert.deepEqual(talk, [], 'still speaking')
+  const end = run(t, 0.03, 6000)
+  assert.equal(end[0]![0], 'ended')
+  assert.ok(end[0]![1] <= 3500, `${end[0]![1]} ms`)
+  assert.equal(end.length, 1, 'and the fan begins no new turn')
+  const only = new Turns()
+  run(only, 0.003, 4000)
+  assert.deepEqual(run(only, 0.05, 10_000).map(([x]) => x), ['began', 'noise'])
+})
+
+test('a door in a pause does not make it longer; the next word does', () => {
+  const t = new Turns()
+  run(t, 0.003, 4000); run(t, 0.1, 2000); run(t, 0.003, 400)
+  assert.ok(t.perhapsOver)
+  assert.deepEqual(run(t, 0.3, 40), [])
+  assert.deepEqual(run(t, 0.003, 400).map(([x]) => x), ['ended'])
+  run(t, 0.1, 2000); run(t, 0.003, 400); run(t, 0.1, 200)
+  assert.ok(!t.perhapsOver)
+  assert.deepEqual(run(t, 0.003, 700), [])
+})
+
 /** A talk with a pretend microphone, voice and server. Time goes on only when the test says so. */
-function world(o: { heard?: string[]; card?: boolean; hearFails?: boolean; voiceFails?: boolean; sayFails?: boolean; slow?: boolean; ask?: OpenQuestion } = {}) {
-  const w = { ask: o.ask ?? null, answers: [] as Array<[string, string[]]>, write: [] as Array<() => void>, clock: 0, states: [] as TalkState[], said: [] as Array<[string, number | null]>, voice: [] as string[], cards: 0, problems: [] as string[], end: null as (() => void) | null, letters: (() => {}) as (n: number) => void, words: [...(o.heard ?? [])], sounds: 0 }
+function world(o: { early?: boolean; heard?: string[]; card?: boolean; hearFails?: boolean; voiceFails?: boolean; sayFails?: boolean; slow?: boolean; ask?: OpenQuestion } = {}) {
+  const w = { heardOf: [] as number[], ask: o.ask ?? null, answers: [] as Array<[string, string[]]>, write: [] as Array<() => void>, clock: 0, states: [] as TalkState[], said: [] as Array<[string, number | null]>, voice: [] as string[], cards: 0, problems: [] as string[], end: null as (() => void) | null, letters: (() => {}) as (n: number) => void, words: [...(o.heard ?? [])], sounds: 0 }
   const talk = new LiveTalk<number>({
-    record: { begin: () => { w.voice.push('rec') }, end: async () => ++w.sounds, drop: () => {} },
-    hear: async () => { if (o.hearFails) throw new Error('no'); const text = w.words.shift() ?? ''; if (o.slow) await new Promise<void>((r) => w.write.push(r)); return text },
+    record: { begin: () => { w.voice.push('rec') }, end: async () => ++w.sounds, drop: () => { w.voice.push('drop') }, ...(o.early ? { soFar: async () => -1 } : {}) },
+    hear: async (sound) => { w.heardOf.push(sound); if (o.hearFails) throw new Error('no'); const text = w.words.shift() ?? ''; if (o.slow) await new Promise<void>((r) => w.write.push(r)); return text },
     say: async (text, heard) => { if (o.sayFails) throw new Error('no'); w.said.push([text, heard]) },
     answer: async (id, answers) => { if (o.sayFails) throw new Error('no'); w.ask = null; w.answers.push([id, answers]) },
     question: () => w.ask,
@@ -116,6 +146,31 @@ test('talk: the person speaks over it: silent within 0.4 seconds, and only what 
   // The next message has nothing cut off before it.
   await speak()
   assert.deepEqual(w.said[1], ['Go on', null])
+})
+
+test('talk: written down in the pause already, once; thrown away when the person speaks on', async () => {
+  const a = world({ early: true, heard: ['Make the fee ten lakh'] })
+  a.talk.begin(); a.frames(0.003, 500)
+  await a.speak()
+  assert.deepEqual([a.w.heardOf, a.w.said], [[-1], [['Make the fee ten lakh', null]]], 'only the early one was needed')
+  const b = world({ early: true, heard: ['Make the fee', 'Make the fee ten lakh'] })
+  b.talk.begin(); b.frames(0.003, 500)
+  b.frames(0.1, 1800); b.frames(0.003, 500); await b.settle()
+  await b.speak()
+  assert.deepEqual(b.w.said, [['Make the fee ten lakh', null]])
+  const c = world({ early: true, heard: ['', 'Hello'] })
+  c.talk.begin(); c.frames(0.003, 500)
+  await c.speak()
+  assert.deepEqual([c.w.heardOf, c.w.said], [[-1, 1], [['Hello', null]]], 'nothing found early: the whole turn is asked')
+})
+
+test('talk: only the room got louder: nothing is written, and the reading goes on', async () => {
+  const { w, talk, frames, settle } = world({ heard: ['x'] })
+  talk.begin(); frames(0.003, 4000)
+  talk.answer('The fee is twelve lakh rupees.')
+  await settle()
+  frames(0.05, 6000); await settle()
+  assert.deepEqual([w.heardOf, w.said, w.voice.includes('go'), talk.now], [[], [], true, 'speaking'])
 })
 
 test('talk: a cough or its own voice does not end the reading; "ruko" does, and nothing is sent', async () => {

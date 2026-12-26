@@ -8,6 +8,7 @@ import hmac
 import io
 import json
 import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -27,8 +28,21 @@ PART_SECONDS = 120
 RATE = 16_000
 MODEL = WhisperModel(os.environ.get("FORGE_SPEECH_MODEL", "small"), device=os.environ.get("FORGE_SPEECH_DEVICE", "cpu"),
                      compute_type=os.environ.get("FORGE_SPEECH_TYPE", "int8"))
-# Words of the trade, so they are spelled right.
-HINT = "RIG Forge, setback, FAR, FSI, plot, permit, bylaw, drawing, revision, site visit, client, proposal."
+# Words of the trade, so they are spelled right. Words of one language pull the sound towards it, so they only go with that language.
+HINTS = {
+    "en": "RIG Forge, setback, FAR, FSI, plot, permit, bylaw, drawing, revision, site visit, client, proposal.",
+    "hi": "सेटबैक, एफएआर, प्लॉट, परमिट, उपनियम, ड्रॉइंग, साइट विज़िट, क्लाइंट, प्रस्ताव, फीस।",
+}
+# How the language is chosen, what is no speech, and the guess that saves a second reading are taken over from opensky
+# (app/local-services.js, saadkamal/opensky 6fb9c87). A small model easily takes a short request for another language, such as
+# Urdu for Hindi. So the languages spoken here count for ten times as much. English and Hindi count the same: both are ours.
+OWN = tuple(x.strip() for x in os.environ.get("FORGE_SPEECH_LANGUAGES", "en,hi").split(",") if x.strip())
+OWN_WEIGHT = 10
+NO_SPEECH = re.compile(r"^(?:\[.*\]|\(.*\)|♪.*)$")
+# Made up for silence, but also really said: only dropped when the model itself hears little speech in it.
+PERHAPS_NO_SPEECH = re.compile(r"^(?:you|thank you|thanks for watching|धन्यवाद)[.!।]*$", re.IGNORECASE)
+# The language spoken last. Only touched while the model is busy with one sound.
+LAST = OWN[0] if OWN else "en"
 BUSY = threading.Semaphore(1)
 WAITING = threading.Semaphore(4)
 
@@ -81,9 +95,32 @@ def heard(sound: bytes, names: str = "") -> str:
 
 
 def spoken(wave: np.ndarray, names: str) -> list:
-    parts, _info = MODEL.transcribe(wave, vad_filter=True, beam_size=5, initial_prompt=f"{HINT} {names}".strip(), condition_on_previous_text=False)
-    # Whisper makes up words for silence; those parts carry their own warning.
-    return [p for p in parts if not (p.no_speech_prob > 0.6 and p.avg_logprob < -1.0)]
+    global LAST
+    # The model says how likely each language is before it writes a word. The guess is the one spoken last; written again only if it was another.
+    parts, info = asked(wave, LAST, None, names)
+    language = likeliest(info.all_language_probs) or info.language
+    if language != LAST or language != info.language:
+        parts, info = asked(wave, language, language, names)
+        LAST = language if language in OWN else LAST
+    return [p for p in parts if said(p, HINTS.get(language, ""))]
+
+
+def asked(wave: np.ndarray, hint: str, language: str | None, names: str) -> tuple:
+    return MODEL.transcribe(wave, language=language, vad_filter=True, beam_size=5, initial_prompt=f"{HINTS.get(hint, '')} {names}".strip() or None, condition_on_previous_text=False)
+
+
+def likeliest(odds: list[tuple[str, float]] | None) -> str | None:
+    return max(odds, key=lambda o: o[1] * (OWN_WEIGHT if o[0] in OWN else 1))[0] if odds else None
+
+
+def said(p: object, hint: str) -> bool:
+    """Whisper makes up words for silence, or says the hint again. Such a part is no speech."""
+    text = p.text.strip()
+    if p.no_speech_prob > 0.6 and p.avg_logprob < -1.0:
+        return False
+    if not text or NO_SPEECH.match(text) or (hint and text.rstrip(".।") == hint.rstrip(".।")):
+        return False
+    return not (PERHAPS_NO_SPEECH.match(text) and p.no_speech_prob > 0.3)
 
 
 def heard_part(sound: bytes, start: float, names: str) -> dict:

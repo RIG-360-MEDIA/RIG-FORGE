@@ -12,7 +12,7 @@ export type TalkState = 'off' | 'listening' | 'hearing' | 'writing' | 'thinking'
 export interface OpenQuestion { id: string; asks: ReadonlyArray<{ question: string; choices: readonly string[] }> }
 export interface TalkPorts<Sound> {
   /** The recorder keeps the last half second all the time, so the first word is whole. `end` gives the sound since `begin` and records on at once. */
-  record: { begin: () => void; end: () => Promise<Sound>; drop: () => void }
+  record: { begin: () => void; end: () => Promise<Sound>; drop: () => void; /** All of the turn until now, while it records on. */ soFar?: () => Promise<Sound> }
   /** Sound to words, on our own machine. */
   hear: (sound: Sound) => Promise<string>
   /** Sends the words. `heard`: how many letters of the last answer the person has really heard, null when it was all. */
@@ -31,6 +31,9 @@ export interface TalkPorts<Sound> {
 const ECHO_MS = 6000
 /** Words that wait for the rest of what is being said are sent at this length, well below what one message may hold. */
 const MOST_HELD = 5000
+/** A machine that writes slower than this has nothing to spare for words that perhaps go on. */
+const SLOW_MS = 1_200
+const MOST_EARLY = 2
 const NOT_HEARD = 'That was not heard. Please say it again, or write it.'
 const NO_VOICE = 'I cannot read this aloud. It is on your screen.'
 
@@ -51,7 +54,11 @@ export class LiveTalk<Sound> {
   /** The person is speaking just now. */
   private speaks = false
   /** Turns that still have to be written down, in their order. */
-  private turnsToWrite: Array<{ sound: Promise<Sound>; was: Reading | null }> = []
+  private turnsToWrite: Array<{ sound: Promise<Sound>; was: Reading | null; early: Promise<string> | null }> = []
+  /** Written down in the pause already, so the answer begins sooner. Thrown away when the person speaks on. After opensky, app/speech.js. */
+  private early: Promise<string> | null = null
+  private tries = 0
+  private took = 0
   private working = false
   /** Written down already, but the person went on speaking: it goes out together with the rest. */
   private held = ''
@@ -70,6 +77,7 @@ export class LiveTalk<Sound> {
     this.turnsToWrite = []; this.next = []
     this.held = ''
     this.speaks = this.working = false
+    this.early = null
     this.p.voice.stop(); this.p.record.drop(); this.turns.reset(); this.to('off')
   }
 
@@ -79,19 +87,42 @@ export class LiveTalk<Sound> {
     const t = this.turns.frame(level, ms, this.state === 'speaking')
     if (t === 'began') {
       this.speaks = true
+      this.early = null
+      this.tries = 0
       this.p.record.begin()
       // Silent at once. Whether it was really the person is known when the words are there.
       if (this.reading) this.p.voice.pause()
       this.to('hearing')
+    } else if (t === 'noise') {
+      // Only the room: nothing was said, so nothing is written down.
+      this.speaks = false
+      this.early = null
+      this.p.record.drop()
+      this.goOn()
+      if (!this.working) this.readNext()
     } else if (t !== null) {
       this.speaks = false
       const sound = this.p.record.end()
       // It may fail while an earlier turn is still being written. Then it is told in its turn.
       sound.catch(() => {})
-      this.turnsToWrite.push({ sound, was: this.reading })
+      this.turnsToWrite.push({ sound, was: this.reading, early: t === 'ended' ? this.early : null })
+      this.early = null
       this.to('writing')
       void this.work()
+    } else if (!this.turns.perhapsOver) this.early = null
+    else if (this.early === null && this.p.record.soFar && !this.working && this.tries < MOST_EARLY && this.took <= SLOW_MS) {
+      this.tries++
+      const early = this.p.record.soFar().then((s) => this.written(s))
+      // Not yet anybody's fault: then the whole turn is written down as usual.
+      early.catch(() => {})
+      this.early = early
     }
+  }
+  private async written(sound: Sound): Promise<string> {
+    const since = this.p.now()
+    const text = (await this.p.hear(sound)).trim()
+    this.took = this.p.now() - since
+    return text
   }
 
   private async work(): Promise<void> {
@@ -99,7 +130,7 @@ export class LiveTalk<Sound> {
     this.working = true
     const mine = this.session
     for (let t = this.turnsToWrite.shift(); t; t = this.turnsToWrite.shift()) {
-      const text = await t.sound.then((s) => this.p.hear(s)).then((x) => x.trim(), () => null)
+      const text = (await t.early?.catch(() => '')) || (await t.sound.then((s) => this.written(s)).catch(() => null))
       if (mine !== this.session) return
       if (text === null) this.p.show.problem(NOT_HEARD)
       const words = text === null ? '' : this.meant(text, t.was)

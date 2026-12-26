@@ -9,6 +9,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 
 import { hear, hearPart } from '../../lib/coworkers/speech'
+import { Turns } from '../../lib/coworkers/voice-turns'
 
 const ROOT = path.resolve(process.env.COWORKERS_LAB_TMP ?? path.join(process.cwd(), 'node_modules', '.cache'))
 const KEY = randomBytes(24).toString('hex')
@@ -105,6 +106,37 @@ for (const [kind, extra] of [
     t.diagnostic(`${kind}: ${all - missed.length} of ${all} key words; middle wait ${times[times.length >> 1]} ms, longest ${times.at(-1)} ms`)
     for (const m of missed) t.diagnostic(m)
     assert.ok(all >= 120 && (all - missed.length) / all >= 0.9, missed.join('\n'))
+  })
+}
+
+/** How loud it is in every 20 ms, as the page's ear tells it. */
+const levels = (file: string, filter: string): number[] => {
+  const raw = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-filter_complex', filter, '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'], { maxBuffer: 64 * 1024 * 1024 })
+  const wave = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length >> 2) * 4))
+  return Array.from({ length: Math.floor(wave.length / 320) }, (_, i) => Math.sqrt(wave.subarray(i * 320, (i + 1) * 320).reduce((s, x) => s + x * x, 0) / 320))
+}
+for (const [room, fan, from] of [['a quiet room', 0.002, 0], ['a fan all the time', 0.12, 0], ['a fan that starts in the middle of the sentence', 0.12, 5]] as const) {
+  test(`whose turn it is, with real sentences: one turn for each in ${room}`, (t) => {
+    const wrong: string[] = []
+    const waits: number[] = []
+    for (const v of VOICES) for (const i of SAID.keys()) {
+      // Four seconds of the room, the sentence, eight seconds of the room.
+      const all = levels(path.join(dir, `${v}-${i}.wav`), `[0:a]aresample=16000,loudnorm=I=-22,aresample=16000,adelay=4000,apad=pad_dur=8[v];anoisesrc=color=pink:amplitude=${fan}:sample_rate=16000[n0];[n0]volume=enable='lt(t,${from})':volume=0.02[n];[v][n]amix=inputs=2:duration=first:normalize=0`)
+      const quiet = levels(path.join(dir, `${v}-${i}.wav`), '[0:a]aresample=16000,loudnorm=I=-22,aresample=16000')
+      const last = 4000 + 20 * quiet.reduce((at, x, n) => (x > 0.02 ? n : at), 0)
+      const first = 4000 + 20 * quiet.findIndex((x) => x > 0.02)
+      const turns = new Turns()
+      const got = all.flatMap((level, n) => { const r = turns.frame(level, 20); return r ? [[r, n * 20] as const] : [] })
+      const ended = got.find(([r]) => r === 'ended')
+      // A room that is loud from the start may count as a voice until it is known. That is thrown away before anybody speaks.
+      const talk = got[1]?.[0] === 'noise' && got[1][1] < first ? got.slice(2) : got
+      if (talk.map(([r]) => r).join() !== 'began,ended' || talk[0]![1] > first + 500 || ended![1] < last - 200) wrong.push(`${v} "${SAID[i]![0]}": ${JSON.stringify(got)}, first word at ${first}, last at ${last}`)
+      if (ended) waits.push(ended[1] - last)
+    }
+    waits.sort((a, b) => a - b)
+    t.diagnostic(`${room}: ${SAID.length * VOICES.length - wrong.length} of ${SAID.length * VOICES.length} are one whole turn; it is over ${waits[waits.length >> 1]} ms after the last word, at most ${waits.at(-1)}`)
+    for (const w of wrong) t.diagnostic(w)
+    assert.ok(wrong.length <= 2, wrong.join('\n'))
   })
 }
 

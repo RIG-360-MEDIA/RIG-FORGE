@@ -23,6 +23,13 @@ function recorder(stream: MediaStream): TalkPorts<Blob>['record'] & { fresh: () 
     begin: () => { turn = true },
     end: async () => { turn = false; const sound = stop(); start(); return sound },
     drop: () => { turn = false },
+    soFar: () => new Promise((ok, no) => {
+      const mine = parts
+      if (r.state !== 'recording') return no(new Error('not-recording'))
+      // Behind the one that keeps the part, so it is among them by then.
+      r.addEventListener('dataavailable', () => ok(new Blob(mine)), { once: true })
+      r.requestData()
+    }),
     fresh: () => { if (!turn && performance.now() - since > FRESH_MS) { void stop(); start() } },
     close: () => { void stop() },
   }
