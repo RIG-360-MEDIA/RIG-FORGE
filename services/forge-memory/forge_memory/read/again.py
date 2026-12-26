@@ -8,6 +8,7 @@ Runs after read.links, on the live readings. Safe to run again: the new pairs of
 from __future__ import annotations
 
 import argparse
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from typing import Any
@@ -17,6 +18,7 @@ from psycopg.types.json import Jsonb
 from ..config import Settings
 from ..db import login
 from ..phrases import SAME_PHRASES, phrases
+from .anchors import Piece
 from .labels import tidy
 from .links import Card, Library, read_library
 
@@ -25,6 +27,17 @@ IN_FAMILIES = 4  # and one that stands in more laws than this is a letterhead, a
 CLEARLY = 2  # the best passage must share so many times more than the next one
 SURE_ROWS = 5
 MAINS = 2
+SAME_TEXT = 0.85  # so much of both passages in common and no other figure: the later paper changes nothing here
+
+
+def _head_of_paper(piece: Piece, card: Card) -> bool:
+    """The gazette lines, the number and the subject on the first page: every paper of an office has the same ones."""
+    return not piece.key and piece.page <= card.first
+
+
+def _same_text(rule: Piece, change: Piece) -> bool:
+    ours, theirs = phrases(rule.body), phrases(change.body)
+    return len(ours & theirs) >= SAME_TEXT * max(len(ours), len(theirs)) and Counter(re.findall(r"\d+", rule.body)) == Counter(re.findall(r"\d+", change.body))
 
 
 class Again:
@@ -32,6 +45,7 @@ class Again:
         self.lib = lib
         self._of_rule: dict[Card, dict[tuple[str, ...], set[int]]] = {}
         self._common = self._in_many_laws()
+        self._piece = {piece.id: piece for pieces in lib.pieces.values() for piece in pieces}
         self._key = {piece.id: tidy("clause", piece.key) if piece.key else "" for pieces in lib.pieces.values() for piece in pieces}
 
     def _in_many_laws(self) -> set[int]:
@@ -49,7 +63,7 @@ class Again:
         if law not in self._of_rule:
             found: dict[tuple[str, ...], set[int]] = defaultdict(set)
             for piece in self.lib.of(law.hash, law)[1]:
-                if piece.kind != "page":
+                if piece.kind != "page" and not _head_of_paper(piece, law):
                     for row in phrases(piece.body):
                         found[row].add(piece.id)
             self._of_rule[law] = {row: some for row, some in found.items() if len(some) <= IN_A_RULE and hash(row) not in self._common}
@@ -59,7 +73,7 @@ class Again:
         out = []
         laws = self.lib.mains(card)[:MAINS]
         for piece in self.lib.of(card.hash, card)[1] if laws else ():
-            if piece.kind == "page":
+            if piece.kind == "page" or _head_of_paper(piece, card):
                 continue
             rows = phrases(piece.body)
             for law in laws:
@@ -69,6 +83,8 @@ class Again:
                 if not best or best[0][1] < SAME_PHRASES or (len(best) > 1 and best[0][1] < CLEARLY * best[1][1]):
                     continue
                 to, count = best[0]
+                if _same_text(self._piece[to], piece):
+                    continue
                 same_number = bool(self._key[piece.id]) and self._key[piece.id] == self._key[to]
                 out.append({"piece": piece.id, "to": to, "shared": count, "sure": same_number and count >= SURE_ROWS and bool(self.lib.cites(card, law))})
         return out

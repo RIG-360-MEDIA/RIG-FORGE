@@ -68,6 +68,16 @@ def test_a_letterhead_is_no_sentence_of_a_rule(lib, settings):  # noqa: F811
     assert _later(lib, *mains) == set()
 
 
+def test_a_clause_printed_again_without_any_change_is_no_change(lib, settings):  # noqa: F811
+    place, family = lib.place("Same city"), "Same City Building Rules"
+    main, m = lib.written(("clause", "4.13", "", OLD),)
+    copy, _ = lib.written(("clause", "4.13", "", OLD.replace("forty", "forty ")),)
+    lib.sort(main, part(place, family, "main", "2020-01-01", 1))
+    lib.sort(copy, part(place, family, "change", "2024-01-01", 1))
+    write(settings, lib.database, [copy])
+    assert _later(lib, *m) == set()
+
+
 def test_the_search_takes_a_sure_one_as_the_change_and_an_unsure_one_as_maybe(monkeypatch):
     pytest.importorskip("qdrant_client")
     from forge_memory.search.find import Ask, Finder
