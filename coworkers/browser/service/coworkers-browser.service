@@ -15,6 +15,10 @@ Environment=NODE_ENV=production
 Environment=NODE_OPTIONS=--max-old-space-size=1024
 # The Chromium that fits this version, in a folder of its own: other programs of this user tidy up the usual one.
 Environment=PLAYWRIGHT_BROWSERS_PATH=%h/coworkers/browsers
+# On a computer without them: the system files Chromium asks for (nspr, nss, asound) and letters for Hindi, unpacked in that
+# folder, so nothing has to be put into the system. A folder that is not there does no harm.
+Environment=LD_LIBRARY_PATH=%h/coworkers/browsers/libs/usr/lib/x86_64-linux-gnu
+Environment=FONTCONFIG_FILE=%h/coworkers/browsers/fonts.conf
 ExecStart=%h/coworkers/node/bin/node --import tsx coworkers/browser/main.ts %h/coworkers/browser.json
 Restart=always
 RestartSec=15
