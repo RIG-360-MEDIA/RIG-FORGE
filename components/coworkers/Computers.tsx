@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { api, type Computers as Data } from './api'
 import css from './coworkers.module.css'
+import GetAddOn from './GetAddOn'
 import { stateOf } from './parts'
 
 
@@ -49,6 +50,7 @@ export default function Computers({ start = false }: { /** It stands open alread
               {c.old && <p className="w-full text-[13px]">Update Forge Helper on this PC.</p>}
             </div>
           ))}
+          <GetAddOn open={count === 0 && !code} />
           {code
             ? <p>Type this code in the Forge add-on within five minutes:<strong className="mt-1 block select-all text-xl tracking-[0.08em]">{code}</strong></p>
             : <button type="button" className={css.pill} onClick={() => void act(async () => setCode((await api<{ code: string }>('computers/begin', {})).code))}>{count > 0 ? 'Connect another' : 'Get a code'}</button>}

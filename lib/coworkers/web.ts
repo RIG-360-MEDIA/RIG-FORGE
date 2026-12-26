@@ -29,7 +29,7 @@ const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
 const MAX_RESULT_BODY = 1024 * 1024
 
-export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb; speech: SpeechPlace | null; /** On RIG's own list: sees numbers of every firm. */ rig: boolean; rigPeople: string[]; /** The firms that have coworkers on. */ orgs: string[]; /** Forge's number at Autodesk, never the secret. Null: not set up. */ autodeskId: string | null }
+export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb; /** Forge's own addresses. */ origins: readonly string[]; speech: SpeechPlace | null; /** On RIG's own list: sees numbers of every firm. */ rig: boolean; rigPeople: string[]; /** The firms that have coworkers on. */ orgs: string[]; /** Forge's number at Autodesk, never the secret. Null: not set up. */ autodeskId: string | null }
 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '', rigPeople: list(process.env.COWORKERS_RIG_PEOPLE) })
@@ -92,7 +92,7 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
     const fresh = Date.now() - signedInAt < FRESH_SIGN_IN_MS
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
-    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechFrom(process.env), autodeskId: autodeskApp(process.env)?.clientId ?? null, orgs, rigPeople, rig: onRigList(rigPeople, { orgId, userId: claims.userId }) }
+    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, origins, speech: speechFrom(process.env), autodeskId: autodeskApp(process.env)?.clientId ?? null, orgs, rigPeople, rig: onRigList(rigPeople, { orgId, userId: claims.userId }) }
     await lookForWorker(db)
     try {
       // An older copy of the database is being put right: a yes given now could be for something done long ago.

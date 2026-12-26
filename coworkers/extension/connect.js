@@ -1,4 +1,8 @@
+import { FORGE_HOSTS } from './config.js'
+
 const $ = (id) => document.getElementById(id)
+// An add-on made by one Forge knows its address already.
+if (FORGE_HOSTS.length > 0) $('address').value = FORGE_HOSTS[0]
 const ask = (m) => chrome.runtime.sendMessage(m)
 
 async function show() {
