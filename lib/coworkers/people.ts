@@ -23,7 +23,7 @@ export interface Coworker {
 }
 
 /** Memory and company knowledge, for everyone. */
-const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'library.*', 'registers.*', 'pictures.*', 'watch.news'] as const
+const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'library.*', 'registers.*', 'folder.*', 'pictures.*', 'watch.news'] as const
 /** How every coworker works: its plan, reading long results again, reaching the person, and asking back when another coworker gave the task. */
 export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'team.more', 'standing.*', 'review.look'] as const
 /** For one that leads a talk: who may ask nobody never sees these. */

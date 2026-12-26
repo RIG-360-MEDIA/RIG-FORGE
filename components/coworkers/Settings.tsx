@@ -19,6 +19,7 @@ import OwnRules from './OwnRules'
 import RecordList from './RecordList'
 import Rights from './Rights'
 import Rules from './Rules'
+import Folder from './Folder'
 import SignIns from './SignIns'
 import Tools from './Tools'
 import Troubles from './Troubles'
@@ -49,7 +50,7 @@ export default function Settings({ start, said, jobId, choices, onChanged, onAdd
         {tab === 'models' && <Models coworkers={choices.coworkers} start={start === 'models' ? 'money' : undefined} />}
         {tab === 'usage' && <><Usage />{choices.isAdmin && <Costs />}</>}
         {tab === 'ask' && <OwnRules projects={choices.projects} />}
-        {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div><div className="mt-8 empty:hidden"><Autodesk said={start === 'devices' ? said : undefined} /></div><div className="mt-8 empty:hidden"><SignIns /></div><div className="mt-8"><Microsoft said={start === 'devices' ? said : undefined} /></div></>}
+        {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div><div className="mt-8"><Folder /></div><div className="mt-8 empty:hidden"><Autodesk said={start === 'devices' ? said : undefined} /></div><div className="mt-8 empty:hidden"><SignIns /></div><div className="mt-8"><Microsoft said={start === 'devices' ? said : undefined} /></div></>}
         {tab === 'checks' && <FirmChecks projects={choices.projects} />}
         {tab === 'words' && <VoiceWords isAdmin={choices.isAdmin} />}
         {tab === 'record' && <RecordList projects={choices.projects} onJob={onJob} />}

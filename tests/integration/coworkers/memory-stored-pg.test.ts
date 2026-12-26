@@ -151,7 +151,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
     CoworkerMate: { tools: [] }, CoworkerSchedule: { kind: 'page', status: 'on', rule: {} }, CoworkerCaller: { secret: 'v1:x', status: 'on' }, CoworkerOwnRule: { acts: ['mail.send'], placeKind: 'folder', place: 'C:\\' },
     CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' }, CoworkerComputer: { kind: 'windows', state: 'open' },
     CoworkerMailStart: { from: 'a@b.example', status: 'on' }, CoworkerReplyWait: { state: 'waiting', address: 'a@b.example' },
-    CoworkerSkill: { scope: 'me', state: 'in-use' }, CoworkerBook: { scope: 'me' }, CoworkerBoard: { state: 'on' }, CoworkerRecipe: { status: 'kept', keptAt: iso() }, CoworkerSiteSignIn: { locked: 'v1:x' },
+    CoworkerSkill: { scope: 'me', state: 'in-use' }, CoworkerBook: { scope: 'me' }, CoworkerBoard: { state: 'on' }, CoworkerRecipe: { status: 'kept', keptAt: iso() }, CoworkerFolderFile: { by: 'person', projectId: null }, CoworkerSiteSignIn: { locked: 'v1:x' },
     CoworkerRegister: LIST,
   }
   /** Rows that hang on another one, which holds nothing of it. */
@@ -202,7 +202,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length, kinds('computer').length, kinds('mail-rule').length, kinds('mail'), kinds('answer').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound'), count('CoworkerComputer'), count('CoworkerMailStart'), ['m-held'], count('CoworkerReplyWait') - 1])
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
   assert.deepEqual(['skill', 'book', 'board', 'reminder'].map((k) => kinds(k).length), [['CoworkerSkill', 'CoworkerSkillVersion', 'CoworkerSkillFile'], ['CoworkerBook', 'CoworkerBookPart'], ['CoworkerBoard', 'CoworkerBoardCard'], ['CoworkerReminder', 'CoworkerReminderDate']].map((x) => x.reduce((n, table) => n + count(table), 0)))
-  assert.deepEqual(['repeat-file', 'recipe', 'sign-in'].map((k) => kinds(k).length), ['CoworkerScheduleFile', 'CoworkerRecipe', 'CoworkerSiteSignIn'].map(count))
+  assert.deepEqual(['repeat-file', 'recipe', 'sign-in', 'folder-file'].map((k) => kinds(k).length), ['CoworkerScheduleFile', 'CoworkerRecipe', 'CoworkerSiteSignIn', 'CoworkerFolderFile'].map(count))
   assert.equal(kinds('register').length, count('CoworkerRegister') + count('CoworkerRegisterRow'))
   assert.ok(p.repeats.some((x) => x.id === 'both'))
 

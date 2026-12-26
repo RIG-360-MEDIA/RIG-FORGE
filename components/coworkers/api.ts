@@ -200,6 +200,7 @@ const WORDS: Record<string, string> = {
   'never-comes': 'With this it would never run. Choose a later time or another last day.',
   'too-many-schedules': 'You have as many of these as you can have. Remove one first.',
   'no-such-project': 'You are not on that project any more.',
+  'folder-full': 'The folder is full. Remove something first.',
   'no-such-model': 'That model is no longer available. Choose another.',
   unreachable: 'Forge could not be reached. Check your connection.',
 }

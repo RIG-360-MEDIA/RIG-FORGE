@@ -10,7 +10,7 @@ import { GONE_ADDRESS, same, wipeAny, wipeText, type Form, type Sum, type Trace 
 import { isRecord } from './words'
 
 /** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders, a rule for emails, an email that was held back, an answer they wait for, a skill, a document that was learned, a board, a reminder with dates, a file of a repeating job, ready steps for a website, a sign-in that is kept, a register. */
-export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer' | 'skill' | 'book' | 'board' | 'reminder' | 'repeat-file' | 'recipe' | 'sign-in' | 'register'; id: string; name: string }
+export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer' | 'skill' | 'book' | 'board' | 'reminder' | 'repeat-file' | 'folder-file' | 'recipe' | 'sign-in' | 'register'; id: string; name: string }
 export interface Marks { /** What people typed, and what was made of it. */ own: readonly Trace[]; /** What came from outside: one rare word proves nothing there. */ read: readonly Trace[]; sum: Sum }
 type Who = { orgId: string; userId: string }
 

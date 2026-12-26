@@ -20,6 +20,7 @@ export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly
   web: { name: 'Search and read the web', tools: ['web'] },
   files: { name: 'Read and make documents', tools: ['files', 'docs', 'remarks', 'pdf', 'tables'] },
   registers: { name: 'Registers: lists that live on', tools: ['registers'] },
+  folder: { name: 'The lasting folder: files that stay from job to job', tools: ['folder'] },
   browser: { name: 'Work in the person’s own Chrome', tools: ['forms', 'page', 'computers'] },
   site: { name: 'Work through websites in Forge’s own browser', tools: ['site', 'recipe'] },
   pc: { name: 'Files on the person’s PC', tools: ['pc', 'undo', 'computers'] },

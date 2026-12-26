@@ -139,6 +139,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerAutodeskSignIn: { person: 'step', talk: 'none', files: KEYS },
   CoworkerAutodeskFirm: { person: 'firm', talk: 'none', files: 'rows' },
   CoworkerSiteSignIn: { person: 'gone', talk: 'none', files: KEYS },
+  CoworkerFolderFile: { person: 'gone', talk: 'none', files: PRIVATE, bite: 5 },
   CoworkerMicrosoft: { person: 'gone', talk: 'none', files: KEYS },
   CoworkerMicrosoftFirm: { person: 'firm', talk: 'none', files: 'rows' },
   CoworkerSignInClient: { person: 'none', talk: 'none', files: KEYS },

@@ -105,6 +105,10 @@ export const WORK_KEPT: readonly string[] = [
   `SELECT 'repeat-file', f."id", f."name", jsonb_build_array(f."name", (SELECT c."text" FROM "CoworkerFile" c WHERE c."organizationId" = $1 AND c."scheduleFile" = f."id"
        AND EXISTS (SELECT 1 FROM (SELECT lower(c."text") AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0) LIMIT 1))
      FROM "CoworkerScheduleFile" f JOIN "CoworkerSchedule" s ON s."id" = f."scheduleId" AND s."organizationId" = $1 AND s."status" <> 'ended' WHERE f."organizationId" = $1 AND f."userId" = $2`,
+  // The same bytes read in a job say what is in it, whichever job that was.
+  `SELECT 'folder-file', f."id", f."name", jsonb_build_array(f."name", (SELECT c."text" FROM "CoworkerFile" c WHERE c."organizationId" = $1 AND c."userId" = $2 AND c."sha256" = f."sha256"
+       AND EXISTS (SELECT 1 FROM (SELECT lower(c."text") AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0) LIMIT 1))
+     FROM "CoworkerFolderFile" f WHERE f."organizationId" = $1 AND f."userId" = $2`,
   // Lists that live on after a job. In one that others read too, only what this person's own jobs wrote counts. Older values are not
   // told: they are taken out, see register-forget.ts.
   `SELECT 'register', r."id", r."name", jsonb_build_array(CASE WHEN r."userId" = $2 THEN jsonb_build_array(r."name", r."nameKey", r."columns") END,

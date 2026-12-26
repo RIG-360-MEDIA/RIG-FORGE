@@ -17,6 +17,7 @@ export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
   { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*', 'tables.*'] },
   { id: 'registers', name: 'Registers: lists that live on', tools: ['registers.*'] },
+  { id: 'folder', name: 'The lasting folder: files that stay from job to job', tools: ['folder.*'] },
   { id: 'browser', name: 'Work on websites and fill in forms', tools: ['site.*', 'recipe.*', 'forms.*', 'page.read', 'computers.*'] },
   { id: 'pc', name: 'Files on your PC', tools: ['pc.*', 'undo.*', 'computers.*'] },
   { id: 'apps', name: 'Programs on your PC', tools: ['apps.*', 'undo.*', 'computers.*'] },
