@@ -141,3 +141,5 @@ def test_a_table_brings_the_sentence_above_it_but_not_from_a_paper_that_is_shut(
                   ("clause", "Table-8 Heights"), ("table", "| e | f |"))
     got = {row[0]: row[1] for row in shelf.chat.execute("SELECT * FROM lead_ins(%s, %s)", (shelf.seal(), again)).fetchall()}
     assert "substituted" in got[again[3]] and got[again[5]] == "Table-8 Heights", "a title printed again on the next page is not the sentence above; the title of a new table is"
+    run = {(row[0], row[1]) for row in shelf.chat.execute("SELECT * FROM table_run(%s, %s)", (shelf.seal(), [*open_ids, *shut, *again])).fetchall() if row[0] != row[1]}
+    assert run == {(open_ids[1], open_ids[2]), (open_ids[2], open_ids[1]), (again[1], again[3]), (again[3], again[1])}, "words between two tables part them; a title printed again does not; nothing of a shut paper"

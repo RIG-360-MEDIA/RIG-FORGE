@@ -48,6 +48,7 @@ class Hit:
     state: str = ""  # office files: how good this copy is
     look: str = ""  # a table: what its second look said (good | differs | picture only | no table). Empty: nobody looked yet
     lead: str = ""  # the sentence above a table, which often is the only one that says what the table is for
+    begins: int = 0  # a later half of a table: the page where the table begins, with its title and headings
 
     @property
     def year(self) -> str:

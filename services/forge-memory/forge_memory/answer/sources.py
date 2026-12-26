@@ -67,6 +67,8 @@ def source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURC
         top.append(f"counts only in {hit.only_in}")
     if hit.not_in:
         top.append(f"does not count in {hit.not_in}")
+    if hit.begins and hit.begins != hit.page:
+        top.append(f"the rest of a table that begins on page {hit.begins}")
     return ", ".join(top) + f"\n{hit.above}\n{body}".replace("====", "= = = =")
 
 

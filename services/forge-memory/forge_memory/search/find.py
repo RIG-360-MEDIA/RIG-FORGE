@@ -22,6 +22,7 @@ from .looked import broken, states, with_states, without_broken
 from .order import LONGEST_QUESTION, Sorter, by_wording, counted, moved_up
 from .schemes import SCHEMES
 from .spread import spread_rows
+from .torn import runs, whole
 
 USABLE = ("latest", "change")
 UNSORTED = ("not_sure",)
@@ -37,6 +38,7 @@ NUMBERED = re.compile(r"(?:\btable|\bannexure|\bschedule|तालिका|स�
 SIGNS = re.compile(r"[#$*+;<>=\"^~`{}\\@]")
 AT_ONCE = 400  # changes the database takes in one question
 CHANGES = 3  # passages of a later paper that a changed clause brings along
+TORN, PER_TABLE = 8, 2  # the first passages whose other halves are brought, and halves for each
 MAYBE_BROUGHT, MAYBE_WITHIN = 2, 80  # and of papers that only may change it: so many, from the first places of the search
 
 
@@ -179,7 +181,7 @@ class Finder:
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
         rank = {piece: n for n, piece in enumerate(ids)}
-        return Found(self.with_changes(seal, self._with_next(seal, chosen, ask, day), ask, day, rank), self._drafts(seal, ask.place))
+        return Found(self.with_changes(seal, self._with_rest(seal, self._with_next(seal, chosen, ask, day), ask, day), ask, day, rank), self._drafts(seal, ask.place))
 
     def unsorted(self, seal: str, ask: Ask) -> list[Hit]:
         """Passages of papers that nobody could sort for sure. No answer is made from them; that they are there may be said."""
@@ -205,6 +207,18 @@ class Finder:
             follower = opened.pop(after.get(hit.piece, 0), None)
             if follower is not None and follower.file == hit.file:
                 out.append(follower)
+        return out
+
+    def _with_rest(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
+        """A table over a page turn is stored in halves: whoever finds one of them gets the others, right behind it."""
+        have = {hit.piece for hit in hits}
+        near = {}
+        for piece, run in runs(self.con, seal, [hit.piece for hit in hits[:TORN] if hit.kind == "table"]).items():
+            near[piece] = [other for other in whole(run, piece)[2] if other not in have][:PER_TABLE]
+        opened = self.open(seal, sorted({other for others in near.values() for other in others}), ask, day) if any(near.values()) else {}
+        out: list[Hit] = []
+        for hit in hits:
+            out += [hit, *(half for other in near.get(hit.piece, ()) if (half := opened.pop(other, None)) is not None and half.file == hit.file)]
         return out
 
     def _more_of(self, level: int, seal: str, ask: Ask, chosen: list[Hit], pool: list[Hit], limits: m.Filter, day: date) -> list[Hit]:
@@ -263,6 +277,10 @@ class Finder:
         every = [piece for piece, hit in kept.items() if hit.kind == "table"]
         for piece, body in self.con.execute("SELECT piece_id, body FROM filled_tables(%s, %s)", (seal, every)) if every else ():
             kept[piece] = replace(kept[piece], body=body)
+        for piece, run in runs(self.con, seal, every).items() if every else ():  # the later half of a table has no title and no headings of its own
+            headed, begins, _ = whole(run, piece)
+            if headed is not None:
+                kept[piece] = replace(kept[piece], body=headed, begins=begins)
         for piece in every:
             kept[piece] = replace(kept[piece], body=spread_rows(kept[piece].body))
         for piece, words in self.con.execute("SELECT piece_id, words FROM lead_ins(%s, %s)", (seal, every)) if every else ():
