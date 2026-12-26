@@ -114,12 +114,21 @@ const dayName = (d: string): string => { const [y, m, day] = d.split('-') as [st
 
 export interface Unsourced { value: string; line: string }
 
+/** The number of a heading, "### 1.2 Fee", states nothing. A heading that begins with a measure, "### 1.5 m setback", does. */
+const HEAD = /^(\s*#{1,6}\s+[*_]*)(\d{1,2}(?:\.\d{1,2})*)[.)]?\s+(?=[\p{Lu}\p{Lo}"“])/gmu
+const TO_HEAD = /(?<![\p{L}\p{M}])(?:see|sections?|headings?|points?|parts?)(?:\s*(?:,|–|-|&|and|to|or)?\s*\d{1,2}(?:\.\d{1,2})*(?![\d%]|\.\d))+/giu
+/** The text without the numbers of its own headings, there and where it points to them. */
+function withoutHeads(text: string): string {
+  const heads = new Set([...text.matchAll(HEAD)].map((m) => m[2]!))
+  return heads.size === 0 ? text : text.replace(HEAD, '$1').replace(TO_HEAD, (t) => ((t.match(/\d+(?:\.\d+)*/g) ?? []).every((n) => heads.has(n)) ? ' ' : t))
+}
+
 /** What a text states without a source. `strict`: something was read for this job, so its figures should come from there. */
 export function unsourced(text: string, read: ReadFigures, strict: boolean): Unsourced[] {
   const found: Unsourced[] = []
   /** Figures that stand above, known or worked out: by column in a table, by unit in plain lines. */
   const above = new Map<string, Figure[]>()
-  for (const raw of sentences(text).filter((l) => !l.includes(NOWHERE))) {
+  for (const raw of sentences(withoutHeads(text)).filter((l) => !l.includes(NOWHERE))) {
     const line = plain(raw).trim()
     const v = valuesIn(line)
     if (v.numbers.length + v.dates.length + v.times.length === 0) continue

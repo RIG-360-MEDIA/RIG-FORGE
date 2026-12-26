@@ -107,3 +107,11 @@ test('a period that ends on a known day may begin whole months before it, any ot
 test('what the person sees in the answer itself is not called unproved', () => {
   assert.deepEqual(worthTelling(['Three most important changes in 25 Oct-25 Dec 2026 identified', 'The drawing is saved in the project folder']), ['The drawing is saved in the project folder'])
 })
+
+test('the numbers of its own headings are not figures; a measure in a heading, and one after "see", are', () => {
+  const report = '## 1. Gurugram\n\n### 1.2 Fee\n\nNot found.\n\n### 1.6 Renewal\n\nNo fee (see 1.2). Headings 1.2–1.6 are section numbers.'
+  assert.deepEqual(values(report, new ReadFigures()), [])
+  assert.deepEqual(values('### 1.2 Setback\n\nThe front setback is 1.2 m.', new ReadFigures()), ['1.2 m'])
+  assert.deepEqual(values('### 1.5 m setback\n\nAs drawn.', new ReadFigures()), ['1.5 m'])
+  assert.equal(values('### 1.2 Fee\n\nFor the rate see 4.75 in the list.', new ReadFigures()).length, 1)
+})
