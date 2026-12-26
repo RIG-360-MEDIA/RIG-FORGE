@@ -17,7 +17,7 @@ import os
 import re
 import sys
 from collections import Counter, deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -181,15 +181,16 @@ class Taker:
     def save(self, file_hash: str, texts: dict[int, str | None]) -> str:
         """texts: page number to its words; None where the page could not be read."""
         read = {n: text for n, text in texts.items() if text is not None}
-        if self.texts is not None and read:
-            _append(self.texts, {"hash": file_hash, "texts": read})
         if not read:
             return "failed: no page read"
-        whole, private = identity.look([read[n] for n in sorted(read)])
+        order = sorted(read)
+        whole, places_found = identity.look([read[n] for n in order])
         if whole:
             return "identity paper"
-        for at in private:
-            del read[sorted(texts)[at] if len(read) == len(texts) else sorted(read)[at]]
+        private = {order[at] for at in places_found}
+        read = {n: text for n, text in read.items() if n not in private}
+        if self.texts is not None and read:  # only now: the words of an identity page are kept nowhere
+            _append(self.texts, {"hash": file_hash, "texts": read})
         with self.worker.transaction():
             con = self.worker
             con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, file_hash))
@@ -199,7 +200,7 @@ class Taker:
             entry = self._entry(file_hash)
             if entry is None:
                 return "no longer in the list"
-            reading = self._new_reading(file_hash, old[0], old[2], entry, read)
+            reading = self._new_reading(file_hash, old[0], old[2], entry, read, private)
             con.execute("SELECT use_reading(%s)", (reading,))
             left = con.execute("SELECT count(*) FROM page WHERE reading_id = %s AND how = 'not_read'", (reading,)).fetchone()[0]
             con.execute("SELECT set_state(%s, %s, %s, %s)", (file_hash, "pdf", "partial" if left else "ok", "some pages are not read" if left else None))
@@ -290,19 +291,21 @@ class Taker:
             con.execute("INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s)",
                         (number, "table" if piece.kind == "table" else "text", body, hashlib.sha256(body.encode()).hexdigest(), language(piece.body), self.recipe))
 
-    def _new_reading(self, file_hash: str, old: int, in_file: int, entry: Entry, read: dict[int, str]) -> int:
-        """The old pages and pieces, with the pages that were just read in place of their pictures."""
+    def _new_reading(self, file_hash: str, old: int, in_file: int, entry: Entry, read: dict[int, str], private: Set[int] = frozenset()) -> int:
+        """The old pages and pieces, with the pages that were just read in place of their pictures. Identity pages lose what an earlier reading held of them."""
         con = self.worker
         new = self._reading(file_hash, READER, in_file)
         for n, how in con.execute("SELECT n, how FROM page WHERE reading_id = %s ORDER BY n", (old,)).fetchall():
             if n in read:
                 how = "scan_read" if read[n] else "text"
+            elif n in private:
+                how = "not_read"
             con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, %s)", (new, n, how))
         fresh = [piece for piece in pieces_of(entry, Read("partly", tuple(Page(n, "layer", read[n]) for n in sorted(read)))) if piece.kind != "name"]
         kept = con.execute(
             "SELECT c.kind, c.heading, c.body, p.page, p.sheet, p.cell_range FROM piece c JOIN piece_place p ON p.piece_id = c.id "
             "WHERE c.reading_id = %s ORDER BY c.seq", (old,)).fetchall()
-        kept = [row for row in kept if not (row[3] in read and read[row[3]]) and not (fresh and row[0] == "name")]
+        kept = [row for row in kept if not (row[3] in private and row[0] != "name") and not (row[3] in read and read[row[3]]) and not (fresh and row[0] == "name")]
         heading = kept[0][1] if kept else heading_of(entry)
         pieces = [(Piece(kind, body, page, sheet, cells), head) for kind, head, body, page, sheet, cells in kept]
         pieces += [(piece, heading) for piece in fresh]

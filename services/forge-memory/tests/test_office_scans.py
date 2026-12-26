@@ -232,3 +232,20 @@ def test_a_better_reader_replaces_what_was_read_and_an_empty_page_keeps_it(one: 
         texts.write_text(json.dumps({"hash": file_hash, "texts": {"1": ""}}) + "\n", "utf8")
         scans.apply(texts, scans.Taker(worker, loader, tmp_path / "done.jsonl"), better=True)
     assert "plinth level" in words(one, "letter.pdf") and "levl" not in words(one, "letter.pdf")
+
+
+def test_every_identity_page_goes_and_every_other_page_stays(one: Loader, tmp_path) -> None:
+    card = "GOVERNMENT OF INDIA\nAadhaar\n2345 6789 0124\nDate of Birth: 01/01/1990\nMALE"
+    work = [f"Clause {n}: the shuttering of slab {n} is to be checked by the site engineer" for n in range(12)]
+    pages = {n: card if n in (3, 6, 9) else work[n - 1] for n in range(1, 13)}
+    one.put("/work/annexures.pdf", b"stands in for a long scan")
+    one.files()
+    assert one.read("--kinds", "pdf") in (0, 1) and one.load() == 0
+    settings, database = one.firm.settings, one.firm.database
+    with login(settings, database, "loader", autocommit=True) as loader, login(settings, database, "worker", autocommit=True) as worker:
+        file_hash = worker.execute("SELECT r.hash FROM reading r JOIN original o ON o.hash = r.hash WHERE r.live AND o.place LIKE %s", ("%annexures.pdf",)).fetchone()[0]
+        kept = tmp_path / "texts.jsonl"
+        assert scans.Taker(worker, loader, tmp_path / "done.jsonl", kept).save(file_hash, dict(pages)) == "read"
+    said = words(one, "annexures.pdf")
+    assert "Aadhaar" not in said and "Aadhaar" not in kept.read_text("utf8")
+    assert [n for n in range(12) if f"Clause {n}:" not in said] == [2, 5, 8]
