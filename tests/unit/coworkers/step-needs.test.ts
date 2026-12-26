@@ -92,3 +92,14 @@ test('a draft in the mailbox is no file, and stopping to wait for an answer canc
   assert.equal(kindOf('Make the Excel file', 'file')!.holds(step('mailbox.draft')), false)
   assert.equal(kindOf('Cancel the meeting')!.holds(step('mailwatch.stop')), false)
 })
+
+test('when a step is finished the next open one counts as begun, so nobody has to say it', () => {
+  const plan = planAfter(null, 'set', { steps: [{ what: 'Read' }, { what: 'Compare' }, { what: 'Write' }] })!
+  const states = (p: typeof plan | null): string[] => p!.steps.map((s) => s.state)
+  const one = planAfter(plan, 'tick', { step: 1, state: 'done' })
+  assert.deepEqual(states(one), ['done', 'doing', 'open'])
+  assert.deepEqual(states(planAfter(one, 'tick', { step: 2, state: 'not-possible' })), ['done', 'not-possible', 'doing'])
+  assert.deepEqual(states(planAfter(one, 'tick', { step: 3, state: 'done' })), ['done', 'doing', 'done'], 'one is being done already')
+  assert.deepEqual(states(planAfter(plan, 'tick', { step: 2, state: 'doing' })), ['open', 'doing', 'open'])
+  assert.deepEqual(states(planAfter(planAfter(one, 'tick', { step: 2, state: 'done' }), 'tick', { step: 3, state: 'done' })), ['done', 'done', 'done'])
+})

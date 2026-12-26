@@ -58,7 +58,7 @@ test('the plan: agreed to on a card, then with its ticks; how a coworker keeps o
   assert.deepEqual([asked.waiting.map((c) => c.kind), asked.plan, asked.still?.text], [['plan'], null, 'Waiting for you to agree to the plan'])
   await w.sayYes(); await w.drain()
   const v = await seen(w, j.jobId)
-  assert.deepEqual(v.plan?.steps.map((s) => [s.what, s.state, s.note ?? null]), [['Read the tender', 'done', 'due on Friday'], ['Write to the client', 'open', null]])
+  assert.deepEqual(v.plan?.steps.map((s) => [s.what, s.state, s.note ?? null]), [['Read the tender', 'done', 'due on Friday'], ['Write to the client', 'doing', null]])
   assert.ok(v.planAt)
   assert.deepEqual(v.steps.map((s) => s.tool), ['odd'], 'only the real step')
   assert.equal(v.still, null, 'it has ended')

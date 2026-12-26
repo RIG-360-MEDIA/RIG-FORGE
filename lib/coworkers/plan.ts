@@ -44,7 +44,10 @@ export function planAfter(plan: Plan | null, action: string, args: unknown): Pla
   }
   const t = tickArgs.safeParse(args)
   if (!plan || !t.success || !plan.steps[t.data.step - 1]) return plan
-  return { ...plan, steps: plan.steps.map((s, i) => (i === t.data.step - 1 ? { ...s, state: t.data.state, ...(t.data.note ? { note: t.data.note } : {}) } : s)) }
+  const steps = plan.steps.map((s, i) => (i === t.data.step - 1 ? { ...s, state: t.data.state, ...(t.data.note ? { note: t.data.note } : {}) } : s))
+  // The next step counts as begun by itself. Saying so cost a whole round of the model for every step.
+  const next = t.data.state === 'doing' || steps.some((s) => s.state === 'doing') ? -1 : steps.findIndex((s) => s.state === 'open')
+  return { ...plan, steps: steps.map((s, i) => (i === next ? { ...s, state: 'doing' as const } : s)) }
 }
 
 /** Which step shows which line of "Finished when", as the coworker names them. Small mistakes in the form are read right. */
@@ -69,7 +72,7 @@ export function planNote(plan: Plan): string {
   const closed = rows.filter((r) => finished(r.s)).map((r) => `${r.no} ${r.s.what.length > SHORT ? `${r.s.what.slice(0, SHORT)}…` : r.s.what}${r.s.state === 'done' ? '' : ' (not possible)'}${r.s.note ? `: ${r.s.note}` : ''}`)
   const line = ({ s, no }: { s: PlanStep; no: number }): string => `${no}. [${MARK[s.state]}] ${s.what}${s.who ? ` (${s.who})` : ''}${s.note ? `: ${s.note}` : s.check ? `; check: ${s.check}` : ''}`
   return `Your plan now:\n${[...(closed.length > 0 ? [`Finished: ${closed.join('; ')}.`] : []), ...open.slice(0, OPEN_SHOWN).map(line), ...(open.length > OPEN_SHOWN ? [`(${open.length - OPEN_SHOWN} more steps follow, up to ${plan.steps.length}.)`] : [])].join('\n')}
-${plan.finishedWhen ? `Finished when: ${plan.finishedWhen.map((w, i) => `${i + 1}. ${w}`).join('; ')}\n` : ''}Mark a step with plan__tick when it changes, together with your next call. If the plan no longer fits, write a new one with plan__set and say why.`
+${plan.finishedWhen ? `Finished when: ${plan.finishedWhen.map((w, i) => `${i + 1}. ${w}`).join('; ')}\n` : ''}When a step is finished, mark it with plan__tick in the same answer as your next call, never alone. The next step then counts as begun by itself. If the plan no longer fits, write a new one with plan__set and say why.`
 }
 
 /** What the new plan holds that the person has not agreed to. */
@@ -98,7 +101,7 @@ export function planTool(db: CoworkerDb): ToolDef {
       tick: defineAction({
         returns: all({ noted: YES }),
         risk: 'D', args: tickArgs, planFirst: 'open',
-        describe: 'Mark a step of the plan as doing, done or not possible. Call it together with your next step.',
+        describe: 'Mark a step of the plan as done or not possible, in the same answer as your next call. The next step then counts as begun by itself.',
         summary: (a) => `Step ${a.step}: ${a.state.replace('-', ' ')}${a.note ? `. ${a.note}` : ''}`,
         run: async () => ({ result: { noted: true }, label: 'public', outsideText: false }),
       }),

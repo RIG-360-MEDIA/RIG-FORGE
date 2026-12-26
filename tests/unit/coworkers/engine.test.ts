@@ -449,6 +449,6 @@ test('a long plan is shown in short: what is finished in a line, the next seven 
   const w = new World((a) => (a.n === 1 ? [['plan.set', { steps }]] : 'So far.'))
   await w.run()
   const note = w.asks[1]!.last
-  assert.match(note, /Your plan now:\nFinished: 1 Do part 1; 2 Do part 2; 3 Do part 3 \(not possible\)\.\n4\. \[doing\] Do part 4; check: part 4 is right\n5\. \[ \] Do part 5[^]*\n10\. \[ \] Do part 10; check: part 10 is right\n\(2 more steps follow, up to 12\.\)\nMark a step/)
+  assert.match(note, /Your plan now:\nFinished: 1 Do part 1; 2 Do part 2; 3 Do part 3 \(not possible\)\.\n4\. \[doing\] Do part 4; check: part 4 is right\n5\. \[ \] Do part 5[^]*\n10\. \[ \] Do part 10; check: part 10 is right\n\(2 more steps follow, up to 12\.\)\nWhen a step is finished/)
   assert.doesNotMatch(note, /Do part 11|\[done\]/)
 })
