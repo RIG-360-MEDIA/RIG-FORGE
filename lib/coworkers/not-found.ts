@@ -6,7 +6,7 @@
  */
 import { cutParts, PartSearch, type FileText } from './file-parts'
 import { middle } from './fold'
-import { saysNotFound, type GapFound } from './gap-note'
+import { saysNotFound, type GapFound, type GapOpen } from './gap-note'
 import type { KeptPage } from './kept'
 import { placeOf } from './quote-place'
 import { quoteIn } from './quotes'
@@ -30,6 +30,8 @@ const OTHER_LETTERS = 4
 const EACH = 3
 const LONGEST_QUOTE = 400
 const AT_ONCE = 4
+/** So many open figures are looked for once more on the web. */
+const MOST_OPEN = 6
 /** The person waits. After this long no further page is asked. */
 const FOR_MS = 150_000
 export const GAP_RULES = `You read finished work and list what it says was NOT found, not stated, not confirmed or could not be opened or checked. You judge nothing and answer nothing.
@@ -92,15 +94,15 @@ export function pagesFor(pages: readonly KeptPage[], gaps: readonly Gap[]): Arra
 }
 
 /** What the pages of this job say about the things the work calls not found. Empty: nothing, or nothing was called so. */
-export async function lookForGaps(ask: AskReader, ctx: ToolContext, w: Work, pages: () => Promise<readonly KeptPage[]>): Promise<{ gaps: number; found: GapFound[] }> {
-  if (!saysNotFound(w)) return { gaps: 0, found: [] }
+export async function lookForGaps(ask: AskReader, ctx: ToolContext, w: Work, pages: () => Promise<readonly KeptPage[]>): Promise<{ gaps: number; found: GapFound[]; open: GapOpen[] }> {
+  if (!saysNotFound(w)) return { gaps: 0, found: [], open: [] }
   const read = (await pages()).filter((p) => p.text.trim() !== '')
-  if (read.length === 0) return { gaps: 0, found: [] }
+  if (read.length === 0) return { gaps: 0, found: [], open: [] }
   const said = await ask(ctx, `gaps:${ctx.actionId}`, { messages: [{ role: 'system', text: GAP_RULES }, { role: 'user', text: gapAsk(w) }], tools: [], maxOutput: 2500, think: 'light' })
   if (!said.ok) throw new NotDoneError(said.why)
   const gaps = gapsIn(said.reply.text, w)
   if (gaps === null) throw new NotDoneError('not-answering')
-  if (gaps.length === 0) return { gaps: 0, found: [] }
+  if (gaps.length === 0) return { gaps: 0, found: [], open: [] }
   const until = Date.now() + FOR_MS
   const line = pagesFor(read, gaps)
   const found: GapFound[] = []
@@ -121,7 +123,9 @@ export async function lookForGaps(ask: AskReader, ctx: ToolContext, w: Work, pag
   await Promise.all(Array.from({ length: AT_ONCE }, lane))
   const order = gaps.map((g) => g.ask)
   const each = order.flatMap((q) => found.filter((f, i) => f.ask === q && found.findIndex((x) => x.ask === q && x.quote === f.quote) === i).slice(0, EACH))
-  return { gaps: gaps.length, found: each }
+  // Times, fees and dates that no page read so far gives. A name or a condition that is missing is not worth another round.
+  const open = gaps.filter((g) => (g.kind === 'number' || g.kind === 'date') && !each.some((f) => f.ask === g.ask)).slice(0, MOST_OPEN).map((g) => ({ ask: g.ask, words: g.words }))
+  return { gaps: gaps.length, found: each, open }
 }
 /** A figure was looked for, so a passage without one is no answer. "No fee" is one. An area is no answer to "how many days". */
 const NONE = /\b(?:no|nil|free|without)\b|निःशुल्क|नि:शुल्क|निशुल्क|मुफ्त/iu

@@ -252,8 +252,34 @@ test('"not found" goes back once with what a page of the job says, also for one 
   assert.doesNotMatch(r.answer, /was not found/)
   const steps = await t.q<{ action: string; result: { gaps: number; found: Array<{ page: string }> } }>(`SELECT "action","result" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'review'`, r.id)
   assert.deepEqual(steps.map((s) => [s.action, s.result.gaps, s.result.found.map((f) => f.page)]), [['gaps', 1, ['P1']]], 'asked once')
-  // Nothing on the pages: the honest words stay, and nobody is sent round again.
+  // Nothing on the pages: it looks on the web once more, for the notice. The honest words stay when that brings nothing.
   pageSays = null
+  const before = asked.length
   const none = await run(`How many days for a 24 m hall? ${site.at('/hall')}`, 'w03')
   assert.match(none.answer, /was not found/)
+  assert.equal(new Set(asked.slice(before).map(lastOf).filter((l) => /Look for them once more before you finish/.test(l))).size, 1, 'sent round once')
+})
+
+test('a helper looks again for what it did not find before the one that leads gets its work, and that costs no step', { skip }, async () => {
+  const quote = 'In all other cases the licence is given within 60 days'
+  site.pages.set('/hall', html('Hall', `<p>Licences for halls below 9 m are given within 15 days. ${quote}.</p>`))
+  gaps = [{ said: 'the number of days was not found', ask: 'Within how many days is the licence given?', kind: 'number', words: ['days'] }]
+  pageSays = { covers: 'all other buildings', quote }
+  const order: string[] = []
+  say = (n, a) => {
+    const helper = a.messages.some((m) => m.text.includes('What the person wrote to the coworker who leads this job'))
+    if (!helper) {
+      if (n === 1) return reply('', [['team__ask', { coworker: 'w03', why: 'much-reading', task: `READ-THE-HALL-PAGE and say in how many days the licence for a 24 m hall is given. ${site.at('/hall')}` }]])
+      if (n === 2) { order.push(/within 60 days/.test(a.messages.map((m) => m.text).join('\n')) ? 'lead has it' : 'lead does not have it'); return make('The licence is given within 60 days.') }
+      return reply('The file is ready: the licence is given within 60 days.')
+    }
+    if (n === 1) return reply('', [['web__read', { address: site.at('/hall') }]])
+    if (/asked all pages that were read in this job once more/.test(lastOf(a))) { order.push('helper told'); return reply('The licence is given within 60 days, the rule for all other cases [P1].') }
+    return reply('I read the page, but the number of days was not found [P1].')
+  }
+  const r = await run(`Write a file on how many days the licence for a 24 m hall takes. ${site.at('/hall')}`, 'w01')
+  assert.equal(r.status, 'done', r.statusReason ?? '')
+  assert.deepEqual([...new Set(order)], ['helper told', 'lead has it'])
+  const [kid] = await t.q<{ steps: number; reads: bigint; looks: bigint }>(`SELECT j."steps", count(*) FILTER (WHERE a."tool" = 'web') AS "reads", count(*) FILTER (WHERE a."tool" = 'review') AS "looks" FROM "CoworkerJob" j JOIN "CoworkerAction" a ON a."jobId" = j."id" WHERE j."parentJobId" = $1 GROUP BY j."id", j."steps"`, r.id)
+  assert.deepEqual([kid!.steps, Number(kid!.reads), Number(kid!.looks)], [1, 1, 1])
 })

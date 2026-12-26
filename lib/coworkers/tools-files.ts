@@ -182,10 +182,10 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
       id: 'files', name: 'Files in this job', about: 'the files in this job',
       actions: {
         list: defineAction({
-          returns: list({ id: T, name: T, bytes: N, from: T }),
-          risk: 'R', describe: 'List the files in this job: attached, fetched or made.', args: z.strictObject({}), summary: () => 'List the files in this job',
+          returns: list({ id: T, name: T, bytes: N, from: T, replacedBy: maybe(T) }),
+          risk: 'R', describe: 'List the files in this job: attached, fetched or made. One with `replacedBy` is an older version: use the newer one.', args: z.strictObject({}), summary: () => 'List the files in this job',
           run: async (_a, ctx) => {
-            const files = (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: shortName(f), name: f.name, bytes: f.size, from: f.source }))
+            const files = (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: shortName(f), name: f.name, bytes: f.size, from: f.source, replacedBy: f.newer ?? null }))
             return { result: files, label: 'private', outsideText: true, cover: { listed: files.filter((f) => f.from !== 'coworker').map((f) => ({ id: f.id, name: f.name })) } }
           },
         }),

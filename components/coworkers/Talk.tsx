@@ -62,7 +62,8 @@ function partsOf(job: Job): Part[] {
     ...(job.plan && job.planAt ? [{ kind: 'plan' as const, key: 'plan', at: job.planAt }] : []),
     ...job.steps.filter((s) => s.status !== 'waiting').map((s): Part => ({ kind: 'steps', key: s.id, at: s.at, items: [{ step: s }] })),
     ...job.team.filter((h) => h.parentId === job.id).map((h): Part => ({ kind: 'team', key: h.id, at: h.at, helpers: [h] })),
-    ...job.files.filter((f) => f.source === 'coworker').map((f): Part => ({ kind: 'made', key: f.id, at: f.at, file: f })),
+    // Corrections made in one go show as one file: the last. What the person already had before they wrote again stays.
+    ...job.files.filter((f) => f.source === 'coworker' && !job.files.some((x) => x.source === 'coworker' && x.name === f.name && x.at > f.at && !job.messages.some((m) => m.role === 'person' && m.at > f.at && m.at < x.at))).map((f): Part => ({ kind: 'made', key: f.id, at: f.at, file: f })),
   ]
   return all.map((p, i) => ({ p, i })).sort((a, b) => a.p.at.localeCompare(b.p.at) || a.i - b.i).reduce<Part[]>((out, { p }) => {
     const one = joined(out.at(-1), p)

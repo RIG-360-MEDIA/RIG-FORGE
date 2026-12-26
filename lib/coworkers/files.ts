@@ -18,7 +18,7 @@ const MAX_JOB_BYTES = 200 * 1024 * 1024
 const MAX_LOOSE = 30
 const LOOSE_HOURS = 24
 
-export interface FileView { id: string; /** Its number in the job, from 1. Files in no job yet have none. */ no: number | null; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean }
+export interface FileView { id: string; /** Its number in the job, from 1. Files in no job yet have none. */ no: number | null; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean; /** What a coworker made later under the same name, such as f7: that one counts. */ newer?: string }
 interface FileDb { id: string; no: number | null; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date; gone: boolean }
 const COLUMNS = `"id","no","name","type","size","source","messageId","createdAt",(("fleeting" OR "goneAt" IS NOT NULL) AND octet_length("bytes") = 0) AS "gone"`
 const view = (f: FileDb): FileView => ({ id: f.id, no: f.no, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt, gone: f.gone })
@@ -122,7 +122,12 @@ export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'c
 
 export async function jobFiles(q: Query, orgId: string, jobId: string): Promise<FileView[]> {
   const root = await rootJob(q, orgId, jobId)
-  return root ? (await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "no"`, orgId, root)).map(view) : []
+  return root ? (await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "no"`, orgId, root)).map(view).map(withNewer) : []
+}
+/** Each correction is a file of its own, so a job may hold seven of one name. Only the last one is the work. */
+const withNewer = (f: FileView, _i: number, all: readonly FileView[]): FileView => {
+  const last = f.source === 'coworker' ? all.filter((x) => x.source === 'coworker' && x.name === f.name).at(-1) : undefined
+  return last && last.id !== f.id ? { ...f, newer: shortName(last) } : f
 }
 
 export interface OpenFile { id: string; no: number | null; name: string; type: string; sha256: string; bytes: Buffer; text: string | null; notes: string[] }

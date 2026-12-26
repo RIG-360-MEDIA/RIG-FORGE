@@ -107,13 +107,13 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string, asHe
       more: defineAction({
         returns: all({ steps: z.number() }),
         // Asked by the program, never by the model: see drawSteps in engine.ts.
-        risk: 'D', args: z.strictObject({}),
+        ownNotes: true, risk: 'D', args: z.strictObject({}),
         summary: () => 'Go on a little longer, with steps of the job it helps',
         run: async (_a, ctx) => ({ result: { steps: await db.tx((q) => drawMore(q, ctx, now)) }, label: 'public', outsideText: false }),
       }),
       collect: defineAction({
         returns: all({ coworker: T, finished: YES, answer: T, read: z.array(T) }),
-        risk: 'R', args: z.strictObject({ jobId: z.string().min(1).max(200) }),
+        ownNotes: true, risk: 'R', args: z.strictObject({ jobId: z.string().min(1).max(200) }),
         summary: (a) => `Read the result of helper ${a.jobId.slice(0, 8)}`,
         run: async (a, ctx) => db.tx(async (q) => {
           const [child] = await q<FullJob>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "parentJobId" = $3`, ctx.orgId, a.jobId, ctx.jobId)

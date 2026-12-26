@@ -100,6 +100,15 @@ test('the whole way: attach, the head passes it on, a helper reads it and makes 
   for (const other of [ravi, zoya]) assert.equal(await t.db.tx((q) => download(q, other, j.files[1]!.id)), null)
 })
 
+test('a file made again under the same name replaces the older one: both the coworker and the page are told which counts', { skip }, async () => {
+  const job = await begin(asha, [await put(asha, 'Report.docx.txt', 'given')])
+  const word = (text: string, name = 'Report') => ({ name, title: 'Report', letterhead: null, blocks: [{ kind: 'text', text }] })
+  for (const text of ['one', 'two', 'three']) await done(asha, job, 'docs.word', word(text))
+  await done(asha, job, 'docs.word', word('other', 'Letter'))
+  type Row = { id: string; replacedBy: string | null }
+  assert.deepEqual((await done(asha, job, 'files.list', {}) as Row[]).map((f) => [f.id, f.replacedBy]), [['f1', null], ['f2', 'f4'], ['f3', 'f4'], ['f4', null], ['f5', null]])
+})
+
 test('coworkers call files f1, f2 and so on: in order, never reused, and only inside their own job', { skip }, async () => {
   const [a, b] = [await put(asha, 'a.txt', 'first'), await put(asha, 'b.txt', 'second')]
   // The order the person chose, not the order they were sent up.

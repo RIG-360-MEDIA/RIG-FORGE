@@ -94,6 +94,8 @@ export interface ActionDef<A = unknown> {
   leadAnswers?: boolean
   /** It asks a model, which may have a line in front of it, so it gets five times as long. Only counts for risk R: nothing is changed while it waits. */
   asksModel?: boolean
+  /** The coworker's or the program's own bookkeeping, such as ticking the plan. It costs none of the steps a job may take, and runs when they are used up. */
+  ownNotes?: true
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
   /** Adds what only the program can know, such as the page as it is now. Once, before the question; it is stored with the step. */

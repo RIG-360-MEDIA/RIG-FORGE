@@ -245,7 +245,7 @@ export class Runner {
     ])
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
-      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files, give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId, aloneFirst: this.cfg.aloneFirst,
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files, give: job.give ?? undefined, planFirst: job.planFirst !== null && !job.ownPlan, review: this.cfg.review && job.review && !job.parentJobId, gaps: this.cfg.review && job.review, aloneFirst: this.cfg.aloneFirst,
       personName: whose,
       more: whoseNote(whose) + methodNote(job) + standingNote(job) + skills + momentNote(remembered) + attached + (job.planFirst && !job.ownPlan ? PLAN_FIRST : ''),
     }

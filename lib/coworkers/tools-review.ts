@@ -30,7 +30,7 @@ export function reviewTool(o: ReviewConfig): ToolDef {
     actions: {
       look: defineAction({
         returns: z.strictObject({ looked: z.boolean(), faults: list({ quote: T, why: T }) }),
-        asksModel: true, risk: 'R', describe: 'One last look at the finished work.', args: z.strictObject({ answer: z.string().max(200_000), open: z.string().max(1000).optional() }), summary: () => 'Look over the finished work once',
+        asksModel: true, ownNotes: true, risk: 'R', describe: 'One last look at the finished work.', args: z.strictObject({ answer: z.string().max(200_000), open: z.string().max(1000).optional() }), summary: () => 'Look over the finished work once',
         run: async (a, ctx) => {
           const got = await o.db.tx(async (q) => {
             const root = (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId
@@ -48,8 +48,8 @@ export function reviewTool(o: ReviewConfig): ToolDef {
         },
       }),
       gaps: defineAction({
-        returns: z.strictObject({ gaps: N, found: list({ said: T, page: T, place: T, ask: T, covers: T, quote: T }) }),
-        asksModel: true, risk: 'R', describe: 'Asks all pages that were read once more for what the finished work calls not found.', args: z.strictObject({ answer: z.string().max(200_000), open: z.string().max(1000).optional() }), summary: () => 'Look once more for what was not found',
+        returns: z.strictObject({ gaps: N, found: list({ said: T, page: T, place: T, ask: T, covers: T, quote: T }), open: list({ ask: T, words: z.array(T) }) }),
+        asksModel: true, ownNotes: true, risk: 'R', describe: 'Asks all pages that were read once more for what the finished work calls not found.', args: z.strictObject({ answer: z.string().max(200_000), open: z.string().max(1000).optional() }), summary: () => 'Look once more for what was not found',
         run: async (a, ctx) => {
           const got = await o.db.tx(async (q) => ({ files: await made(q, ctx), want: await wantedOf(q, ctx.orgId, (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId, new Date(o.now?.() ?? Date.now())) }))
           const files: Array<{ name: string; text: string }> = []

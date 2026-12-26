@@ -90,7 +90,7 @@ export function planTool(db: CoworkerDb): ToolDef {
     actions: {
       set: defineAction({
         returns: all({ noted: YES }),
-        risk: 'D', args: planArgs, planFirst: 'the-plan', newSince: (agreed, next) => { const plan = planAfter(null, 'set', next); return plan === null || newInPlan(planAfter(null, 'set', agreed), plan) },
+        ownNotes: true, risk: 'D', args: planArgs, planFirst: 'the-plan', newSince: (agreed, next) => { const plan = planAfter(null, 'set', next); return plan === null || newInPlan(planAfter(null, 'set', agreed), plan) },
         describe: 'Write the plan for this job, or a changed one: short steps in order, how each is checked, what will need a yes, and when it is finished. Use it for jobs of more than three steps.',
         summary: (a) => `Plan:\n${a.steps.map((s, i) => `${i + 1}. ${s.what}`).join('\n')}${a.needsYes?.length ? `\nWill ask you first for: ${a.needsYes.join('; ')}` : ''}${a.finishedWhen?.length ? `\nFinished when:\n${a.finishedWhen.map((w) => `- ${w}`).join('\n')}` : ''}`,
         run: async (_a, ctx) => {
@@ -100,7 +100,7 @@ export function planTool(db: CoworkerDb): ToolDef {
       }),
       tick: defineAction({
         returns: all({ noted: YES }),
-        risk: 'D', args: tickArgs, planFirst: 'open',
+        ownNotes: true, risk: 'D', args: tickArgs, planFirst: 'open',
         describe: 'Mark a step of the plan as done or not possible, in the same answer as your next call. The next step then counts as begun by itself.',
         summary: (a) => `Step ${a.step}: ${a.state.replace('-', ' ')}${a.note ? `. ${a.note}` : ''}`,
         run: async () => ({ result: { noted: true }, label: 'public', outsideText: false }),

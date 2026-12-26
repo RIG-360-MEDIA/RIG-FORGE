@@ -362,7 +362,7 @@ export class Gate {
     // All that has to be read for the decision, in one trip. The job is locked meanwhile.
     const at = together(q)
     const [stopped, rules, held, unknownOutgoing, ownWords, unknownPlaces, repeat, samePerson, askFirst] = await Promise.all([
-      this.blockedState(at, job, req.tool, now, REQUEST_STATES),
+      this.blockedState(at, job, req.tool, now, REQUEST_STATES, def.ownNotes),
       matchRules(at, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now),
       noHolds(at, job, req.tool, req.action, args, sameAs, form),
       countUnknown(at, job, out.map((o) => o.value)),
@@ -394,14 +394,15 @@ export class Gate {
     })
     const decision = first.kind === 'ask' && req.tool === 'web' && def.risk === 'R' ? (await noMoreLooks(q, job, args)) ?? first : first
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
-    await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
+    const costs = def.ownNotes ? 0 : 1
+    await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + $4::int, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString(), costs)
     // It could not be made ready, or it holds a certain mistake: nobody is asked, and the coworker can put it right.
     const mistake = decision.kind === 'refuse' ? null : unready ?? noted?.stop ?? null
     const status = mistake ? 'failed' : decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
       summary: def.summary(args), status, reason: mistake ?? decision.why, now, looked, notes: noted?.notes ?? [], nowhere, sameAs, toWhom, finishedAt: mistake !== null && mistake === unready ? now : null,
-      asked: askedHash(req.tool, req.action, req.args), stepsLeft: Math.max(0, job.maxSteps - job.steps - 1),
+      asked: askedHash(req.tool, req.action, req.args), stepsLeft: Math.max(0, job.maxSteps - job.steps - costs),
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' && !mistake ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
@@ -562,12 +563,12 @@ export class Gate {
     })
   }
 
-  private async blockedState(q: Query, job: JobRow, tool: string, now: Date, states: readonly string[] | null): Promise<{ why: string; message: string } | null> {
+  private async blockedState(q: Query, job: JobRow, tool: string, now: Date, states: readonly string[] | null, free = false): Promise<{ why: string; message: string } | null> {
     if (states && !states.includes(job.status)) return { why: `job-${job.status}`, message: 'This job is not running.' }
     const [here, closed, off] = await Promise.all([this.cfg.stillHere(q, job.organizationId, job.userId), isClosed(q, job, tool), switchedOff(q, job, tool)])
     if (!here) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (states && now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
-    if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
+    if (states === REQUEST_STATES && !free && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
     if (closed) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
     return off ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }

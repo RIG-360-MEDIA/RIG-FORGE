@@ -28,7 +28,7 @@ test('33 looks with thirty steps: it takes what it needs from the job it helps, 
   assert.deepEqual([lead.status, lead.answer], ['done', 'end looked 33 times'], kid!.statusReason ?? '')
   const took = await draws(kid!.id)
   assert.deepEqual(took.map((d) => [d.status, d.result?.steps]), [['done', 15]], 'once was enough')
-  assert.deepEqual([kid!.steps, kid!.maxSteps], [34, 34], 'what it did not use went back')
+  assert.deepEqual([kid!.steps, kid!.maxSteps], [33, 33], 'asking for more costs nothing, and what it did not use went back')
   assert.equal(lead.maxSteps + kid!.maxSteps, 400, 'no step is lost or made')
   assert.deepEqual((await t.q<{ summary: string }>(`SELECT "summary" FROM "CoworkerRecord" WHERE "event" = 'helper-more-steps' AND "jobId" = $1`, kid!.id)).map((r) => r.summary), ['15 more steps'])
   assert.deepEqual([w.drifted, w.faults], [[], []])

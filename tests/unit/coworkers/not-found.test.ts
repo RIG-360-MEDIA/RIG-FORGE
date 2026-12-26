@@ -35,12 +35,12 @@ test('a rule for all other cases that was read and called "not found" comes back
 
 test('what the page does not say never comes back, and nothing is asked where nothing is called missing', async () => {
   const made = await lookForGaps(reader(answers('the licence is given within 45 days')), ctx, WORK, async () => PAGES)
-  assert.deepEqual(made, { gaps: 1, found: [] }, 'an invented quote')
+  assert.deepEqual(made, { gaps: 1, found: [], open: [{ ask: GAP.ask, words: GAP.words }] }, 'an invented quote')
   const figure = await lookForGaps(reader(answers('For buildings not falling in the above categories the licence is given')), ctx, WORK, async () => PAGES)
   assert.deepEqual(figure.found, [], 'a time was asked for, and no figure stands in it')
   const log: ModelAsk[] = []
-  assert.deepEqual(await lookForGaps(reader(() => assert.fail(), log), ctx, { ...WORK, answer: 'The licence takes 60 days [P2].' }, async () => assert.fail()), { gaps: 0, found: [] })
-  assert.deepEqual(await lookForGaps(reader(() => assert.fail(), log), ctx, WORK, async () => []), { gaps: 0, found: [] }, 'no page was read')
+  assert.deepEqual(await lookForGaps(reader(() => assert.fail(), log), ctx, { ...WORK, answer: 'The licence takes 60 days [P2].' }, async () => assert.fail()), { gaps: 0, found: [], open: [] })
+  assert.deepEqual(await lookForGaps(reader(() => assert.fail(), log), ctx, WORK, async () => []), { gaps: 0, found: [], open: [] }, 'no page was read')
   assert.equal(log.length, 0)
 })
 
@@ -49,6 +49,19 @@ test('the ways people say that something is missing; and plain answers that hold
   assert.ok(saysNotFound({ answer: 'The report is ready.', files: [{ name: 'a.docx', text: 'Fee: not found' }] }), 'in a file')
   assert.ok(saysNotFound({ answer: 'Ready.', open: 'The days were not found', files: [] }), 'in what its maker names as open')
   for (const s of ['No fee is charged.', 'The licence is not needed below 9 m.', 'The hall does not face the road.', 'It takes 60 days.']) assert.ok(!saysNotFound({ answer: s, files: [] }), s)
+})
+
+test('a time or a fee that no page gives is looked for on the web once more, in the words of a notice; a missing name is not', async () => {
+  const gaps = [GAP, { ...GAP, ask: 'Who signs the licence of a 24 m hall?', kind: 'name' }, { ...GAP, ask: 'What is the fee for the licence of a 24 m hall?', words: ['charges'] }]
+  const read = reader((key) => (key === 'gaps:a1' ? { gaps } : { passages: [{ n: 1, quote: 'the licence is given within 60 days', covers: 'all' }, { n: 2, quote: 'the licence is given within 60 days', covers: 'all' }] }))
+  const r = await lookForGaps(read, ctx, WORK, async () => [PAGES[1]!])
+  assert.deepEqual([r.gaps, r.open], [3, [{ ask: gaps[2]!.ask, words: ['charges'] }]])
+  const note = gapNote([], r.open)
+  assert.match(note, /What is the fee for the licence of a 24 m hall\?[^]*charges/)
+  assert.match(note, /to be prescribed[^]*notice of the government[^]*Right to Service[^]*stays "not found"/)
+  assert.doesNotMatch(note, /asked all pages/)
+  assert.match(gapNote(r.found, [], true), /asked all pages[^]*none of these passages answers\?[^]*Right to Service/, 'a passage that does not fit leaves the question open')
+  assert.doesNotMatch(gapNote(r.found), /Right to Service/, 'who cannot search is not told to')
 })
 
 test('a gap that stands nowhere in the work was made up; the same question counts once; a broken answer is no "nothing"', () => {
