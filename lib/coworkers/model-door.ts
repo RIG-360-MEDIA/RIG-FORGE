@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import { canonicalJson, sha256Hex } from './canonical'
-import type { CoworkerDb, Query } from './db'
+import { quick, type CoworkerDb, type Query } from './db'
 import { fillOf } from './fill'
 import { lockJob, type JobRow } from './gate'
 import { JOB_FAMILY } from './job-family'
@@ -291,6 +291,8 @@ export class ModelDoor {
 
   /** M09: is this the question at which the model changes? A question that has its answer keeps it. */
   private async moved(c: TicketClaims, requestKey: string, ask: Ask): Promise<{ learn: ListedModel } | { room: number } | null> {
+    // Hardly ever does anybody change it. One asked for in this very moment counts from the next question.
+    if ((await quick(this.cfg.db)(`SELECT 1 AS x FROM "CoworkerModelChange" WHERE "organizationId" = $1 AND "jobId" = $2 LIMIT 1`, c.orgId, c.jobId)).length === 0) return null
     return this.cfg.db.tx(async (q) => {
       const job = await lockJob(q, c.orgId, c.jobId)
       if (!job || job.userId !== c.userId || !ACTIVE.includes(job.status) || (c.run !== undefined && job.runs !== c.run)) return null
@@ -440,12 +442,10 @@ export class ModelDoor {
   }
 
   private async settle(a: Admitted, status: 'done' | 'failed', cost: bigint | null, reply: ModelReply | null, reason: string | null): Promise<void> {
-    await this.cfg.db.tx((q) =>
-      q(
+    await quick(this.cfg.db)(
         `UPDATE "CoworkerModelCall" SET "status" = $3, "costMicros" = $4::bigint, "tokensIn" = $5::int, "tokensOut" = $6::int, "answer" = $7::jsonb, "reason" = $8, "finishedAt" = $9::timestamptz
          WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'running'`,
         a.job.organizationId, a.callId, status, cost, reply?.tokensIn ?? null, reply?.tokensOut ?? null, reply ? JSON.stringify(reply) : null, reason, new Date(this.now()).toISOString(),
-      ),
     )
   }
 

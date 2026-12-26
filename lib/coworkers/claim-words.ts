@@ -50,19 +50,19 @@ const I_DID = W`\b(?:I|we)(?:['’]ve| have)?(?: (?:also|then|now))? (?:was able
 const AND = W`\b(?:I|we)(?:['’]ve| have)\b[^.!?\n]{0,160}?(?: and| &|,(?=(?: then| also| just)* [\w-]+ (?:it|them|the|a|an|your|both|all)\b))(?: then| also| have| just)* `
 const re = (s: string, flags = 'gi'): RegExp => new RegExp(s, flags)
 
-interface Family { about: About; verbs: ReadonlyArray<readonly [string, Weight]>; now: string; /** After "has been". */ passive: string; /** After "was" and "is": only where that is seldom said of what was read. */ was: string; things: string }
+interface Family { about: About; /** One of these words stands in every sentence that a rule without "I" can catch. */ any: string; verbs: ReadonlyArray<readonly [string, Weight]>; now: string; /** After "has been". */ passive: string; /** After "was" and "is": only where that is seldom said of what was read. */ was: string; things: string }
 const FAMILIES: readonly Family[] = [
   {
-    about: 'sent', verbs: [[W`(?:${SEND}|${PAYMENT})\b`, 'sure'], [W`(?:${WIDE})\b`, 'likely'], [W`(?:${ISSUE})\b`, 'open'], [W`(?:dropped|shot|left|given|gave|written|wrote) (?:[\w.]+ ){1,4}?an? (?:quick |short )?(?:e-?mail|mail|line|message|call|ring)\b`, 'open'], [W`(?:${TOLD})(?= )`, 'likely'], [W`updated(?= (?:the|our|your) (?:client|contractor|consultant|owner|team|engineer|vendor|supplier)s?\b)`, 'likely']],
+    about: 'sent', any: W`${SEND}|${PAYMENT}|${WIDE}|${ISSUE}|${TOLD}|updated`, verbs: [[W`(?:${SEND}|${PAYMENT})\b`, 'sure'], [W`(?:${WIDE})\b`, 'likely'], [W`(?:${ISSUE})\b`, 'open'], [W`(?:dropped|shot|left|given|gave|written|wrote) (?:[\w.]+ ){1,4}?an? (?:quick |short )?(?:e-?mail|mail|line|message|call|ring)\b`, 'open'], [W`(?:${TOLD})(?= )`, 'likely'], [W`updated(?= (?:the|our|your) (?:client|contractor|consultant|owner|team|engineer|vendor|supplier)s?\b)`, 'likely']],
     now: SEND_NOW, passive: W`${SEND}|${WIDE}|${ISSUE}|told`, was: W`sent|e-?mailed|mailed|messaged|forwarded|uploaded|informed|notified|invited|submitted|told`,
     things: W`(?:e-?mails?|mails?|messages?|letters?|repl(?:y|ies)|posts?|invit(?:e|es|ation|ations)|proposals?|forms?|requests?|reminders?|files?|documents?|reports?|drawings?|bids?|tenders?|applications?|quotations?|offers?|boq|summar(?:y|ies)|notices?|payments?|fees?|invoices?|bills?|minutes|sheets?|plans?|agendas?|comments?|quer(?:y|ies)|rfis?|clients?|contractors?|consultants?|bidders?|teams?)`,
   },
   {
-    about: 'deleted', verbs: [[W`(?:${DROP})\b${DIRECT}(?:${ENTRY}|${FILES})\b`, 'sure'], [W`(?:${DROP}) (?:it|them|all of (?:it|them))\b`, 'likely'], [W`(?:deleted|binned|trashed)\b`, 'open']],
+    about: 'deleted', any: DROP, verbs: [[W`(?:${DROP})\b${DIRECT}(?:${ENTRY}|${FILES})\b`, 'sure'], [W`(?:${DROP}) (?:it|them|all of (?:it|them))\b`, 'likely'], [W`(?:deleted|binned|trashed)\b`, 'open']],
     now: 'delete|remove|bin', passive: DROP, was: 'deleted|removed', things: W`(?:${ENTRY}|${FILES})`,
   },
   {
-    about: 'file', verbs: [
+    about: 'file', any: W`${INTO}|${KEEP}`, verbs: [
       [W`(?:${MAKE}|${KEEP})\b${DIRECT}(?:${HARD}\b|${FILE_NAME})`, 'sure'],
       [W`(?:${INTO}|${KEEP})\b[^.!?;\n]{0,80}? (?:in|into|as|to|called|named)(?: (?:a|an|one|the|your|new|separate))* (?:${HARD}\b|${FILE_NAME})`, 'sure'],
       [W`(?:${KEEP}) (?!you\b|your time|time\b|money\b|\d+ (?:hours|minutes|days))`, 'likely'],
@@ -71,7 +71,7 @@ const FAMILIES: readonly Family[] = [
     now: 'save|create|make', passive: W`${MAKE}|${KEEP}`, was: 'saved', things: W`(?:${HARD}|${SOFT}|${FILE_NAME})`,
   },
   {
-    about: 'changed', verbs: [
+    about: 'changed', any: W`${BOOK}|${ADD}|${MOD}|calendar`, verbs: [
       [W`(?:${BOOK})\b`, 'sure'], [W`(?:${ADD}|${MOD})\b${DIRECT}${ENTRY}`, 'sure'], [W`(?:moved|copied|archived|shifted)\b${DIRECT}${FILES}\b`, 'sure'], [W`(?:${MOD})\b${DIRECT}files?\b`, 'likely'], [W`(?:${MOD})\b${DIRECT}(?:${FILES}|boqs?|sheets?|reports?|letters?|quotations?)\b`, 'open'],
       [W`(?:${ADD}|${MOD})\b[^.!?;\n]{0,60}? (?:${ENTRY}|as (?:done|complete|completed|closed|paid|sent|finished))\b`, 'likely'],
     ],
@@ -93,8 +93,14 @@ const nobody = (f: Family): Array<readonly [RegExp, Weight]> => [
   [re(W`^(?:done[.:,!]? )?(?:[\w&'’-]+ ){0,6}?${f.things}(?: (?!(?:that|which|who|not|to be)\b)[\w@.&'’-]+){0,6}? (?:${f.passive})${ENDS_HERE}`), 'likely'],
   [re(W`^(?:[\w@.&'’-]+ ){0,8}?${f.things}(?: [\w@.&'’-]+){0,6}? ?[:–—-] ?(?:done, )?(?:${f.passive})(?= ?[.!✅✔]*\s*$)`), 'likely'],
 ]
+/**
+ * Preparing all rules takes the program most of a second, at the first answer it looks at. So a rule is tried only where a
+ * word stands that it cannot do without, and most answers never need most of them.
+ */
+const SAYS_I = /\b(?:I|we)(?=['’ ])/i
 const COMPILED = FAMILIES.map((f) => ({
   about: f.about,
+  any: re(W`\b(?:${f.any})(?!\w)`, 'i'),
   mine: [...f.verbs.flatMap(([v, w]): Array<readonly [RegExp, Weight]> => [[re(I + v), w], [re(AND + v), w === 'sure' ? 'likely' : w]]), [re(W`${I_DID}(?:${f.now})\b`), 'likely'] as const],
   open: nobody(f),
 }))
@@ -210,9 +216,10 @@ const plainest = (hits: readonly Hit[]): Hit[] => (['sent', 'deleted', 'file', '
 function inEnglish(s: Sentence): Hit[] {
   const hits: Hit[] = []
   const add = (about: About, m: RegExpExecArray, w: Weight | null): void => { if (w) hits.push({ about, weight: w, verb: doneWord(m[0]), at: m.index }) }
+  const own = SAYS_I.test(s.mask)
   for (const f of COMPILED) {
-    for (const [r, w] of f.mine) for (const m of s.mask.matchAll(r)) add(f.about, m, mine(s, m, f.about, w))
-    for (const [r, w] of f.open) for (const m of s.mask.matchAll(r)) if (!/\b(?:I|we)\b/i.test(m[0])) add(f.about, m, nobodys(s, m, f.about, w))
+    if (own) for (const [r, w] of f.mine) for (const m of s.mask.matchAll(r)) add(f.about, m, mine(s, m, f.about, w))
+    if (f.any.test(s.mask)) for (const [r, w] of f.open) for (const m of s.mask.matchAll(r)) if (!/\b(?:I|we)\b/i.test(m[0])) add(f.about, m, nobodys(s, m, f.about, w))
   }
   for (const m of s.mask.matchAll(WENT)) add('sent', m, nobodys(s, m, 'sent', 'open'))
   return plainest(hits)

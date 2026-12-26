@@ -49,6 +49,8 @@ const FORMS: ReadonlyArray<readonly [About, RegExp, Weight, RegExp?]> = [
   ['changed', re(gave('badal|jod|daal|dal|बदल|जोड|डाल')), 'sure', /./],
   ['changed', re(past('badla|badli|joda|jodi|daala|dala|daali|बदला|बदली|जोडा|जोडी|डाला|डाली')), 'sure', /./],
 ]
+/** A form of doing in Hindi, in one of its two letters. Without any no rule above can match, and an English sentence is done with here. */
+const MAY_BE_HINDI = new RegExp(W`[\u0900-\u097F]|(?:${GAVE.slice(2)}|${WENT}|bhej[aie]|hatay[aie]|mitaya|bana(?:ya|yi|i|ye)|likh[ai]|badl[ai]|jod[ai]|daali)${R}|${L}(?:kiya|kiye|ki|kari)${R}`, 'iu')
 /** A thing that is kept outside the answer. Without one, "add kar diya" may be about a table in the answer. */
 const OUTSIDE = re(W`${L}(?:tasks?|tickets?|projects?|calendar|events?|meetings?|appointments?|visits?|reminders?|folders?|files?|mails?|photos?|drawings?|documents?|register|status|record|portal|drive|टास्क|टिकट|प्रोजेक्ट|परियोजना|कैलेंडर|मीटिंग|बैठक|रिमाइंडर|फोल्डर|फाइल|फाइलें|मेल|फोटो|ड्राइंग|दस्तावेज|रजिस्टर|स्टेटस|रिकॉर्ड|विजिट|मुलाकात|पोर्टल)${R}`)
 
@@ -123,6 +125,7 @@ export function wideInHindi(s: Sentence): Hit[] {
 }
 
 export function claimsInHindi(s: Sentence): Hit[] {
+  if (!MAY_BE_HINDI.test(s.mask)) return []
   const all = plainHindi(s.mask)
   return FORMS.flatMap(([about, r, weight, needs]) => [...all.matchAll(r)].flatMap((m) => {
     const w = weigh(s, all, m, about, weight, needs !== undefined)

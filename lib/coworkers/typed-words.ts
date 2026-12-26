@@ -12,7 +12,9 @@ const MOST_WORDS = 12
 const MOST_KEPT = 900
 
 const HOLDS_FIGURE = /\p{N}|@/u
-const wordsIn = (text: string): string[] => text.toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '')
+export const wordsIn = (text: string): string[] => text.toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '')
+export const joinsOnly = (w: string): boolean => SMALL.has(w)
+export const asTypedWord = (w: string): string => MARK + w
 
 export const typedWords = (text: string): string[] => [...new Set(wordsIn(text))].filter((w) => !SMALL.has(w) && !HOLDS_FIGURE.test(w)).slice(0, MOST_KEPT).map((w) => MARK + w)
 

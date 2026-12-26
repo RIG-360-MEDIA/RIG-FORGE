@@ -20,8 +20,8 @@ It replaces the old one everywhere. It is **not** used by the live app: the swit
 | Step | State | Done when |
 |---|---|---|
 | Collect the papers | done, new ones are still found | the watcher runs by itself |
-| Read all papers with one reader version | running; 1,300 of 2,967 papers on version 5 at noon | no paper on an older version |
-| Read tables from the picture with two readers | running; 121 of 141 hand-checked tables right (old way: 50) | all pages with a table read, checked against the hand-checked ones |
+| Read all papers with one reader version | running; 2,186 of 2,955 papers on version 5 | no paper on an older version |
+| Read tables from the picture with two readers | reader frozen after its exam: of 100 tables it had never seen it called 59 good, none with a wrong figure; the others are marked doubtful or shown as a picture. The pages of today's rules are being read | all pages with a table read |
 | Tie each change to the rule it changes | written, load follows the reading | every rule in force says which paper changed it |
 | Exam with hidden questions | 139 of 200 right, 18 dangerous | 95 of 100 right, none dangerous |
 | Judge and a week of trial | waits | the judge says PASS and the trial has no open fault |
@@ -44,8 +44,6 @@ Fewer than five pull requests stay open. A replaced one is closed with a word wh
 
 | Pull request | What | Waits for |
 |---|---|---|
-| 106 | web search for the coworkers | its own session |
-| 107, 108, and this page | safety, safe releases, one truth and the job list | merging |
 | 109 | five finished features on one branch | the owner's choice |
 | 110 | the new library, connected behind the switch that is off | the exam |
 

@@ -42,7 +42,7 @@ const hit = (path: string, title = path) => ({ title, address: site.at(path), ab
 const build = (): void => {
   for (const path of new Set(FACTS.map((f) => f.path))) site.pages.set(path, html(`Town ${path.slice(1)}`, `${FACTS.filter((f) => f.path === path).map((f) => `<p>${f.line}.</p>`).join('')}<p>This page is kept by the town office and is brought up to date each month.</p>`))
 }
-interface Script { broken?: (n: number) => boolean; lie?: boolean; next?: (body: string) => string }
+interface Script { broken?: (n: number) => boolean; brokenOn?: string; lie?: boolean; next?: (body: string) => string }
 let reads: string[] = []
 let nexts: string[] = []
 /** The reader: answers what stands in the text it was given, or lies when told to. */
@@ -54,7 +54,7 @@ const reader = (o: Script) => (ask: ModelAsk): ModelReply => {
   }
   if (rules !== READ_RULES) return reply('done')
   reads.push(body)
-  if (o.broken?.(reads.length)) return reply('Sorry, I { cannot')
+  if (o.broken?.(reads.length) || (o.brokenOn && body.includes(o.brokenOn))) return reply('Sorry, I { cannot')
   const [text, asked] = body.split('The questions:') as [string, string]
   return reply(JSON.stringify({ answers: asked.trim().split('\n').map((l) => {
     const n = Number(/^\d+/.exec(l)![0])
@@ -138,7 +138,7 @@ test('a broken answer of the reader is asked once more; broken twice, the round 
   const c = world({ broken: (n) => n === 1 })
   const one = (await all(c, [questions[2]], await c.start(asha, 'x'))).at(-1)!
   assert.deepEqual([one.found.map((f) => f.answer), reads.length], [['3 m'], 2])
-  const d = world({ broken: (n) => n <= 2, found: () => [hit('/people'), hit('/rules')] })
+  const d = world({ brokenOn: 'Meera Joshi', found: () => [hit('/people'), hit('/rules')] })
   const two = (await all(d, [questions[2]], await d.start(asha, 'y'))).at(-1)!
   assert.deepEqual([two.found.map((f) => f.answer), reads.length], [['3 m'], 3])
 })
@@ -210,7 +210,7 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 test('a slow model: what was not read in time is read first in the next round, from the copy, without a new search', { skip }, async () => {
   build()
   let searches = 0
-  const slow = (o: { hang?: string }) => { searches = 0; reads = []; nexts = []; return crew({ t, site, now: () => now, findMs: 900, found: () => { searches += 1; return [hit('/people'), hit('/rules'), hit('/code')] }, say: async (a) => {
+  const slow = (o: { hang?: string }) => { searches = 0; reads = []; nexts = []; return crew({ t, site, now: () => now, findMs: 900, found: () => { searches += 1; return [hit('/people'), hit('/fire'), hit('/rules'), hit('/code')] }, say: async (a) => {
     // The one that hangs ends long after this test: it must not count in the next one.
     if (a.messages[0]!.text === READ_RULES && o.hang && a.messages[1]!.text.includes(o.hang)) { await wait(5000); return reply('{}') }
     if (a.messages[0]!.text === READ_RULES) await wait(600)
@@ -219,7 +219,7 @@ test('a slow model: what was not read in time is read first in the next round, f
   const c = slow({})
   const job = await c.start(asha, 'x')
   const one = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] })) as Out & { later: string[] }
-  assert.deepEqual([one.found, one.finished, one.later], [[], false, [site.at('/rules'), site.at('/code')]])
+  assert.deepEqual([one.found, one.finished, one.later], [[], false, [site.at('/rules'), site.at('/code')]], 'two are read side by side')
   const two = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] }))
   assert.deepEqual([two.found.map((f) => f.answer), two.finished, searches], [['3 m'], true, 1])
   assert.equal(site.hits.filter((h) => JSON.stringify(h).includes('/rules')).length, 1, 'opened once')
@@ -309,7 +309,7 @@ test('a page on which the model never got done is not tried again when it comes 
 
 test('no time left after the last search: what came up is still read before it says that this is all', { skip }, async () => {
   build()
-  const { c, count } = slowly(() => 600, (n) => (n === 1 ? [hit('/code')] : n === 2 ? [] : [hit('/people'), hit('/rules')]))
+  const { c, count } = slowly(() => 600, (n) => (n === 1 ? [hit('/code')] : n === 2 ? [] : [hit('/people'), hit('/fire'), hit('/rules')]))
   const rounds = await all(c, [questions[2]], await c.start(asha, 'x'))
   assert.deepEqual([rounds.map((r) => r.finished), rounds.at(-1)!.found.map((f) => f.answer), count.searches], [[false, false, false, true], ['3 m'], 3])
 })
@@ -334,4 +334,20 @@ test('an answer out of a copy says so and from which day, in the answer, in the 
   assert.match(read.result.notes.join('\n'), /It is a copy of 3 March 2026/)
   const text = await t.db.tx((q) => withSources(q, asha.orgId, job, 'The setback is 3 m [P1].'))
   assert.match(text, /Copy of 3 March 2026: [^\n]*copies\.example/)
+})
+
+test('an address without its tail, and a page a helper opened, need no new yes; a strange one does', { skip }, async () => {
+  build()
+  const c = world({ found: () => [{ ...hit('/rules'), address: `${site.at('/rules')}?pos=3` }] })
+  const read = async (job: string, path: string, who = 'w03') => ((await c.act(asha, job, 'web.read', { address: site.at(path), strange: true }, who)) as { status: string }).status
+  const one = await c.start(asha, 'x')
+  ok(await c.act(asha, one, 'web.search', { words: 'setback' }))
+  assert.deepEqual([await read(one, '/rules'), await read(one, '/people')], ['done', 'waiting'])
+
+  const head = await c.start(asha, 'y', 'w01')
+  await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","parentJobId","label","modelId","createdAt","updatedAt","deadlineAt") SELECT 'helper-1',"organizationId","userId",'w03','x','working',"id","label","modelId","createdAt","updatedAt","deadlineAt" FROM "CoworkerJob" WHERE "id" = $1`, head)
+  ok(await c.act(asha, 'helper-1', 'web.read', { address: site.at('/code') }))
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'done', "answer" = 'It is there.' WHERE "id" = 'helper-1'`)
+  ok(await c.act(asha, head, 'team.collect', { jobId: 'helper-1' }, 'w01'))
+  assert.deepEqual([await read(head, '/code', 'w01'), await read(head, '/people', 'w01')], ['done', 'waiting'])
 })
