@@ -62,7 +62,7 @@ class Link {
   const int Remember = 500, LongestMs = 80000;
   /// 2: files can be written over with the old one kept, work can take long, a locked screen is told, pictures of a window.
   /// 4: programs of the firm's own list.
-  const int Version = 5;
+  const int Version = 6;
   static readonly string[] ForgeHosts = { }; // filled in for each installation; empty = any https address the person types
   static readonly byte[] SpkiHead = { 0x30,0x59,0x30,0x13,0x06,0x07,0x2a,0x86,0x48,0xce,0x3d,0x02,0x01,0x06,0x08,0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07,0x03,0x42,0x00,0x04 };
   readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
@@ -248,7 +248,7 @@ class Link {
   static string Doing(string what) {
     switch (what) {
       case "apps.open": return "is opening a program";
-      case "apps.look": case "apps.picture": case "apps.near": return "is looking at a program window";
+      case "apps.look": case "apps.picture": case "apps.near": case "apps.find": return "is looking at a program window";
       case "apps.type": case "apps.write": case "apps.scroll": case "apps.click": case "apps.press": case "apps.pressat": return "is working in a program";
       default: return "is working on your files";
     }

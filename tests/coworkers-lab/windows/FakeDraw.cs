@@ -13,6 +13,12 @@ class FakeDraw : Form {
     protected override void OnPaint(PaintEventArgs e) {
       e.Graphics.Clear(Color.White);
       e.Graphics.FillRectangle(Brushes.SteelBlue, 20, 20, 120, 80);
+      // Words that are only drawn, as in a drawing program or an old tender program.
+      using (var f = new Font("Segoe UI", 13, GraphicsUnit.Pixel)) {
+        e.Graphics.DrawString("Submit bid", f, Brushes.Black, 24, 290);
+        e.Graphics.FillRectangle(Brushes.DarkSlateGray, 165, 286, 100, 26); e.Graphics.DrawString("Cancel order", f, Brushes.White, 176, 290);
+        e.Graphics.DrawString("Layer A-WALL", f, Brushes.Black, 300, 290); e.Graphics.DrawString("Layer A-DOOR", f, Brushes.Black, 430, 290);
+      }
       if (box) e.Graphics.FillRectangle(Brushes.DarkOrange, 200, 200, 300, 100);
       if (clock) e.Graphics.FillRectangle(Brushes.Black, 520, 300, 30, 20);
       if (ink) e.Graphics.FillRectangle(Brushes.Firebrick, 260, 20, 220, 160);

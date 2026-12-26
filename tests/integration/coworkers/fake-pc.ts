@@ -33,7 +33,7 @@ export class FakePc {
   /** Its open windows. `near` says which named button is at a place, if any. */
   /** What the PC says about a press at a place, when it is a new enough helper. */
   after: { changed: string; data: string | null } | null = null
-  readonly windows = new Map<number, { program: string; title: string; seen: string; jpg: Buffer; drawn: boolean; near: (x: number, y: number) => string | null; look?: { filled: Record<string, string>; items: unknown[] } }>()
+  readonly windows = new Map<number, { program: string; title: string; seen: string; jpg: Buffer; drawn: boolean; near: (x: number, y: number) => string | null; /** Where words stand that are only drawn. */ words?: Record<string, Array<{ x: number; y: number }>>; look?: { filled: Record<string, string>; items: unknown[] } }>()
   /** What was really pressed at a place without a name. */
   readonly pressed: Array<{ window: number; x: number; y: number }> = []
   /** Every command it was given, in order. */
@@ -188,12 +188,13 @@ export class FakePc {
       })
       // An older helper: it reads any window, whatever is in it.
       case 'apps.look': { const w = this.windows.get(Number(a.window)); if (!w?.look) throw new No('no-such-window'); return { program: w.program, title: w.title, seen: w.seen, ...w.look } }
-      case 'apps.picture': case 'apps.near': case 'apps.pressat': {
+      case 'apps.picture': case 'apps.near': case 'apps.find': case 'apps.pressat': {
         const w = this.windows.get(Number(a.window))
         if (!w) throw new No('no-such-window')
         if (/\b(?:sign in|bank)\b/i.test(w.title)) throw new No('private-window')
         const [x, y] = [Number(a.x), Number(a.y)]
         if (what === 'apps.picture') return { program: w.program, title: w.title, seen: w.seen, data: w.jpg.toString('base64'), width: 800, height: 600, drawn: w.drawn }
+        if (what === 'apps.find') { if (w.seen !== a.seen) throw new No('window-changed'); return { able: true, places: w.words?.[String(a.text)] ?? [] } }
         if (what === 'apps.near') {
           if (w.seen !== a.seen) throw new No('window-changed')
           const name = w.near(x, y)

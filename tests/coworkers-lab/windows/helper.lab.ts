@@ -126,7 +126,7 @@ after(async () => {
 })
 
 test('it says what it can do, and never a full path', { skip }, () => {
-  assert.deepEqual(hellos.at(-1), { version: 5, programs: ['draw'], folders: ['approved'] })
+  assert.deepEqual(hellos.at(-1), { version: 6, programs: ['draw'], folders: ['approved'] })
 })
 
 test('a drawing program an admin added: ticked here, signed into the command, and signed by the right maker, or not at all', { skip }, async () => {
@@ -445,6 +445,26 @@ test('the person takes the program: the coworker lets go, and may go on only aft
   await ok('apps.type', type('mine'))
 })
 
+test('words drawn in a window are found where they stand: once, several times, white on dark, and not at all', { skip }, async () => {
+  const w = (await windows())[0]!.window
+  const l = await look(w)
+  const pic = await ok<{ width: number; height: number }>('apps.picture', { window: w })
+  const k = pic.width / 620
+  const find = (text: string): Promise<{ able: boolean; places: Array<{ x: number; y: number }> }> => ok('apps.find', { window: w, seen: l.seen, text })
+  /** Where it was drawn on the paper, in the picture's own measure. */
+  const at = (x: number, y: number): [number, number] => [((x + 20 + 8) * k * 1000) / pic.width, ((y + 160 + 31) * k * 1000) / pic.height]
+  const close = (p: { x: number; y: number }, [x, y]: [number, number]): boolean => Math.abs(p.x - x) <= 25 && Math.abs(p.y - y) <= 15
+  const t0 = Date.now()
+  const once = await find('Submit bid')
+  console.log(`read in ${Date.now() - t0} ms`)
+  assert.ok(once.able && once.places.length === 1 && close(once.places[0]!, at(55, 299)), JSON.stringify([once, at(55, 299)]))
+  const dark = await find('cancel ORDER')
+  assert.ok(dark.places.length === 1 && close(dark.places[0]!, at(215, 299)), JSON.stringify([dark, at(215, 299)]))
+  assert.equal((await find('Layer')).places.length, 2)
+  assert.deepEqual((await find('Delete all')).places, [])
+  assert.equal(await no('apps.find', { window: w, seen: 'f'.repeat(64), text: 'Submit bid' }), 'window-changed')
+})
+
 test('a place in a picture: the nearest named button first; a press only with a yes, on the same screen, once', { skip }, async () => {
   const w = (await windows())[0]!.window
   let l = await look(w)
@@ -505,6 +525,7 @@ test('a place in a picture: the nearest named button first; a press only with a 
     assert.equal(await no('apps.picture', { window: v }), 'private-window', name)
     assert.equal(await no('apps.look', { window: v }), 'private-window', name)
     assert.equal(await no('apps.near', { window: v, seen: l.seen, x: 500, y: 500 }), 'private-window')
+    assert.equal(await no('apps.find', { window: v, seen: l.seen, text: 'Submit bid' }), 'private-window')
   }
 })
 

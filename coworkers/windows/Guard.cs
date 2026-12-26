@@ -452,6 +452,7 @@ class Guard {
         return Press(win(), s("key"), s("seen"), true);
       case "apps.picture": return Picture(win());
       case "apps.near": return Near(win(), s("seen"), num("x"), num("y"));
+      case "apps.find": return FindWords(win(), s("seen"), s("text"));
       case "apps.pressat":
         if (!effect) throw new Refused("needs-a-yes");
         KeepOpenFiles(win());
@@ -501,6 +502,14 @@ class Guard {
     var i = Closest(items, r.left + at.X, r.top + at.Y);
     if (i != null) return new { key = i.key, name = i.name, role = i.role, press = Kind(i, items, p), spot = (string)null };
     using (var b = Shot.Take(w)) return new { key = (string)null, name = (string)null, role = (string)null, press = p.drawn ? "place" : null, spot = Remember(new Spot { window = handle, x = x, y = y, look = Shot.Look(b, at), all = Shot.Blocks(b), at = DateTime.UtcNow }) };
+  }
+  /// Where these very words stand in the picture. `able` is false on a PC whose Windows cannot read text.
+  object FindWords(int handle, string seen, string text) {
+    IntPtr w; Program_ p;
+    var items = Shown(handle, out w, out p);
+    if (Print(w, items) != seen) throw new Refused("window-changed");
+    if (text == null || text.Length > 200) throw new Refused("bad-request");
+    using (var b = Shot.Take(w)) { var found = Words.Find(b, text); return new { able = found != null, places = (found ?? new List<Words.Found>()).Select(f => new { x = f.x, y = f.y }).ToArray() }; }
   }
   /// What was seen at a place, kept here under a short name until the press comes. After a restart one has to look again.
   class Spot { public int window; public int x; public int y; public string look; public Shot.Grid all; public DateTime at; }

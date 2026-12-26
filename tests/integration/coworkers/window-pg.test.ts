@@ -146,6 +146,35 @@ test('where a named button is, that one is given and never the place', { skip },
   assert.deepEqual((await rows(job))[1]!.result, { control: 'Save', key: '3', press: 'apps.press (needs a yes)' })
 })
 
+test('a drawn button with words: the PC finds the words itself; the model is asked only when they stand there more than once, or not at all', { skip }, async () => {
+  const go = async (o: { words?: string; places?: Array<{ x: number; y: number }>; says?: string; version?: number }) => {
+    let job = ''
+    const { w, pc, shown, rows, through } = await world(async (h) => (h.turn === 1 ? [see()] : h.turn === 2 ? [['apps.point', { window: 7, seen: SEEN, picture: String((await rows(job))[0]!.result!.picture), what: 'the button to hand in the bid', ...(o.words ? { words: o.words } : {}) }]] : 'Ready.'), (q) => (q.startsWith('Where') ? o.says ?? 'none' : 'x'))
+    pc.windows.get(7)!.words = { 'Submit bid': o.places ?? [] }
+    if (o.version) await t.q(`UPDATE "CoworkerComputer" SET "version" = $1`, o.version)
+    job = (await w.job()).jobId
+    await through()
+    const r = (await rows(job))[1]!
+    return { x: r.result?.x, y: r.result?.y, why: r.reason, asked: shown.map((s) => s.question), heard: pc.heard.filter((h) => h.what === 'apps.find').length }
+  }
+  const at = { x: 300, y: 700 }
+  const once = await go({ words: 'Submit bid', places: [at], version: 6 })
+  assert.deepEqual([once.x, once.y, once.asked.length, once.heard], [300, 700, 0, 1])
+  // Twice: the model says which one, and the words say where exactly.
+  const twice = await go({ words: 'Submit bid', places: [at, { x: 300, y: 850 }], says: '312 838', version: 6 })
+  assert.deepEqual([twice.x, twice.y, twice.asked.length], [300, 850, 1])
+  assert.match(twice.asked[0]!, /the button to hand in the bid \(it says "Submit bid"\)/)
+  // It points somewhere else than any of them: then its own place counts, as before.
+  const apart = await go({ words: 'Submit bid', places: [at, { x: 300, y: 850 }], says: '600 500', version: 6 })
+  assert.deepEqual([apart.x, apart.y], [600, 500])
+  const none = await go({ words: 'Submit bid', says: 'none', version: 6 })
+  assert.deepEqual([none.why, none.asked.length], ['not-found-in-the-picture', 1])
+  // An older helper cannot do it: as before, with the model.
+  const older = await go({ words: 'Submit bid', places: [at], says: '412 655', version: 5 })
+  assert.deepEqual([older.x, older.y, older.heard], [412, 655, 0])
+  assert.equal((await go({ says: '412 655', version: 6 })).heard, 0, 'no words named: nothing is looked for')
+})
+
 test('private windows are refused before anything is taken; another title than on the card shows nothing to a model', { skip }, async () => {
   const titles = ['Sign in to your account', 'Example Bank - Net Banking', 'Vault - Bitwarden', 'Enter OTP', 'New Tab - InPrivate', 'लॉगिन - उदाहरण', 'Login']
   const { w, pc, shown, rows, through } = await world((h) => (h.turn <= titles.length ? [see({ title: titles[h.turn - 1] })] : h.turn === titles.length + 1 ? [see()] : 'Ready.'), () => 'Something.')

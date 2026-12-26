@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-import { eyesOf, findPlace, type Cutter, type LookAt } from './close-look'
+import { eyesOf, findPlace, type Cutter, type LookAt, type Place } from './close-look'
 import type { CoworkerDb } from './db'
 import { keep, keepText, openFile, shortName } from './files'
 import { all, N, T } from './gives'
@@ -36,6 +36,16 @@ const LEFT: Readonly<Record<z.infer<typeof after>['changed'], string>> = {
 }
 const shot = z.object({ program: z.string(), title: z.string(), seen: z.string(), data: z.string().max(800_000), drawn: z.boolean() })
 const near = z.object({ key: z.string().nullable(), name: z.string().nullable(), press: z.enum(['free', 'yes', 'person', 'never', 'place']).nullable(), spot: z.string().max(20).nullable() })
+const words = z.object({ able: z.boolean(), places: z.array(z.object({ x: place, y: place })).max(50) })
+/** Where these very words stand, by the text reader of Windows on that PC. None when it cannot say: an older helper, a PC that reads no text. */
+async function wordsAt(sender: CommandSender, ctx: ToolContext, at: { window: number; seen: string }, text: string): Promise<Place[]> {
+  try { return (await askPc(sender, ctx, 'apps.find', { ...at, text }, false, words)).places }
+  catch (e) { if (e instanceof NotDoneError && /^(?:helper-too-old|not-known-here|unreadable-answer)/.test(e.message)) return []; throw e }
+}
+/** Two places count as one when a finger would cover both. */
+const NEAR = 60
+const nearest = (all: readonly Place[], p: Place): Place | null => all.map((a) => ({ a, far: Math.hypot(a.x - p.x, a.y - p.y) })).filter((x) => x.far <= NEAR).sort((a, b) => a.far - b.far)[0]?.a ?? null
+
 const HOW = { free: 'apps.click', yes: 'apps.press (needs a yes)', person: 'only the person presses it', never: 'never pressed', place: 'apps.pressat (always needs a yes)' } as const
 
 export function windowActions(cfg: WindowConfig): ToolDef['actions'] {
@@ -61,14 +71,17 @@ export function windowActions(cfg: WindowConfig): ToolDef['actions'] {
     }),
     point: defineAction({
       returns: all({ press: T, control: T.optional(), key: T.optional(), x: N.optional(), y: N.optional(), spot: T.optional() }),
-      asksModel: true, risk: 'R', describe: 'Find where something is in the picture from apps.see. Gives the named button there, or the place when there is none.', args: z.strictObject({ window, seen, picture, what: z.string().trim().min(1).max(300).describe('What to find, in a few words') }),
+      asksModel: true, risk: 'R', describe: 'Find where something is in the picture from apps.see. Gives the named button there, or the place when there is none.', args: z.strictObject({ window, seen, picture, what: z.string().trim().min(1).max(300).describe('What to find, in a few words'), words: z.string().trim().min(2).max(120).optional().describe('Only when it has words on it, such as a drawn button: exactly those words. Then it is found surely and at once') }),
       summary: (a) => `Find "${a.what.slice(0, 80)}" in the picture`,
       run: async (a, ctx) => {
         const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.picture))
         if (!f || f.type !== 'jpg') throw new NotDoneError('no-such-file')
         if (f.bytes.length === 0) throw new NotDoneError('this-picture-was-deleted')
         if (!f.notes.includes(`window ${a.window}`) || !f.notes.includes(a.seen)) throw new NotDoneError('window-changed')
-        const p = await findPlace({ ask: eyesOf(cfg.look, ctx), office: cfg.office, of: 'one window', signal: ctx.signal }, f.bytes, a.what)
+        // Words that stand there once need no model: they are where they are. Several times: the model says which is meant.
+        const there = a.words ? await wordsAt(cfg.sender, ctx, { window: a.window, seen: a.seen }, a.words) : []
+        const seenAt = there.length === 1 ? null : await findPlace({ ask: eyesOf(cfg.look, ctx), office: cfg.office, of: 'one window', signal: ctx.signal }, f.bytes, a.words && !a.what.includes(a.words) ? `${a.what} (it says "${a.words}")` : a.what)
+        const p = there.length === 1 ? there[0]! : seenAt && (nearest(there, seenAt) ?? seenAt)
         if (!p) throw new NotDoneError('not-found-in-the-picture')
         const n = await askPc(cfg.sender, ctx, 'apps.near', { window: a.window, seen: a.seen, ...p }, false, near)
         const press = n.press ? HOW[n.press] : n.key === null ? 'cannot be pressed: this program was not allowed for that' : 'cannot be pressed'
