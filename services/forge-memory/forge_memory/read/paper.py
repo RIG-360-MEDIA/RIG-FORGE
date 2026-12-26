@@ -13,6 +13,7 @@ from pathlib import Path
 from forge_ingest import convert, layout, pdf, pipeline, tables, triage
 from forge_ingest.layout import Block
 
+from . import scrambled
 from .numbers import inside, mark
 from .scan import CellCheck, ScanPage, join, read_scans
 
@@ -63,13 +64,17 @@ def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", s
         for i in around:  # the typed words stay when the picture says no more than they do: a photo, a stamp, a background
             if i in read and _letters(read[i].text) < 1.3 * _letters(data[i].text):
                 del read[i]
+        loose = scrambled.pages_of({i: data[i].text for i, route in routes.items() if route == triage.KEEP and i not in read})
+        seen = read_scans(doc, sorted(loose), scan_languages, scan_workers, [])
+        clean = {i: page for i, page in seen.items() if not page.turned and scrambled.better(page.text, data[i].text)}
+        texts |= {i: scrambled.with_typed(page.text, data[i].text) for i, page in clean.items()}
         problems += [f"page {i + 1}: a large picture beside typed words was not read" for i, route in routes.items()
                      if i not in read and route in (triage.KEEP, triage.CONVERT) and data[i].image_coverage >= PICTURE]
         sizes = {i: (data[i].width, data[i].height) for i in read}
     finally:
         doc.close()
     typed = [i for i, route in routes.items() if i not in read and route in (triage.KEEP, triage.CONVERT)]
-    blocks = _typed(file, typed, data, fonts, routes, texts, threads, problems) + _scanned(file, read, sizes, scan_languages, threads, problems)
+    blocks = _typed(file, typed, data, fonts, routes, texts, threads, problems, clean) + _scanned(file, read, sizes, scan_languages, threads, problems)
     pages = []
     for i in range(len(data)):
         if i in read:
@@ -85,12 +90,18 @@ def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", s
     return Paper(tuple(pages), tuple(blocks), tuple(problems))
 
 
-def _typed(file: Path, typed: list[int], data: list, fonts: set, routes: dict, texts: dict, threads: int, problems: list[str]) -> list[Block]:
+def _typed(file: Path, typed: list[int], data: list, fonts: set, routes: dict, texts: dict, threads: int, problems: list[str],
+           clean: dict[int, ScanPage]) -> list[Block]:
+    """clean: pages whose Hindi letters came apart, as a reader sees them."""
+    pictures = scrambled.Clean(clean)
     fixed = {i for i in typed if routes[i] == triage.CONVERT}
 
     def fixed_text(page_no: int, box: object, height: float, own: str) -> str:
         if page_no - 1 in fixed and box is not None:
             return convert.text_in_box(data[page_no - 1], fonts, layout._bl_box(box, height)) or own
+        if page_no - 1 in pictures and box is not None and own.strip():
+            page = data[page_no - 1]
+            return pictures.words(page_no - 1, layout._bl_box(box, height), (page.width, page.height), own)
         return own
 
     def cell_text(cell: object, page_no: int, height: float) -> str:
@@ -99,7 +110,10 @@ def _typed(file: Path, typed: list[int], data: list, fonts: set, routes: dict, t
     def item_text(item: object, page_no: int, height: float) -> str:
         return fixed_text(page_no, item.prov[0].bbox if item.prov else None, height, layout.own_text(item))
 
-    return _laid_out(file, typed, lambda i: texts.get(i, ""), cell_text, item_text, threads, problems)
+    try:
+        return _laid_out(file, typed, lambda i: texts.get(i, ""), cell_text, item_text, threads, problems)
+    finally:
+        pictures.close()
 
 
 def _scanned(paper: Path, read: dict[int, ScanPage], sizes: dict[int, tuple[float, float]], languages: str, threads: int,
