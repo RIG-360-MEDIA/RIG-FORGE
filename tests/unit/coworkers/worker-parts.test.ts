@@ -33,6 +33,10 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   const withBrowser = readSettings({ ...good, COWORKERS_BROWSER_URL: 'https://browser.test:9000', FIELD_ENCRYPTION_KEY: 'x'.repeat(32) })
   assert.ok(withBrowser.ok)
   assert.deepEqual([withBrowser.settings.browserUrl, withBrowser.settings.signInSecret.length], ['https://browser.test:9000', 32])
+  const withLine = readSettings({ ...good, COWORKERS_BROWSER_URL: 'http://127.0.0.1:7070', COWORKERS_BROWSER_LINE: 'https://forge.example.com' })
+  assert.equal(withLine.ok && withLine.settings.browserLine, 'https://forge.example.com')
+  // Tickets travel over this line: never in the open, never to a place with a path or a name in front.
+  for (const bad of ['http://forge.example.com', 'https://a@forge.example.com', 'https://forge.example.com/x']) assert.ok(!readSettings({ ...good, COWORKERS_BROWSER_URL: 'http://127.0.0.1:7070', COWORKERS_BROWSER_LINE: bad }).ok, bad)
   const aps = { APS_CLIENT_ID: 'AbcDef0123456789AbcDef0123456789', APS_CLIENT_SECRET: ['Zy98765', '43210Zy98'].join('') }
   const withAutodesk = readSettings({ ...good, ...aps })
   assert.deepEqual([r.settings.autodesk, withAutodesk.ok && withAutodesk.settings.autodesk?.clientId], [null, aps.APS_CLIENT_ID])
@@ -46,6 +50,7 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
     // The list of what was deleted: without its own folder a restore would bring deleted things back.
     ['COWORKERS_BOOK_DIR', ''], ['COWORKERS_BOOK_DIR', 'book/here'],
     ['COWORKERS_BROWSER_URL', 'browser.test:9000'], ['COWORKERS_BROWSER_URL', 'https://someone@browser.test'], ['COWORKERS_BROWSER_URL', 'https://browser.test/path'],
+    ['COWORKERS_BROWSER_LINE', 'https://forge.example.com'],
   ]
   for (const [name, value] of wrong) {
     const got = readSettings({ ...good, [name]: value })
