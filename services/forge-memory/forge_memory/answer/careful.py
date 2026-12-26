@@ -187,6 +187,12 @@ def newest(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language
     return verdict, [replace(part, held=True) for part in once_each.values()], detail, [*hits, *more.values()]
 
 
+def without_overtaken(parts: Sequence[Part]) -> tuple[list[Part], list[Hit]]:
+    """The points that may go out, and the later papers for whose words an old point was taken out. Every way to an answer goes through here."""
+    late = {part.overtaken.piece: part.overtaken for part in parts if part.overtaken}
+    return [part for part in parts if not part.overtaken], list(late.values())
+
+
 def no_places(parts: Sequence[Part], names: Sequence[str]) -> list[Part]:
     """A town or a state is no special case: where a rule counts is known from the paper."""
     known = [name.lower() for name in names if name]

@@ -25,6 +25,8 @@ def general_first(parts: Sequence[Part]) -> list[Part]:
     law = [part for part in parts if part.source.origin == "law"]
     special = [part for part in law if part.only_for or any(kind in ("scheme", "other") for kind, _ in part.only_if)]
     general = [part for part in law if part not in special]
+    if any(part.only_if for part in general):  # it counts only for some plots or buildings: the person must be asked
+        return []
     if not special or not general or really_differ(general) or len(law) < len(parts):
         return []
     return [*general, *special]

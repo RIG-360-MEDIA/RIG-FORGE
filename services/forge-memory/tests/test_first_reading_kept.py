@@ -76,3 +76,64 @@ def test_a_torn_figure_proves_only_the_whole_one():
 
 def test_the_red_line_of_a_village_is_a_place_that_rules_often_leave_out():
     assert in_doubt(Place(7, "Sample State"), "house inside lal lakir") and in_doubt(Place(7, "Sample State"), "लाल लकीर के अंदर घर")
+
+
+UNPROVED = says("At least 9 m.", "for the figure 3 m the figure 4 m shall be substituted", 2)
+
+
+def _asked(**more):
+    from forge_memory.answer.asked import Asked
+
+    said = "How much front setback?"
+    fields = {"seal": "s", "question": said, "said": said, "full": said, "language": "en", "place": Place(7, "Sample State"), "day": None, "also": (), "rule": True, "several": True}
+    known = Asked.__dataclass_fields__
+    return Asked(**{name: value for name, value in {**fields, **more}.items() if name in known})
+
+
+def test_the_steps_of_the_agent_never_hand_on_an_old_figure():
+    late: list = []
+    look = Answerer(StandFinder([OLD, NEW]), Careful(OLD_SAID, UNPROVED), lambda name: None)._look_up(_asked(), [], late)
+    got = look(Place(7, "Sample State"), "How much front setback?")
+    assert not got.parts and "Sample Building (Amendment) Rules" in got.noted and late == [NEW]
+
+
+@pytest.mark.parametrize("kept", [False, True])
+def test_the_answer_in_several_steps_never_says_an_old_figure(kept):
+    from forge_memory.answer.agent import Work
+    from forge_memory.answer.engine import Reply
+
+    other = replace(Part("Rear 2 m.", "rear setback 2 m", hit(3, "rear setback 2 m")), held=True)
+    writer = Answerer(StandFinder([OLD, NEW]), Careful(*[UNPROVED] * 8), lambda name: None)
+    writer.agent = type("Steps", (), {"work": lambda self, task, first, opening=True: Work([PART, other] if kept else [PART], hits=[OLD, NEW], short="At least 3 m.")})()
+    quick = Reply("answered", "en", "x", [PART], place=Place(7, "Sample State"))
+    got = writer._deep(_asked(), lambda: (quick, [OLD, NEW]), [], 0.0)
+    assert "3 m" not in got.text and all(not part.overtaken for part in got.parts)
+    assert (got.status, bool(got.parts)) == (("answered", True) if kept else ("not_found", False))
+    assert "Sample Building (Amendment) Rules" in " ".join([got.text, *got.warnings])
+
+
+@pytest.mark.parametrize("cases", ["away", "refused"])
+def test_a_question_back_stays_one_when_the_other_cases_could_not_be_read(cases):
+    from forge_memory.read.ask import NoAnswer
+
+    page = hit(1, "Staircase of houses 1.0 m. Staircase of hospitals 2.0 m.")
+    one, wrong = says("Houses: 1.0 m.", "Staircase of houses 1.0 m"), says("Hospitals: 7.0 m.", "Staircase of hospitals 2.0 m")
+
+    class Away(Careful):
+        def ask(self, system, question, form, **more):
+            if cases == "away" and "Give one part for each case" in question:
+                raise NoAnswer("away")
+            return super().ask(system, question, form, **more)
+
+    got = reply(StandFinder([page]), Away(one, wrong, undecided="use of the building"), "How wide must the staircase be?")
+    assert got.status == "ask" and "use of the building" in got.text
+
+
+@pytest.mark.parametrize("text", ["By the table - 9 m.", "As per the rule - 9 m.", "Per clause – 9 m in front.", "Table-9 m in front.", "By table-9.5 m."])
+def test_a_figure_behind_the_word_table_still_needs_its_proof(text):
+    assert not check([{"words": "front setback shall not be less than 3 m", "source": 1, "text": text}], [hit()], "", None, "en")[0]
+
+
+def test_a_rule_with_a_condition_is_not_the_rule_for_everybody():
+    small, special = replace(PART, text="Plots up to 200 sq m: 3 m.", only_if=(("size", "up to 200 sq m"),)), replace(PART, text="EWS 1 m.", words="ews 1 m", only_for="EWS")
+    assert general_first([small, special]) == []

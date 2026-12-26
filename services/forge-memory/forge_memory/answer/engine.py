@@ -18,7 +18,7 @@ from ..search.looked import BROKEN
 from ..search.found import Ask, Draft, Found, Hit
 from ..search.shelf import Paper
 from .agent import DETAILS, Agent, Looked, Task
-from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_replaced
+from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first, without_overtaken, without_replaced
 from . import diary
 from .asked import Asked, land_line
 from .cases import classes_of, general_first, really_differ
@@ -230,8 +230,7 @@ class Answerer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
                          closest=[*found.hits[:4], *files[:4]], seconds=seconds, place=place), []
         seconds["answered"] = round(time.monotonic() - started, 1)
-        late = list({part.overtaken.piece: part.overtaken for part in parts if part.overtaken}.values())
-        parts = [part for part in parts if not part.overtaken]
+        parts, late = without_overtaken(parts)
         warnings = warnings + [say("overtaken", language, paper=_name(hit), page=hit.page) for hit in late]
         if late and not parts:
             return Reply("not_found", language, say("overtaken", language, paper=_name(late[0]), page=late[0].page), warnings=[w for w in warnings if w != say("overtaken", language, paper=_name(late[0]), page=late[0].page)] + drafts,
@@ -260,7 +259,7 @@ class Answerer:
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
         if open_fact := self._undecided(asked, parts) if not once else "":
             cases = self._cases(asked, open_fact, language, used, parts)
-            if cases or verdict == "depends" or really_differ(parts):
+            if cases or cases is None or verdict == "depends" or really_differ(parts):
                 return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases or parts, open_fact, warnings, note, seconds=seconds, place=place), used
             warnings.append(say("hangs_on", language, fact=open_fact.rstrip(" .।")))  # the reading was sure and the pages know no other case: the figure is said, with what it hangs on
         special = for_another(parts) if not once else ("", "")
@@ -308,13 +307,15 @@ class Answerer:
         own = [hit for part in points for hit in (part.source, *(by_piece[c] for c in part.source.changes if c in by_piece)) if hit.origin == "law"]
         return list({hit.piece: hit for hit in [*own, *hits]}.values())[:FEW]
 
-    def _cases(self, asked: Asked, fact: str, language: str, hits: Sequence[Hit], points: Sequence[Part] = ()) -> list[Part]:
-        """The figures for the different cases, so that the person sees what hangs on the missing fact."""
+    def _cases(self, asked: Asked, fact: str, language: str, hits: Sequence[Hit], points: Sequence[Part] = ()) -> list[Part] | None:
+        """The figures for the different cases, so that the person sees what hangs on the missing fact. Empty: the pages know no other case. None: nobody could tell."""
         question = f"{asked.full}\n(The person did not say this: {fact}. Give one part for each case that the sources name, with its figure.)"
         try:
             _, parts, _, _ = self.reader.once(question, asked.said, language, self._of_the_points(points, hits), asked.also, repair=False)
         except NoAnswer:
-            return []
+            return None
+        if not parts:
+            return None
         return parts if really_differ(parts) else []
 
     def _wider(self, asked: Asked, ask: Ask, seen: Sequence[Hit], language: str = "") -> tuple[str, list[Part], str, Sequence[Hit]] | None:
@@ -389,8 +390,9 @@ class Answerer:
         kept = again[1] if again[0] == "answer" else [*parts, *(part for part in again[1] if part.source.piece not in {page.piece for page in there})]
         return again[0], kept, again[2] or detail, [*used, *(hit for hit in fresh if hit not in used)]
 
-    def _look_up(self, asked: Asked, drafts: list[Draft]) -> Callable[..., Looked]:
-        """One rule in one place, for the agent: the fast lane again, in English and without office files."""
+    def _look_up(self, asked: Asked, drafts: list[Draft], late: list[Hit]) -> Callable[..., Looked]:
+        """One rule in one place, for the agent: the fast lane again, in English and without office files.
+        late: gets the later papers whose new figure could not be proved. The old figure is not handed on."""
         def look(place: Place, question: str, rule_words: str = "") -> Looked:
             also = (rule_words,) if rule_words else ()
             ask = Ask(question, place.id, asked.day, also, FEW, place.strict)
@@ -404,6 +406,10 @@ class Answerer:
             if not parts:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits, "en") or (verdict, parts, detail, used)
             verdict, parts, detail, used = self._careful(asked, ask, "en", (verdict, parts, detail, used))
+            parts, newer = without_overtaken(parts)
+            late.extend(newer)
+            if newer and not parts:
+                return Looked([], "", newer, say("overtaken", "en", paper=_name(newer[0]), page=newer[0].page))
             stop = self._stopped(asked, place, question, parts)
             if stop:
                 return Looked([], "", [stop.page], f"these rules do not count in {place.not_held or place.name}: {stop.words}")
@@ -413,8 +419,8 @@ class Answerer:
     def _deep(self, asked: Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
         """Several steps. If they prove nothing, what the fast lane proved is still the answer."""
         assert self.agent is not None
-        language, drafts, places = asked.language, [], tuple(place for _, place in asked.places if place)
-        task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts),
+        language, drafts, late, places = asked.language, [], [], tuple(place for _, place in asked.places if place)
+        task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts, late),
                     self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "", asked.needs, asked.tell)
 
         def looked() -> Looked:
@@ -449,11 +455,17 @@ class Answerer:
                                                   ("answer", list(work.parts), "", [*work.hits, *seen]))
             except NoAnswer:
                 return _broken(first, language)
+            parts, newer = without_overtaken(parts)
+            late.extend(newer)
+            if newer and not parts:
+                return Reply("not_found", language, say("overtaken", language, paper=_name(newer[0]), page=newer[0].page), warnings=warnings, note=first.note,
+                             closest=newer, seconds=seconds, place=asked.place, places=places, looked=work.trail)
             same = {part.words for part in parts} == {part.words for part in work.parts}
             work = replace(work, parts=parts, hits=list(pages), short=work.short if same else "")  # the short answer may hold the old figure
         parts, pointers = self._with_them(asked, Ask(asked.full, asked.place.id if asked.place else None, asked.day), work.parts, language)
         work = replace(work, parts=parts)
-        lines = [*warnings, *clash_lines(clashes(work.parts, [*work.hits, *seen], self._case(asked)), language), *pointers, *about(work.parts, [*work.hits, *seen], language, asked.said),
+        lines = [*warnings, *(say("overtaken", language, paper=_name(paper), page=paper.page) for paper in {paper.piece: paper for paper in late}.values()),
+                 *clash_lines(clashes(work.parts, [*work.hits, *seen], self._case(asked)), language), *pointers, *about(work.parts, [*work.hits, *seen], language, asked.said),
                  *dict.fromkeys(say("draft", language, paper=_name(draft)) for draft in drafts[:2])]
         if asked.rule and not any(part.source.origin == "law" or part.based_on for part in work.parts):
             lines.append(say("only_office", language))

@@ -21,7 +21,10 @@ from .words import say
 
 SAME = 90
 # "page 4" or "rule 5" in an answer is a pointer, not a figure that needs proof.
-POINTER = re.compile(r"\b(?:page|rule|clause|table|byelaw|bye-law|regulation|section|पन्ना|पृष्ठ|नियम|तालिका)\s*(?:no\.?\s*)?[-–—]?\s*\d+(?:[.()]\w+\)?)*", re.I)
+# "Table-13" too, as many papers print it; but "by the table - 9 m" says a figure.
+_NAMES = "page|rule|clause|table|byelaw|bye-law|regulation|section|पन्ना|पृष्ठ|नियम|तालिका"
+_UNIT = r"(?:m|mm|cm|km|ft|feet|sq|sqm|metres?|meters?|percent|per|storeys?|floors?|%|मी|मीटर|वर्ग|प्रतिशत|फुट|मंजिल)"
+POINTER = re.compile(rf"\b(?:{_NAMES})(?:\s*(?:no\.?\s*)?\d+(?:[.()]\w+\)?)*|[-–—]\d+(?:[.()]\w+\)?)*(?!\d|\.\d|\s*{_UNIT}(?!\w)))", re.I)
 TORN = re.compile(r"(?<=\d) \.(?=\d)")  # "1 .5", as some pages are printed: one figure, not two
 NOT = re.compile(r"\b(?:not|no|unless|except|without|neither|nor|prohibited|नहीं|नही|न|बिना|सिवाय|छोड़कर)\b|(?<=\s)(?:नहीं|नही|न|बिना)(?=\s)", re.I)
 SOURCE = re.compile(r"\bsources?\s*\[?\d", re.I)
