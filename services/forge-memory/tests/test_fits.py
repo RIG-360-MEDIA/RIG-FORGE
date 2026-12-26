@@ -106,6 +106,19 @@ def test_a_special_case_that_is_the_persons_own_is_none():
     assert not is_their_case("plots above 500 sq m", case_of("House on a 200 sq m plot"))
 
 
+def test_a_group_let_off_in_a_proviso_does_not_make_the_rule_a_special_one():
+    words = "Lift shall be provided for buildings above 10 meters height in case of apartment building: Provided that provision of lift for EWS/LIG houses with a height less than 15 meters shall not be insisted upon."
+    asked = case_of("4 storey apartment block, about 13 m high. From what height is a lift compulsory?")
+    assert "scheme" not in [kind for kind, _ in fit(words, page(words), asked, ["10"]).unsure]
+    assert "scheme" in [kind for kind, _ in fit("The front gap for affordable housing is 1 m.", page("The front gap for affordable housing is 1 m."), asked, ["1"]).unsure]
+
+
+def test_a_tower_is_no_low_risk_building():
+    title = "Minimum setbacks for other than low-risk buildings"
+    assert is_their_case(title, case_of("45 मीटर ऊँचा अपार्टमेंट बना रहे हैं। चारों तरफ कितना सेटबैक?"))
+    assert not is_their_case(title, case_of("Setback for a house 9 m high?"))
+
+
 def test_a_limit_is_no_condition():
     assert ranges_in("The height of the building shall not exceed 15 m.") == []
     assert ranges_in("The plot shall not be less than 200 sq m.") == []
@@ -181,3 +194,17 @@ def test_the_title_right_above_a_table_says_for_whom_its_rows_are():
     assert asked("FAR for a house on a 120 sq m plot?").kind == "use"
     assert any("ommercial" in words for _, words in asked("FAR on a 120 sq m plot?").unsure)  # nobody said for what: told, never silent
     assert not asked("FAR for a shop on a 120 sq m plot?").unsure
+
+
+SMALL_LAW = "| Parameter | Permissible Limits |\n|---|---|\n| Minimum Site area | 200 sq. meters |\n| Maximum Ground Coverage | 40% of Net Plot Area |"
+
+
+def test_a_table_in_a_paper_of_changes_that_names_no_building_carries_no_answer_alone():
+    case = case_of("How much of my 200 sq m house plot may I cover?")
+    row = "| Maximum Ground Coverage | 40% of Net Plot Area |"
+    changed = page(SMALL_LAW, kind="table", lead="This clause is substituted by following:", paper="Sample Building Rules: change of 2019-12-31")
+    assert any(kind == "scheme" for kind, _ in fit(row, changed, case, ["40"]).unsure)
+    # The same table in the rules themselves, or with the kind of building said above it, is read as before.
+    assert not fit(row, page(SMALL_LAW, kind="table", lead="The limits are these:"), case, ["40"]).unsure
+    named = page(SMALL_LAW, kind="table", lead="Clause 4.12, residential plotted, is substituted by following:", paper="Sample Building Rules: change of 2019-12-31")
+    assert not any(kind == "scheme" for kind, _ in fit(row, named, case, ["40"]).unsure)

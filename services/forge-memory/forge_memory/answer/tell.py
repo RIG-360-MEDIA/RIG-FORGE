@@ -176,6 +176,7 @@ def for_another(parts: Sequence[Part]) -> tuple[str, str]:
 
 def _grouped(parts: Sequence[Part], language: str) -> str:
     """One text. As soon as something does not come from the official papers, every group says where it comes from."""
+    parts = sorted(parts, key=lambda part: part.unclear)  # a figure that is hard to read in the scan never stands before the clear ones
     parts = [replace(part, text=calculated(part.text, language)) if part.source.origin == "sum" else part for part in _with_places(with_cases(parts, language))]
     groups = {origin: [part.text for part in parts if part.source.origin == origin] for origin in ("law", "project", "office", "sum")}
     if not groups["project"] and not groups["office"]:

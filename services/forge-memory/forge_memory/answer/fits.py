@@ -303,6 +303,27 @@ def _plain_words(text: str) -> set[str]:
     return {word.rstrip("s") for word in whole_words(text, 4)} - {"building", "case", "other", "than", "plot", "with"}
 
 
+PROVISO = re.compile(r"[:;.,]?\s*\bprovided\s+(?:also\s+|further\s+)?that\b", re.I)
+
+
+def _before_proviso(told: str, figures: Sequence[str]) -> str:
+    """"A lift above 10 m: Provided that a lift for EWS houses below 15 m shall not be insisted upon" is a rule for everybody, with one group let off."""
+    rule = PROVISO.split(told, maxsplit=1)[0]
+    return rule if rule.strip() and (not figures or any(re.search(rf"(?<![\d.]){re.escape(figure)}(?![\d.]*\d)", rule) for figure in figures)) else told
+
+
+SMALL_LAW = re.compile(r"^\s*(?:parameters?|particulars|description|items?|provisions?|norms?|regulations?)\s*$", re.I)
+PUT_IN = re.compile(r"\b(?:substituted|replaced|inserted|added|amended|read)\s+(?:by|with|as|after)\b", re.I)
+UNNAMED = "one kind of building, which the table itself does not name"
+
+
+def _of_an_unnamed_kind(source: Hit, top: str) -> bool:
+    """A paper of changes prints whole small laws: "This clause is substituted by following: | Parameter | Limits |". For which buildings, only the older paper says; here the reader sees none."""
+    first = next(iter(_columns(top)), "")
+    near = f"{_last(source.lead)}\n{' '.join(_captions(source))}"
+    return ": change of " in source.paper and bool(SMALL_LAW.match(first)) and bool(PUT_IN.search(near))
+
+
 def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit:
     """words: the words that prove the point, as the page has them. figures: the figures of the point."""
     if source.origin != "law" or source.kind == "sum":
@@ -344,11 +365,13 @@ def fit(words: str, source: Hit, case: Case, figures: Sequence[str] = ()) -> Fit
         unsure.append(("new_or_old", FOR_OLD.search(near)[0]))
     full = meant(row, source.body) if row else ""
     titles = chosen_by([title for figure in figures for title in titles_of(figure, full, top)], full, top) if row and top else []
-    scheme = of_a_scheme(source, f"{_last(source.lead)}\n{heads}", case.words, f"{' '.join(titles)} {' ; '.join(m[1] for m in re.finditer(PHRASE, told, re.I))}")
+    scheme = of_a_scheme(source, f"{_last(source.lead)}\n{heads}", case.words, f"{' '.join(titles)} {' ; '.join(m[1] for m in re.finditer(PHRASE, _before_proviso(told, figures), re.I))}")
     front = _FRONT.match(told)
     if front and not unsure and not rule and len(_plain_words(front[1]) & _plain_words(case.words)) == 0:
         unsure.append(("special", front[1].strip()))
     unsure += [("scheme", scheme)] if scheme else []
+    if row and top and not rule and not out and not scheme and _of_an_unnamed_kind(source, top):
+        unsure.append(("scheme", UNNAMED))
     return Fit(decides=decides, unsure=tuple(dict.fromkeys(unsure)))
 
 
@@ -366,8 +389,19 @@ def says_itself(text: str, found: Fit, words: str, source: Hit, case: Case) -> s
     return "other" if found.kind == "new_or_old" and (FOR_OLD.search(text) or re.search(r"\bexisting\b|पुरान", text, re.I)) else ""
 
 
+NOT_LOW_RISK = re.compile(r"\b(?:other than|except|non)[- ]+(?:the )?low[- ]risk\b", re.I)
+NEVER_LOW_RISK = 30.0  # metres; no paper of the library calls a higher building low-risk (the most is "up to 30 m")
+
+
+def surely_not_low_risk(words: str, case: Case) -> bool:
+    """A table "for other than low-risk buildings" is the table of a tower of 45 m."""
+    return bool(NOT_LOW_RISK.search(words)) and case.measures.get("height", 0) > NEVER_LOW_RISK
+
+
 def is_their_case(words: str, case: Case) -> bool:
     """A special case that the second look names, although the person spoke of exactly that: "high-rise buildings" for a tower of 34 m."""
+    if surely_not_low_risk(words, case):
+        return True
     against, open_, _ = _against_ranges(ranges_in(f"for {words}"), case)
     high, high_open = _high(words, case)
     rule, out = for_uses(words)

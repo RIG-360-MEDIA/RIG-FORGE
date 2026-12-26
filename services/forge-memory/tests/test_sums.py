@@ -284,3 +284,12 @@ def test_a_bare_figure_from_a_table_stands_for_the_row_that_fits_the_person():
 def test_a_figure_turned_into_itself_is_no_sum():
     with pytest.raises(CannotSum, match="nothing to work out"):
         named("change_unit", put("value", "2.5", "m"), unit="m")
+
+
+STREET = [put("street_width", "8", "m"), put("yard_width", "3", "m")]
+
+
+@pytest.mark.parametrize(("formula", "result"), [("2 * street_width + 2 * yard_width", "= 22 m"), ("street_width + yard_width", "= 11 m"), ("", "= 11 m"), ("street + yard", "= 11 m")])
+def test_a_formula_beside_a_named_sum_is_never_dropped_without_a_word(formula, result):
+    line = calculate({"kind": "total", "what": "Height", "formula": formula, "unit": "m", "inputs": STREET}, SOURCES.get, "The road is 8 m wide, 3 m are left in front.").line
+    assert result in line and (OWN in line) == ("22" in result)

@@ -13,7 +13,7 @@ from ..search.looked import DOUBTFUL
 from . import cuts
 from .diary import note
 from .check import Part, _figures, _row, around
-from .fits import Case, case_of, is_their_case
+from .fits import Case, case_of, is_their_case, surely_not_low_risk
 from .measures import chosen_by, table_top, titles_of
 
 dropped_log = logging.getLogger("forge.answer.dropped")  # only turned on for practice questions: it holds words of the question and the page
@@ -79,8 +79,10 @@ SECOND = (
     "Look again with fresh eyes. holds is false only if you can name what in the lines marked >> speaks against the point.")
 
 
-def _refuted(part: Part, look: dict[str, Any]) -> bool:
-    """The reason that a look gives can be plainly untrue: every figure of a point that comes this far stands in the copied words."""
+def _refuted(part: Part, look: dict[str, Any], case: Case) -> bool:
+    """The reason that a look gives can be plainly untrue: every figure of a point that comes this far stands in the copied words, or the case is the person's own."""
+    if look.get("why") == "another_case" and surely_not_low_risk(_passage(part), case):
+        return True
     return look.get("why") == "figure_not_there" and bool(_figures(part.text)) and _figures(part.text) <= _figures(f"{part.words} {part.shown}")
 
 
@@ -88,9 +90,9 @@ def _asked(parts: Sequence[Part], question: str) -> str:
     return f"The question was: {question}\n\n" + "\n\n".join(f"==== {n}\nPassage: {_passage(part)}\nPoint: {part.text}" for n, part in enumerate(parts, 1))
 
 
-def _dropped(model: Model, pages: Sequence[Part], looks: Sequence[dict[str, Any]], question: str) -> dict[int, str]:
+def _dropped(model: Model, pages: Sequence[Part], looks: Sequence[dict[str, Any]], question: str, case: Case) -> dict[int, str]:
     """The points that do not hold. One look alone throws nothing out: a point goes only when a second one, made for these points alone, says the same."""
-    against = [(part, look) for part, look in zip(pages, looks, strict=False) if not look["holds"] and not _refuted(part, look)]
+    against = [(part, look) for part, look in zip(pages, looks, strict=False) if not look["holds"] and not _refuted(part, look, case)]
     if not against:
         return {}
     doubted = [part for part, _ in against]
@@ -115,8 +117,8 @@ def proven(model: Model, parts: Sequence[Part], question: str, case: Case | None
     except NoAnswer:
         return [replace(part, unlooked=part in pages) for part in parts]
     looks, missing, undecided = got["looks"], got.get("missing", "").strip(), got.get("undecided", "").strip()
-    dropped = _dropped(model, pages, looks, question)
-    seen, case = {id(part): look for part, look in zip(pages, looks, strict=False)}, case or case_of(question)
+    case = case or case_of(question)
+    dropped, seen = _dropped(model, pages, looks, question, case), {id(part): look for part, look in zip(pages, looks, strict=False)}
     return [_marked(part, seen.get(id(part)), question, case, missing, undecided) for part in parts if id(part) not in dropped]
 
 

@@ -100,6 +100,15 @@ def test_one_law_may_say_that_it_replaces_another_name(lib, city):
     assert lib.standing(old)[0] == "replaced"
 
 
+def test_an_old_law_without_a_date_is_cancelled_only_by_its_full_name(lib, city):
+    named = lib.add(city, "town act", "main", None, title="Town Act, 1975")
+    loose = lib.add(city, "fire act", "main", None, title="Fire Act, 1985")
+    lib.add(city, "planning act", "main", "2020-01-01", replaces=[{"family": "town act", "page": 2, "words": "The Town Act, 1975 is hereby repealed"},
+                                                                  {"family": "fire act", "page": 2, "words": "the fire act then in use is hereby repealed"}])
+    assert lib.standing(named)[0] == "replaced"
+    assert lib.standing(loose)[0] != "replaced"
+
+
 def test_a_draft_or_a_doubtful_paper_can_never_put_a_rule_away(lib, city):
     old = lib.add(city, "zoning rules", "main", "2010-01-01")
     repeal = [{"family": "zoning rules", "page": 2, "words": "are hereby repealed"}]

@@ -123,6 +123,9 @@ def test_it_asks_back_only_when_the_pages_really_give_different_answers():
     assert got.status == "ask" and got.missing == "plot size" and len(got.parts) == 2
     one = {**two, "parts": two["parts"][:1]}
     assert reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel(one)).status == "answered"
+    # "It depends on: ." asks for nothing: both cases are told instead
+    unnamed = reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel({**two, "detail": " "}))
+    assert unnamed.status == "answered" and "100 to 200" in unnamed.text and "200 to 300" in unnamed.text
 
 
 def test_not_found_looks_once_more_with_other_passages_then_says_so():

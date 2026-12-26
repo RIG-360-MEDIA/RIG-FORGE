@@ -40,6 +40,9 @@ AT_ONCE = 400  # changes the database takes in one question
 CHANGES = 3  # passages of a later paper that a changed clause brings along
 TORN, PER_TABLE = 8, 2  # the first passages whose other halves are brought, and halves for each
 MAYBE_BROUGHT, MAYBE_WITHIN = 2, 80  # and of papers that only may change it: so many, from the first places of the search
+SAME_PHRASES = 3  # so many rows of four words in common, and a change speaks of this very rule
+OF_ANY_CHANGE = frozenset("following substituted inserted omitted namely figure figures words after shall clause rules under these building buildings government minimum maximum exceed exceeding where which there"
+                          " amendment municipality panchayat municipal corporation".split())
 
 
 class QuestionEmbedder(Protocol):
@@ -138,6 +141,18 @@ def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
     general = [hit for hit in pool if hit.piece not in aside]
     seats = max(how_many - LEFT_IN, 1)
     return [*general[:seats], *schemes[:LEFT_IN], *general[seats:], *schemes[LEFT_IN:]]
+
+
+def _phrases(text: str) -> set[tuple[str, ...]]:
+    """Four words in a row that say something: two of them are longer ones, and not those that every changing paper and every limit uses."""
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    rows = [tuple(words[n:n + 4]) for n in range(len(words) - 3)]
+    return {row for row in rows if sum(len(word) > 4 and word not in OF_ANY_CHANGE for word in row) >= 2}
+
+
+def repeats(rule: str, change: str) -> bool:
+    """The change prints a sentence of this very rule again."""
+    return len(_phrases(rule) & _phrases(change)) >= SAME_PHRASES
 
 
 def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None, standing: Sequence[str] = USABLE) -> m.Filter:
@@ -320,15 +335,18 @@ class Finder:
     @staticmethod
     def _with_maybe(hits: list[Hit], links: Mapping[int, list[int]], maybe: Mapping[int, list[int]], extra: Mapping[int, Hit], rank: Mapping[int, int]) -> list[Hit]:
         """A change that only may belong to a rule found here goes along too, right behind it, and the rule says so. It is never dropped: it may be the only page with
-        the figure that counts today. Only passages that the search itself found for this question are brought, the best ones."""
+        the figure that counts today. Only passages that the search itself found for this question are brought, the best ones, and those that say sentences of the rule again:
+        "The permit once issued [exclusively for wells] shall be valid for [five] years"."""
         sure, there = {change for changes in links.values() for change in changes}, {hit.piece for hit in hits}
         out: list[Hit] = []
         for hit in hits:
-            later = sorted((c for c in dict.fromkeys(maybe.get(hit.piece, ())) if c in extra), key=lambda c: rank.get(c, len(rank)))
+            open_ = [c for c in dict.fromkeys(maybe.get(hit.piece, ())) if c in extra]
+            says_again = {c for c in open_ if repeats(hit.body, extra[c].body)}
+            later = sorted(open_, key=lambda c: (c not in says_again, rank.get(c, len(rank))))
             papers: dict[str, Hit] = {}
             for change in later:
                 papers.setdefault(extra[change].file, extra[change])
-            brought = [c for c in later if c not in there | sure and rank.get(c, MAYBE_WITHIN) < MAYBE_WITHIN][:MAYBE_BROUGHT]
+            brought = [c for c in later if c not in there | sure and (c in says_again or rank.get(c, MAYBE_WITHIN) < MAYBE_WITHIN)][:MAYBE_BROUGHT]
             there |= set(brought)
             out.append(replace(hit, maybe_changed_by=tuple(papers.values()), maybe_changes=tuple(later), unseen_change=any(c not in extra for c in maybe.get(hit.piece, ()))))
             out += [extra[change] for change in brought]

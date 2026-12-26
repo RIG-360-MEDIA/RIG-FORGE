@@ -325,6 +325,25 @@ def _over_time(known: dict[str, tuple[Amount, str]], rate: Mapping[str, Any], so
     return {**known, "amount": (Amount(amount.value / lasts[0]), shown)}
 
 
+def _own_formula(call: Mapping[str, Any], inputs: Sequence[Mapping[str, Any]], known: Mapping[str, tuple[Amount, str]], named: str) -> str:
+    """A named sum has its own formula. When the one that came with it says something else ("2 * street + 2 * yard" beside a plain total), the named one would be wrong without a word.
+    Returns the other formula, in the names of the inputs here. "" when both say the same, or when it can not be read: then the named one stands, as it is proven to fit its inputs."""
+    said = [given["name"] for given in call["inputs"]]
+    if not (call.get("formula") or "").strip() or len(set(said)) < len(said):
+        return ""
+    names = {old: given["name"] for old, given in zip(said, inputs, strict=True)}
+    try:
+        tree = ast.parse(call["formula"], mode="eval").body
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id not in CALLS:
+                node.id = names[node.id]
+        used: set[str] = set()
+        theirs, mine = _work(tree, known, used)[0], _work(ast.parse(named, mode="eval").body, known, set())[0]
+    except (CannotSum, SyntaxError, ValueError, KeyError, RecursionError):
+        return ""
+    return ast.unparse(tree) if theirs != mine and used == set(known) else ""
+
+
 def calculate(call: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> Sum:
     """source: the numbered evidence. said: the person's own words; only there a figure needs no page."""
     if call["kind"] == "floor_parts":
@@ -334,6 +353,9 @@ def calculate(call: Mapping[str, Any], source: Callable[[int], Hit | None], said
     known = {given["name"]: _input(given, source, said) for given in inputs}
     if call["kind"] == "change_unit" and any(given["unit"].strip().lower() == (call.get("unit") or "").strip().lower() for given in inputs):
         raise CannotSum("it is already in this unit, there is nothing to work out")
+    if call["kind"] != "own" and (other := _own_formula(call, inputs, known, formula)):
+        done = _calculated({**call, "formula": other, "inputs": inputs, "unit": call.get("unit") or ""}, known)
+        return Sum(done.line + OWN, done.sources)
     if call["kind"] == "fee":
         known = _over_time(known, next(given for given in inputs if given["name"] == "rate"), source)
     if call["kind"] == "buildable" and any(known[side][0].value <= sum(known[gap][0].value for gap in gaps) for side, gaps in (("width", ("left", "right")), ("depth", ("front", "back")))):

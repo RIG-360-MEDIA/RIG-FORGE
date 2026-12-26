@@ -115,3 +115,16 @@ def test_under_not_found_the_paper_without_a_place_is_named_too():
     main = replace(hit(1, RULE), unplaced=(replace(CHANGE, file="lost"),))
     got = Answerer(StandFinder([main]), StandModel(says("", "", verdict="not_there")), {}.get).answer("seal", "Lift size?", HERE)
     assert got.status == "not_found" and any("could not find out which clause" in line for line in got.warnings)
+
+
+def test_a_later_paper_that_says_the_rule_again_is_brought_wherever_the_search_put_it(monkeypatch):
+    pytest.importorskip("qdrant_client")
+    from forge_memory.search.find import Ask, Finder
+
+    wells = hit(1, "6. Validity and extension.— The permit once issued shall be valid for three years and cannot be extended.")
+    again = replace(CHANGE, piece=3, file="f3", body="(c) for sub-rule (6), the following shall be substituted, namely:- Validity and extension- The permit once issued exclusively for wells shall be valid for five years.")
+    known = {1: wells, 2: CHANGE, 3: again}
+    finder = Finder(Con([]), None, None)
+    monkeypatch.setattr(finder, "open", lambda seal, ids, ask, day: {i: known[i] for i in ids})
+    got = finder.with_changes("seal", [wells], Ask("how long does a permit for a well count", 1), date.today(), rank={1: 0, 2: 300, 3: 400})
+    assert [one.piece for one in got] == [1, 3] and [one.piece for one in got[0].maybe_changed_by] == [3, 2]
