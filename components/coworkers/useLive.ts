@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { api, ApiError } from './api'
+import { api, ApiError, pieces } from './api'
 
 const AGAIN_MS = 10_000
 export interface Live { open: boolean; no: number; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; passing?: 'waiting' | 'typed-text-waiting' | null; closesInSeconds?: number; wantsFile?: { many: boolean }; got?: Array<{ name: string; kept: boolean }> }
@@ -41,7 +41,7 @@ export function useBrowserState(jobId: string, steps: number): { state: BrowserS
 }
 
 /**
- * The picture of now, a few times a second, only while it is on the screen. A line that ended is begun anew by itself;
+ * The picture of now, each new one as soon as the page looks different, only while it is on the screen. A line that ended is begun anew by itself;
  * `onLine` hears of each new one, so that whoever drove takes the wheel again.
  */
 export function useLive(jobId: string, on: boolean, o: { onLine: (line: string) => void; onEnd: () => void }): { live: Live | null; src: string | null; away: boolean; line: string | null } {
@@ -54,6 +54,10 @@ export function useLive(jobId: string, on: boolean, o: { onLine: (line: string) 
   useEffect(() => {
     if (!on) return
     let over = false
+    let stop = new AbortController()
+    // Nobody looks at a hidden page: the pictures stop at once, and go on when it is seen again.
+    const hidden = (): void => { if (document.hidden) stop.abort() }
+    document.addEventListener('visibilitychange', hidden)
     const rest = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
     const go = async (): Promise<void> => {
       let at: Line | null = null
@@ -68,26 +72,29 @@ export function useLive(jobId: string, on: boolean, o: { onLine: (line: string) 
             setLine(at.line)
             told.current.onLine(at.line)
           }
-          const l: Live = await api<Live>('browser/live', { job: jobId, line: at.line, ...(no === undefined ? {} : { since: no }) })
-          if (over) return
-          setAway(false)
-          if (!l.open) { setLive(null); setSrc(null); return told.current.onEnd() }
-          no = l.no
-          const { picture, ...rest } = l
-          setLive(rest)
-          if (picture) setSrc(`data:image/jpeg;base64,${picture}`)
+          stop = new AbortController()
+          for await (const l of pieces<Live>('browser/stream', { job: jobId, line: at.line, ...(no === undefined ? {} : { since: no }) }, stop.signal)) {
+            if (over) return
+            setAway(false)
+            if (!l.open) { setLive(null); setSrc(null); return told.current.onEnd() }
+            no = l.no
+            const { picture, ...rest } = l
+            setLive(rest)
+            if (picture) setSrc(`data:image/jpeg;base64,${picture}`)
+          }
         } catch (e) {
           if (over) return
+          if (stop.signal.aborted) continue
           at = null
           if (e instanceof ApiError && e.why === 'no-page-open') { setLive(null); setSrc(null); return told.current.onEnd() }
           if (!(e instanceof ApiError && e.why === 'line-ended')) { setAway(true); await rest(isAway(e) ? AGAIN_MS : 2000) }
           continue
         }
-        await rest(at.everyMs)
+        await rest(50)
       }
     }
     void go()
-    return () => { over = true; setLive(null); setSrc(null); setLine(null) }
+    return () => { over = true; stop.abort(); document.removeEventListener('visibilitychange', hidden); setLive(null); setSrc(null); setLine(null) }
   }, [jobId, on])
   return { live, src, away, line }
 }

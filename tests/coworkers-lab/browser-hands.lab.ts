@@ -68,6 +68,39 @@ test('a picture is made only when somebody asks, small, not more than four a sec
   assert.equal(await refusal(j.look(l)), 'line-ended')
 })
 
+test('watching live: each change is there at once, a still page costs nothing, and secrets stay covered', { timeout: 120_000 }, async () => {
+  const j = job()
+  await j.open('/tenders')
+  const page = await j.window()
+  const l = await j.line('watch')
+  const next = async (since: number | undefined, wait = 6_000): Promise<Pic> => (await kit.web.json(j.who, 'live', { line: l, ...(since === undefined ? {} : { since }), wait })) as Pic
+  // Until the page stands still.
+  let now = await next(undefined)
+  for (let i = 0; i < 20; i++) { const p = await next(now.no, 700); if (p.no === now.no) break; now = p }
+  const quiet = performance.now()
+  assert.equal((await next(now.no, 1_500)).no, now.no, 'nothing changed: no new picture')
+  assert.ok(performance.now() - quiet > 1_400, 'and it waited all the while')
+  // A change on the page: how long until its picture is here?
+  const took: number[] = []
+  for (const colour of ['red', 'blue', 'red', 'blue', 'red']) {
+    const waits = next(now.no)
+    await new Promise((r) => { setTimeout(r, 300) })
+    const t0 = performance.now()
+    await page.evaluate((c) => { document.body.style.background = c }, colour)
+    now = await waits
+    took.push(Math.round(performance.now() - t0))
+    assert.ok(now.picture, colour)
+    for (let i = 0; i < 10; i++) { const p = await next(now.no, 400); if (p.no === now.no) break; now = p }
+  }
+  // Something that moves all the time: how many pictures a second?
+  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'mover'; d.style.cssText = 'position:fixed;top:0;left:0;width:80px;height:80px;background:green'; document.body.append(d); let x = 0; setInterval(() => { x = (x + 7) % 900; d.style.left = `${x}px` }, 16) })
+  let n = 0
+  for (const end = Date.now() + 4_000; Date.now() < end;) { now = await next(now.no); if (now.picture) n++ }
+  console.log(`# a change is seen after ${took.join(', ')} ms; ${(n / 4).toFixed(1)} pictures a second while it moves`)
+  assert.ok(took.every((ms) => ms < 700), took.join(', '))
+  assert.ok(n >= 16, `${n} pictures in four seconds`)
+})
+
 test('a line works only for its own firm, person and job, and one for watching never drives', { timeout: 90_000 }, async () => {
   const j = job()
   await j.open('/tenders')
@@ -95,7 +128,7 @@ test('take over locks the coworker out at once; after "carry on" it must look ag
     assert.deepEqual([what, r.status, /person-is-using-it|look-again/.test(r.result.why ?? '')], [what, 'failed', true], JSON.stringify(r))
   }
   const [mine, theirs] = [await j.look(l), await j.look(watcher)]
-  assert.deepEqual([mine.hands, Boolean(mine.picture), theirs.hands, theirs.picture], ['person', true, 'person', undefined], 'no pictures for anyone else while the person drives')
+  assert.deepEqual([mine.hands, Boolean(mine.picture), theirs.hands, theirs.picture], ['person', true, 'person', undefined], `no pictures for anyone else while the person drives ${JSON.stringify({ ...mine, picture: undefined })}`)
   await j.click(l, 'a[href="/apply"]')
   assert.ok(await until(async () => (await j.look(l)).address === at('/login')))
   await j.hands(l, { do: 'give' })

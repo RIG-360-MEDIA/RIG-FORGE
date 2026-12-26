@@ -20,7 +20,7 @@ const MAX_BODY = 40 * 1024 * 1024
 const command = z.strictObject({ id: z.string().min(1).max(200), what: z.string().max(60), args: z.unknown(), hasEffect: z.boolean() })
 
 const endAsk = z.strictObject({ what: z.enum(['person', 'family', 'job']).default('person') })
-const lookAsk = z.strictObject({ line: z.string().max(100), since: z.number().optional() })
+const lookAsk = z.strictObject({ line: z.string().max(100), since: z.number().optional(), wait: z.number().int().min(0).max(10_000).optional() })
 const handsAsk = z.strictObject({ line: z.string().max(100), do: z.enum(['take', 'give', 'input']), keep: z.boolean().optional(), keepSignIn: z.boolean().optional(), events: z.array(z.record(z.string(), z.unknown())).max(200).optional() })
 
 export interface BrowserProgram { port: number; browsers: Browsers; live: Live; stop: () => Promise<void> }
@@ -68,7 +68,7 @@ export async function startBrowserProgram(s: BrowserSettings, deps: BrowserDeps 
     end: async (c, body) => { const a = endAsk.safeParse(body); if (!a.success) throw new Answer(400, 'bad-content'); await browsers.end(c, a.data.what); return { ok: true } },
     open: async () => browsers.list(),
     view: async (c) => live.begin(c, c.mode ?? 'watch'),
-    live: async (c, body) => { const a = lookAsk.safeParse(body); if (!a.success) throw new Answer(400, 'bad-content'); return live.look(c, a.data.line, a.data.since) },
+    live: async (c, body) => { const a = lookAsk.safeParse(body); if (!a.success) throw new Answer(400, 'bad-content'); return live.look(c, a.data.line, a.data.since, a.data.wait) },
     hands: async (c, body) => {
       const a = handsAsk.safeParse(body)
       if (!a.success) throw new Answer(400, 'bad-content')

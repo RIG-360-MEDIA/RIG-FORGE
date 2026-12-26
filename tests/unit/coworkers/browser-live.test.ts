@@ -19,6 +19,16 @@ test('no picture because the page is changing: it still says who drives and what
   assert.deepEqual(sent(got), { open: true, hands: 'coworker', passing: 'waiting', address: 'https://a.example/', no: 1 })
 })
 
+test('a picture that could not be drawn is tried again at the next look, not kept', async () => {
+  let n = 0
+  const hands = async (what: string): Promise<Said> => (what === 'state' ? { ok: true, result: { open: true, hands: 'coworker' } } : ++n === 1 ? no : { ok: true, result: { open: true, hands: 'coworker', picture: 'p' } })
+  const l = new Live({ find: async () => ({ hands }) } as unknown as Browsers)
+  const { line } = l.begin(who, 'watch')
+  assert.equal((await l.look(who, line, undefined)).picture, undefined)
+  assert.equal((await l.look(who, line, undefined)).picture, 'p')
+  l.stop()
+})
+
 test('a person who drives stays hidden from others in that moment too, and when nothing answers it is closed', async () => {
   const l = live({ picture: no, state: { ok: true, result: { open: true, hands: 'person', address: 'https://a.example/secret' } } })
   assert.deepEqual(sent(await l.look(who, l.begin(who, 'watch').line, undefined)), { open: true, no: 1, hands: 'person' })

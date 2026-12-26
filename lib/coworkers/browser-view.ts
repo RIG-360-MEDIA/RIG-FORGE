@@ -65,9 +65,10 @@ export class BrowserView {
     return w && lineShape.parse(await this.door.view(w, mode))
   }
 
-  async look(who: Viewer, job: string, line: string, since?: number): Promise<z.infer<typeof pictureShape> | null> {
+  /** `wait`: so long, in ms, the answer may take when there is nothing new yet. */
+  async look(who: Viewer, job: string, line: string, since?: number, wait = 0): Promise<z.infer<typeof pictureShape> | null> {
     const w = await this.mine(who, job)
-    return w && pictureShape.parse(await this.door.json(w, 'live', { line, ...(since === undefined ? {} : { since }) }, { timeoutMs: 25_000 }))
+    return w && pictureShape.parse(await this.door.json(w, 'live', { line, ...(since === undefined ? {} : { since }), ...(wait > 0 ? { wait } : {}) }, { timeoutMs: 25_000 }))
   }
 
   async state(who: Viewer, job: string): Promise<z.infer<typeof stateShape> | null> {

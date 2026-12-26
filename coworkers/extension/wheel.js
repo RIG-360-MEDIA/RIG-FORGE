@@ -91,17 +91,75 @@ async function fromPerson(t, e) {
   })
 }
 
-/** One small picture of the page as it is now. */
-export async function picture({ job }) {
+/**
+ * Chromium itself says when a watched page looks different, and goes on after our nod: taken over from UI-TARS-desktop
+ * (apps/ui-tars/src/renderer/src/pages/remote/cast/canvas.tsx, 3ac2cb8, Page.startScreencast). There the page of the person
+ * talks to Chromium itself. Here it never does: these pictures go only to the person who drives, and for everybody else
+ * they only say that a new one is due, which is then taken with its secrets covered.
+ */
+const casts = new Map()
+const NOD_MS = 90
+const UNWATCHED_MS = 12_000
+const AGAIN_MS = 200
+const rest = (ms) => new Promise((r) => { setTimeout(r, ms) })
+chrome.debugger.onEvent.addListener((from, method, p) => {
+  if (method !== 'Page.screencastFrame' || from.sessionId) return
+  const c = casts.get(from.tabId)
+  setTimeout(() => void send(from.tabId, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}), NOD_MS)
+  // Taking a picture makes Chromium draw the page once more: the same again is no change.
+  if (!c || p.data === c.data) return
+  c.no += 1
+  c.data = p.data
+  for (const w of c.wake.splice(0)) w()
+})
+chrome.tabs.onRemoved.addListener((tab) => casts.delete(tab))
+async function castOf(tab) {
+  const had = casts.get(tab)
+  if (had) { had.asked = Date.now(); return had }
+  const c = { no: 0, data: null, asked: Date.now(), wake: [] }
+  casts.set(tab, c)
+  await send(tab, 'Page.startScreencast', { format: 'jpeg', quality: 45, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 }).catch(() => casts.delete(tab))
+  return c
+}
+// Nobody looks any more: it costs nothing then.
+setInterval(() => {
+  for (const [tab, c] of casts) if (Date.now() - c.asked > UNWATCHED_MS) { casts.delete(tab); void send(tab, 'Page.stopScreencast').catch(() => {}) }
+}, 3_000)
+
+async function aboutOf(job) {
   const h = await handsOf({ job })
-  if (h.tab === null || h.state === 'locked') return { open: false }
+  if (h.tab === null || h.state === 'locked') return { about: { open: false } }
   const tab = await front(h.tab)
   const person = h.byHand || h.state === 'hands'
   const asks = stateOf(h.tab)?.asks ?? null
   const { title = '', url = '' } = await chrome.tabs.get(tab)
-  const about = { open: true, title: title.slice(0, 200), address: url.slice(0, 2000), hands: person ? 'person' : 'coworker', asks, ...(person ? filesOf(stateOf(h.tab)) : {}) }
+  return { tab, person, about: { open: true, title: title.slice(0, 200), address: url.slice(0, 2000), hands: person ? 'person' : 'coworker', asks, ...(person ? filesOf(stateOf(h.tab)) : {}) } }
+}
+
+/**
+ * One small picture of the page as it is now. With the mark of the last one it waits, at most `wait`, until something is
+ * different, and says `same` when nothing was.
+ */
+export async function picture({ job, after = null, wait = 0 }) {
+  const end = Date.now() + Math.min(10_000, wait)
+  for (;;) {
+    const { tab, person, about } = await aboutOf(job)
+    if (tab === undefined) return about
+    const cast = wait > 0 ? await castOf(tab) : null
+    const mark = cast && JSON.stringify([tab, cast.no, about])
+    if (mark !== null && mark === after) {
+      if (Date.now() >= end) return { ...about, mark, same: true }
+      await Promise.race([new Promise((r) => { cast.wake.push(r) }), rest(Math.min(AGAIN_MS, Math.max(1, end - Date.now())))])
+      continue
+    }
+    // Seen by Chromium the moment it was drawn, and only the person who drives gets it: nothing has to be covered.
+    const drawn = person && cast?.data && !about.asks ? cast.data : null
+    return { ...(drawn ? { ...about, picture: drawn } : await taken(tab, person, about)), ...(mark === null ? {} : { mark }) }
+  }
+}
+async function taken(tab, person, about) {
   // A page with an open box stands still and cannot be drawn: the box itself is shown instead.
-  if (asks) return about
+  if (about.asks) return about
   const shot = async () => (await send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 45, optimizeForSpeed: true })).data
   if (person) return { ...about, picture: await shot() }
   // Where a secret stands before and after the picture is taken, so one that moves is covered too.

@@ -62,6 +62,32 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   return json.data
 }
 
+/** One long answer in pieces, each as it comes. Ends when Forge ends it; `signal` ends it from here. */
+export async function* pieces<T>(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<T> {
+  const res = await fetch(`/api/coworkers/${path}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+  if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
+    const json = (await res.json().catch(() => null)) as { error: string | null } | null
+    throw new ApiError(json?.error ?? 'unreachable', res.status)
+  }
+  const from = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  try {
+    for (;;) {
+      const { done, value } = await from.read()
+      if (done) return
+      rest += value
+      for (let at = rest.indexOf('\n\n'); at >= 0; at = rest.indexOf('\n\n')) {
+        const one = rest.slice(0, at)
+        rest = rest.slice(at + 2)
+        if (!one.startsWith('data: ')) continue
+        const said = JSON.parse(one.slice(6)) as T & { why?: string }
+        if (typeof said.why === 'string') throw new ApiError(said.why, 409)
+        yield said as Awaited<T>
+      }
+    }
+  } finally { await from.cancel().catch(() => {}) }
+}
+
 /** Sends one file. It joins the job when the message is sent. */
 export async function sendFile(file: File, forget = false): Promise<{ id: string; name: string; size: number }> {
   if (file.size > 20 * 1024 * 1024) throw new ApiError('too-big', 413)
