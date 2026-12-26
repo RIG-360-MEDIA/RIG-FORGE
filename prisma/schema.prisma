@@ -1329,6 +1329,29 @@ model RagFeedback {
   @@index([queryLogId], map: "RagFeedback_queryLogId_idx")
 }
 
+/// One official source the bylaws watcher checks (lib/registry/freshness.ts). Created by
+/// prisma/manual/2026-12-09-bylaws-source-checks.sql.
+model BylawsSourceCheck {
+  id                  String    @id @default(cuid())
+  organizationId      String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  sourceId            String
+  state               String    @default("")
+  authority           String?
+  listingUrl          String
+  lastCheckedAt       DateTime?
+  lastOkAt            DateTime?
+  consecutiveFailures Int       @default(0)
+  lastError           String?
+  linkCount           Int?
+  maxLinkCount        Int?
+  newItems            Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@unique([organizationId, sourceId], map: "BylawsSourceCheck_org_source_key")
+  @@index([organizationId, state], map: "BylawsSourceCheck_org_state_idx")
+}
+
 /// Admin folder access policies for the NAS (gap A4, decision D-8). Created by
 /// prisma/manual/2026-12-09-nas-folder-policy.sql (unique on org + server + lower(prefix) lives there).
 model NasFolderPolicy {
@@ -1369,4 +1392,169 @@ model RateLimitCounter {
   expiresAt DateTime
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
+}
+
+/// Admin audit log (feature 12). Append-only: a trigger refuses UPDATE and
+/// DELETE (prisma/manual/2026-12-09-admin-audit.sql). Written by
+/// lib/audit/admin-audit.ts; secrets are redacted before writing.
+model AdminAuditLog {
+  id             String   @id @default(cuid())
+  organizationId String   @default("rig360") // tenancy anchor (auto-scoped, see lib/db.ts)
+  actorId        String
+  action         String
+  targetType     String
+  targetId       String?
+  summary        String
+  before         Json?
+  after          Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt], map: "AdminAuditLog_org_createdAt_idx")
+  @@index([targetId], map: "AdminAuditLog_targetId_idx")
+  @@index([actorId, createdAt], map: "AdminAuditLog_actor_idx")
+}
+
+/// Statutory approvals and NOCs of a project (sanction, fire, AAI, environment,
+/// completion, occupancy ...), with dates and validity. lib/approvals/rules.ts.
+/// Table: prisma/manual/2026-12-09-project-approvals.sql.
+model ProjectApproval {
+  id             String    @id @default(cuid())
+  organizationId String    @default("rig360") // tenancy anchor (auto-scoped, see lib/db.ts)
+  projectId      String
+  kind           String
+  title          String?
+  authority      String?
+  referenceNo    String?
+  status         String    @default("not_started")
+  appliedOn      DateTime? @db.Date
+  decidedOn      DateTime? @db.Date
+  validUntil     DateTime? @db.Date
+  nextActionOn   DateTime? @db.Date
+  note           String?
+  lastReminder   String?
+  createdBy      String
+  updatedBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, projectId], map: "ProjectApproval_org_project_idx")
+  @@index([status, validUntil], map: "ProjectApproval_status_validUntil_idx")
+}
+
+/// Every change to an approval: status, dates, the authority's queries, notes.
+model ProjectApprovalEvent {
+  id             String   @id @default(cuid())
+  organizationId String   @default("rig360")
+  approvalId     String
+  projectId      String
+  userId         String
+  status         String
+  change         Json
+  note           String?
+  createdAt      DateTime @default(now())
+
+  @@index([approvalId, createdAt], map: "ProjectApprovalEvent_approval_idx")
+}
+
+/// Drawing register of a project: one row per sheet (A-101 ...), its current
+/// revision and status. lib/drawings/rules.ts. Table: prisma/manual/2026-12-09-drawing-register.sql.
+model DrawingSheet {
+  id              String   @id @default(cuid())
+  organizationId  String   @default("rig360") // tenancy anchor (auto-scoped, see lib/db.ts)
+  projectId       String
+  number          String
+  title           String
+  discipline      String?
+  currentRevision String?
+  status          String   @default("wip")
+  nasPath         String?
+  createdBy       String
+  updatedBy       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, number], map: "DrawingSheet_project_number_key")
+  @@index([organizationId, projectId], map: "DrawingSheet_org_project_idx")
+}
+
+/// Each revision of a sheet (append-only).
+model DrawingRevision {
+  id             String   @id @default(cuid())
+  organizationId String   @default("rig360")
+  projectId      String
+  sheetId        String
+  code           String
+  date           DateTime @db.Date
+  description    String?
+  nasPath        String?
+  createdBy      String
+  createdAt      DateTime @default(now())
+
+  @@unique([sheetId, code], map: "DrawingRevision_sheet_code_key")
+  @@index([organizationId, projectId], map: "DrawingRevision_org_project_idx")
+}
+
+/// A transmittal: a set of sheets at stated revisions sent to someone (append-only, T-001 per project).
+model Transmittal {
+  id             String    @id @default(cuid())
+  organizationId String    @default("rig360")
+  projectId      String
+  number         String
+  date           DateTime  @db.Date
+  toName         String
+  toCompany      String?
+  purpose        String
+  note           String?
+  acknowledgedOn DateTime? @db.Date
+  createdBy      String
+  createdAt      DateTime  @default(now())
+
+  @@unique([projectId, number], map: "Transmittal_project_number_key")
+  @@index([organizationId, projectId], map: "Transmittal_org_project_idx")
+}
+
+/// One sheet at one revision in a transmittal.
+model TransmittalItem {
+  id             String @id @default(cuid())
+  organizationId String @default("rig360")
+  projectId      String
+  transmittalId  String
+  sheetId        String
+  revision       String
+
+  @@unique([transmittalId, sheetId], map: "TransmittalItem_transmittal_sheet_key")
+  @@index([organizationId, projectId], map: "TransmittalItem_org_project_idx")
+}
+
+/// Firm-approved answer shelf (feature 11): answers an admin wrote and cited,
+/// served ahead of the generated answer for the same question. Stops being
+/// served when a cited document changes or the review date passes
+/// (lib/shelf/match.ts). Table: prisma/manual/2026-12-09-approved-answers.sql.
+model ApprovedAnswer {
+  id             String    @id @default(cuid())
+  organizationId String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  question       String
+  aliases        String[]  @default([])
+  state          String? // null = central codes (Central tab)
+  answer         String
+  /// [{ documentId, page, quote }]
+  citations      Json
+  /// Each cited RagDocument as approved: [{ id, version, sha256, status }]
+  docSnapshot    Json
+  embedding      Float[]   @default([])
+  embedModel     String?
+  status         String    @default("active") // active | needs_review | retired
+  staleNote      String?
+  version        Int       @default(1)
+  approvedBy     String
+  approvedAt     DateTime  @default(now())
+  reviewBy       DateTime?
+  fromQueryLogId String?
+  servedCount    Int       @default(0)
+  lastServedAt   DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, status], map: "ApprovedAnswer_org_status_idx")
+  @@index([state], map: "ApprovedAnswer_state_idx")
 }

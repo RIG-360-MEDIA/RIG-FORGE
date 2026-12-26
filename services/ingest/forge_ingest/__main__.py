@@ -7,6 +7,7 @@
   python -m forge_ingest gate --collection C --baseline trijya_bylaws_e5 --cases cases.json --out DIR
   python -m forge_ingest promote --collection C --alias bylaws_live --gate DIR/gate-C.json
   python -m forge_ingest rollback --alias bylaws_live
+  python -m forge_ingest extract --file F.pdf [--pages 4]     (first pages as text, JSON; writes nothing)
 """
 from __future__ import annotations
 
@@ -161,8 +162,15 @@ def main(argv=None):
     pr.add_argument("--no-snapshot", action="store_true")
     rb = sub.add_parser("rollback")
     rb.add_argument("--alias", required=True)
+    ex = sub.add_parser("extract")
+    ex.add_argument("--file", required=True)
+    ex.add_argument("--pages", type=int, default=4)
     a = p.parse_args(argv)
     s = Settings()
+    if a.cmd == "extract":
+        from . import extract
+        print(json.dumps(extract.first_pages(s, a.file, a.pages), ensure_ascii=False))
+        return 0
     if a.cmd == "run":
         return cmd_run(a, s)
     if a.cmd == "survey":

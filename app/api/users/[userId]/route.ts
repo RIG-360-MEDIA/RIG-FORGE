@@ -5,6 +5,7 @@ import { authenticateActive, authenticateCapable } from '@/lib/authz'
 import { can } from '@/lib/permissions'
 import { isAdminRole } from '@/lib/roles'
 import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
+import { recordAdminAction } from '@/lib/audit/admin-audit'
 
 /**
  * DELETE /api/users/[userId]
@@ -94,6 +95,7 @@ export async function PATCH(
           data: { customRoleId: null },
           select: { id: true, name: true, role: true, customRoleId: true },
         })
+        await recordAdminAction({ actorId: payload.userId, action: 'user.custom_role_clear', targetType: 'user', targetId: userId, summary: `${target.name}: custom role removed`, after: { customRoleId: null } })
         return successResponse(updated)
       }
       if (typeof customRoleId !== 'string') {
@@ -118,6 +120,7 @@ export async function PATCH(
         data: { customRoleId: customRole.id, role: customRole.baseRole },
         select: { id: true, name: true, role: true, customRoleId: true },
       })
+      await recordAdminAction({ actorId: payload.userId, action: 'user.custom_role_assign', targetType: 'user', targetId: userId, summary: `${target.name}: custom role assigned (base ${customRole.baseRole})`, before: { role: target.role }, after: { role: customRole.baseRole, customRoleId: customRole.id } })
       return successResponse(updated)
     }
 
@@ -132,6 +135,7 @@ export async function PATCH(
       data: { role: role as 'ADMIN' | 'EMPLOYEE', customRoleId: null },
       select: { id: true, name: true, role: true },
     })
+    await recordAdminAction({ actorId: payload.userId, action: 'user.base_role_change', targetType: 'user', targetId: userId, summary: `${target.name}: ${target.role} to ${String(role)}`, before: { role: target.role }, after: { role } })
 
     return successResponse(updated)
   } catch (error) {
@@ -180,6 +184,7 @@ export async function DELETE(
       data: { isActive: false, currentStatus: 'NOT_WORKING' },
     })
 
+    await recordAdminAction({ actorId: payload.userId, action: 'user.deactivate', targetType: 'user', targetId: userId, summary: `${target.name} deactivated`, before: { isActive: true, role: target.role }, after: { isActive: false } })
     return successResponse({ id: userId, name: target.name })
   } catch (error) {
     console.error('[DELETE /api/users/[userId]]', error)

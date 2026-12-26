@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { getOrgId } from '@/lib/tenant-context'
 
+import { applyApprovedWatchLink } from './watch-store'
 import { OPTIONAL_COLUMNS, acceptBlocker, validatePatch, type DocValues, type FieldChange, type ListFilters, type OptionalColumn } from './review'
 
 const COLS_TTL_MS = 5 * 60_000
@@ -50,6 +51,8 @@ export function whereFor(f: ListFilters): Prisma.RagDocumentWhereInput {
   if (f.status) where.status = f.status
   if (f.reviewStatus) where.reviewStatus = f.reviewStatus
   if (f.missingDate) { where.gazetteDate = null; where.effectiveFrom = null }
+  // Watcher rows: still in quarantine (server "watch"), or promoted to the NAS (evidence.watch kept).
+  if (f.watched) where.AND = [{ OR: [{ server: 'watch' }, { evidence: { path: ['watch', 'sourceId'], not: Prisma.AnyNull } }] }]
   if (f.q) where.OR = [{ fileName: { contains: f.q, mode: 'insensitive' } }, { path: { contains: f.q, mode: 'insensitive' } }, { title: { contains: f.q, mode: 'insensitive' } }]
   return where
 }
@@ -134,6 +137,16 @@ async function changeInTransaction(
     await tx.ragDocumentHistory.create({
       data: { id: randomUUID(), documentId: row.id, changedBy: args.userId, change: JSON.parse(JSON.stringify(change)), reason: args.reason ?? `${args.action} in registry review` },
     })
+    if (args.action === 'accept' && row.reviewStatus !== 'approved') {
+      // A watched file (server "watch"): only now does the older version it
+      // supersedes or amends change, with its own history row.
+      const from = after.effectiveFrom
+      await applyApprovedWatchLink(tx, {
+        id: row.id, server: row.server, fileName: row.fileName,
+        supersedesId: (after.supersedesId as string | null) ?? null, amendsId: (after.amendsId as string | null) ?? null,
+        effectiveFrom: from instanceof Date ? from : typeof from === 'string' && from ? new Date(`${from.slice(0, 10)}T00:00:00Z`) : null,
+      }, args.userId, cols.includes('amendsId'))
+    }
     const saved = await tx.ragDocument.findFirst({ where: { id: row.id } })
     return { ok: true, doc: { ...(saved ?? row), ...extra, ...patch.optional } as DocValues, change }
   })

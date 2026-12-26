@@ -6,17 +6,21 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { isAdminRole } from '@/lib/roles'
 import { useAuthStore } from '@/store/authStore'
+import AuditTrail from '@/components/knowledge/AuditTrail'
 import FeedbackReview from '@/components/knowledge/FeedbackReview'
 import FolderPolicies from '@/components/knowledge/FolderPolicies'
 import PrivacyTools from '@/components/knowledge/PrivacyTools'
 import RegistryReview from '@/components/knowledge/RegistryReview'
 import RulesReview from '@/components/knowledge/RulesReview'
+import ShelfReview from '@/components/knowledge/ShelfReview'
 
 const TABS = [
   { key: 'registry', label: 'Registry', blurb: 'What each bylaws document is: state, type, status, dates. Only approved rows are used for answers.' },
   { key: 'rules', label: 'Rules', blurb: 'Numeric rules from bylaw tables, one approved row per band, each cited to its page.' },
+  { key: 'shelf', label: 'Approved answers', blurb: 'Answers the firm stands behind, served first for the same question. Withdrawn automatically when a cited document changes.' },
   { key: 'feedback', label: 'Feedback', blurb: 'Thumbs up/down on document answers. Review the thumbs-down every week.' },
   { key: 'folders', label: 'Folder access', blurb: 'Who may open which NAS folders. No policy = company-wide.' },
+  { key: 'audit', label: 'Audit trail', blurb: 'Every recorded admin change: roles, accounts, registry, rules, folder access, payments, Forgie actions. Append-only.' },
   { key: 'privacy', label: 'Privacy', blurb: 'DPDP erasure of a person’s search logs, feedback and assistant chats.' },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
@@ -81,8 +85,10 @@ function KnowledgeAdmin() {
         <div role="tabpanel">
           {tab === 'registry' && <RegistryReview />}
           {tab === 'rules' && <RulesReview />}
+          {tab === 'shelf' && <ShelfReview />}
           {tab === 'feedback' && <FeedbackReview />}
           {tab === 'folders' && <FolderPolicies />}
+          {tab === 'audit' && <AuditTrail />}
           {tab === 'privacy' && <PrivacyTools isSuperAdmin={user.role === 'SUPER_ADMIN'} />}
         </div>
       </div>
