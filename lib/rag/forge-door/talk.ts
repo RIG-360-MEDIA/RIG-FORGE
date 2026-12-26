@@ -6,14 +6,15 @@
  * where the present search keeps its state and filters too), so it belongs to
  * one conversation of one person and outlives a restart.
  */
-import { z } from 'zod'
-
 import { RAG_TOOL, searchQueryFor, type RagSource } from '@/lib/rag/answer'
 import { documentRoute, previousSearchFrom } from '@/lib/rag/understand'
 
 import type { Spoken } from './client'
 import { plainAnswer } from './format'
-import { PLACE, RULES, type DoorPlace, type DoorReply } from './reply'
+import type { DoorPlace, DoorReply } from './reply'
+import { doorTurnFrom, type DoorTurn } from './turn-shape'
+
+export { doorTurnFrom }
 
 /** A stored message, as the database gives it; lists are newest first. */
 export interface StoredTurn { role: string; content: string; toolCalls: unknown }
@@ -24,19 +25,6 @@ const QUESTION_LENGTH = 2000
 const ANSWER_LENGTH = 1000
 /** The door refuses a longer place name. */
 const PLACE_LENGTH = 120
-
-const DOOR_TURN = z.object({ answer: z.number().nullish(), asked: z.boolean(), place: PLACE.nullable(), rules: RULES.optional() })
-type DoorTurn = z.infer<typeof DOOR_TURN>
-
-/** What the door said in this turn, if it was the door that answered. */
-export function doorTurnFrom(toolCalls: unknown): DoorTurn | null {
-  if (!Array.isArray(toolCalls)) return null
-  for (const call of toolCalls as Array<{ args?: { door?: unknown } } | null>) {
-    const turn = DOOR_TURN.safeParse(call?.args?.door)
-    if (turn.success) return turn.data
-  }
-  return null
-}
 
 export interface StoredCall {
   name: string

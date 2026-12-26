@@ -164,7 +164,7 @@ class Answerer:
         if understood.get("failed"):  # not even the place is known for sure: an answer could be the rule of another town
             return Reply("no_model", understood["language"], say("broken", understood["language"]), seconds={"understood": round(time.monotonic() - started, 1)}, place=here)
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
-        place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"])
+        place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"], [turn.question for turn in talk])
         diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"], understood["hindi"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])

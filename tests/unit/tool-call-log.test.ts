@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { toolCallsForStorage } from '../../lib/privacy/tool-call-log'
+import { doorTurnFrom } from '../../lib/rag/forge-door/turn-shape'
 
 test('A3: tool results are reduced to a summary, args masked', () => {
   const secretFileText = 'CONFIDENTIAL salary of Rahul is 1,20,000; PAN ABCPE1234F'
@@ -34,4 +35,20 @@ test('the answer of the new library is kept in its separate fields, and only in 
   assert.deepEqual(kept({ ...view, body: 'the whole file' }), view, 'a field that is not known is not stored')
   assert.equal(kept({ content: 'the whole file' }), undefined)
   assert.equal(kept({ ...view, sources: [{ ...view.sources[0], link: 'https://elsewhere.example' }] }), undefined)
+})
+
+const DOOR = {
+  answer: 50, asked: false, place: { number: 277, name: 'Dehradun', not_held: '' },
+  rules: { pieces: Array.from({ length: 25 }, (_, i) => ({ piece: 100 + i, paper: 'Building Rules', page: 35 })), changes: Array.from({ length: 60 }, (_, i) => 500 + i) },
+}
+
+test('the next question finds the town, and every rule and known change behind the last answer', () => {
+  const stored = JSON.parse(JSON.stringify(toolCallsForStorage([{ name: 'bylaws_search', args: { query: 'front setback', door: DOOR }, result: { passages: 1 }, errored: false }])))
+  assert.deepEqual(doorTurnFrom(stored), DOOR)
+})
+
+test('an answer whose rules were damaged when it was stored still gives its town', () => {
+  const stored = [{ name: 'bylaws_search', args: { door: { ...DOOR, rules: { pieces: [{ piece: '[nested]', paper: '[nested]', page: '[nested]' }], changes: [1] } } } }]
+  assert.equal(doorTurnFrom(stored)?.place?.name, 'Dehradun')
+  assert.equal(doorTurnFrom(stored)?.rules, undefined)
 })

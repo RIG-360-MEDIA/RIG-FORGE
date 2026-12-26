@@ -130,3 +130,22 @@ def test_nothing_changes_when_there_are_no_office_files():
     model = StandModel(says("At least 3 m.", RULE))
     got, _ = chat(StandFinder([hit()]), model, question="front setback?")
     assert got.text == "At least 3 m." and "OFFICE" not in model.seen[-1]
+
+
+DEHRA = {"Dehradun": Place(277, "Dehradun", state="Uttarakhand")}
+
+
+def _goes_on(question: str, before: str, places: list[dict[str, str]], **more):
+    model = StandModel(says("At least 3 m.", RULE), places=places, asks_rule=True, full=f"{question} (Dehradun)", same_case=True, **more)
+    return chat(StandFinder([hit()]), model, here=None, known=DEHRA, question=question, before=[Turn(before, "At least 3 m in Haridwar.")])[0]
+
+
+def test_a_follow_up_stays_in_the_town_of_the_question_before():
+    """ "And for 400 sq m?" was answered with "which city?" although the person had named Dehradun a moment ago."""
+    got = _goes_on("And for the rear?", "What front setback in Dehradun?", [{"name": "Dehradun", "state": "Uttarakhand"}])
+    assert got.status == "answered" and got.place == DEHRA["Dehradun"]
+
+
+def test_a_town_that_only_our_own_answer_spoke_of_is_not_taken_over():
+    got = _goes_on("And for the rear?", "What front setback is usual?", [{"name": "Haridwar", "state": "Uttarakhand"}])
+    assert got.status == "ask" and got.missing == "place"

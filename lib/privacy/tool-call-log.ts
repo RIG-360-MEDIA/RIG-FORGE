@@ -11,10 +11,13 @@
  * One thing goes through whole: the answer of the new library in separate
  * fields (`view`). It holds the words of the message it belongs to and nothing
  * more, and is stored only in the exact shape that lib/rag/forge-door/view-shape.ts
- * allows.
+ * allows. The numbers of the rules behind it (`args.door`) are kept whole too, in
+ * the exact shape of turn-shape.ts: cut short, the next question forgets the town
+ * and a change that was known counts as news.
  */
 import { createHash } from 'node:crypto'
 
+import { doorTurnFrom } from '@/lib/rag/forge-door/turn-shape'
 import { viewFrom } from '@/lib/rag/forge-door/view-shape'
 
 import { maskSensitive } from './sensitive'
@@ -26,13 +29,17 @@ interface StoredCall {
   result: Record<string, unknown> | null
 }
 
-function maskDeep(value: unknown, depth = 0): unknown {
-  if (depth > 4) return '[nested]'
+interface Most { depth: number; items: number }
+const ANY_CALL: Most = { depth: 4, items: 20 }
+const DOOR_TURN: Most = { depth: 6, items: 200 } // the door names 200 changes at most
+
+function maskDeep(value: unknown, most: Most = ANY_CALL, depth = 0): unknown {
+  if (depth > most.depth) return '[nested]'
   if (typeof value === 'string') return maskSensitive(value.slice(0, 500)).text
-  if (Array.isArray(value)) return value.slice(0, 20).map((v) => maskDeep(v, depth + 1))
+  if (Array.isArray(value)) return value.slice(0, most.items).map((v) => maskDeep(v, most, depth + 1))
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 30)) out[k] = maskDeep(v, depth + 1)
+    for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 30)) out[k] = maskDeep(v, most, depth + 1)
     return out
   }
   return value
@@ -66,6 +73,12 @@ function summarise(result: unknown): Record<string, unknown> | null {
   return summary
 }
 
+function maskArgs(args: unknown): unknown {
+  const masked = maskDeep(args)
+  const door = doorTurnFrom([{ args }])
+  return door ? { ...(masked as Record<string, unknown>), door: maskDeep(door, DOOR_TURN) } : masked
+}
+
 /** Safe-to-store form of the tool calls of one assistant turn. */
 export function toolCallsForStorage(calls: unknown): StoredCall[] | undefined {
   if (!Array.isArray(calls) || calls.length === 0) return undefined
@@ -73,7 +86,7 @@ export function toolCallsForStorage(calls: unknown): StoredCall[] | undefined {
     const call = (c ?? {}) as { name?: unknown; args?: unknown; result?: unknown; errored?: unknown }
     return {
       name: typeof call.name === 'string' ? call.name : 'unknown',
-      args: maskDeep(call.args),
+      args: maskArgs(call.args),
       errored: call.errored === true,
       result: summarise(call.result),
     }
