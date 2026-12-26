@@ -294,7 +294,7 @@ box_deploy() { # <commit> <ref name>
   printf 'ref=%s\ncommit=%s\n' "$ref" "$sha" > "$release/meta"
 
   write_units
-  wait_for 60 "$PGBIN/pg_isready" -h "$SOCK" || die "the practice database did not start (journalctl --user -u forge-practice)"
+  wait_for 60 "$PGBIN/pg_isready" -h "$SOCK" -d postgres || die "the practice database did not start (journalctl --user -u forge-practice)"
   "$PGBIN/createdb" -h "$SOCK" "forge_$ID"
   [ -x "$ROOT/tools/node_modules/.bin/pnpm" ] || limited "pnpm-$ID" npm install --silent --prefix "$ROOT/tools" pnpm@9 >> "$LOG" 2>&1
 
