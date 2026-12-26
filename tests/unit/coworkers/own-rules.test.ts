@@ -82,4 +82,8 @@ test('everything on the form is a real step that could go on without a question,
   const mail = registry.list().filter((t) => ['mail', 'mailbox', 'mailwatch', 'day'].includes(t.id)).flatMap((t) => Object.entries(t.actions).filter(([, d]) => ['R', 'D', 'C'].includes(d.risk)).map(([a]) => `${t.id}.${a}`))
   assert.deepEqual(mail.filter((a) => !acts.includes(a)), ['mailwatch.list'])
   assert.ok(mail.length >= 14, String(mail.length))
+  // The same for everything that changes something on the person's own PC.
+  const pc = registry.list().filter((t) => ['apps', 'pc'].includes(t.id)).flatMap((t) => Object.entries(t.actions).filter(([, d]) => ['D', 'C'].includes(d.risk)).map(([a]) => `${t.id}.${a}`))
+  assert.deepEqual(pc.filter((a) => !acts.includes(a)), [])
+  assert.ok(pc.length >= 11, String(pc.length))
 })

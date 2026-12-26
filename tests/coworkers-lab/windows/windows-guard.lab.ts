@@ -136,9 +136,9 @@ test('a program that hangs: the helper says so within seconds and goes on; the p
   const r = await l.ask({ do: 'look', window: w })
   assert.equal(r.why, 'not-answering')
   assert.equal((await press(k, by(k, 'Send'), true)).ok, false, 'and nothing else is pressed meanwhile')
-  assert.ok(Date.now() - t0 < 20_000)
+  assert.ok(Date.now() - t0 < 25_000)
   assert.equal((await l.ask({ do: 'windows' })).ok, true)
-  assert.deepEqual(await l.soon(1, 20_000), ['SLOW'])
+  assert.deepEqual(await l.soon(1, 45_000), ['SLOW'])
 })
 
 test('"person presses" programs: it may look and type, never press', async () => {

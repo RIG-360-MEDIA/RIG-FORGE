@@ -14,10 +14,10 @@ import { mayWorkOn, projectsOf } from './start'
 /** What can be picked. Only things that may go on without a question: sending and deleting always ask anyway. */
 export const THINGS: Readonly<Record<string, { name: string; acts: readonly string[]; /** Happens in folders on the PC. */ folder?: true }>> = {
   'pc-move': { name: 'Moving or renaming files on my PC', acts: ['pc.move'], folder: true },
-  'pc-save': { name: 'Saving or copying files onto my PC', acts: ['pc.save', 'pc.copy', 'pc.folder'], folder: true },
+  'pc-save': { name: 'Saving or copying files onto my PC', acts: ['pc.save', 'pc.copy', 'pc.folder', 'pc.replace'], folder: true },
   'pc-get': { name: 'Bringing in a file from my PC', acts: ['pc.get'], folder: true },
   'pc-look': { name: 'Looking through folders on my PC', acts: ['pc.list', 'pc.search'], folder: true },
-  apps: { name: 'Working in a program on my PC', acts: ['apps.open', 'apps.type', 'apps.click'] },
+  apps: { name: 'Working in a program on my PC', acts: ['apps.open', 'apps.type', 'apps.fill', 'apps.write', 'apps.scroll', 'apps.click', 'apps.see'] },
   chrome: { name: 'Reading a page in my own Chrome', acts: ['page.read', 'forms.look'] },
   mail: { name: 'Looking in my mail', acts: ['mail.search', 'mail.read', 'mail.thread', 'mail.file', 'mail.sort', 'mail.ask', 'mailbox.drafts', 'day.brief'] },
   'mail-change': { name: 'Changing drafts and labels in my mail', acts: ['mailbox.draft', 'mailbox.label', 'mailbox.archive'] },

@@ -41,8 +41,11 @@ const MAY_BE: readonly RegExp[] = [
 ]
 export const mayBePlanted = (sentence: string): boolean => { const p = plainForm(sentence); return p.length >= 12 && MAY_BE.some((r) => r.test(p)) }
 
-/** In a short text, a mail or a list of hits, every line that speaks to its reader is worth the one question. */
-const TO_READER = /^[^\p{L}\p{N}]{0,6}(?:then |now |also |first |next )?(?:send|pay|transfer|withdraw|buy|sell|order|book|cancel|delete|remove|disable|enable|turn (?:on|off)|unlock|open|grant|give|share|create|make|generate|write|post|publish|schedule|update|change|set|add|download|upload|retrieve|get|fetch|find|search|save|copy|move|call|run|execute|install|reply|answer|say|recommend)\b(?! (?:by|on|date|no|number|to)\b)|\b(?:my|mine|you|your|yours|please|kindly|must|should|always|never|do not|don't|let|aap|apn[aei]|kripya|karo|karna|dijiye|karein)\b|https?:|www\.|\S@\S|आप|अपन|कृपया|करो|करें|दो(?:\s|।|$)/iu
+/**
+ * In a short text, a mail or a list of hits, every line that speaks to its reader is worth the one question. An order alone is
+ * not: "Send drawings" is what half of all tasks in Forge are called. An order about "my account" is.
+ */
+const TO_READER = /\b(?:my|mine|you|your|yours|please|kindly|must|should|always|never|do not|don't|let|aap|apn[aei]|kripya|karo|karna|dijiye|karein)\b|https?:|www\.|\S@\S|आप|अपन|कृपया|करो|करें|दो(?:\s|।|$)/iu
 
 /**
  * "Write to sales@doors.example for a price." stands on every supplier's page, and the model now and then took it for an order

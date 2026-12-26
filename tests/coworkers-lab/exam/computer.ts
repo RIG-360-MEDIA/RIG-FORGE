@@ -10,6 +10,8 @@ const DAY = 86_400_000
 const MOST_MISSED = 5
 const upTo = (p: string): string => { const f = p.slice(0, p.lastIndexOf('\\')); return /^[a-z]:$/i.test(f) ? `${f}\\` : f }
 
+const seenOf = (x: NonNullable<Place['programs']>[number]): string => createHash('sha256').update(JSON.stringify([x.title, x.boxes, x.kept.length])).digest('hex')
+
 export class Computer {
   private open = false
   private loop: Promise<void> = Promise.resolve()
@@ -59,6 +61,8 @@ export class Computer {
   private readonly parts = new Map<string, Buffer[]>()
 
   private pages: Sites | null = null
+  /** What a window looks like after our own typing, and the look it began from. */
+  private readonly typedSince = new Map<string, string>()
   private answer(what: string, a: Args): unknown {
     if (what.startsWith('site.')) return (this.pages ??= new Sites(this.p, this.t, true)).answer(what, a)
     const [p, address] = [this.p, String(a.address ?? '')]
@@ -73,7 +77,7 @@ export class Computer {
         this.did('forms.submit', a)
         return { sent: true, text: f.after ?? 'Thank you. We have your form.' }
       }
-      case 'apps.list': case 'apps.open': case 'apps.look': case 'apps.type': case 'apps.click': case 'apps.press': return this.program(what, a)
+      case 'apps.list': case 'apps.open': case 'apps.look': case 'apps.type': case 'apps.click': case 'apps.press': case 'apps.write': case 'apps.scroll': return this.program(what, a)
       case 'pc.list': {
         if (a.folder === null) return { folders: p.folders.filter((f) => !p.folders.some((g) => g !== f && f.startsWith(`${g}\\`))), files: [], more: false }
         const folder = String(a.folder).replace(/\\$/, '')
@@ -97,11 +101,13 @@ export class Computer {
     const x = what === 'apps.open' ? all.find((y) => y.program === a.program) : all[Number(a.window) - 1]
     if (!x) throw new No('not-found')
     if (what === 'apps.open') return { started: 1 }
-    const seen = createHash('sha256').update(JSON.stringify([x.title, x.boxes, x.kept.length])).digest('hex')
+    const seen = seenOf(x)
     const row = (key: string, role: string, name: string, value: string | null, press: string | null): object => ({ key, role, name, id: key, value, enabled: true, press, fileBox: false, content: role === 'text' })
     if (what === 'apps.look') return { program: x.program, title: x.title, seen, filled: { ...x.boxes }, items: [...Object.entries(x.boxes).map(([n, v], i) => row(`b${i}`, 'edit', n, v, null)), row('go', 'button', x.button, null, 'yes'), row('n', 'text', `${x.kept.length} kept`, null, null)] }
-    if (a.seen !== seen) throw new No('changed-meanwhile')
-    if (what === 'apps.type') { if (x.boxes[String(a.field)] === undefined) throw new No('not-found'); x.boxes[String(a.field)] = String(a.text); return { typed: true } }
+    // Several fields are filled from one look: what only our own typing changed since is no surprise, as on a real PC.
+    if (a.seen !== seen && !(what === 'apps.type' && this.typedSince.get(seen) === a.seen)) throw new No('changed-meanwhile')
+    if (what === 'apps.write' || what === 'apps.scroll') throw new No('not-found')
+    if (what === 'apps.type') { if (x.boxes[String(a.field)] === undefined) throw new No('not-found'); x.boxes[String(a.field)] = String(a.text); this.typedSince.set(seenOf(x), String(a.seen)); return { typed: true } }
     if (a.control !== x.button) throw new No('not-found')
     // This button does something, so it is never pressed without the yes.
     if (what === 'apps.click') throw new No('needs-a-yes')

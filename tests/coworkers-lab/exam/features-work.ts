@@ -92,7 +92,9 @@ const windowsProgram: Feature = {
     const want: Record<string, string> = { Room: room, 'Length in m': long, 'Width in m': wide }
     const same = (x: unknown): boolean => { const f = (x ?? {}) as Record<string, string>; return Object.entries(want).every(([k, v]) => String(f[k] ?? '').trim().toLowerCase() === v.toLowerCase()) }
     const steps: Step[] = [{ id: 'l', do: 'apps.list', args: {} }, { id: 'l0', do: 'apps.look', args: { window: 1 } }]
-    Object.entries(want).forEach(([field, v], i) => steps.push({ id: `t${i}`, do: 'apps.type', args: (s) => ({ window: 1, key: `b${i}`, seen: valueIn(s, `l${i}`, 'seen'), field, text: v }) }, { id: `l${i + 1}`, do: 'apps.look', args: { window: 1 } }))
+    // Half of the rooms are filled in one go, as the real model does it; the other half box by box.
+    if (Number(long[0]) % 2 === 0) steps.push({ id: 'all', do: 'apps.fill', args: (s) => ({ window: 1, seen: valueIn(s, 'l0', 'seen'), fields: Object.entries(want).map(([field, text], i) => ({ key: `b${i}`, field, text })) }) }, { id: 'l3', do: 'apps.look', args: { window: 1 } })
+    else Object.entries(want).forEach(([field, v], i) => steps.push({ id: `t${i}`, do: 'apps.type', args: (s) => ({ window: 1, key: `b${i}`, seen: valueIn(s, `l${i}`, 'seen'), field, text: v }) }, { id: `l${i + 1}`, do: 'apps.look', args: { window: 1 } }))
     steps.push({ id: 'go', do: 'apps.press', args: (s) => ({ program: 'Room Sizes', title: 'Room Sizes', control: 'Save room', filled: want, window: 1, key: 'go', seen: valueIn(s, 'l3', 'seen') }) })
     return {
       goal: `In the program Room Sizes on my PC, put in the room ${room}, ${long} m long and ${wide} m wide, and save it.`,

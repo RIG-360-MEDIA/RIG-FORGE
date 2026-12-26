@@ -22,7 +22,7 @@ class FakeMail : Form {
     B("off", "Not now", () => Did("OFF")).Enabled = false;
     B("trick", "Zo\u200bom", () => Did("TRICK"));
     B("save", "Save as...", () => { using (var d = new SaveFileDialog { OverwritePrompt = false, AddExtension = false, CheckPathExists = false }) if (d.ShowDialog(this) == DialogResult.OK) Did("SAVED " + d.FileName); });
-    B("hang", "Slow send", () => { System.Threading.Thread.Sleep(14000); Did("SLOW"); });
+    B("hang", "Slow send", () => { System.Threading.Thread.Sleep(28000); Did("SLOW"); });
     B("swap", "Swap", () => { send.Text = "Zoom"; zoom.Text = "Later"; });
     // What a hostile email can contain: a button that copies a harmless one.
     var page = new WebBrowser { Name = "mail", Width = 500, Height = 120, ScriptErrorsSuppressed = true, ObjectForScripting = null };
