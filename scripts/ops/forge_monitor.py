@@ -17,6 +17,8 @@ Checks
   offbox           off-box copy on t8 ok, checksums verified, and the backup in it < 27 h old
   holds live       the newest backup holds every index that people search (boxes.json, mustBackUp)
   pg backup        database dump on t8 ok and < 26 h old
+  media backup     second copy of the chat pictures and files: last good run < 30 h old, and
+                   the weekly unlocking of a sample found nothing damaged (media_backup.py)
   drills           Qdrant restore drill of the off-box copy < 35 d, database drill < 8 d
   drift            t3 connector files match the deploy (drift-check.sh), < 26 h old; t8 ops scripts match theirs
   brain / t7       the brain answers on t3 (it runs on t7); t7 reachable on the tailnet
@@ -67,6 +69,7 @@ FULL_WITHIN_DAYS = 7
 TREND_MIN_DAYS = 2
 TREND_KEEP_DAYS = 10
 DAILY_H = 26
+MEDIA_H = 30
 OFFBOX_DATA_H = 27  # made 20:45, sent 21:20 UTC: just before the next one it is about 25 h old
 REALERT_H = {"crit": 6, "warn": 24}
 DIGEST_HOUR_UTC = 23  # 04:30 IST, after the nightly jobs
@@ -206,6 +209,25 @@ def check_backed_up(data: dict | None) -> Result:
     if missing:
         return Result("backup_holds_live", False, f"the newest search backup lacks: {', '.join(missing)}")
     return Result("backup_holds_live", True, "the newest search backup holds every index in use")
+
+
+def check_media_backup(data: dict | None, has_secret: bool, at: datetime) -> Result:
+    """The second copy of the chat pictures and files (media_backup.py)."""
+    label = "copy of chat pictures and files"
+    if not has_secret:
+        return Result("media_backup", False, f"{label}: off, no MEDIA_BACKUP_SECRET in {MONITOR_ENV}", "warn")
+    data = data or {}
+    last = parse_time(data.get("lastSuccess"))
+    error = f": {str(data.get('error'))[:200]}" if data.get("error") else ""
+    if last is None or at - last > timedelta(hours=MEDIA_H):
+        return Result("media_backup", False, f"{label}: last good run {age_text(last, at)}{' ago' if last else ''} (limit {MEDIA_H} h){error}")
+    tested = data.get("check") or {}
+    if tested and not tested.get("ok"):
+        why = tested.get("error") or f"{tested.get('bad')} of {tested.get('checked')} did not unlock to the right content"
+        return Result("media_backup", False, f"{label}: check failed, {str(why)[:200]}")
+    if not data.get("ok"):
+        return Result("media_backup", False, f"{label}: the newest run failed{error}", "warn")
+    return Result("media_backup", True, f"{label} ok, {data.get('files')} files, {age_text(last, at)} ago")
 
 
 def check_page(box: str, report: dict | None, at: datetime) -> list[Result]:
@@ -481,6 +503,7 @@ def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
     env = read_env(MONITOR_ENV)
     app, secret = env.get("APP_URL", "https://rig-forge.onrender.com"), env.get("CRON_SECRET", "")
     checks = state.get("checks") or {}
+    results.append(check_media_backup(read_json(OPS / "media-backup-status.json"), bool(env.get("MEDIA_BACKUP_SECRET")), at))
     failing = lambda *keys: any(k in checks and not checks[k].get("ok") for k in keys)  # noqa: E731
     if not secret:
         results.append(Result("monitor_config", False, f"no CRON_SECRET in {MONITOR_ENV}: production checks off", "warn"))
