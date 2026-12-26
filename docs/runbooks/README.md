@@ -27,7 +27,7 @@ Rules for every runbook:
 
 Alert rules, thresholds and channel: [ALERTS.md](ALERTS.md).
 
-Existing runbooks: [backups-and-monitoring.md](backups-and-monitoring.md), [deploy-and-rollback.md](deploy-and-rollback.md), [dpdp-erasure.md](dpdp-erasure.md), [provider-data-terms.md](provider-data-terms.md), [security-exceptions.md](security-exceptions.md).
+Existing runbooks: [backups-and-monitoring.md](backups-and-monitoring.md), [deploy-and-rollback.md](deploy-and-rollback.md), [dpdp-erasure.md](dpdp-erasure.md), [practice-site.md](practice-site.md), [provider-data-terms.md](provider-data-terms.md), [security-exceptions.md](security-exceptions.md).
 
 Items marked "not yet built (plan STx.yy)" in a runbook have an interim manual step next to them.
 

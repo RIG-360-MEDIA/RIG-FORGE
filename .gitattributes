@@ -4,3 +4,7 @@
 prisma/manual/ORDER.txt merge=union
 
 docs/quality/CLAIMS-LEDGER.md -text
+
+# Run on a Linux box: must keep Unix line ends in a Windows working copy too.
+scripts/ops/practice-site.sh text eol=lf
+tests/ops/practice-site.test.sh text eol=lf
