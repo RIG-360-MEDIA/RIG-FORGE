@@ -26,7 +26,7 @@ export function mentionsForgie(text: string): boolean {
   return /@forgie\b/i.test(text)
 }
 
-const NO_MODEL = 'I can answer questions about bylaws, office files and work in Forge here. For anything else no AI model is set up right now.'
+const NO_MODEL = 'I can answer questions about bylaws, office files and work in Forge, but only in chats without people from outside the firm. For anything else no AI model is set up right now.'
 
 async function postForgie(conversationId: string, content: string) {
   await prisma.$transaction([
