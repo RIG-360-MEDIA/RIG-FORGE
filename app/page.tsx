@@ -1,17 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef } from 'react'
-import { Instrument_Serif, Inter, Playfair_Display } from 'next/font/google'
+import { useEffect, useRef, type CSSProperties } from 'react'
 
 import { APP_NAME_UPPER } from '@/lib/branding'
+import { instrumentFamily, interFamily, playfairFamily } from './fonts/landing'
 
 // ── Landing-page-only fonts ─────────────────────────────────────────────────
 // These are scoped here so they don't bloat the global CSS bundle loaded on
 // every dashboard page. They were previously in the root layout.
-const instrument = Instrument_Serif({ subsets: ['latin'], variable: '--font-instrument', weight: ['400'], style: ['normal', 'italic'], display: 'swap' })
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter', weight: ['300', '400', '500', '600'], display: 'swap' })
-const playfair = Playfair_Display({ subsets: ['latin'], variable: '--font-playfair', weight: ['400', '700', '900'], style: ['normal', 'italic'], display: 'swap' })
+const FONTS = { '--font-instrument': instrumentFamily, '--font-inter': interFamily, '--font-playfair': playfairFamily } as CSSProperties
 
 const VIDEO_URL =
   'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260328_083109_283f3553-e28f-428b-a723-d639c617eb2b.mp4'
@@ -144,7 +142,7 @@ export default function LandingPage() {
   }, [])
 
   return (
-    <div className={`${instrument.variable} ${inter.variable} ${playfair.variable} relative h-screen w-full overflow-hidden bg-surface-raised flex flex-col`}>
+    <div style={FONTS} className="relative h-screen w-full overflow-hidden bg-surface-raised flex flex-col">
 
       {/* ── Video background ──────────────────────────────────────────────── */}
       <div

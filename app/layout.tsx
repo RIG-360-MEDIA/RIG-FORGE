@@ -1,31 +1,15 @@
 import type { Metadata, Viewport } from 'next'
-import { Bodoni_Moda, Outfit } from 'next/font/google'
+import type { CSSProperties } from 'react'
 import './globals.css'
+import { bodoniFamily, outfitFamily } from './fonts/shell'
 import OfflineBanner from '@/components/shared/OfflineBanner'
 import PracticeBanner from '@/components/shared/PracticeBanner'
 import ServiceWorkerRegister from '@/components/shared/ServiceWorkerRegister'
 import { APP_NAME } from '@/lib/branding'
 
 // ── Global fonts (loaded on every page) ─────────────────────────────────────
-// Only load what the app shell actually needs. Instrument Serif, Inter, and
-// Playfair Display are exclusively used by the landing page (app/page.tsx)
-// and are now scoped there. Loading 5 font families globally was costing
-// ~3 extra network requests on every dashboard page load for zero benefit.
-
-const display = Bodoni_Moda({
-  subsets: ['latin'],
-  variable: '--font-display',
-  weight: ['400', '500', '600', '700', '800', '900'],
-  style: ['normal', 'italic'],
-  display: 'swap',
-})
-
-const sans = Outfit({
-  subsets: ['latin'],
-  variable: '--font-sans',
-  weight: ['300', '400', '500', '600'],
-  display: 'swap',
-})
+// Only what the app shell needs. The landing page brings its own three.
+const FONTS = { '--font-sans': outfitFamily, '--font-display': bodoniFamily } as CSSProperties
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -64,7 +48,8 @@ export default function RootLayout({
         />
       </head>
       <body
-        className={`${sans.variable} ${display.variable} bg-background-primary text-text-primary min-h-screen antialiased`}
+        className="bg-background-primary text-text-primary min-h-screen antialiased"
+        style={FONTS}
       >
         <OfflineBanner />
         <ServiceWorkerRegister />
