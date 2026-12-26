@@ -12,6 +12,7 @@ import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
 import { doorFor } from '@/lib/rag/forge-door/config'
+import { assistantOn } from '@/lib/rag/forge-door'
 import { answerScreen } from '@/lib/rag/forge-door/bylaws'
 import { logRagQuery } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const state = !area && typeof body?.state === 'string' && body.state.trim() ? body.state.trim() : undefined
 
   // The new library answers (FORGE_DOOR); below is the old one, which is then never asked.
-  if (door) return answerScreen(door, rlClaims.userId, query, area ? { central: true } : { state }, isAssistantEnabled())
+  if (door) return answerScreen(door, rlClaims.userId, query, area ? { central: true } : { state }, assistantOn())
 
   let retrieval
   try {

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { doorFor } from '../../../lib/rag/forge-door/config'
+import { chatIsOn, doorFor } from '../../../lib/rag/forge-door/config'
 import { ENV } from './fake-door'
 
 function quietly<T>(run: () => T): { value: T; lines: string[] } {
@@ -65,4 +65,13 @@ test('switched on without a map: off, and said once', () => {
   const { value, lines } = quietly(() => [doorFor('org-a', { ...ENV, FORGE_DOOR_FIRMS: undefined }), doorFor('org-a', { ...ENV, FORGE_DOOR_FIRMS: undefined })])
   assert.deepEqual(value, [null, null])
   assert.equal(lines.length, 1)
+})
+
+test('the chat is on with an outside key or with the door; ASSISTANT_ENABLED switches all of it off', () => {
+  const on = { ...ENV, ASSISTANT_ENABLED: 'true' }
+  assert.equal(chatIsOn('org-a', false, on), true, 'our own model needs no outside key')
+  assert.equal(chatIsOn('org-without-entry', false, on), false)
+  assert.equal(chatIsOn('org-without-entry', true, on), true)
+  assert.equal(chatIsOn('org-a', false, { ...on, FORGE_DOOR: 'off' }), false)
+  assert.equal(chatIsOn('org-a', false, ENV), false, 'the switch of the owner stays the switch')
 })

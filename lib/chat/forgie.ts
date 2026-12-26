@@ -18,13 +18,15 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { buildForgieContext, renderContextBlock } from '@/lib/assistant/context'
 import { buildAllToolsAsync, TOOL_USE_GUIDANCE } from '@/lib/assistant/ai-sdk-tools'
 import { reserveRateLimit } from '@/lib/assistant/rate-limit'
-import { askForgeDoorInTeam, forgeDoorOn, holdsOfficeText } from '@/lib/rag/forge-door'
+import { askForgeDoorInTeam, assistantOn, forgeDoorOn, holdsOfficeText } from '@/lib/rag/forge-door'
 import { withoutOfficeSearch } from '@/lib/rag/forge-door/tools'
 
 // True when a message is addressed to Forgie (e.g. "@Forgie what's due?").
 export function mentionsForgie(text: string): boolean {
   return /@forgie\b/i.test(text)
 }
+
+const NO_MODEL = 'I can answer questions about bylaws, office files and work in Forge here. For anything else no AI model is set up right now.'
 
 async function postForgie(conversationId: string, content: string) {
   await prisma.$transaction([
@@ -36,7 +38,7 @@ async function postForgie(conversationId: string, content: string) {
 }
 
 export async function replyAsForgieInChat(conversationId: string, triggerUserId: string) {
-  if (!isAssistantEnabled()) return
+  if (!assistantOn()) return
   try {
     const rl = await reserveRateLimit(triggerUserId)
     if (!rl.allowed) {
@@ -54,6 +56,11 @@ export async function replyAsForgieInChat(conversationId: string, triggerUserId:
     const viaDoor = await askForgeDoorInTeam(conversationId, user.id)
     if (viaDoor) {
       await postForgie(conversationId, viaDoor.text)
+      return
+    }
+    // Not a question for the new engine, and no outside model to answer it: said, never left without a reply.
+    if (!isAssistantEnabled()) {
+      await postForgie(conversationId, NO_MODEL)
       return
     }
 

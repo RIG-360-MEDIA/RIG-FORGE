@@ -4,13 +4,14 @@
  */
 import { progress } from './early'
 import { prisma } from '@/lib/db'
+import { isAssistantEnabled } from '@/lib/llm/provider'
 import { RAG_TOOL } from '@/lib/rag/answer'
 import { logRagQuery } from '@/lib/rag/query-log'
 import { getOrgId } from '@/lib/tenant-context'
 
 import { askDoor, type ChatQuestion, type DoorAnswer } from './chat'
 import { openDoor } from './client'
-import { doorFor } from './config'
+import { chatIsOn, doorFor } from './config'
 import type { StoredTurn } from './talk'
 import { tellAdmins } from './wrong'
 import { keptView } from './view'
@@ -32,6 +33,9 @@ async function recent(conversationId: string): Promise<StoredTurn[]> {
 
 /** With it on, nothing of the app reads or fills the old library. */
 export const forgeDoorOn = (): boolean => doorFor(getOrgId()) !== null
+
+/** Our own model answers too: with the door on the chats need no outside key. */
+export const assistantOn = (): boolean => chatIsOn(getOrgId(), isAssistantEnabled())
 
 /** Null: answer it as always. */
 export function askForgeDoor(q: ChatQuestion): Promise<DoorAnswer | null> {

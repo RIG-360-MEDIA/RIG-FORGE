@@ -31,7 +31,7 @@ import { prisma } from '@/lib/db'
 import { getTokenFromCookies } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
 import { errorResponse } from '@/lib/api-helpers'
-import { isAssistantEnabled, reportRateLimit, reportProviderExhausted, type ProviderName } from '@/lib/llm/provider'
+import { reportRateLimit, reportProviderExhausted, type ProviderName } from '@/lib/llm/provider'
 import { startStream, consumeStream, streamPlainAnswer } from '@/lib/llm/stream'
 import { historyCarriesNas, type DataClass } from '@/lib/llm/egress'
 import { buildSystemPrompt } from '@/lib/assistant/prompts'
@@ -60,7 +60,7 @@ import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/
 import { clarifyScope } from '@/lib/assistant/clarify-v2/slots'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
-import { answerThroughDoor, forgeDoorOn } from '@/lib/rag/forge-door'
+import { answerThroughDoor, assistantOn, forgeDoorOn } from '@/lib/rag/forge-door'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
   if (!claims) return errorResponse('Invalid or expired session', 401)
 
   // ── 1b. Feature flag ─────────────────────────────────────────────────────
-  if (!isAssistantEnabled()) {
+  if (!assistantOn()) {
     return errorResponse(
       'The assistant is not configured. Ask an admin to enable Forgie.',
       503,

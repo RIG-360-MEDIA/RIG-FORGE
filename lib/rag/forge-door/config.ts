@@ -78,3 +78,8 @@ export function byFirm(firm: string, env: Env = process.env): { organizationId: 
   }
   return null
 }
+
+/** Is there anything that can answer in the chat? An outside model with a key, or the door. ASSISTANT_ENABLED stays the switch for all of it. */
+export function chatIsOn(organizationId: string, outsideModel: boolean, env: Env = process.env): boolean {
+  return outsideModel || (env.ASSISTANT_ENABLED === 'true' && doorFor(organizationId, env) !== null)
+}
