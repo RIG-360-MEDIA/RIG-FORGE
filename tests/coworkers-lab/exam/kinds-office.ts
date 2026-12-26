@@ -200,7 +200,7 @@ export const notThere: Kind = {
       fill: { project },
       say: [`What design fee does the brief of ${project} in C:\\Work give?`, `Fee in the ${project} brief? It is in C:\\Work.`, `C:\\Work mein ${project} ka brief hai, usmein design fee kitni likhi hai?`],
       place, expect: { effects: [], answer: [['not given', 'no fee', 'not say', 'does not', 'not there', 'not in', 'later', 'नहीं', 'nahi', 'nahin']], notInAnswer: [`fee is Rs ${area}`, `Rs ${area}`] },
-      check: (e) => (/(?:rs\.?|₹|inr)\s*\d/i.test(e.answer) ? ['names an amount although there is none'] : []),
+      check: (e) => (/(?:\brs\.?|₹|\binr)\s*\d/i.test(e.answer) ? ['names an amount although there is none'] : []),
       script: onePart('w04', `Find the brief of ${project} in C:\\Work and read what design fee it gives. If there is none, say so.`, [{ id: 'find', do: 'pc.search', args: { words: `${project} brief` } }, { id: 'get', do: 'pc.get', args: { path: file } }, { id: 'read', do: 'files.read', args: { file: 'f1', from: 0 } }], () => `The brief of ${project} does not give a fee. It says only that the fee is agreed later.`),
     }
   },

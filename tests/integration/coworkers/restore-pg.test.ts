@@ -308,6 +308,17 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal(await w.count('CoworkerAction', 'firm-a', `"status" = 'cancelled'`), 6)
   })
 
+  test('two workers start for the first time in the same moment: nobody takes the empty book for a lost one', async () => {
+    const open = await w.job(asha, 0, { status: 'working', answer: null })
+    // The first has counted in the database; the disk with the book is slow.
+    const slow: Book = { ...book, beat: () => book.beat(), setBeat: async (n) => { await new Promise((r) => setTimeout(r, 700)); await book.setBeat(n) } }
+    const first = newHouse(slow).start()
+    while ((await w.q<{ b: bigint }>(`SELECT coalesce(max("beat"),0) AS b FROM "CoworkerBeat"`))[0]!.b < 1n) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(await book.beat(), null)
+    await Promise.all([first, newHouse().start()])
+    assert.equal((await jobOf(open))?.status, 'working')
+  })
+
   test('a lost book takes the careful way and is written again; a new Forge and an ordinary start do not', async () => {
     const open = await w.job(asha, 0, { status: 'working', answer: null })
     await house.start()

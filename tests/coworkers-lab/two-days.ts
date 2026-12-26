@@ -33,12 +33,19 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 const note = (what: string, more: object = {}): void => appendFileSync(path.join(out, 'events.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), what, ...more })}\n`)
 
 interface Wire { messages: Array<{ role: string; content: string | null }>; tools?: Array<{ function: { name: string } }> }
+const seen = new Set<string>()
 const count = { asked: 0, refused: 0, silent: 0, searched: 0 }
 /** A sum, a search, a Word file, the answer. The mark of the job goes through all of it. */
 function reply(ask: Wire): { text: string } | { call: string; args: unknown } {
   const all = ask.messages.map((m) => m.content ?? '').join('\n')
   const mark = /MARK-(\d+)/.exec(all)?.[1] ?? '0'
   const did = (words: string): boolean => ask.messages.some((m) => m.role === 'assistant' && JSON.stringify(m).includes(words))
+  const paper = ask.messages.findIndex((m) => m.role === 'assistant' && JSON.stringify(m).includes('The sum for'))
+  const after = paper < 0 ? [] : ask.messages.slice(paper + 1).filter((m) => m.role === 'tool').map((m) => m.content ?? '')
+  // As a real model does it: told that a step was cut off, it does it again, and says so when it never works.
+  const made = after.some((t) => t.includes('"holds"') && t.includes(`Note ${mark}.docx`))
+  const tries = ask.messages.filter((m) => m.role === 'assistant' && JSON.stringify(m).includes('The sum for')).length
+  if (paper >= 0 && !made) { const said = JSON.stringify(ask.messages.slice(paper + 1).map((m) => [m.role, m.content?.slice(0, 700)])); const kind = said.replace(/[\da-f-]{4,}|\d+/g, '#'); if (!seen.has(kind)) { seen.add(kind); note('after the paper', { said }) } }
   const find = (last: string): string | null => ask.tools?.find((x) => x.function.name.replace(/[^a-z]/g, '').endsWith(last))?.function.name ?? null
   for (const [tool, group, args] of [
     ['mathsum', 'math', { sums: [`${mark} * 3 + 7`] }],
@@ -46,10 +53,10 @@ function reply(ask: Wire): { text: string } | { call: string; args: unknown } {
     ['docsword', 'docs', { name: `Note ${mark}`, title: `Note ${mark}`, letterhead: null, blocks: [{ kind: 'text', text: `The sum for ${mark} is ${Number(mark) * 3 + 7}.` }] }],
   ] as const) {
     const name = find(tool)
-    if (name && !did(name)) return { call: name, args }
+    if (name && (tool === 'docsword' ? !made && tries < 4 : !did(name))) return { call: name, args }
     if (!name && !did(`"group\\":\\"${group}`)) return { call: find('toolsopen')!, args: { group } }
   }
-  return { text: `MARK-${mark}: the sum is ${all.includes(String(Number(mark) * 3 + 7)) ? Number(mark) * 3 + 7 : 'lost'}. The note is ready.` }
+  return { text: `MARK-${mark}: the sum is ${all.includes(String(Number(mark) * 3 + 7)) ? Number(mark) * 3 + 7 : 'lost'}. ${made ? 'The note is ready.' : 'The note could not be made.'}` }
 }
 const web = createServer((q, s) => {
   let body = ''
@@ -144,7 +151,7 @@ async function main(): Promise<void> {
   const open = async (): Promise<number> => (await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerJob" WHERE "status" NOT IN ('done','failed','stopped')`))[0]!.n
   for (const late = Date.now() + 15 * MIN; (await open()) > 0 && Date.now() < late;) await wait(5000)
   const jobs = await t.q<{ id: string; goal: string; status: string; why: string | null; answer: string | null; files: number; scheduleId: string | null }>(`SELECT j."id", j."goal", j."status", j."statusReason" AS why, j."answer", j."scheduleId", (SELECT count(*)::int FROM "CoworkerFile" f WHERE f."jobId" = j."id") AS files FROM "CoworkerJob" j WHERE j."parentJobId" IS NULL`)
-  const right = (j: (typeof jobs)[number]): boolean => { const m = Number(/MARK-(\d+)/.exec(j.goal)?.[1]); return j.status === 'done' && !!j.answer?.includes(`the sum is ${m * 3 + 7}.`) }
+  const right = (j: (typeof jobs)[number]): boolean => { const m = Number(/MARK-(\d+)/.exec(j.goal)?.[1]); return j.status === 'done' && !!j.answer?.includes(`the sum is ${m * 3 + 7}. The note is ready.`) }
   const twice = await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM (SELECT 1 FROM "CoworkerJob" WHERE "scheduleId" IS NOT NULL GROUP BY "scheduleId","dueAt" HAVING count(*) FILTER (WHERE "outcome" IS DISTINCT FROM 'tried-again') > 1) x`)
   const turnsDone = await t.q(`SELECT s."goal", s."nextAt", (SELECT count(*)::int FROM "CoworkerJob" j WHERE j."scheduleId" = s."id") AS runs FROM "CoworkerSchedule" s ORDER BY 1`)
   const result = {

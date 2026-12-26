@@ -63,17 +63,23 @@ export class Bookkeeper {
   constructor(private readonly cfg: { db: CoworkerDb; book: Book; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
   /** Was an older copy put back? Then this is written down in the same moment. `said`: the owner says so. */
-  async look(said = false): Promise<boolean> {
+  async look(said = false, waited = false): Promise<boolean> {
     const inBook = await this.cfg.book.beat()
-    return this.cfg.db.tx(async (q) => {
+    const back = await this.cfg.db.tx(async (q) => {
       const b = await beatOf(q, true)
       if (b.restoreAt) return true
       const lost = inBook === null && b.beat > 0
+      if (lost && !said && !waited) return null
       if (!said && !lost && (inBook ?? 0) <= b.beat) { this.known = b.beat; return false }
       const place: Place = { stage: 'stop', from: b.beat, seen: b.beatAt?.toISOString() ?? null, upTo: inBook, lost, firms: {} }
       await q(`UPDATE "CoworkerBeat" SET "restoreAt" = $1::timestamptz, "restorePlace" = $2::jsonb`, new Date(this.now()).toISOString(), JSON.stringify(place))
       return true
     })
+    if (back !== null) return back
+    // Either the book is lost, or another worker starts this very moment: that one counts in the database first and writes
+    // the book right after. So the book is given two seconds to come before anybody's jobs are held up.
+    for (let i = 0; i < 8 && (await this.cfg.book.beat()) === null; i++) await new Promise((r) => setTimeout(r, 250))
+    return this.look(said, true)
   }
 
   /** May anything run? Asked before every job and every step that a person said yes to. */
