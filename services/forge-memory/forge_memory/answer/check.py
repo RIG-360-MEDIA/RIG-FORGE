@@ -135,9 +135,21 @@ def _row_of(words: str, body: str) -> str | None:
     return fits[0] if len(fits) == 1 else None
 
 
+def _rows_only(words: str, source: Hit) -> str:
+    """Title, column names and one row further down, copied as one text: every line stands on the page, but not one below the other.
+    The rows alone are the proof then. Nothing changes when a single line does not stand there."""
+    lines = [line.strip() for line in words.split("\n") if _plain(line)]
+    if len(lines) < 2 or not any(line.startswith("|") for line in lines) or _found(words, source.body) is not None:
+        return words
+    top = [_plain(line) for line in [source.heading, *source.body.split("\n|", 1)[0].split("\n"), *table_top(source.body).split("\n")] if _plain(line)]
+    rows = [line for line in lines if not any(_plain(line) in one for one in top)]
+    return " ... ".join(rows) if rows and all(line.startswith("|") and (_found(line, source.body) is not None or _row_of(line, source.body)) for line in rows) else words
+
+
 def from_body(words: str, source: Hit) -> str:
     """The quoted words as they stand on the page. The heading is shown above a passage and often copied with it, but it is no part of its text;
     and who reads a table fills an empty cell with the name in the row above."""
+    words = _rows_only(words, source)
     words = " ... ".join(_row_of(piece, source.body) or piece for piece in pieces(words)) if "|" in words else words
     heads = [_plain(line) for line in source.heading.split("\n") if line.strip()]
     kept = [line for line in words.split("\n") if _found(line, source.body) is not None or not any(_plain(line) and _plain(line) in head for head in heads)]

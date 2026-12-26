@@ -54,7 +54,7 @@ def test_a_figure_the_model_makes_up_for_such_a_table_never_goes_out(state):
 
 def test_when_nothing_is_found_the_person_is_told_to_look_at_the_table():
     got = ask(table("picture only"), "", "", verdict="not_there")
-    assert got.status == "not_found" and "page 7" in got.warnings[0] and got.closest[0].page == 7
+    assert got.status == "not_found" and "page 7" in got.text.split("\n")[0] and got.closest[0].page == 7
 
 
 def test_a_table_nobody_looked_at_is_used_and_says_that_it_is_not_checked():

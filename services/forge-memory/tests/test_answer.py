@@ -89,6 +89,18 @@ def test_a_second_try_is_told_what_was_wrong():
     assert "4" in model.seen[-1] and "not in the words" in model.seen[-1]
 
 
+@pytest.mark.parametrize("words, kept", [
+    ("Open spaces\n| Plot area | Front (m) | Rear (m) |\n|---|---|---|\n| 200 to 300 | 3.0 | 2.0 |", "| 200 to 300 | 3.0 | 2.0 |"),
+    ("| Plot area | Front (m) | Rear (m) |\n| 200 to 300 | 3.0 | 2.0 |", "| 200 to 300 | 3.0 | 2.0 |"),
+    ("Open spaces\n| 200 to 300 | 3.5 | 2.0 |", None),  # a row that does not stand there
+    ("Side spaces of schools\n| 200 to 300 | 3.0 | 2.0 |", None),  # a title that does not stand there
+])
+def test_a_row_may_be_quoted_with_the_title_and_the_columns_of_its_table(words, kept):
+    from forge_memory.answer.check import from_body, quoted
+    got = from_body(words, hit(body=TABLE, kind="table"))
+    assert got == (kept or words) and (quoted(got, TABLE) is not None) is bool(kept)
+
+
 def test_a_table_answer_must_quote_one_row():
     table = hit(body=TABLE, kind="table")
     right = says("3.0 m in front for a plot of 200 to 300", "| 200 to 300 | 3.0 | 2.0 |")

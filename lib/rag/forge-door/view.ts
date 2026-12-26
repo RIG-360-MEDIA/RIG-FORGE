@@ -23,6 +23,15 @@ function filesOf(reply: DoorReply): AnswerView['files'] {
   })
 }
 
+function closestOf(reply: DoorReply): AnswerView['closest'] {
+  if (reply.status !== 'not_found' && reply.status !== 'no_model') return []
+  return reply.closest.flatMap((s) => {
+    const origin = PAGE_ORIGINS.find((o) => o === s.origin)
+    if (!origin || typeof s.piece !== 'number') return []
+    return [{ origin, paper: s.paper, dated: s.dated ?? null, page: s.page ?? null, link: pageLink({ origin, piece: s.piece, page: s.page }) }]
+  }).slice(0, 6)
+}
+
 export function viewOf(reply: DoorReply): AnswerView {
   return {
     status: reply.status,
@@ -34,6 +43,7 @@ export function viewOf(reply: DoorReply): AnswerView {
       number: i + 1, origin: source.origin, paper: source.paper, dated: source.dated ?? null, page: source.page ?? null, clause: source.clause ?? null,
       words, link: pageLink(source),
     })),
+    closest: closestOf(reply),
     pictures: reply.pictures.map((one) => ({ title: titleOf(one), name: one.name, day: one.day, picture: pictureLink(one), file: inAddress(fileLink(one.file)) })),
     files: filesOf(reply),
     facts: reply.facts.map((one) => ({ from: one.from, title: one.title, total: one.total, at: one.at, rows: one.rows.map((row) => ({ text: row.text, link: row.link })), kept: true })),

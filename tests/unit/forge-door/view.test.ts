@@ -34,6 +34,15 @@ test('pictures carry their small picture and the file; files found by their word
   assert.deepEqual(view.files.map((f) => f.name), ['Report.pdf'])
 })
 
+test('when nothing is proven, the nearest pages go along to be looked at; with an answer they do not', () => {
+  const closest = [source({ paper: 'Building Rules', piece: 50, page: 46 }), source({ origin: 'sum', piece: null })]
+  assert.deepEqual(viewOf(read({ status: 'not_found', parts: [], closest })).closest.map((s) => [s.page, s.link]), [[46, '/api/forge-door/page?origin=law&piece=50&page=46']])
+  assert.deepEqual(viewOf(read({ closest })).closest, [])
+  const old = JSON.parse(JSON.stringify(viewOf(read()))) as { closest?: unknown }
+  delete old.closest // an answer that was stored before the field existed
+  assert.deepEqual(viewFrom([{ result: { view: old } }])!.closest, [])
+})
+
 test("somebody's own mail and calendar lines are not kept, their number is", () => {
   const facts = [
     { from: 'mail', title: 'Mail', total: 2, rows: [{ text: 'a private line', link: '/dashboard/mail' }], at: '2026-12-26T10:00:00Z' },

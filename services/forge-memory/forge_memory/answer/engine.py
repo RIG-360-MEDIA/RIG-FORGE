@@ -239,8 +239,8 @@ class Answerer:
             return Reply("not_found", language, say("village", language, name=place.not_held, place=place.name), note=_note(place, files, language), seconds=seconds, place=place), used
         if not parts:
             maybe = not_sure_tables(full, asked.also, found.hits)
-            return Reply("not_found", language, self._nothing(asked, self.office is not None and not away),
-                         warnings=[say("text_broken_maybe" if hit.look == BROKEN else "table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe] + warnings + drafts,
+            look = [say("text_broken_maybe" if hit.look == BROKEN else "table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe]  # first of all where to look
+            return Reply("not_found", language, "\n\n".join([*look, self._nothing(asked, self.office is not None and not away)]), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*maybe, *(hit for hit in [*found.hits[:3], *files[:3]] if hit not in maybe)], seconds=seconds, place=place), used
         stop, pointers, sums = None, [], []
         if not once:

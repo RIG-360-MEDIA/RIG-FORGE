@@ -20,6 +20,8 @@ const VIEW = z.object({
     number: z.number(), origin: z.enum(PAGE_ORIGINS), paper: z.string(), dated: z.string().nullable(), page: z.number().nullable(), clause: z.string().nullable(),
     words: z.array(z.string()), link: HERE,
   })),
+  /** Nothing proven was found (not_found, no_model): the pages that come nearest, to look at oneself. */
+  closest: z.array(z.object({ origin: z.enum(PAGE_ORIGINS), paper: z.string(), dated: z.string().nullable(), page: z.number().nullable(), link: HERE })).default([]),
   pictures: z.array(z.object({ title: z.string(), name: z.string(), day: z.string(), picture: HERE, file: HERE })),
   files: z.array(z.object({ name: z.string(), dated: z.string().nullable(), link: HERE })),
   /** `kept` false: the lines were shown once and are not in the history. */
