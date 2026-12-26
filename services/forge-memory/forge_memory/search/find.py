@@ -21,6 +21,7 @@ from .found import Ask, Draft, Found, Hit
 from .looked import broken, states, with_states, without_broken
 from .order import LONGEST_QUESTION, Sorter, by_wording, counted, moved_up
 from .schemes import SCHEMES
+from .spread import spread_rows
 
 USABLE = ("latest", "change")
 UNSORTED = ("not_sure",)
@@ -262,6 +263,8 @@ class Finder:
         every = [piece for piece, hit in kept.items() if hit.kind == "table"]
         for piece, body in self.con.execute("SELECT piece_id, body FROM filled_tables(%s, %s)", (seal, every)) if every else ():
             kept[piece] = replace(kept[piece], body=body)
+        for piece in every:
+            kept[piece] = replace(kept[piece], body=spread_rows(kept[piece].body))
         for piece, words in self.con.execute("SELECT piece_id, words FROM lead_ins(%s, %s)", (seal, every)) if every else ():
             kept[piece] = replace(kept[piece], lead=last_lines(words, kept[piece].heading))
         tables = [piece for piece, hit in kept.items() if hit.kind == "table" and not NUMBERED.search(f"{hit.heading} {hit.body[:120]}")]

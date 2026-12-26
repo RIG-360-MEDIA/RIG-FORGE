@@ -246,6 +246,12 @@ def _last(lead: str) -> str:
     return lines[-1] if lines else ""
 
 
+def _captions(source: Hit) -> list[str]:
+    """The short lines that stand right above the table in the same passage: "(ii) Commercial". The rows below them count for nothing else."""
+    above = [line.strip() for line in source.body.split("\n|", 1)[0].split("\n") if line.strip()]
+    return [line for line in above[-2:] if len(line) <= 80 and not line.startswith("|")]
+
+
 def _heads(source: Hit) -> list[str]:
     return [one for one in re.split(r"[\n>]", source.heading) if one.strip()][-HEADS:]
 
@@ -281,7 +287,7 @@ def _use_of(words: str, source: Hit) -> tuple[frozenset[str], frozenset[str], st
         near += [m[0][-120:] for m in _SUBJECT.finditer(plain)] + [m[1] for m in _HINDI_FOR.finditer(plain)]
     if ANY_BUILDING.search(words) and not for_uses(" ; ".join(near))[0]:
         return frozenset(), frozenset(), ""
-    for text in (" ; ".join(near), _last(source.lead)[-200:], *reversed(_heads(source))):
+    for text in (" ; ".join(near), *reversed(_captions(source) if rows else []), _last(source.lead)[-200:], *reversed(_heads(source))):
         rule, out = for_uses(text)
         if rule or out:
             return rule, out, " ".join(text.split())[:90]

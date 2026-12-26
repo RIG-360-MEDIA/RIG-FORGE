@@ -55,6 +55,19 @@ def test_rows_of_two_tables_with_the_same_titles_are_compared():
     assert clashes(got.parts, [two], case_of("front?"))[0].other.file == "f2"
 
 
+USES = "| S.No | Use | FAR | Ground coverage (%) |\n|---|---|---|---|\n"
+
+
+@pytest.mark.parametrize("theirs, told", [
+    ("| 4 | R&D | 4.25 | 35 |", False),  # the same serial number, another thing
+    ("| 9 | Group Housing | 4.25 | 35 |", False),  # another FAR, but the asked ground coverage is the same
+    ("| 9 | Group Housing | 5.5 | 40 |", True)])
+def test_a_row_is_known_by_its_name_and_only_the_figure_that_was_used_counts(theirs, told):
+    one, two = hit(1, USES + "| 4 | Group Housing | 5.5 | 35 |", kind="table"), hit(2, USES + theirs, kind="table")
+    got = ask([one, two], StandModel(says("The ground coverage is 35%.", "| 4 | Group Housing | 5.5 | 35 |")), "Ground coverage for group housing?")
+    assert any("do not agree" in line for line in got.warnings) is told
+
+
 @pytest.mark.parametrize("text, day, known", [
     ("2018-03-15", date(2018, 3, 15), "day"), ("2018", date(2018, 7, 1), "year"), ("2018-03", date(2018, 3, 15), "month"), ("2026", date(2026, 2, 1), "year"), ("", None, ""),
     ("2018-13-01", None, "unclear"), ("2018-02-30", None, "unclear"), ("last year", None, "unclear"), ("2031-01-01", None, "unclear"), ("1890", None, "unclear")])

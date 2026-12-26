@@ -53,15 +53,34 @@ def _sentence(words: str, other: Hit, case: Case) -> str:
     return ""
 
 
-def _row(words: str, source: Hit, other: Hit) -> str:
-    """The row with the same first cells in a table with the same titles."""
+_SERIAL = re.compile(r"\W*(?:\d{1,3}|[a-z]|[ivxlc]{1,5}|)\W*", re.I)
+
+
+def _plain(cell: str) -> str:
+    return re.sub(r"\W+", " ", cell.lower()).strip()
+
+
+def _label(cells: Sequence[str]) -> int:
+    """How many cells at the start say what the row is about: behind a serial number ("4") the name of the thing belongs to it."""
+    return 2 if len(cells) > 2 and _SERIAL.fullmatch(cells[0]) and re.search(r"[^\W\d_]{3}", cells[1]) else 1
+
+
+def _row(words: str, source: Hit, other: Hit, said: str = "") -> str:
+    """The row about the same thing in a table with the same titles, when it has another figure. said: the point made from our row; where the other row
+    gives the same figure in the same column, the two agree on what was asked."""
     tops = table_top(source.body), table_top(other.body)
     if other.kind != "table" or min(likeness(tops[0], tops[1]), likeness(tops[1], tops[0])) < TITLES:
         return ""
     mine = _cells(words)
+    label = _label(mine)
+    used = [n for n, cell in enumerate(mine) if n >= label and _figures(cell) & _figures(said)]
     for line in other.body.split("\n"):
         cells = _cells(line) if line.startswith("|") else []
-        if len(cells) == len(mine) > 1 and re.sub(r"\W+", " ", cells[0].lower()) == re.sub(r"\W+", " ", mine[0].lower()) and _figures(" ".join(cells[1:])) != _figures(" ".join(mine[1:])) and _figures(" ".join(cells[1:])):
+        if len(cells) != len(mine) or len(mine) <= label or _plain(cells[label - 1]) != _plain(mine[label - 1]):
+            continue
+        look_at = used or range(label, len(mine))
+        ours, theirs = (_figures(" ".join(row[n] for n in look_at)) for row in (mine, cells))
+        if theirs and ours != theirs:
             return line.strip()
     return ""
 
@@ -74,7 +93,7 @@ def clashes(parts: Sequence[Part], hits: Sequence[Hit], case: Case) -> list[Clas
         ours = part.shown or part.words
         for other in _rivals(part.source, hits):
             row = "|" in part.words
-            words = _row(ours if "|" in ours else part.words, part.source, other) if row else _sentence(ours, other, case)
+            words = _row(ours if "|" in ours else part.words, part.source, other, part.text) if row else _sentence(ours, other, case)
             if words and not any(words in told.words for told in parts):  # an answer that gives both figures itself needs no second telling
                 out.setdefault((part.source.file, other.file), Clash(part.source, ours, other, words))
     return list(out.values())[:MOST]

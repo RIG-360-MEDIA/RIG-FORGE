@@ -98,7 +98,7 @@ export function answersBack(content: string): boolean {
 }
 
 const SHOWN = /\b(?:show|find|give|send|get|share|see|look(?:ing)? for|dikhao|dikhaiye|dikha|bhejo|chahiye)\b|दिखा|भेजो|चाहिए/i
-const OF_THE_OFFICE = /\b(?:photos?|photographs?|pictures?|pics?|images?|renders?|renderings?|tasveer(?:en)?|videos?|walk ?throughs?|recordings?|drawings?|dwgs?|dxf|autocad|naksh[ae]|(?:floor|site|working|structural|electrical|plumbing) plans?|elevations?|revit|rvt|sketchup|skp|3 ?d models?)\b|फ़?ोटो|फोटो|तस्वीर|वीडियो|नक्श/i
+const OF_THE_OFFICE = /\b(?:photos?|photographs?|pictures?|pics?|images?|renders?|renderings?|tasveer(?:en)?|videos?|walk ?throughs?|recordings?|drawings?|dwgs?|dxf|autocad|naksh[ae]|(?:floor|site|working|structural|electrical|plumbing) plans?|elevations?|(?<!rules? (?:for|on|of) (?:the )?)layouts?|sketch(?:es)?|revit|rvt|sketchup|skp|3 ?d models?)\b|फ़?ोटो|फोटो|तस्वीर|वीडियो|नक्श/i
 const APP_WORDS = /\b(?:tasks?|tickets?|projects?|overdue|deadlines?|payments?|fees?|outstanding|team ?members?|who(?:'s| is| are)? (?:not )?(?:on|working)|how many (?:people|members)|meetings?|calendar|appointments?|inbox|(?:my|unread|new|latest) e?-?mails?|e?-?mails? from|kaam)\b|मीटिंग|काम|टास्क|प्रोजेक्ट|भुगतान|बकाया/i
 const CHANGE = /^\s*(?:please |pls |can you |could you )?(?:create|make|add|assign|mark|set|update|change|delete|remove|archive|close|cancel|raise|send|remind|log|draft|write)\b|\b(?:bana ?do|kar ?do|daal ?do|hata ?do)\b/i
 

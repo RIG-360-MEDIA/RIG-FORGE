@@ -329,6 +329,15 @@ def _written_anew(tie: Tie, card: Card, lib: Library, to: Sequence[int]) -> list
     return []
 
 
+_ALL_OUT = r"\W{0,4}(?:(?:shall|is|are|stands?|has|have|hereby|be|been)\s+)+(?:omitted|deleted)\b"
+
+
+def _takes_all_out(tie: Tie) -> bool:
+    """ "Table 13 shall be omitted": then it no longer counts, whichever earlier change had written it anew."""
+    name = r"table\W{0,4}" if tie.label.kind == "table" else r"(?:rule|regulation|section|bye-?\s?law)s?\W{0,3}(?:no\W{0,3})?"
+    return tie.action == "delete" and bool(re.search(rf"\b{name}{re.escape(tie.label.number)}{_ALL_OUT}", tie.said, re.I))
+
+
 def _stand_there(tie: Tie, to: Sequence[int], card: Card, lib: Library) -> bool:
     """Do the quoted old words stand in the passages the instruction is tied to?"""
     return any({p.id for p in lib.holding(law, tie.old)} & set(to) for law in (*lib.mains(card)[:3], *lib.earlier(card)))
@@ -362,7 +371,7 @@ def _tie(tie: Tie, card: Card, lib: Library) -> dict[str, Any]:
     to = [piece for _, _, some in found for piece in some]
     later = _written_anew(tie, card, lib, to) if to and not all(spot == "words" for _, spot, _ in found) else []
     if later:  # an earlier change wrote this rule anew, or put a part into it: its text comes first, and nobody can say for certain which one is meant
-        found, to = [(cited, "changed before", some) for cited, _, some in found], [*later, *to]
+        found, to = found if _takes_all_out(tie) else [(cited, "changed before", some) for cited, _, some in found], [*later, *to]
     to = to or _of_earlier_change(tie, card, lib)
     certain = bool(found) and not tie.vague and all(is_certain(cited, spot) for cited, spot, _ in found)
     how = "/".join(sorted({f"{cited or '-'}|{spot}" for cited, spot, _ in found})) or ("-|earlier" if to else "")

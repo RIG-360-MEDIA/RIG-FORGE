@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import psycopg
 from rapidfuzz import fuzz
 
-from ..read.places import ALSO_CALLED, find_place, short_name
+from ..read.places import ALSO_CALLED, find_place, names_no_place, short_name
 from ..read.towns import state_of
 from .engine import Place
 
@@ -76,7 +76,7 @@ class Known:
         small, found = f" {' '.join(WORD.findall(text.lower()))} ", []
         capitals = {word for word in re.findall(r"\b[A-Z]{2,3}\b", text)} if not text.isupper() else set()
         short = [ALSO_CALLED[word.lower()] for word in sorted(capitals) if word.lower() in ALSO_CALLED]
-        names = {" ".join(WORD.findall(name.lower())): name for name, up, _ in self.by_id.values() if up is not None and len(name) > 2}
+        names = {" ".join(WORD.findall(name.lower())): name for name, up, _ in self.by_id.values() if up is not None and len(name) > 2 and not names_no_place(name)}
         names |= {" ".join(WORD.findall(other)): state for other, state in ALSO_CALLED.items() if len(other) > 3}
         for spelt in sorted(names, key=len, reverse=True):
             if spelt and f" {spelt} " in small and self.named(names[spelt]):
@@ -123,6 +123,10 @@ class Known:
             number, _ = find_place(town, self.by_id[state][0], self.inside(state))
             if number is not None:
                 return self.place(number)
+            home = self.named(state_of(town)) if state_of(town) else None
+            if home is not None and home.id != state:  # "Khammam, Andhra Pradesh": the town lies in Telangana, and only the rules of that state count there
+                number, _ = find_place(town, home.name, self.inside(home.id))
+                return self.place(number) if number is not None else self.place(home.id, not_held=town)
             return (None if said else self.named(town)) or self.place(state, not_held=town)
 
         return known

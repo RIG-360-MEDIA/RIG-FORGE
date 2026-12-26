@@ -30,8 +30,8 @@ ALSO_CALLED = {
 SAID_IN = "list of states and union territories, Government of India"
 TOWN_WORDS = re.compile(r"\b(?:municipal|corporation|council|committee|city|town|area|areas|limits|within|the|of|nagar\s+nigam|nagar\s+parishad)\b", re.I)
 
-KIND_WORDS = frozenset("""a an and any area authority board body city corporation council development district gram local master metropolitan municipal municipality nagar
-    office our my outside in inside of panchayat parishad plan planning region regional rural state the this town township under urban village within""".split())
+KIND_WORDS = frozenset("""a an and any area areas authority board body bodies cantonment certain city concerned controlled core corporation council development district districts gram local master metropolitan municipal municipality nagar
+    office our my outside in inside limits of old outer panchayat parishad plan planning region regional rural state the this town township under urban village within""".split())
 
 
 def names_no_place(name: str) -> bool:

@@ -170,3 +170,14 @@ def test_an_answer_nobody_looked_at_twice_says_so():
 
     got = reply(StandFinder([page("The front gap is 3 m.")]), Slow(says("It is 3 m.", "The front gap is 3 m.")), "Front gap?")
     assert got.status == "answered" and "not double-checked" in got.warnings[0]
+
+
+SLABS = "| Plot area (sq.m) | FAR (%) |\n|---|---|\n| Above 50 to 150 | 200 |"
+
+
+def test_the_title_right_above_a_table_says_for_whom_its_rows_are():
+    shops = page(f"(ii) Commercial\n{SLABS}", heading="6.3 Proportion of the site", kind="table")
+    asked = lambda said: fit("| Above 50 to 150 | 200 |", shops, case_of(said), ["200"])  # noqa: E731
+    assert asked("FAR for a house on a 120 sq m plot?").kind == "use"
+    assert any("ommercial" in words for _, words in asked("FAR on a 120 sq m plot?").unsure)  # nobody said for what: told, never silent
+    assert not asked("FAR for a shop on a 120 sq m plot?").unsure

@@ -221,7 +221,7 @@ test('what is stored lets the present search go on, and marks office text as off
 
 test('asking for photos, drawings, models or films of the office goes to the door, and the talk then holds office text', async () => {
   const picture = { picture: 5, name: 'plan.dwg', folder: 'Work / Lake villa', day: '2025-03-02', file: { server: 'DRIVE1', path: '/Work/Lake villa/plan.dwg' } }
-  for (const question of ['show me photos of the lake villa', 'send the dwg of the pump room', 'lake villa ka naksha dikhao', 'find the walkthrough video of the school', 'लेक विला की फोटो दिखाओ']) {
+  for (const question of ['show me photos of the lake villa', 'Show me electric room layouts from our old projects', 'send the dwg of the pump room', 'lake villa ka naksha dikhao', 'find the walkthrough video of the school', 'लेक विला की फोटो दिखाओ']) {
     assert.ok(wantsFiles(question), question)
     const door = fakeDoor([{ state: 'done', steps: [], reply: reply({ status: 'pictures', text: 'These files fit best.', parts: [], pictures: [picture] }) }])
     const got = await askDoor({ ...Q, question }, deps(door))
@@ -229,7 +229,7 @@ test('asking for photos, drawings, models or films of the office goes to the doo
     assert.ok(got.text.includes('/api/forge-door/picture?picture=5'))
     assert.deepEqual([got.outcome, got.model], ['answered', 'nas-forge-door'])
   }
-  for (const question of ['create a drawing task for the lake villa and show it', 'show my profile picture', 'show my open tasks', 'thanks for the photos']) assert.ok(!wantsFiles(question), question)
+  for (const question of ['create a drawing task for the lake villa and show it', 'show my profile picture', 'show my open tasks', 'show the rule for layouts', 'thanks for the photos']) assert.ok(!wantsFiles(question), question)
 })
 
 test('a state that is not held yet: said alone, or above what else was found', async () => {

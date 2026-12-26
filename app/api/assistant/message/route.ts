@@ -951,7 +951,7 @@ function pickFallbackMessage(reason: string): string {
     case 'all_attempts_exhausted':
       return "I'm getting a lot of traffic right now. Give me a moment and try again — should be back to normal shortly."
     case 'assistant_disabled':
-      return 'Forgie is currently disabled. Ask an admin to enable it.'
+      return 'I can answer questions about bylaws, office files and work in Forge. For anything else no AI model is set up right now.'
     default:
       return 'Hit a snag with all my upstream providers. Try again in a minute.'
   }

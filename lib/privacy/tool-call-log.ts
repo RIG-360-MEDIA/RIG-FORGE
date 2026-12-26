@@ -7,8 +7,15 @@
  * its (masked) arguments, whether it failed, and a short summary of the result
  * (size, count, a hash to match against logs) are stored. Proposals keep their
  * action name so a confirmation can be traced.
+ *
+ * One thing goes through whole: the answer of the new library in separate
+ * fields (`view`). It holds the words of the message it belongs to and nothing
+ * more, and is stored only in the exact shape that lib/rag/forge-door/view-shape.ts
+ * allows.
  */
 import { createHash } from 'node:crypto'
+
+import { viewFrom } from '@/lib/rag/forge-door/view-shape'
 
 import { maskSensitive } from './sensitive'
 
@@ -51,6 +58,8 @@ function summarise(result: unknown): Record<string, unknown> | null {
     if (typeof r.allMatched === 'boolean') summary.allMatched = r.allMatched
     // A RagQueryLog row id (a reference, not content): feedback on reload (gap G4).
     if (typeof r.queryLogId === 'string' && /^[0-9a-f-]{36}$/i.test(r.queryLogId)) summary.queryLogId = r.queryLogId
+    const view = viewFrom([{ result: r }])
+    if (view) summary.view = view
   } else if (Array.isArray(result)) {
     summary.count = result.length
   }

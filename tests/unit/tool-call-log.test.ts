@@ -23,3 +23,15 @@ test('A3: nothing to store gives undefined', () => {
   assert.equal(toolCallsForStorage([]), undefined)
   assert.equal(toolCallsForStorage(undefined), undefined)
 })
+
+test('the answer of the new library is kept in its separate fields, and only in their exact shape', () => {
+  const view = {
+    status: 'answered', text: 'Leave 3 m open in front.', warnings: [], note: '', place: null, pictures: [], files: [], facts: [],
+    sources: [{ number: 1, origin: 'law', paper: 'Building Rules', dated: null, page: 12, clause: null, words: ['3.00 m'], link: '/api/forge-door/page?origin=law&piece=41&page=12' }],
+  }
+  const kept = (one: unknown) => toolCallsForStorage([{ name: 'bylaws_search', args: {}, result: { passages: 1, view: one }, errored: false }])![0]!.result!.view
+  assert.deepEqual(kept(view), view)
+  assert.deepEqual(kept({ ...view, body: 'the whole file' }), view, 'a field that is not known is not stored')
+  assert.equal(kept({ content: 'the whole file' }), undefined)
+  assert.equal(kept({ ...view, sources: [{ ...view.sources[0], link: 'https://elsewhere.example' }] }), undefined)
+})

@@ -101,3 +101,10 @@ def test_no_way_of_writing_a_figure_breaks_the_reading():
 def test_a_price_for_an_area_is_money(title, units):
     top = f"| Town | {title} |"
     assert column_units("| A | 1000 |", top) == {"1000": units}
+
+
+@pytest.mark.parametrize("row, out", [
+    ("| Above 200 to 300 | 3.0 | 2.0 |", True), ("| 200 से अधिक व 300 तक | 3.0 | 2.0 |", True), ("| 200 and above | 3.0 | 2.0 |", False),
+    ("| Above 100 to 200 | 2.5 | 1.5 |", False), ("| 200 to 300 | 3.0 | 2.0 |", False), ("| >= 200 | 3.0 | 2.0 |", False)])
+def test_above_200_is_not_for_a_plot_of_200(row, out):
+    assert misfit(row, TOP, {"plot": 200.0}) is out

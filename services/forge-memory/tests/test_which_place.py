@@ -165,3 +165,13 @@ def test_names_that_two_states_share_belong_to_none():
     from forge_memory.read.places import STATES
     assert not TWICE & set(STATE_OF) and set(STATE_OF.values()) == set(STATES) - {"Chandigarh"}
     assert state_of("Khammam district") == "Telangana" and state_of("Bilaspur") == "" and state_of("Farport") == ""
+
+
+def test_a_town_is_looked_up_in_the_state_it_really_lies_in():
+    held = Known({1: ("India", None, 1), 2: ("Andhra Pradesh", 1, 5), 3: ("Telangana", 1, 4), 4: ("Vijayawada", 2, 1), 5: ("Warangal", 3, 1), 6: ("old", 2, 1), 7: ("municipal limits", 2, 1)})
+    known = held.finder(held.named("Andhra Pradesh"))
+    for said in ("Khammam", "Khammam, Andhra Pradesh"):
+        assert (known(said).name, known(said).not_held) == ("Telangana", "Khammam")
+    assert known("Warangal, Andhra Pradesh").id == 5 and known("Vijayawada").id == 4
+    assert known("Smallville").name == "Andhra Pradesh"  # nobody knows it: the state we are in, and the answer says so
+    assert held.said_in("height of a house in the old city within municipal limits of Vijayawada") == ("Vijayawada",)  # "old" is no place

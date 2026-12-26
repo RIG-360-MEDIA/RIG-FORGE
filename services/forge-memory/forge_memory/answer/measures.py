@@ -41,6 +41,9 @@ _UP_TO = re.compile(r"not\s+exceeding|not\s+more\s+than|up\s?to|less\s+than|belo
 _ABOVE = re.compile(r"above|exceed|more\s+than|over|beyond|greater|से\s*(?:अधिक|ऊपर|ज़्यादा|ज्यादा)|[≥>]", re.I)
 
 
+_AND_ABOVE = re.compile(r"\b(?:and|or|&)\s+(?:above|over|more)|(?:not|no)\s+less\s+than|(?:और|या|एवं|व)\s+(?:उससे\s+)?(?:अधिक|ऊपर)|≥|>=", re.I)
+
+
 def _value(text: str) -> float:
     """-1 for what is no single figure, as "1.2.3" or two figures with only a comma between them ("2.3,4.7")."""
     try:
@@ -197,7 +200,11 @@ def column_units(row: str, top: str) -> dict[str, set[str]]:
     """The units that the column headings give to the figures of a row.
     When several columns were pressed into one cell, its figures take the units of the heading in turn; where they can not be told apart, every one of them may be meant."""
     out: dict[str, set[str]] = {}
-    for cell, title in zip(_cells(row), _columns(top), strict=False):
+    cells, titles = _cells(row), _columns(top)
+    if len(cells) > 2 and cells[0] and not any(cells[1:]):  # the whole row was pressed into its first cell: any column may be the one of a figure
+        every = {unit for title in titles for unit in _units_named(title)}
+        return {f"{value:g}": {own} if own else set(every) for _, _, value, own in _measures(cells[0]) if own or every}
+    for cell, title in zip(cells, titles, strict=False):
         rate = _PER_AREA.search(title) if _MONEY_IN.search(title) else None
         if rate:  # "rate in Rs. per sq. m" is money, not an area
             for _, _, value, own in _measures(cell):
@@ -237,7 +244,8 @@ def _row_facts(row: str, top: str, facts: Mapping[str, float]) -> list[bool]:
             continue  # "2.5 katha" can not be held against square metres
         units = {unit for *_, unit in _measures(cell) if unit} or set().union(*column_units(row, top).values()) & (set(SQUARE) if what == "plot" else set(METRES))
         factor = (SQUARE if what == "plot" else METRES).get(next(iter(units), ""), 1.0) if len(units) < 2 else 1.0
-        out.append(held[0] * factor - 0.01 <= facts[what] <= held[1] * factor + 0.01)
+        over = 0.01 if held[0] and _ABOVE.search(cell) and not _AND_ABOVE.search(cell) else -0.01  # "above 150 to 225" is not for a plot of 150
+        out.append(held[0] * factor + over <= facts[what] <= held[1] * factor + 0.01)
     return out
 
 
