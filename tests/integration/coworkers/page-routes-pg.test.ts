@@ -31,6 +31,20 @@ test('own rules: tried without being kept, added once, ended only by their perso
   await r.no(r.post('asha', 'own-rules', { what: 'end', id }), 409, 'not-found')
 })
 
+test('a reminder goes into the person\u2019s own calendar, and nobody else can take it', { skip }, async () => {
+  const on = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10)
+  const { id } = await r.ok<{ id: string }>(r.post('asha', 'reminders', { what: 'make', title: 'Bid of the metro', dates: [{ on, time: '15:00', what: 'Bid of the metro', due: true }] }))
+  const a = await r.get('asha', `reminders/${id}/calendar`)
+  assert.deepEqual([a.status, a.headers.get('content-type'), a.headers.get('cache-control')], [200, 'text/calendar; charset=utf-8', 'no-store'])
+  assert.match(a.bytes.toString('utf8'), /SUMMARY:By 15:00: Bid of the metro\r\n/)
+  assert.match(a.bytes.toString('utf8').replace(/\r\n /g, ''), /DESCRIPTION:https:\/\/forge\.example\/dashboard\/coworkers\?reminders=1/)
+  for (const u of ['ravi', 'boss', 'zoya'] as const) await r.no(r.get(u, `reminders/${id}/calendar`), 404, 'not-found')
+  await r.no(r.get(null, `reminders/${id}/calendar`), 401)
+  const [d] = (await r.ok<{ reminders: Array<{ dates: Rows }> }>(r.get('asha', 'reminders'))).reminders[0]!.dates
+  await r.ok(r.post('asha', 'reminders', { what: 'mark', id: d!.id, state: 'done' }))
+  await r.no(r.get('asha', `reminders/${id}/calendar`), 409, 'all-in-the-past')
+})
+
 test('the firm\u2019s checks: suggested by anybody, turned on by an admin who saw exactly this one', { skip }, async () => {
   const check = { name: 'Offer number', kinds: ['word'], onlyFor: null, level: 'high', text: 'The offer number stands on page one.' }
   assert.equal((await r.ok<{ status: string }>(r.post('asha', 'firm-checks', { what: 'add', check }))).status, 'proposed')

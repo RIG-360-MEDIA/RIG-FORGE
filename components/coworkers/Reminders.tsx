@@ -51,7 +51,7 @@ export default function Reminders({ onJob }: { onJob: (id: string) => void }) {
   )
   return (
     <>
-      <p className="mt-3 text-sm text-[color:var(--soft)]">You can also say to a coworker: “Remind me of the dates in this tender.” Nothing here sends anything.</p>
+      <p className="mt-3 text-sm text-[color:var(--soft)]">You can also say to a coworker: “Remind me of the dates in this tender.” Nothing here sends anything. Add one to your calendar, and your phone rings too.</p>
       <Trouble words={error} />
       {make ? <ReminderForm busy={busy} onCancel={() => setMake(false)} onSave={(r) => void act(() => api('reminders', { what: 'make', ...r })).then((ok) => { if (ok) setMake(false) })} /> : <button type="button" className={cn(css.pill, css.solid, 'mt-5')} onClick={() => setMake(true)}>New reminder</button>}
       <ul className="mt-2 flex flex-col">
@@ -62,7 +62,7 @@ export default function Reminders({ onJob }: { onJob: (id: string) => void }) {
             {r.fromOutside && <p className={SOFT}>The dates come from a file, website or email. Check them.</p>}
             <ul>{r.dates.map(date)}</ul>
             {r.draft && <details><summary className={cn(css.text, 'w-fit cursor-pointer text-[13px]')}>Text to send</summary><p className="whitespace-pre-wrap break-words py-2 text-sm"><Plain text={r.draft} /></p><button type="button" className={css.pill} onClick={() => void navigator.clipboard.writeText(r.draft!).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy'}</button></details>}
-            <span className="flex flex-wrap gap-x-4 pt-1 text-[13px]">{r.jobId && <Small onClick={() => onJob(r.jobId!)}>Where it comes from</Small>}<Small off={busy} sure="Remove this reminder with all its dates?" onClick={() => void act(() => api('reminders', { what: 'drop', id: r.id }))}>Remove</Small></span>
+            <span className="flex flex-wrap gap-x-4 pt-1 text-[13px]">{r.next && <a className={css.text} href={`/api/coworkers/reminders/${encodeURIComponent(r.id)}/calendar`}>Add to my calendar</a>}{r.jobId && <Small onClick={() => onJob(r.jobId!)}>Where it comes from</Small>}<Small off={busy} sure="Remove this reminder with all its dates?" onClick={() => void act(() => api('reminders', { what: 'drop', id: r.id }))}>Remove</Small></span>
           </li>
         ))}
         {data?.looks.map((l) => (

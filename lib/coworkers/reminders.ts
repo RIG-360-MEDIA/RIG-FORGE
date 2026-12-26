@@ -131,6 +131,15 @@ export async function takeBackChange(q: Query, who: Person, dateId: string, now:
   return true
 }
 
+/** A first text for a date of this person. What lies there already, theirs or an earlier one, is never written over. */
+export async function putText(q: Query, who: Person, dateId: string, text: string, label: number): Promise<'put' | 'not-found' | 'there-already'> {
+  const [r] = await q<{ id: string; draft: string | null }>(`SELECT r."id", r."draft" FROM "CoworkerReminder" r JOIN "CoworkerReminderDate" d ON d."reminderId" = r."id" WHERE d."id" = $1 AND r."organizationId" = $2 AND r."userId" = $3 AND d."state" IN ('open','told') FOR UPDATE OF r`, dateId, who.orgId, who.userId)
+  if (!r) return 'not-found'
+  if (r.draft !== null) return 'there-already'
+  await q(`UPDATE "CoworkerReminder" SET "draft" = $2, "label" = GREATEST("label", $3::smallint) WHERE "id" = $1`, r.id, text.trim().slice(0, 8000), label)
+  return 'put'
+}
+
 export async function dropReminder(q: Query, who: Person, id: string): Promise<boolean> {
   return (await q(`DELETE FROM "CoworkerReminder" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 RETURNING "id"`, id, who.orgId, who.userId)).length === 1
 }

@@ -106,7 +106,7 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
       {data && !jobs.some((s) => s.kind === 'deadlines') && !draft && !none && (
         <div className="mt-6 flex items-center gap-3 border-b border-[color:var(--line)] pb-4">
           <Face id="w06" size={40} />
-          <span className="min-w-0 flex-1"><strong className="block font-semibold">Drafts before deadlines</strong><span className="text-sm text-[color:var(--soft)]">Every weekday at 9 am, Projects looks for tasks due in 3 days, tomorrow, today or just late, and writes the reminders for you to check.</span></span>
+          <span className="min-w-0 flex-1"><strong className="block font-semibold">Drafts before deadlines</strong><span className="text-sm text-[color:var(--soft)]">Every weekday at 9 am, Projects looks for tasks due in 3 days, tomorrow, today or just late, and writes the reminders for you to check. For your own dates that must be met, it puts a first text ready.</span></span>
           <button type="button" className={css.pill} disabled={busy} onClick={() => deadlines()}>Turn on</button>
         </div>
       )}

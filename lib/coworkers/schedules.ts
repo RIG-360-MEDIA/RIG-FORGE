@@ -251,7 +251,7 @@ async function stopped(q: Query, s: Row, why: 'failed-many-times' | 'stuck-many-
   await tell(q, { orgId: s.organizationId, userId: s.userId }, { title: 'A repeating job has stopped', body: `"${cutText(s.goal.replace(/\s+/g, ' '), 140)}" ${why === 'failed-many-times' ? 'did not work' : 'did not get its work done'} five times in a row. Look at its last run, then turn it on again or change it.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}`, bad: true }, now)
 }
 
-/** Tasks of this person that reached a new step. Only ids go in: titles are other people's words. Null when there are none. */
+/** Tasks of this person that reached a new step, and own dates with something to hand over. Only ids go in: titles are other people's words. Null when there are none. */
 async function deadlineGoal(q: Query, who: Person, projectId: string | null, now: Date): Promise<string | null> {
   const today = indiaDate(now.getTime())
   const rows = await q<{ id: string; due: string; left: number }>(
@@ -267,6 +267,19 @@ async function deadlineGoal(q: Query, who: Person, projectId: string | null, now
     const added = await q(`INSERT INTO "CoworkerDeadlineSeen" ("organizationId","userId","taskId","step","at") VALUES ($1,$2,$3,$4,$5::timestamptz) ON CONFLICT DO NOTHING RETURNING "taskId"`, who.orgId, who.userId, t.id, `${t.due}:${step(t.left)}`, now.toISOString())
     if (added.length > 0) fresh.push(`${t.id} (due ${t.due})`)
   }
-  if (fresh.length === 0) return null
-  return `These tasks are due soon or late. Today is ${today}. Look each one up in the task list, then write one short, friendly reminder for each person who has something to do, ready for me to check. Do not send anything. Task ids: ${fresh.join(', ')}`
+  // A date that must be met needs its first text once, not a new one each morning. Where a text lies already, it stays.
+  const dates = projectId ? [] : await q<{ id: string; on: string }>(
+    `SELECT d."id", d."on" FROM "CoworkerReminderDate" d JOIN "CoworkerReminder" r ON r."id" = d."reminderId" AND r."draft" IS NULL AND r."waitPerson" IS NULL
+     WHERE d."organizationId" = $1 AND d."userId" = $2 AND d."state" = 'open' AND d."due" AND d."on"::date BETWEEN $3::date AND $3::date + ${Math.max(...STEPS)} ORDER BY d."on", d."time", d."id" LIMIT ${MAX_DEADLINES}`, who.orgId, who.userId, today)
+  const own: string[] = []
+  for (const d of dates) {
+    const added = await q(`INSERT INTO "CoworkerDeadlineSeen" ("organizationId","userId","taskId","step","at") VALUES ($1,$2,$3,$4,$5::timestamptz) ON CONFLICT DO NOTHING RETURNING "taskId"`, who.orgId, who.userId, d.id, `${d.on}:text`, now.toISOString())
+    if (added.length > 0) own.push(`${d.id} (by ${d.on})`)
+  }
+  if (fresh.length + own.length === 0) return null
+  return [
+    `Today is ${today}. Do not send anything.`,
+    fresh.length > 0 ? `These tasks are due soon or late. Look each one up in the task list, then write one short, friendly reminder for each person who has something to do, ready for me to check. Task ids: ${fresh.join(', ')}` : '',
+    own.length > 0 ? `On these dates I must hand something over. Look each one up with standing__reminders, look in my files and projects for what belongs to it, write the first text of it (the email that goes with it, or the list of what must be ready) and put it there with standing__text. Leave a blank where you do not know something, and say in your answer what is still missing. Ids of the dates: ${own.join(', ')}` : '',
+  ].filter(Boolean).join('\n\n')
 }

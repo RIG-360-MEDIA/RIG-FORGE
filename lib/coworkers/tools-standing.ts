@@ -6,6 +6,7 @@ import type { CoworkerDb } from './db'
 import { all, list, N, T, YES } from './gives'
 import { changeArgs, changeReminder, openDates } from './remind-change'
 import { remindArgs, remindFrom } from './remind-from'
+import { putText } from './reminders'
 import { MAX_NOTES } from './standing'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 import { WAKE_LIMITS, wakeWhen, type WakeFault } from './wake-when'
@@ -88,6 +89,20 @@ export function standingTools(db: CoworkerDb, now: () => number = Date.now): Too
         describe: 'The person says that something they have a reminder of is on another day ("make it Monday"), done ("sent it") or not needed: change that reminder. Never make a second one for the same thing.',
         args: changeArgs, summary: (a) => (a.to === 'another-day' ? `Move a reminder${a.on ? ` to ${a.on}` : ''}${a.time ? ` ${a.time}` : ''}: "${a.quote}"` : `Reminder ${a.to === 'done' ? 'done' : 'not needed'}: "${a.quote}"`),
         run: async (a, c) => { const r = await db.tx((q) => changeReminder(q, a, c, new Date(now()))); return { result: r.result, label: 'private', outsideText: r.fromOutside } },
+      }),
+      text: defineAction({
+        risk: 'D', planFirst: 'open', returns: all({ put: YES }),
+        describe: 'Put a first text with a reminder that has none yet, for something the person must hand over or send by that date. It lies ready for them to check and copy; nothing is sent.',
+        args: z.strictObject({ id: z.string().min(1).max(60).describe('The id from standing__reminders'), text: z.string().trim().min(10).max(8000).describe('The whole text, as the person would send it') }),
+        summary: (a) => `A first text for a reminder: ${a.text.replace(/\s+/g, ' ').slice(0, 120)}`,
+        run: async (a, c) => {
+          const did = await db.tx(async (q) => {
+            const [job] = await q<{ label: number }>(`SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, c.orgId, c.jobId, c.userId)
+            return job ? putText(q, c, a.id, a.text, job.label) : 'not-lead'
+          })
+          if (did !== 'put') throw new NotDoneError({ 'not-lead': 'only the coworker that leads the job may do this', 'not-found': 'no open reminder has this id: take it from standing__reminders', 'there-already': 'a text lies there already: put yours in your answer' }[did])
+          return { result: { put: true as const }, label: 'private', outsideText: false }
+        },
       }),
       wording: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ card: z.enum(['made', 'there-already']) }),

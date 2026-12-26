@@ -27,6 +27,18 @@ before(async () => {
 after(async () => { if (!skip) await t.close() })
 beforeEach(async () => { if (!skip) for (const table of ['CoworkerReminder', 'CoworkerSchedule', 'CoworkerFinding', 'CoworkerAlive', 'Notification']) await t.q(`DELETE FROM "${table}"`) })
 
+test('a first text is put with a reminder from a job, and what lies there is not written over', { skip }, async () => {
+  const made = await t.db.tx((q) => makeReminder(q, asha, { title: 'Metro bid', dates: [{ on: '2026-12-30', time: '15:00', what: 'Metro bid', due: true }] }, new Date(NOW)))
+  assert.ok(made.ok)
+  const [d] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerReminderDate" WHERE "reminderId" = $1`, made.id)
+  const heard: string[] = []
+  const w = await makeWorld(t, (h) => { heard.push(h.last); return h.turn <= 2 ? [['standing.text', { id: d!.id, text: h.turn === 1 ? 'Dear Sir, please find our bid.' : 'Something else entirely.' }]] : 'It lies ready.' }, { more: (now) => standingTools(t.db, now) })
+  await w.job('Prepare the text for the metro bid')
+  await w.drain()
+  assert.equal((await t.db.tx((q) => reminders(q, asha)))[0]!.draft, 'Dear Sir, please find our bid.')
+  assert.ok(heard.some((x) => /a text lies there already/.test(x)), heard.join('\n').slice(0, 600))
+})
+
 const at = (ms: number): Date => new Date(ms)
 const make = (r: Partial<NewReminder> = {}, who = asha, now = NOW) => t.db.tx((q) => makeReminder(q, who, { title: 'School tender', dates: [{ on: '2027-01-05', time: '10:00', what: 'Site visit' }], ...r }, at(now)))
 const list = (who = asha) => t.db.tx((q) => reminders(q, who))
