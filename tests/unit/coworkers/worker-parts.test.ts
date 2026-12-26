@@ -79,13 +79,13 @@ test('the worker’s round: lost answers are looked up before anything else is c
   const cfg = {
     db: { tx: async (fn: (q: unknown) => Promise<unknown>) => fn(async (sql: string) => (/DISTINCT/.test(sql) ? [{ o: 'firm-a' }, { o: 'firm-b' }] : [])) },
     gate: { lookAgain: part('look', true), sweep: part('gate') }, door: { sweep: part('door') },
-    runner: { runOne: async () => null, wakeLost: part('wake') }, schedules: { startDue: part('due', true) }, lookAtNew: part('new'), tidy: part('tidy'),
+    runner: { runOne: async () => null, wakeLost: part('wake') }, schedules: { startDue: part('due', true) }, memory: part('memory'), tidy: part('tidy'),
   } as unknown as WorkerConfig
   let now = 10_000_000
   const broken: string[] = []
   const w = new Worker({ ...cfg, onError: (p) => broken.push(p) }, () => now)
   await w.tick()
-  assert.deepEqual(did, ['due', 'new', 'tidy', 'look', 'gate', 'door', 'wake', 'gate', 'door', 'wake'])
+  assert.deepEqual(did, ['due', 'tidy', 'look', 'gate', 'door', 'wake', 'gate', 'door', 'wake', 'memory'])
   assert.deepEqual(broken, ['start due', 'look again'])
   did.length = 0
   now += 29_999
@@ -93,5 +93,16 @@ test('the worker’s round: lost answers are looked up before anything else is c
   assert.deepEqual(did, [])
   now += 1
   await w.tick()
-  assert.deepEqual(did, ['due', 'new', 'look', 'gate', 'door', 'wake', 'gate', 'door', 'wake'], 'tidying waits for its hour')
+  assert.deepEqual(did, ['due', 'look', 'gate', 'door', 'wake', 'gate', 'door', 'wake', 'memory'], 'tidying waits for its hour')
+})
+
+test('a model that does not answer holds up the memory only: start times and bells go on', async () => {
+  let [due, asked, now] = [0, 0, 10_000_000]
+  let free = (): void => {}
+  const w: Worker = new Worker({
+    db: { tx: async () => [] }, gate: { lookAgain: async () => {} }, door: {}, runner: { runOne: async () => null, leave: () => {} },
+    schedules: { startDue: async () => { due++; now += 30_000; if (due === 3) { w.stop(); free() } return 0 } }, memory: () => { asked++; return new Promise<void>((r) => { free = r }) },
+  } as unknown as WorkerConfig, () => now)
+  await w.keepGoing(1)
+  assert.deepEqual([due, asked], [3, 1])
 })

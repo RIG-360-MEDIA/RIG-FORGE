@@ -159,9 +159,10 @@ export function withAdded<D extends { shelf?: Shelf; tools: ReadonlyArray<{ gate
   return { ...def, shelf: { ...def.shelf!, about: { ...def.shelf!.about, added: { ...about, about: line } } } }
 }
 
-/** Looks at newly added tool servers, so the admin can read what they offer. */
-export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<Offered>): Promise<void> {
-  for (const p of await plugins.waiting()) {
+/** Looks at newly added tool servers, so the admin can read what they offer. True when there was one. */
+export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<Offered>): Promise<boolean> {
+  const all = await plugins.waiting()
+  for (const p of all) {
     try {
       const { actions: found, notes } = await describe(p)
       await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review', notes)
@@ -171,4 +172,5 @@ export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promi
       await plugins.looked(p, null, why === 'key-refused' && p.secret === null ? 'sign-in-needed' : why, 'review')
     }
   }
+  return all.length > 0
 }

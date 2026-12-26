@@ -225,7 +225,7 @@ export function assemble(parts: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) }, onUnfit: (jobId, where) => p.onError(`job ${jobId}`, new Error(`a question did not fit the model door: ${where}`)) })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: alsoPromises(memoryCare({ db, notes, ask: secondLook.ask }), { db, ask: secondLook.ask, stillHere }), onError: p.onError,
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office, { reader: modelReader(ask) }), house.mayWork), memory: alsoPromises(memoryCare({ db, notes, ask: secondLook.ask }), { db, ask: secondLook.ask, stillHere }), onError: p.onError,
     tidy: async () => { await notes.clean(); await autodeskKeys.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await googleRound.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()); await siteSignIns.tidy(staffOf(p.orgIds)); await microsoft.tidy(stillHere); await recipes.tidy() },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, aloneFirst: true, checks: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && withAdded(defOf(c, registry), await addedNames(db, plugins, { orgId, userId })) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
@@ -233,6 +233,8 @@ export function assemble(parts: WorkerParts): Crew {
   const looks = new ModelLooks({ db })
   const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
+  // Its list may come from a server on the other side of the world that takes half a minute: nobody else waits for it.
+  const newTools = new Errands([{ name: 'look at new tools', go: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))) }], p.onError, house.mayWork)
   const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }, { name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'sign in to Microsoft', go: () => microsoft.runOne() }, { name: 'sign in to Autodesk', go: () => autodeskKeys.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }, { name: 'ask what models a service has', go: () => looks.runOne() }], p.onError, house.mayWork)
   // A check of a model takes minutes, so it has a round of its own and holds none of the others up.
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError, house.mayWork)
@@ -242,7 +244,7 @@ export function assemble(parts: WorkerParts): Crew {
   const ear = new Ear(db, p.speech ?? null, p.onError, house.mayWork)
   // The person looks at the box and waits: nothing slow may stand before it.
   const dictated = new Errands([{ name: 'tidy dictated words', go: () => tidyOne({ db, door, keys, stillHere }) }], p.onError, house.mayWork)
-  const groups = [browserEnds, mailRound, googleRound, errands, dictated, slow, readers, ear, house, ...workers]
+  const groups = [browserEnds, mailRound, googleRound, errands, newTools, dictated, slow, readers, ear, house, ...workers]
   return {
     registry, workers, house,
     run: async () => {

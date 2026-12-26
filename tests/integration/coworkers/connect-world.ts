@@ -80,7 +80,7 @@ export async function connectWorld() {
   const stillHere = async (q: TestDb['q'], orgId: string, userId: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $2 AND "organizationId" = $1 AND "isActive"`, orgId, userId)).length === 1
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, stillHere, mayUse: async (id, tool) => (tool === CHECK_TOOL) === (id === CHECKER) })
   const checks = new CheckRunner({ db: t.db, stillHere, now, does: { tool: toolTest({ db: t.db, gate, keys, plugins, now }) } })
-  const look = (): Promise<void> => lookAtNew(plugins, (p) => signInRun.withKey(p, (key) => describePlugin(key, out.fetch)))
+  const look = (): Promise<boolean> => lookAtNew(plugins, (p) => signInRun.withKey(p, (key) => describePlugin(key, out.fetch)))
   const view = async (id: string, who = boss) => (await plugins.list(who)).find((p) => p.id === id)!
   /** Adds the tool server and accepts these actions. */
   const accepted = async (risks: Record<string, 'R' | 'C' | 'S' | 'X'> = { get_rate: 'R', place_order: 'S' }, input: PluginInput = MCP): Promise<{ id: string; name: string }> => {

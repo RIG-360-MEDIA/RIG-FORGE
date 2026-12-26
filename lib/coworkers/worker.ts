@@ -15,8 +15,6 @@ export interface WorkerConfig {
   standing?: () => Promise<void>
   /** Looks at watched pages, folders and mail. It does not keep the worker waiting. */
   watcher?: { kick(): void }
-  /** Looks at tools an admin just added. */
-  lookAtNew?: () => Promise<void>
   /** What memory needs done: forgotten things wiped, finished jobs summed up. */
   memory?: () => Promise<void>
   /** Small tidying, once an hour. */
@@ -40,6 +38,7 @@ const asAsked = (a: Approved, b: Approved): number => a.createdAt.getTime() - b.
 export class Worker {
   private lastSweep = 0
   private lastTidy = 0
+  private lastCare = 0
   private stopping = false
 
   constructor(private readonly cfg: WorkerConfig, private readonly now: () => number = Date.now) {}
@@ -52,6 +51,7 @@ export class Worker {
   /** One round of everything, one after the other. The program itself uses keepGoing. */
   async tick(): Promise<boolean> {
     await this.chores()
+    await this.care()
     const approved = await this.answers()
     await Promise.all(this.inHand.values())
     return (await this.jobs()) || approved
@@ -65,6 +65,14 @@ export class Worker {
     if (this.now() - this.lastSweep < SWEEP_EVERY_MS || !(await this.may())) return false
     this.lastSweep = this.now()
     await this.sweep()
+    return false
+  }
+
+  /** It asks a model, and one that is away answers after minutes: bells, start times and new tools must not wait for that. */
+  private care = async (): Promise<boolean> => {
+    if (!this.cfg.memory || this.now() - this.lastCare < SWEEP_EVERY_MS || !(await this.may())) return false
+    this.lastCare = this.now()
+    await this.guard('memory', this.cfg.memory)
     return false
   }
 
@@ -98,8 +106,6 @@ export class Worker {
     await this.guard('start due', async () => this.cfg.schedules?.startDue())
     await this.guard('standing work', async () => this.cfg.standing?.())
     await this.guard('watch', async () => this.cfg.watcher?.kick())
-    await this.guard('look at new tools', async () => this.cfg.lookAtNew?.())
-    await this.guard('memory', async () => this.cfg.memory?.())
     if (this.now() - this.lastTidy >= 3_600_000) {
       this.lastTidy = this.now()
       await this.guard('tidy', async () => this.cfg.tidy?.())
@@ -137,7 +143,7 @@ export class Worker {
     const loop = async (part: () => Promise<boolean>): Promise<void> => {
       while (!this.stopping) if (!(await part())) await new Promise((r) => setTimeout(r, idleMs))
     }
-    await Promise.all((this.cfg.jobsOnly ? [this.jobs] : [this.jobs, this.answers, this.chores]).map(loop))
+    await Promise.all((this.cfg.jobsOnly ? [this.jobs] : [this.jobs, this.answers, this.chores, this.care]).map(loop))
     await Promise.all(this.inHand.values())
   }
 }
