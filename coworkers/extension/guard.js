@@ -527,6 +527,8 @@ async function inPage(tabId, expression) {
 /** The page itself. Checked before every single read, key and click: "back" can show an old page without any request. */
 async function mainFrame(tabId) {
   const { frameTree } = await send(tabId, 'Page.getFrameTree')
+  // Chrome's own page about a site that is down, or that no safe line can be made to. Nobody forbade anything.
+  if (frameTree.frame.url.startsWith('chrome-error:')) throw new Error('the site did not open')
   if (frameTree.frame.url !== 'about:blank' && isNever(frameTree.frame.url)) {
     await lock(tabId, 'forbidden-page')
     throw new Error('this page cannot be used')

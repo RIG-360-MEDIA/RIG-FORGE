@@ -125,6 +125,13 @@ test("Forge's own pages are never opened, also not when a page sends us there", 
   assert.deepEqual(arrived.filter((x) => x.includes(FORGE)), [])
 })
 
+test('a site that does not answer is told as that, not as a page that is forbidden', async () => {
+  for (const what of ['page.read', 'site.open']) {
+    const r = await kit.run(asha, what, { job: asha.jobId, address: `https://site.localhost:${port}/plain` })
+    assert.deepEqual([r.status, (r.result as { why?: string }).why], ['failed', 'the site did not open'], what)
+  }
+})
+
 test('one browser for each firm and person: cookies of one are never seen by another', { timeout: 120_000 }, async () => {
   const people = [asha, ravi, other]
   await Promise.all(people.map((w, i) => kit.run(w, 'page.read', { address: `${at()}/cookie?n=${i}` })))
