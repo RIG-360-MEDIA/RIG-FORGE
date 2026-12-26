@@ -3,10 +3,10 @@
 //   node --import tsx tests/coworkers-lab/screens.lab.ts <file with the DGX_ lines> <folder>  the test; result in <folder>/screens.txt
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { chromium } from '@playwright/test'
 
-import { closeup } from '../../coworkers/office/closeup.mjs'
 import { findPlace, lookClosely, type AskEyes, type Cutter } from '../../lib/coworkers/close-look'
 import { openAiStyleCaller } from '../../lib/coworkers/model-client'
 import { dgxModel } from '../../lib/coworkers/own-model'
@@ -36,6 +36,8 @@ async function draw(): Promise<Array<{ jpg: Buffer; where: Map<string, Rect> }>>
   } finally { await Promise.race([browser.close(), new Promise((r) => { setTimeout(r, 5000) })]) }
 }
 
+type Closeup = (bytes: Uint8Array, part: unknown) => Promise<Record<string, unknown>>
+const closeup: Closeup = async (bytes, part) => ((await import(pathToFileURL(path.join(process.cwd(), 'coworkers/office/closeup.mjs')).href)) as { closeup: Closeup }).closeup(bytes, part)
 const cutter: Cutter = { open: async (m) => { if (m.do !== 'closeup') return { ok: false, why: 'not-here' }; try { return { ok: true, value: await closeup(m.bytes, m.part) } } catch (e) { return { ok: false, why: String(e) } } } } as Cutter
 
 async function main(): Promise<void> {

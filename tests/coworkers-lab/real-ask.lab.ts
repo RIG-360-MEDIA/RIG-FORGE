@@ -9,12 +9,13 @@ import path from 'node:path'
 
 import { Desk } from '../../lib/coworkers/desk'
 import { freshDatabase } from '../integration/coworkers/harness'
+import { setScene, type Scene } from './real-scenes'
 
 const LONGEST = 90 * 60_000
 interface Row { id: string; parent: string | null; status: string; reason: string | null; answer: string | null; sec: number }
 
 async function main(): Promise<void> {
-  const [keys, questions, out] = [process.argv[2]!, JSON.parse(readFileSync(process.argv[3]!, 'utf8')) as string[], path.resolve(process.argv[4]!)]
+  const [keys, questions, out] = [process.argv[2]!, JSON.parse(readFileSync(process.argv[3]!, 'utf8')) as Array<string | Scene>, path.resolve(process.argv[4]!)]
   mkdirSync(out, { recursive: true })
   /** Only the three DGX lines: the other secrets of the file never come into this program. */
   const dgx = Object.fromEntries([...readFileSync(keys, 'utf8').matchAll(/^\s*(DGX_(?:BASE_URL|MODEL|API_KEY))\s*=\s*(.*?)\s*$/gm)].map((m) => [m[1]!, m[2]!.replace(/^(["'])(.*)\1$/, '$2')]))
@@ -51,8 +52,14 @@ async function main(): Promise<void> {
   follow()
   try {
     for (let i = 0; i < 60 && (await t.q(`SELECT 1 FROM "CoworkerModel" WHERE "id" = '${modelId}'`)).length === 0; i++) await wait(1000)
-    await Promise.all(questions.map(async (goal, i) => {
-      const s = await new Desk({ db: t.db }).start({ orgId: 'firm-a', userId: 'asha' }, { goal, coworkerId: 'w01', modelId })
+    // One after the other: two questions may need the same paper.
+    const who = { orgId: 'firm-a', userId: 'asha' }
+    const begun: Array<{ jobId: string } | null> = []
+    for (const x of questions) begun.push(typeof x === 'string' ? null : await setScene({ db: t.db, q: t.q, who }, x))
+    if (begun.length > 0) console.log('all is in place')
+    await Promise.all(questions.map(async (x, i) => {
+      const goal = typeof x === 'string' ? x : x.scene === 'deadline' ? 'Drafts before a deadline' : x.goal
+      const s = begun[i] ? { ok: true as const, id: begun[i]!.jobId } : await new Desk({ db: t.db }).start({ orgId: 'firm-a', userId: 'asha' }, { goal, coworkerId: 'w01', modelId })
       if (!s.ok) { console.log(i + 1, 'did not start', JSON.stringify(s)); return }
       const from = Date.now()
       const family = `WITH RECURSIVE f AS (SELECT "id" FROM "CoworkerJob" WHERE "id" = $1 UNION SELECT c."id" FROM "CoworkerJob" c JOIN f ON c."parentJobId" = f."id")`
@@ -70,10 +77,11 @@ async function main(): Promise<void> {
       const steps = await t.q<{ job: string; a: string; s: string; r: string | null; w: string; at: number }>(`${family} SELECT "jobId" AS job, "tool" || '.' || "action" AS a, "status" AS s, "reason" AS r, left("summary", 200) AS w, round(extract(epoch FROM "createdAt" - to_timestamp($2)))::int AS at FROM "CoworkerAction" WHERE "jobId" IN (SELECT "id" FROM f) ORDER BY "createdAt"`, s.id, from / 1000)
       const top = all[0]!
       // The files a coworker made are part of the answer, and the database is gone in a moment.
+      const texts = await t.q<{ title: string; draft: string }>(`SELECT "title", "draft" FROM "CoworkerReminder" WHERE "draft" IS NOT NULL`)
       const files = await t.q<{ no: number; name: string; bytes: Uint8Array }>(`${family} SELECT "no", "name", "bytes" FROM "CoworkerFile" WHERE "jobId" IN (SELECT "id" FROM f) AND "source" = 'coworker' ORDER BY "no"`, s.id)
       for (const f of files) writeFileSync(path.join(out, `${i + 1}-f${f.no}-${f.name.replace(/[^\p{L}\p{N} ._-]/gu, '_')}`), Buffer.from(f.bytes))
       console.log(`${i + 1}. ${top.status} ${top.reason ?? ''} in ${Math.round((Date.now() - from) / 1000)} s, ${all.length} jobs, ${steps.length} steps, waiting for a yes: ${steps.filter((x) => x.s === 'waiting').length}`)
-      writeFileSync(path.join(out, `${i + 1}.md`), [`# ${goal}`, `${top.status} ${top.reason ?? ''}`, top.answer ?? '(no answer)', ...all.slice(1).flatMap((r) => [`---\n## Part ${r.id.slice(0, 8)}: ${r.status} ${r.reason ?? ''}, ${r.sec} s`, r.answer ?? '(no answer)']), '---\n## Steps', steps.map((x) => `${x.at} s ${x.job.slice(0, 4)} ${x.a} ${x.s}${x.s === 'done' ? '' : ` (${x.r})`}: ${x.w}`).join('\n')].join('\n\n'))
+      writeFileSync(path.join(out, `${i + 1}.md`), [`# ${goal}`, `${top.status} ${top.reason ?? ''}`, top.answer ?? '(no answer)', ...texts.map((r) => `---\n## Text put with "${r.title}"\n${r.draft}`), ...all.slice(1).flatMap((r) => [`---\n## Part ${r.id.slice(0, 8)}: ${r.status} ${r.reason ?? ''}, ${r.sec} s`, r.answer ?? '(no answer)']), '---\n## Steps', steps.map((x) => `${x.at} s ${x.job.slice(0, 4)} ${x.a} ${x.s}${x.s === 'done' ? '' : ` (${x.r})`}: ${x.w}`).join('\n')].join('\n\n'))
     }))
   } finally {
     over = true
