@@ -113,7 +113,7 @@ class Look(Strict):
 class Search(Strict):
     readers: list[Reader] = Field(min_length=1, max_length=30)
     question: str = Field(min_length=1, max_length=4000)
-    place: Where | None = None  # None: everywhere
+    place: Where | None = None  # None: in the one place the question names, else everywhere
     how_many: int = Field(default=12, ge=1, le=30)
 
 
@@ -262,7 +262,8 @@ class Door:
     def search(self, firm: str, asked: Search) -> dict[str, Any]:
         room = self.plan.firms[firm]
         with self.law.desk() as law:
-            place = self._where(law, asked.place)
+            place = library.meant(law.places, asked.question) if asked.place is None else None
+            place = place or self._where(law, asked.place)
             return {"library": self._library(law), "place": place.name, "held": law.places.holds(place), "passages": library.search(law, law.seal(room.in_house), asked.question, place, asked.how_many)}
 
     def papers(self, firm: str, asked: Papers) -> dict[str, Any]:

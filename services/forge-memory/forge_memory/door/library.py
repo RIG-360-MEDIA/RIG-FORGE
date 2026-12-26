@@ -37,6 +37,12 @@ def country_of(places: Known) -> int | None:
     return found.id if found and places.by_id[found.id][1] is None else None
 
 
+def meant(places: Known, question: str) -> Place | None:
+    """The one place a question names itself. Several names, or none: no place."""
+    named = places.said_in(question)
+    return places.named(named[0]) if len(named) == 1 else None
+
+
 def search(law: Desk, seal: str, question: str, place: Place, how_many: int, day: str | None = None) -> list[dict[str, Any]]:
     found = law.finder.find(seal, Ask(question, place.id, day, (), how_many, place.strict))
     return [passage_of(hit) for hit in found.hits]

@@ -108,6 +108,8 @@ def test_without_a_place_everything_is_searched_and_an_unknown_place_is_said(lan
     said = {one["body"] for one in post(land["one"], "/v1/search", question="front setback metres", how_many=30).json()["passages"]}
     assert {land["words"]["elsewhere"], land["words"]["new"], land["words"]["whole"]} <= said
     assert post(land["one"], "/v1/search", question="front setback", place={"name": "Nowhere at all"}).status_code == 404
+    named = post(land["one"], "/v1/search", question=f"front setback metres in {land['other']}").json()
+    assert named["place"] == land["other"] and land["words"]["new"] not in str(named["passages"]), "a state that the question names is the one that is searched"
 
 
 def test_the_papers_of_a_state_say_how_they_stand(land):
