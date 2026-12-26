@@ -102,6 +102,16 @@ def test_a_model_rule_that_many_towns_copied_is_still_a_rule(lib, settings):  # 
     assert {row[0] for row in _later(lib, *mains)} == {mains[-1]}
 
 
+def test_the_table_of_a_clause_brings_the_change_of_its_text_too(lib, settings):  # noqa: F811
+    place, family = lib.place("Half city"), "Half City Building Rules"
+    main, m = lib.written(("clause", "4.13", "4.13 Ground coverage", OLD), ("table", "4.13", "4.13 Ground coverage", "| 1 | Open to the sky | platform |"), ("clause", "4.14", "4.14 Stairs", "4.14 Stairs need handrails."))
+    change, a = lib.written(("clause", "4.13", "", NEW),)
+    lib.sort(main, part(place, family, "main", "2020-01-01", 3))
+    lib.sort(change, part(place, family, "change", "2024-01-01", 1))
+    write(settings, lib.database, [change])
+    assert {(row[0], row[1]) for row in _later(lib, *m)} == {(m[0], a[0]), (m[1], a[0])}
+
+
 def test_the_search_takes_a_sure_one_as_the_change_and_an_unsure_one_as_maybe(monkeypatch):
     pytest.importorskip("qdrant_client")
     from forge_memory.search.find import Ask, Finder
