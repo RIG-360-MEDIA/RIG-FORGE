@@ -18,12 +18,18 @@ async function main(): Promise<void> {
   mkdirSync(out, { recursive: true })
   /** Only the three DGX lines: the other secrets of the file never come into this program. */
   const dgx = Object.fromEntries([...readFileSync(keys, 'utf8').matchAll(/^\s*(DGX_(?:BASE_URL|MODEL|API_KEY))\s*=\s*(.*?)\s*$/gm)].map((m) => [m[1]!, m[2]!.replace(/^(["'])(.*)\1$/, '$2')]))
-  const t = await freshDatabase({ withForge: true })
+  const wait = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
+  const base = await freshDatabase({ withForge: true })
+  /** The line to the test database may drop for a while: these are questions only, so they are asked again. */
+  const t = { ...base, q: (async (sql: string, ...values: unknown[]) => {
+    for (let i = 0; ; i++) try { return await base.q(sql, ...values) } catch (e) { if (i >= 60 || !/P1001|P1017|P2028|reach database/.test(String((e as { code?: string }).code) + String(e))) throw e; await wait(5000) }
+  }) as typeof base.q }
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','Sample Architects','a',now())`)
   await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ('asha','firm-a','Asha','asha@forge.test','x','EMPLOYEE'::"Role",false,now())`)
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const { PATH, SystemRoot, TEMP } = process.env
-  const worker = spawn(process.execPath, ['--import', 'tsx', 'coworkers/worker/main.ts'], {
+  let over = false
+  const start = (): ReturnType<typeof spawn> => spawn(process.execPath, ['--import', 'tsx', 'coworkers/worker/main.ts'], {
     env: {
       PATH, SystemRoot, TEMP, NODE_ENV: 'production', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: 'x'.repeat(40), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_FORGE_HOSTS: 'forge.test', ...dgx,
       COWORKERS_TICKET_KEY: `k1:${randomBytes(32).toString('base64')}`, COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
@@ -31,8 +37,13 @@ async function main(): Promise<void> {
     } as NodeJS.ProcessEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  for (const s of [worker.stdout, worker.stderr]) s.on('data', (d) => appendFileSync(path.join(out, 'worker.log'), String(d)))
-  const wait = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
+  /** Started again when it ends, as the service on the server does. */
+  let worker = start()
+  const follow = (): void => {
+    for (const s of [worker.stdout, worker.stderr]) s?.on('data', (d) => appendFileSync(path.join(out, 'worker.log'), String(d)))
+    worker.once('exit', () => { if (over) return; appendFileSync(path.join(out, 'worker.log'), 'started again\n'); setTimeout(() => { if (!over) { worker = start(); follow() } }, 5000) })
+  }
+  follow()
   try {
     for (let i = 0; i < 60 && (await t.q(`SELECT 1 FROM "CoworkerModel" WHERE "id" = 'dgx'`)).length === 0; i++) await wait(1000)
     await Promise.all(questions.map(async (goal, i) => {
@@ -48,7 +59,8 @@ async function main(): Promise<void> {
       while (busy(all[0]!) && still < 24 && Date.now() - from < LONGEST) {
         await wait(5000)
         all = await rows()
-        still = all.some((r) => busy(r) && r.reason !== 'waiting-for-helper') ? 0 : still + 1
+        // A job that works again keeps the reason of its last wait, so only the status says that it stands still.
+        still = all.some((r) => busy(r) && r.status !== 'waiting') ? 0 : still + 1
       }
       const steps = await t.q<{ job: string; a: string; s: string; r: string | null; w: string; at: number }>(`${family} SELECT "jobId" AS job, "tool" || '.' || "action" AS a, "status" AS s, "reason" AS r, left("summary", 200) AS w, round(extract(epoch FROM "createdAt" - to_timestamp($2)))::int AS at FROM "CoworkerAction" WHERE "jobId" IN (SELECT "id" FROM f) ORDER BY "createdAt"`, s.id, from / 1000)
       const top = all[0]!
@@ -56,6 +68,7 @@ async function main(): Promise<void> {
       writeFileSync(path.join(out, `${i + 1}.md`), [`# ${goal}`, `${top.status} ${top.reason ?? ''}`, top.answer ?? '(no answer)', ...all.slice(1).flatMap((r) => [`---\n## Part ${r.id.slice(0, 8)}: ${r.status} ${r.reason ?? ''}, ${r.sec} s`, r.answer ?? '(no answer)']), '---\n## Steps', steps.map((x) => `${x.at} s ${x.job.slice(0, 4)} ${x.a} ${x.s}${x.s === 'done' ? '' : ` (${x.r})`}: ${x.w}`).join('\n')].join('\n\n'))
     }))
   } finally {
+    over = true
     worker.kill('SIGTERM')
     await wait(3000)
     worker.kill('SIGKILL')

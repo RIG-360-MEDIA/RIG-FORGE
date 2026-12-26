@@ -30,6 +30,7 @@ import { ProgressWatch, readsText, type Stuck } from './watch'
 import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
+import { lawLine, lawName, lawsNotLooked } from './law'
 import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, CLOSED_PAGE, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOME, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isClosing, isPromise, isRecord, notYoursWords, ONE_FOR_ALL, ONLY_PERSON_OPENS, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, REWORD, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
 export interface EngineTool {
@@ -253,6 +254,9 @@ class Run {
   /** All that was given or read, for its figures. What the model wrote itself is never in it. */
   private readonly read = new ReadFigures()
   private toldNowhere = false
+  private toldLaw = false
+  /** What it searched for or asked of pages, whole: did it look whether a law still holds? */
+  private askedWeb: string[] = []
   /** Helpers whose results are not read yet. More than those of this turn only when the person wrote in between. */
   private pending: string[] = []
   /** What each helper was asked, for the model to read. */
@@ -695,23 +699,26 @@ class Run {
     const misfit = this.toldMisfit ? [] : wrongKinds(this.input.give ?? [], finish?.values ?? {})
     const nowhere = this.nowhere([text, ...Object.values(finish?.values ?? {})].join('\n'))
     const unproved = this.unproved()
+    // A coworker that leads hears of it from its helpers, who read the laws.
+    const laws = this.askedWeb.length > 0 && this.helpers.size === 0 ? lawsNotLooked(text, this.askedWeb) : []
     const script = this.toldScript || finish?.giveUp ? null : wrongScript(text, this.asked, this.given)
     // For a helper, what came later is easily forgotten: its task stands at the top.
     const later = this.asked.slice(1)
     const differ = unsaid([...this.gave.values()].flat(), text)
     const first = this.checks === 0 && ((this.input.from === 'coworker' && later.length > 0) || this.assumed.length > 0 || differ.length > 0 || did.length > 0 || trouble.length > 0 || (this.limits.length > 0 && this.steps.length > 0))
-    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || script !== null || open.length > 0 || wrong.length > 0 || missing.length > 0 || misfit.length > 0 || promise || (unproved.length > 0 && !this.toldUnproved) || (unread !== null && !this.toldUnread) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
+    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || script !== null || open.length > 0 || wrong.length > 0 || missing.length > 0 || misfit.length > 0 || promise || (unproved.length > 0 && !this.toldUnproved) || (unread !== null && !this.toldUnread) || (laws.length > 0 && !this.toldLaw) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
       this.checks += 1
       this.toldUnread = unread
       this.toldUnproved = unproved.length > 0
       this.toldScript = script !== null
       this.toldMisfit ||= misfit.length > 0
       this.toldNowhere = nowhere.length > 0
+      this.toldLaw ||= laws.length > 0
       // A job of three steps in which nothing went wrong needs a glance, and the person waits for it.
-      const plain = this.steps.length <= SMALL_JOB && [open, wrong, missing, misfit, trouble, this.limits, later, this.assumed, differ, unproved, nowhere].every((x) => x.length === 0) && !promise && unread === null && script === null
+      const plain = this.steps.length <= SMALL_JOB && [open, wrong, missing, misfit, trouble, this.limits, later, this.assumed, differ, unproved, nowhere, laws].every((x) => x.length === 0) && !promise && unread === null && script === null
       this.think = plain ? 'light' : 'deep'
       this.answer = text
-      goOn(closingCheck({ waits: waits.map(oneLine), open, ran: did.slice(-20).map(oneLine), looked: [...[...this.helpersLooked.values()].flat().slice(-10), ...this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine)], trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, misfit, limits: this.limits, unread, uncounted: this.madeFile && this.points.size === 0 && this.input.from !== 'coworker' && this.byName.has(toModelName(`${COUNT.tool}.${COUNT.action}`)), later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; ${this.mayShow(u.kind)})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
+      goOn(closingCheck({ laws: laws.map(lawName), waits: waits.map(oneLine), open, ran: did.slice(-20).map(oneLine), looked: [...[...this.helpersLooked.values()].flat().slice(-10), ...this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine)], trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, misfit, limits: this.limits, unread, uncounted: this.madeFile && this.points.size === 0 && this.input.from !== 'coworker' && this.byName.has(toModelName(`${COUNT.tool}.${COUNT.action}`)), later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; ${this.mayShow(u.kind)})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
     let counted: ReturnType<typeof countFaults> | null = null
@@ -742,7 +749,7 @@ class Run {
       }
     }
     const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
-    const answer = this.forReader(withNotDone(text, left, wrong, [this.onlyPages(waits) ? unopenedLine(waits.map((w) => w.about)) : waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(worthTelling(unproved.map((u) => u.what))), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null))
+    const answer = this.forReader(withNotDone(text, left, wrong, [this.onlyPages(waits) ? unopenedLine(waits.map((w) => w.about)) : waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), lawLine(laws), finish?.giveUp ? null : unprovedLine(worthTelling(unproved.map((u) => u.what))), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null))
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     const shownBy = this.shownBy()
     const end: EngineResult = finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
@@ -1104,6 +1111,7 @@ class Run {
     const went = answer.status === 'done' && answer.changed && isRecord(args) ? sortedJson({ ...args, ...answer.changed }) : about
     const did: Step = { step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: byPerson ? 'done' : answer.status, about: `${middle(went, 160)}${byPerson ? ' (the person did it)' : ''}`, why: 'why' in answer ? answer.why : null, ...(tool.risk === 'S' ? { to: peopleIn(args) } : {}) }
     this.stepsLeft(answer)
+    if (answer.status === 'done' && tool.gateName.startsWith('web.')) this.askedWeb.push(about)
     if (answer.status === 'waiting') this.shelf.need('person.withdraw')
     if (helper && isRecord(args)) this.helpers.set(helper, { coworker: String(args.coworker), task: middle(String(args.task ?? args.change), 160), part: call.id })
     return {

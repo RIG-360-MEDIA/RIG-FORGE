@@ -7,6 +7,7 @@ import { pageOpener, type Fetcher, type PdfReader } from './open-page'
 import { OutboundError } from './outbound'
 import { placesOf, restOf, type Heading } from './page-outline'
 import { pageText } from './page-text'
+import { lawsIn } from './law'
 import { ours } from './planted'
 import type { AskReader } from './reader'
 import { pageRefusal } from './refusals'
@@ -29,6 +30,7 @@ export type SearchService = (words: string, kind: SearchKind, signal: AbortSigna
 const PAGE_CHARS = 11_000
 const LONG_PAGE = ours('This page is long. Reading it part by part takes a round for each part: look for words in it with "find", or ask it your questions with web__ask.')
 const NOWHERE = ours('Reading on will not bring them. Try another word for it, or say that it is not there.')
+const OLD_LAW = ours('This is the text of a law. Before you use it, search once whether it was repealed or replaced by a newer one.')
 const AROUND = ours('To read more around a place, ask again with its "from" and without "find".')
 const MAX_RESULTS = 10
 /** Fewer than this, and the second page is asked for too. */
@@ -145,7 +147,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
           const next = end < p.text.length ? end : null
           const links = linksIn(text)
           const rest = restAt(end)
-          const notes = [...(p.text.length > 4 * PAGE_CHARS && next !== null ? [LONG_PAGE] : []), ...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
+          const notes = [...(p.text.length > 4 * PAGE_CHARS && next !== null ? [LONG_PAGE] : []), ...(a.from === 0 && lawsIn(p.title).length > 0 ? [OLD_LAW] : []), ...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
           return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, ...(rest.length > 0 ? { rest } : {}), notes }, label: 'public', outsideText: true, known: andShorter([p.address, ...links.map((l) => l.address)]), cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),
