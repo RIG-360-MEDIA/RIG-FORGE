@@ -6,6 +6,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
 import { upload } from '../../../lib/coworkers/files'
+import { pagesInBooks } from '../../../lib/coworkers/library-pages'
 import { bookPage, books, bookView, chapterOf, dropBook, findInBooks, putBookAway, useBook } from '../../../lib/coworkers/library'
 import { bookRound, goOnReading, learnDocument, PARTS_A_JOB, type LearnInput, type Words } from '../../../lib/coworkers/library-learn'
 import { wordsFrom } from '../../../lib/coworkers/library-words'
@@ -94,6 +95,25 @@ test('a document of 12 chapters: small jobs, nothing usable before the yes, then
   assert.equal(await t.db.tx((q) => bookPage(q, asha, id, 99)), null)
   await w.run(2)
   assert.equal((await w.jobs()).length, jobs.length, 'read once')
+})
+
+test('a question leads to the exact page, also in another language, and never into a document this person may not use', { skip }, async () => {
+  const text = ['The office is open on all days.', 'An appeal against an order is made within thirty days.', 'The certificate is valid for three years.', 'दिनांक से तीस दिन के भीतर नोटिस का उत्तर देना होगा।'].map((x, i) => `[page ${i + 1}]\nPART ${i + 1}\n${x}\n${'Every owner keeps the building in good order.\n'.repeat(20)}`).join('\n')
+  const w = await world(reads(), text)
+  const id = await w.learn({ name: 'Fire Rules' })
+  const ask = (what: string, who = asha) => t.db.tx((q) => pagesInBooks(q, who, what))
+  await w.round()
+  assert.deepEqual(await ask('How many days for an appeal?'), [], 'not before the person said yes')
+  await t.q(`UPDATE "CoworkerBook" SET "state" = 'in-use' WHERE "id" = $1`, id)
+  const [first] = await ask('How many days do I have to appeal?')
+  assert.deepEqual([first!.book, first!.name, first!.page], [id, 'Fire Rules', 2])
+  assert.match(first!.passage, /within thirty days/)
+  for (const [question, page] of [['certificate kitne saal valid hai', 3], ['अपील कितने दिन में', 2], ['नोटिस का उत्तर कब तक देना है', 4]] as const) assert.equal((await ask(question))[0]!.page, page, question)
+  const put = (no: number, from: number, to: number, words: string) => t.q(`INSERT INTO "CoworkerBookPart" ("bookId","no","chapter","piece","pieces","from","to","text") VALUES ($1,$2::int,$3,1,1,$4::int,$5::int,$6)`, id, no, `More ${no}`, from, to, words)
+  await put(90, 40, 41, '[page 40]\nThe lift is looked at each spring.\n[page 7]\n[page 41]\nA hydrant stands at the gate, and the hydrant is tested weekly.')
+  await put(91, 57, 57, '[page 57]\nHose reels are tested monthly by the owner.')
+  assert.deepEqual([(await ask('When is the hydrant tested?'))[0]!.page, (await ask('Are hose reels tested?'))[0]!.page, (await ask('When is the lift looked at?'))[0]!.page], [41, 57, 40], 'pages with gaps keep their own numbers')
+  assert.deepEqual([await ask('How many days do I have to appeal?', ravi), await ask('How many days do I have to appeal?', zoya), await ask('the of and')], [[], [], []])
 })
 
 test('a job about it is told of the document, finds the chapter without figures and takes them from the page', { skip }, async () => {

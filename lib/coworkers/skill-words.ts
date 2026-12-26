@@ -119,3 +119,6 @@ export function meanings(text: string): string[] {
 
 /** Sentences are looked at one by one: words far apart do not make a phrase. */
 export const sentences = (text: string): string[] => text.split(/[.!?।\n;]+(?=\s|$)/u).map((s) => s.trim()).filter((s) => s !== '')
+
+/** Other words, in all three ways of writing, for the things a question names. */
+export const sameMeaning = (text: string): string[] => [...new Set(meanings(text).flatMap((m) => MEANINGS[m]?.split(' ') ?? []))]

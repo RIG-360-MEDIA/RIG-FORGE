@@ -5,6 +5,7 @@ import type { CoworkerDb } from './db'
 import { all, list, maybe, N, T, YES } from './gives'
 import { labelRank } from './labels'
 import { bookLabel, bookPage, chapterOf, findInBooks, type Point } from './library'
+import { pagesInBooks } from './library-pages'
 import { learnDocument, MAX_POINTS, nextPart, writePart, type LearnFault } from './library-learn'
 import { ours } from './planted'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
@@ -21,13 +22,14 @@ export function libraryTools(db: CoworkerDb, now: () => number = Date.now): Tool
     id: 'library', name: 'Learned documents', about: 'look up rules in documents the firm has learned, and learn a new one',
     actions: {
       find: defineAction({
-        returns: all({ found: list({ document: T, name: T, chapter: N, title: T, pages: T, rules: list({ rule: T, page: N }) }), note: T }),
-        risk: 'R', describe: 'Find the chapters of learned documents (bylaws, standards, tender conditions) that deal with something. Shows where it stands; open the page for the exact words.',
-        args: z.strictObject({ words: z.string().trim().min(2).max(300).describe('What to look for, in a few words'), document: book.optional().describe('Only in this one') }), summary: (a) => `Look up: ${a.words}`,
+        returns: all({ found: list({ document: T, name: T, chapter: N, title: T, pages: T, rules: list({ rule: T, page: N }) }), pages: list({ document: T, name: T, page: N, words: T }), note: T }),
+        risk: 'R', describe: 'Find where learned documents (bylaws, standards, tender conditions) deal with something: the pages that fit best come first in `pages`, and the chapters in `found`. Ask it as a whole question. Open the page for the exact words.',
+        args: z.strictObject({ words: z.string().trim().min(2).max(300).describe('The question, or what to look for'), document: book.optional().describe('Only in this one') }), summary: (a) => `Look up: ${a.words}`,
         run: async (a, c) => {
           const found = await db.tx((q) => findInBooks(q, c, a.words, a.document ?? null))
-          const labels = await db.tx((q) => Promise.all([...new Set(found.map((f) => f.book))].map((b) => bookLabel(q, c.orgId, b))))
-          return { result: { found: found.map((f) => ({ document: f.book, name: f.name, chapter: f.chapter, title: f.title, pages: f.pages, rules: shown(f.points) })), note: found.length > 0 ? HOW : 'Nothing was found. Try other words, or say that it was not found in the documents.' }, label: labels.some((l) => labelRank(l) > labelRank('work')) ? 'private' : 'work', outsideText: true }
+          const pages = await db.tx((q) => pagesInBooks(q, c, a.words, a.document ?? null))
+          const labels = await db.tx((q) => Promise.all([...new Set([...found, ...pages].map((f) => f.book))].map((b) => bookLabel(q, c.orgId, b))))
+          return { result: { found: found.map((f) => ({ document: f.book, name: f.name, chapter: f.chapter, title: f.title, pages: f.pages, rules: shown(f.points) })), pages: pages.map((p) => ({ document: p.book, name: p.name, page: p.page, words: noFigures(p.passage) })), note: found.length + pages.length > 0 ? HOW : 'Nothing was found. Try other words, or say that it was not found in the documents.' }, label: labels.some((l) => labelRank(l) > labelRank('work')) ? 'private' : 'work', outsideText: true }
         },
       }),
       chapter: defineAction({
