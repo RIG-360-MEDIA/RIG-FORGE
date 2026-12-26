@@ -8,7 +8,7 @@ import { z } from 'zod'
 export const PAGE_ORIGINS = ['law', 'office', 'project'] as const
 export type PageOrigin = (typeof PAGE_ORIGINS)[number]
 
-const SOURCE = z.object({
+export const SOURCE = z.object({
   origin: z.string(),
   piece: z.number().int().nullish(),
   paper: z.string(),
@@ -77,6 +77,7 @@ export type DoorFacts = z.infer<typeof FACTS>
 export type RulesUsed = z.infer<typeof RULES>
 
 const STATES = z.object({
+  library: z.object({ name: z.string(), states: z.number().int().nonnegative() }).optional(),
   states: z.array(z.object({
     name: z.string(),
     papers: z.number().int().nonnegative(),
@@ -85,6 +86,8 @@ const STATES = z.object({
   })),
 })
 export type StateRow = z.infer<typeof STATES>['states'][number]
+/** Which library it is that holds these states. */
+export const parseHolder = (raw: unknown): { name: string; states: number } | undefined => STATES.safeParse(raw).data?.library
 export const parseStates = (raw: unknown): StateRow[] | null => STATES.safeParse(raw).data?.states ?? null
 
 const CHANGES = z.object({ changes: z.array(z.object({ for: z.number().int(), piece: z.number().int(), clause: z.string().nullish() })) })

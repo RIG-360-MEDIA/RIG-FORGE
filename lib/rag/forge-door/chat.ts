@@ -1,8 +1,9 @@
 /**
  * One chat question for the new engine. Null means "answer it as always": the
- * switch is off, it is no question about rules or papers, the door is in
- * trouble, or its library does not hold the state yet. An honest "not found"
- * for a state it holds is an answer, and so is "a part of me is not working".
+ * switch is off, or it is no question about rules or papers. With the switch on
+ * nothing else goes back to the old library: a door in trouble and a state that
+ * is not held yet are said as what they are. An honest "not found" for a state
+ * it holds is an answer, and so is "a part of me is not working".
  */
 import type { DoorSource } from './reply'
 import type { QueryOutcome } from '@/lib/rag/query-log'
@@ -12,11 +13,12 @@ import type { Door } from './client'
 import type { DoorAccess } from './config'
 import { allowedAsks } from './facts/asks'
 import { grantSecret, makeGrant } from './facts/grant'
+import { LIBRARY_AWAY, libraryTrouble, notHeld } from './library'
 import { formatReply, type FormatOptions } from './format'
 import { readerFor } from './readers'
 import type { DoorReply } from './reply'
 import { isWrongReport, REPORTED, type WrongReport } from './wrong'
-import { callOf, callOfBroken, doorTurnFrom, planFor, type StoredCall, type StoredTurn } from './talk'
+import { callOf, callOfBroken, doorTurnFrom, planFor, type DoorPlan, type StoredCall, type StoredTurn } from './talk'
 import { askAndWait, type WaitOptions } from './wait'
 
 export interface ChatQuestion {
@@ -69,16 +71,9 @@ function onlyOfficialPapers(reply: DoorReply): boolean {
   return sources.length > 0 && sources.every((s) => s.origin === 'law')
 }
 
-/** An empty library, or not the one that is meant, must never answer "not found". A reply of app facts needs none. */
-function libraryTrouble(reply: DoorReply, meant: string | undefined): string | null {
-  if (!reply.library) return meant && reply.facts.length === 0 ? 'it did not say which library it holds' : null
-  if (reply.library.states === 0) return 'its library is empty'
-  return meant && reply.library.name !== meant ? 'it holds another library than the one that is meant' : null
-}
-
-/** Says why the present search answers instead. Never a word of the question. */
-function goBack(why: string): null {
-  console.warn(`[forge-door] answered by the present search: ${why}`)
+/** A question for the app itself that the engine has no fact for: the chat goes on with the app's own tools. Never a word of the question. */
+function leaveToApp(why: string): null {
+  console.warn(`[forge-door] left to the tools of the app: ${why}`)
   return null
 }
 
@@ -87,6 +82,12 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
   if (!access || q.question.length > LONGEST_QUESTION) return null
   const now = deps.clock?.now ?? Date.now
   const started = now()
+  let plan: DoorPlan | null = null
+  /** The library gave nothing: said as it is, never answered from anywhere else. */
+  const away = (why: string, about: DoorPlan, text = LIBRARY_AWAY): DoorAnswer => {
+    console.warn(`[forge-door] no answer, the person was told so: ${why}`)
+    return { text, outcome: 'unavailable', source: about.source, provider: 'door', model: 'forge-door', latencyMs: now() - started, toolCalls: [callOfBroken(about)] }
+  }
   try {
     const earlier = (await deps.recent(q.conversationId)).slice(1)
     if (deps.report && isWrongReport(q.question)) {
@@ -101,7 +102,7 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
         if (await deps.report({ organizationId: q.organizationId, userId: q.user.id, about: `${q.question} | ${about}` })) return said(REPORTED)
       }
     }
-    const plan = planFor(q.question, earlier)
+    plan = planFor(q.question, earlier)
     if (!plan) return null
     const readers = [q.user, ...(q.alsoSeenBy ?? [])]
     const secret = grantSecret()
@@ -118,20 +119,25 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
       { ...deps.clock, onSteps: q.onSteps },
     )
     const always = { source: plan.source, provider: 'door' as const, latencyMs: now() - started }
-    if (got.kind === 'broken') {
-      console.warn('[forge-door] a part of the engine was down; the person was told to try again')
-      return { ...always, text: NOT_WORKING, outcome: 'unavailable', model: 'forge-door', toolCalls: [callOfBroken(plan)] }
+    if (got.kind === 'broken') return away('a part of the engine was down', plan, NOT_WORKING)
+    if (got.kind !== 'done') {
+      const why = `${got.kind}${got.code ? ` (${got.code})` : ''}`
+      return plan.app ? leaveToApp(why) : away(why, plan)
     }
-    if (got.kind !== 'done') return goBack(`${got.kind}${got.code ? ` (${got.code})` : ''}`)
     const { reply } = got
     // The picker without its model asks which question is meant: nothing was looked up, so no library is involved.
     const askedBack = reply.status === 'ask' && reply.answer === null && reply.parts.length === 0 && reply.facts.length === 0
-    const wrong = askedBack ? null : libraryTrouble(reply, access.library)
-    if (wrong) return goBack(wrong)
     // Asked only for what the app holds: any other kind of answer is left to the chat of the app.
-    if (plan.app && reply.facts.length === 0 && !askedBack) return goBack('it has no app fact for this')
-    if (!reply.held) return goBack('the library does not hold this state yet')
-    if (reply.status === 'no_model') return goBack(plan.app ? 'it has no app fact for this' : 'its answer writer is away')
+    if (plan.app && reply.facts.length === 0 && !askedBack) return leaveToApp('it has no app fact for this')
+    // A reply of app facts needs no library.
+    const wrong = askedBack || (!reply.library && reply.facts.length > 0) ? null : libraryTrouble(reply.library, access.library)
+    if (wrong) return away(wrong, plan)
+    if (reply.status === 'no_model') return away('its answer writer is away', plan, NOT_WORKING)
+    if (!reply.held && reply.parts.length === 0 && reply.pictures.length === 0 && reply.facts.length === 0) {
+      return { ...always, text: notHeld(reply.place?.name), outcome: 'not_found', model: 'forge-door', toolCalls: [callOf(plan, reply)] }
+    }
+    // Something else answered it, a rule of the whole country or an office file: the person must know that no rule of the state is behind it.
+    if (!reply.held) reply.warnings.unshift(notHeld(reply.place?.name))
     return {
       ...always,
       text: formatReply(reply, q.format),
@@ -141,6 +147,7 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
       toolCalls: [callOf(plan, reply)],
     }
   } catch (e) {
-    return goBack(e instanceof Error ? e.name : 'unknown error') // the message could hold words of the question
+    const why = e instanceof Error ? e.name : 'unknown error' // the message could hold words of the question
+    return plan && !plan.app ? away(why, plan) : leaveToApp(why)
   }
 }

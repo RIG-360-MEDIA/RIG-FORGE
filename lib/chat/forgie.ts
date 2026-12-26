@@ -18,7 +18,8 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { buildForgieContext, renderContextBlock } from '@/lib/assistant/context'
 import { buildAllToolsAsync, TOOL_USE_GUIDANCE } from '@/lib/assistant/ai-sdk-tools'
 import { reserveRateLimit } from '@/lib/assistant/rate-limit'
-import { askForgeDoorInTeam, holdsOfficeText } from '@/lib/rag/forge-door'
+import { askForgeDoorInTeam, forgeDoorOn, holdsOfficeText } from '@/lib/rag/forge-door'
+import { withoutOfficeSearch } from '@/lib/rag/forge-door/tools'
 
 // True when a message is addressed to Forgie (e.g. "@Forgie what's due?").
 export function mentionsForgie(text: string): boolean {
@@ -91,7 +92,8 @@ export async function replyAsForgieInChat(conversationId: string, triggerUserId:
     const messages: ModelMessage[] = [{ role: 'system', content: systemPrompt }, ...history]
     // An earlier answer of the new engine may hold office text, and the whole thread goes along.
     const officeText = recent.some((m) => m.kind === 'FORGIE' && holdsOfficeText(m.content))
-    const tools = await buildAllToolsAsync({ userId: user.id, role: user.role })
+    // The whole chat reads the answer: with the new library only it may show office text here (above).
+    const tools = withoutOfficeSearch(await buildAllToolsAsync({ userId: user.id, role: user.role }), forgeDoorOn())
     const result = await generate(messages, { tools, dataClass: officeText ? ['assistant_chat', 'nas'] : 'assistant_chat' })
     const text = (result.text || '').trim()
     if (text) await postForgie(conversationId, text)

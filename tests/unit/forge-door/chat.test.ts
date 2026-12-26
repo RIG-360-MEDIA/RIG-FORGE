@@ -153,7 +153,7 @@ test('two firms never share a key, a ticket or a place', async () => {
   assert.ok(!JSON.stringify(door.seen).includes('key-of-firm'), 'a key is never sent')
 })
 
-test('every kind of trouble goes back to the present search, and the log says nothing of the question', async () => {
+test('every kind of trouble is said to the person, never answered by the old library, and the log says nothing of the question', async () => {
   const bad = (status: number) => fakeDoor(undefined, { '/v1/start': () => new Response('{}', { status }) })
   const said = (body: unknown) => fakeDoor([body])
   const doors: FakeDoor[] = [
@@ -164,12 +164,12 @@ test('every kind of trouble goes back to the present search, and the log says no
     said({ state: 'done', steps: [], reply: { nonsense: true } }),
     said({ state: 'working', steps: [] }),
     said({ state: 'done', steps: [], reply: reply({ status: 'no_model', text: 'The answer writer is not available.', parts: [] }) }),
-    said({ state: 'done', steps: [], reply: reply({ held: false }) }),
-    said({ state: 'done', steps: [], reply: reply({ held: false, status: 'not_found', parts: [] }) }),
   ]
   for (const door of doors) {
     const { value, lines } = await quiet(() => askDoor(Q, deps(door)))
-    assert.equal(value, null)
+    assert.equal(value?.outcome, 'unavailable')
+    assert.match(value!.text, /try again in a few minutes/)
+    assert.doesNotMatch(value!.text, /not found/i)
     assert.equal(lines.length, 1)
     assert.ok(!/setback|Dehradun|key-of-firm|u-1|Leave 3/.test(lines[0]!), lines[0])
   }
@@ -229,4 +229,13 @@ test('asking for photos, drawings, models or films of the office goes to the doo
     assert.deepEqual([got.outcome, got.model], ['answered', 'nas-forge-door'])
   }
   for (const question of ['create a drawing task for the lake villa and show it', 'show my profile picture', 'show my open tasks', 'thanks for the photos']) assert.ok(!wantsFiles(question), question)
+})
+
+test('a state that is not held yet: said alone, or above what else was found', async () => {
+  const none = await askDoor(Q, deps(fakeDoor([{ state: 'done', steps: [], reply: reply({ held: false, status: 'not_found', parts: [] }) }])))
+  assert.equal(none?.outcome, 'not_found')
+  assert.equal(none?.text, 'The library holds no papers for Dehradun yet, so there is no rule of its own to show.')
+  const other = await askDoor(Q, deps(fakeDoor([{ state: 'done', steps: [], reply: reply({ held: false }) }])))
+  assert.equal(other?.outcome, 'answered')
+  assert.match(other!.text, /Leave 3 m open in front\.[\s\S]*holds no papers for Dehradun yet/)
 })

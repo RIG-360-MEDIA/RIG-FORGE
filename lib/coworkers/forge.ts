@@ -104,8 +104,8 @@ export const ticketsOf = {
 }
 
 export const bylawsOf = {
-  search: (w: ForgeWho, words: string) => as(w, async () => {
-    const out = (await buildBylawsTools().bylaws_search!.execute!({ query: words, limit: 8 }, { toolCallId: 'coworker', messages: [] })) as { error?: string }
+  search: (w: ForgeWho, words: string) => as(w, async (c) => {
+    const out = (await buildBylawsTools(c).bylaws_search!.execute!({ query: words, limit: 8 }, { toolCallId: 'coworker', messages: [] })) as { error?: string }
     return out.error ? no(out.error) : out
   }),
 }

@@ -31,7 +31,7 @@ export async function askAndWait(door: Door, question: DoorQuestion, options: Wa
     const again = await once(door, question, until, { ...options, now, sleep })
     return again.kind === 'lost' ? { kind: 'failed', code: 404 } : again
   }
-  if (first.kind === 'failed' && first.code === 404 && question.place) { // the library was rebuilt: the place has another number now
+  if (first.kind === 'failed' && first.code === 404 && question.place && 'number' in question.place) { // the library was rebuilt: the place has another number now
     const { place: _gone, ...without } = question
     const again = await once(door, without, until, { ...options, now, sleep })
     return again.kind === 'lost' ? { kind: 'failed', code: 404 } : again

@@ -566,7 +566,7 @@ export async function buildAllToolsAsync(caller: ToolUser): Promise<ToolSet> {
   // NAS (office file server) tools — only for the NAS-owning org (Trijya).
   if (isNasEnabledForOrg()) {
     Object.assign(base, buildNasTools(caller))
-    Object.assign(base, buildBylawsTools())
+    Object.assign(base, buildBylawsTools(caller))
   }
 
   return base
