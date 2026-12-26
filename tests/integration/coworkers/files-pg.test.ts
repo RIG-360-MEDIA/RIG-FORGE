@@ -10,6 +10,7 @@ import { say } from '../../../lib/coworkers/chat'
 import { Desk } from '../../../lib/coworkers/desk'
 import { attach, download, keep, openFile, upload } from '../../../lib/coworkers/files'
 import { Gate } from '../../../lib/coworkers/gate'
+import { labelRank } from '../../../lib/coworkers/labels'
 import { ModelDoor, type ModelReply } from '../../../lib/coworkers/model-door'
 import { Office } from '../../../lib/coworkers/office'
 import { defFor, mayAsk, mayUse, nameOf } from '../../../lib/coworkers/people'
@@ -142,6 +143,10 @@ test('a file is out of reach for every other job, person and firm', { skip }, as
   assert.match(await failed(ravi, await begin(ravi, []), 'files.read', { file: mine, from: 0 }), /no-such-file/)
   assert.match(await failed(zoya, await begin(zoya, []), 'docs.compare', { before: mine, after: mine }), /no-such-file/)
   assert.deepEqual(await done(asha, other, 'files.list', {}), [])
+  const empty = await begin(asha, [])
+  await done(asha, empty, 'files.list', {})
+  const marks = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT "label", "sawOutsideText" FROM "CoworkerJob" WHERE "id" = $1`, empty)
+  assert.deepEqual(marks.map((m) => [m.label <= labelRank('work'), m.sawOutsideText]), [[true, false]], 'an empty list holds nothing private, so a search after it asks for no yes')
   // Already in a job: it cannot be pulled into another one.
   assert.equal(await t.db.tx((q) => attach(q, asha, other, null, [mine])), false)
   assert.equal(await t.db.tx((q) => openFile(q, 'firm-b', job, mine)), null)

@@ -186,7 +186,8 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
           risk: 'R', describe: 'List the files in this job: attached, fetched or made. One with `replacedBy` is an older version: use the newer one.', args: z.strictObject({}), summary: () => 'List the files in this job',
           run: async (_a, ctx) => {
             const files = (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: shortName(f), name: f.name, bytes: f.size, from: f.source, replacedBy: f.newer ?? null }))
-            return { result: files, label: 'private', outsideText: true, cover: { listed: files.filter((f) => f.from !== 'coworker').map((f) => ({ id: f.id, name: f.name })) } }
+            // An empty list holds nothing private: with the mark, the next plain search would ask the person for a yes.
+            return { result: files, label: files.length === 0 ? 'work' : 'private', outsideText: files.length > 0, cover: { listed: files.filter((f) => f.from !== 'coworker').map((f) => ({ id: f.id, name: f.name })) } }
           },
         }),
         read: defineAction({

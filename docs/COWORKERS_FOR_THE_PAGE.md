@@ -16,6 +16,7 @@ For whoever builds the next page. Everything below works without the present pag
 2. Files go first to `files`, each gives an id. Then `jobs` (POST) begins the job. `may-cost: …` means: show the cost, ask, and send again with `mayCost: true`.
 3. `jobs` (GET) is the list with what waits for the person. `jobs/<id>` is one job with its talk, plan, steps, helpers, files and cards. Neither is pushed: ask again every few seconds while the page is seen, slower when it is hidden.
 4. A job that is over still takes a new message: `jobs/<id>/say`.
+5. Each correction of a file is a new file with the same name. One with `newer` was replaced: show the newest as the result, and the older ones only when the person asks for earlier versions.
 
 ## Cards that wait for the person
 
