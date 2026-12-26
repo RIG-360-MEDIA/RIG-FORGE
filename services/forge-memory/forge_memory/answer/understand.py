@@ -19,10 +19,11 @@ LONG_ENOUGH = 5  # words of a question without any Hindi word that make it Engli
 TURN_LENGTH = 600  # letters of an earlier answer that are read again with a new question
 SEVERAL = ("more_rules", "more_places", "sum", "check", "list")  # what the second gear is for
 UNDERSTAND_FORM: dict[str, Any] = {
-    "type": "object", "additionalProperties": False, "required": ["language", "english", "other_words", "places", "asked_day", "asks_rule", "needs"],
+    "type": "object", "additionalProperties": False, "required": ["language", "english", "other_words", "hindi", "places", "asked_day", "asks_rule", "needs"],
     "properties": {
         "language": {"enum": ["en", "hi", "hinglish"]}, "english": {"type": "string", "maxLength": 400},
         "other_words": {"type": "array", "maxItems": 2, "items": {"type": "string", "maxLength": 200}},
+        "hindi": {"type": "string", "maxLength": 300},
         "places": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": False, "required": ["name", "state"], "properties": {
             "name": {"type": "string", "maxLength": 60}, "state": {"type": "string", "maxLength": 40}}}},
         "asked_day": {"type": "string", "maxLength": 10}, "asks_rule": {"type": "boolean"},
@@ -36,6 +37,9 @@ UNDERSTAND = (
     "tehkhana = basement, kursi = plinth, manzil = storey, chaardeewari = boundary wall, roshandaan = ventilator, naksha = building plan, gali = lane, chhat = roof or terrace. "
     "'kitne area pe ek' or 'har kitne par' = one for every how much (a rate: how many square metres or beds for one parking space), never the size of the thing itself.\n"
     "other_words: up to two short searches with other words a rule might use for the same thing.\n"
+    "hindi: many rules of Rajasthan, Uttar Pradesh, Madhya Pradesh, Chhattisgarh, Bihar, Jharkhand, Uttarakhand, Haryana and Himachal Pradesh are printed in Hindi. "
+    "If the place meant lies there, the full question once more in official Hindi, in Hindi letters, as such a rule would say it (सैटबैक, भू-आच्छादन, एफ.ए.आर., "
+    "स्टिल्ट, कुर्सी, भूखण्ड, ऊँचाई, पार्किंग, आवासीय, अनुज्ञेय ...); else empty.\n"
     "places: every town, city, village, authority or state that the question names, spelled in English; empty only if it names none. "
     "'parking for a school in Nagpur' names Nagpur in Maharashtra, 'height of a house in Kerala' names Kerala in Kerala. state: the Indian state it "
     "lies in; if two places have this name, the one in the state where the person works. A state named without a town is listed as well.\n"
@@ -57,7 +61,7 @@ FOLLOW_UP = (
 
 def understand(model: Model, question: str, before: Sequence[Turn], here: Place | None) -> dict[str, Any]:
     language = "hi" if HINDI.search(question) else "en"
-    empty = {"language": language, "english": "", "other_words": [], "places": [], "asked_day": "", "asks_rule": False, "needs": ["one_rule"], "full": question,
+    empty = {"language": language, "english": "", "other_words": [], "hindi": "", "places": [], "asked_day": "", "asks_rule": False, "needs": ["one_rule"], "full": question,
              "same_case": False}
     home = f"The person works in: {', '.join(n for n in (here.name, here.state) if n)}\n" if here else ""
     form, asked, system = UNDERSTAND_FORM, f"{home}Question: {question}", UNDERSTAND
@@ -83,6 +87,8 @@ def understand(model: Model, question: str, before: Sequence[Turn], here: Place 
         understood["full"] = question  # only what the person said, about this building, may enter the question
     if understood["asked_day"] and understood["asked_day"][:4] not in said.translate(str.maketrans("०१२३४५६७८९", "0123456789")):
         understood["asked_day"] = ""
+    if not HINDI.search(understood["hindi"]):
+        understood["hindi"] = ""
     return understood
 
 

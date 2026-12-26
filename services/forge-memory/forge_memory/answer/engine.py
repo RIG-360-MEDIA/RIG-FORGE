@@ -23,7 +23,7 @@ from . import diary
 from .asked import Asked, land_line
 from .cases import classes_of, general_first, really_differ
 from .check import Part
-from .above import from_above
+from .above import besides, from_above, general_rules, only_of_towns
 from .clash import clashes
 from .companions import Companions, ComesAlong
 from .days import day_of
@@ -38,6 +38,7 @@ from .reply import Reply, Turn
 from .tell import MAYBE_SHOWN, _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
 from .tell import unplaced_lines
 from .side import side_by_side
+from .tongue import in_their_letters
 from .understand import SEVERAL, understand
 from .where import Where
 from .words import say
@@ -165,7 +166,7 @@ class Answerer:
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
         place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"])
         diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
-        also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
+        also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"], understood["hindi"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
         plot = plot_from_sides(said)  # the rules speak of the size of a plot, people often of its sides
         land = land_said(said, place) if not plot else None
@@ -243,20 +244,24 @@ class Answerer:
             look = [say("text_broken_maybe" if hit.look == BROKEN else "table_maybe", language, page=hit.page, paper=_name(hit)) for hit in maybe]  # first of all where to look
             return Reply("not_found", language, "\n\n".join([*look, self._nothing(asked, self.office is not None and not away)]), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*maybe, *(hit for hit in [*found.hits[:3], *files[:3]] if hit not in maybe)], seconds=seconds, place=place), used
-        stop, pointers, sums, newer = None, [], [], []
+        stop, pointers, sums, newer, general = None, [], [], [], None
         if not once:
             found_parts, worked = parts, "sum" in asked.needs and not self._undecided(asked, parts)
-            stop, (parts, pointers), sums, newer = side_by_side([
+            stop, (parts, pointers), sums, newer, general = side_by_side([
                 lambda: self._stopped(asked, place, full, found_parts), lambda: self._with_them(asked, ask, found_parts, language),
-                lambda: quick_sums(self.model, found_parts, full, asked.said) if worked else [], lambda: self._from_above(asked, language, found_parts, used)], self.at_once)
+                lambda: quick_sums(self.model, found_parts, full, asked.said) if worked else [], lambda: self._from_above(asked, language, found_parts, used),
+                lambda: self._for_all(asked, ask, language, found_parts)], self.at_once)
         if stop and place:
             return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
                          closest=[stop.page], seconds=seconds, place=place, stopped=True), used
-        if newer:
+        if general and place:
+            verdict, newer, detail = general  # the reading of the state's rules decides, no longer that of the towns
+            warnings, parts = [say("state_general", language, state=place.name), *warnings], besides(parts, newer) if verdict == "answer" else []
+        elif newer:
             older = next(part.source for part in parts if part.source.origin == "law")
             warnings = [say("state_newer", language, state=place.state, newer=_name(newer[0].source), older=_name(older)), *warnings]
-        parts = [*newer, *parts, *sums]
+        parts = [*newer, *parts, *sums] if once else in_their_letters(self.model, [*newer, *parts, *sums], language)
         warnings = warnings + clash_lines(clashes(parts, used, self._case(asked)), language) + about(parts, used, language, asked.said) + pointers + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
@@ -298,6 +303,18 @@ class Answerer:
 
     def _with_them(self, asked: Asked, ask: Ask | None, parts: Sequence[Part], language: str) -> tuple[list[Part], list[str]]:
         return self.companions.with_them(asked.seal, ask, parts, self._case(asked), asked.question, language)
+
+    def _for_all(self, asked: Asked, ask: Ask | None, language: str, parts: Sequence[Part]) -> tuple[str, list[Part], str] | None:
+        """Only towns answered a question about their state: what do the rules for the whole state say?"""
+        if ask is None or asked.place is None or not only_of_towns(asked.place, parts, f"{asked.question} {asked.full} {asked.said}"):
+            return None
+        found = general_rules(asked.place, self._rules(asked.seal, replace(ask, strict=True), asked.village)[1].hits)
+        try:
+            verdict, others, detail, _ = self.reader.once(asked.full, asked.said, language, found, asked.also, repair=True) if found else ("", [], "", [])
+        except NoAnswer:
+            return None
+        others = [part for part in others if not part.only_for]
+        return ("depends" if verdict == "depends" and really_differ(others) else "answer", others, detail) if others else None
 
     def _from_above(self, asked: Asked, language: str, parts: Sequence[Part], hits: Sequence[Hit]) -> list[Part]:
         """What newer rules of the state say about a town whose own book is older."""

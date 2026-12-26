@@ -191,6 +191,11 @@ SAID = {
         "hi": "यहाँ {state} के नियम शहर की अपनी किताब से नए हैं और उनका आँकड़ा अलग है। नया पहले लिखा है: {newer}। पुराना: {older}। प्राधिकरण से पूछें कि शहर का अपना आँकड़ा अब भी मान्य है या नहीं।",
         "hinglish": "Yahan {state} ke niyam sheher ki apni kitaab se naye hain aur unka figure alag hai. Naya pehle likha hai: {newer}. Purana: {older}. Authority se poochein ki sheher ka apna figure ab bhi chalta hai ya nahi.",
     },
+    "state_general": {
+        "en": "This is the general rule of {state}. A town can have its own book with other figures: name the town to get its rule.",
+        "hi": "यह {state} का सामान्य नियम है। किसी शहर की अपनी किताब हो सकती है, जिसमें आँकड़े अलग हों: उसका नियम पाने के लिए शहर का नाम लिखें।",
+        "hinglish": "Yeh {state} ka general niyam hai. Kisi sheher ki apni kitaab ho sakti hai jisme figures alag hon: uska niyam paane ke liye sheher ka naam likhein.",
+    },
     "clash_newer": {"en": "; the newer one is {paper}", "hi": "; नया वाला {paper} है", "hinglish": "; naya wala {paper} hai"},
     "as_of_day": {
         "en": "These are the rules as they counted on {day}, not those of today. Whether an approval from then still holds, only the authority can say.",

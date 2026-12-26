@@ -1,5 +1,8 @@
 """A town has its own older book, and the state has made newer rules for the same thing. The search ranks the town's book first, since it names the town.
-Then the newer rules of the state are read as well, and when they give another figure, that figure stands first and the difference is said."""
+Then the newer rules of the state are read as well, and when they give another figure, that figure stands first and the difference is said.
+
+And the other way round: somebody asks about a state and names no town, and the search brings the book of one town. Then the general rules of the state are read,
+and what they say stands first."""
 
 from __future__ import annotations
 
@@ -9,7 +12,7 @@ from ..search.found import Hit
 from .check import Part, _figures
 from .place import Place
 
-MOST = 8  # passages of the state's rules that are read
+MOST = 12  # passages of the state's rules that are read
 Once = Callable[[Sequence[Hit]], Sequence[Part]]
 
 
@@ -28,6 +31,25 @@ def says_otherwise(parts: Sequence[Part], others: Sequence[Part], question: str)
     """The points of the state's rules with a figure that the answer does not have. The same figures need no second telling."""
     asked, told = _figures(question), set().union(*(_figures(part.text) for part in parts)) if parts else set()
     return [other for other in others if not other.only_for and (new := _figures(other.text) - asked) and not new <= told]
+
+
+def only_of_towns(place: Place | None, parts: Sequence[Part], said: str) -> bool:
+    """The question is about a state, and every rule in the answer counts only in towns that nobody spoke of."""
+    if place is None or place.state or place.strict:
+        return False
+    towns = [part.source.only_in for part in parts if part.source.origin == "law" and part.source.kind != "sum"]
+    return bool(towns) and all(towns) and not any(town.lower() in said.lower() for town in towns)
+
+
+def general_rules(place: Place, hits: Sequence[Hit]) -> list[Hit]:
+    """The passages of the rules for the whole state."""
+    return [hit for hit in hits if hit.origin == "law" and hit.of_place == place.name and not hit.only_in][:MOST]
+
+
+def besides(parts: Sequence[Part], general: Sequence[Part]) -> list[Part]:
+    """The points of the towns that say something else than the rule for all."""
+    told = set().union(*(_figures(part.text) for part in general)) if general else set()
+    return [part for part in parts if part.source.origin != "law" or not _figures(part.text) <= told]
 
 
 def from_above(once: Once, place: Place | None, parts: Sequence[Part], hits: Sequence[Hit], question: str) -> list[Part]:
