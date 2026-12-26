@@ -23,7 +23,7 @@ let l: FilesLab
 before(async () => { if (!skip) l = await filesLab((db, office) => [...fileTools({ db, office }), ...tableTools({ db, office }), ...codeTools({ db, box, has: [] })]) })
 after(async () => { if (!skip) await l.t.close() })
 const run = (job: string, program: string, more: { files?: string[]; tables?: string[] } = {}, key?: string): Promise<Ran> => l.done<Ran>(asha, job, 'code.run', { what: 'Try something', program, files: more.files ?? null, tables: more.tables ?? null }, key)
-const boxes = (): string => spawnSync('systemctl', ['--user', 'list-units', '--all', '--no-legend', '--plain', 'forge-box-*'], { env: { ...process.env, ...env } }).stdout.toString()
+const boxes = (): string => spawnSync('systemctl', ['--user', 'list-units', '--all', '--no-legend', '--plain', 'coworkers-box-*'], { env: { ...process.env, ...env } }).stdout.toString()
 
 test('the walls stand: no network, nothing of this computer, no other program, no rights, no settings', { skip }, async () => {
   assert.deepEqual(await box.stands(), { ok: true })

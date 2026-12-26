@@ -6,7 +6,7 @@ import { boxArgs, CodeBox } from '../../../lib/coworkers/code-box'
 import { asCsv, nameInBox } from '../../../lib/coworkers/tools-code'
 
 test('every wall is asked for, and nothing of this computer but Python is let in', () => {
-  const args = boxArgs({ unit: 'forge-box-1', seconds: 90, python: '/home/me/box-python', inside: 'x' })
+  const args = boxArgs({ unit: 'coworkers-box-1', seconds: 90, python: '/home/me/box-python', inside: 'x' })
   for (const w of ['PrivateNetwork=yes', 'RestrictAddressFamilies=AF_UNIX', 'PrivateUsers=yes', 'NoNewPrivileges=yes', 'MemoryMax=1536M', 'MemorySwapMax=0', 'TasksMax=64', 'RuntimeMaxSec=110']) assert.ok(args.includes(w), w)
   const seen = args.find((a) => a.startsWith('BindReadOnlyPaths='))!.slice(18).split(' ').map((p) => p.replace(/^-/, ''))
   assert.deepEqual(seen, ['/usr', '/lib', '/lib64', '/bin', '/etc/ld.so.cache', '/etc/localtime', '/etc/alternatives', '/etc/fonts', '/home/me/box-python'])

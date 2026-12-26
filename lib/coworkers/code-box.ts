@@ -76,7 +76,7 @@ export class CodeBox {
   private once(work: BoxWork, signal?: AbortSignal): Promise<BoxAnswer> {
     if (signal?.aborted) return Promise.resolve({ ok: false, why: 'stopped' })
     return new Promise((done) => {
-      const unit = `forge-box-${randomUUID()}`
+      const unit = `coworkers-box-${randomUUID()}`
       const child = spawn('systemd-run', boxArgs({ unit, seconds: work.seconds, python: this.cfg.python, inside: this.cfg.inside }), { env: { ...this.cfg.env } as unknown as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'] })
       const got: Buffer[] = []
       let size = 0
