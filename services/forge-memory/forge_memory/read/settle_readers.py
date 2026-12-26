@@ -126,7 +126,7 @@ def decide(row: Mapping[str, Any], asked: Mapping[str, Any], answers: Mapping[st
         return None, missing
     draft = _two([(one.get("draft", "").lower()[:1], one) for one in readers])[0] != "n"
     number = next((one["number"] for one in readers if one.get("number") and number_stands(one["number"], texts)), row.get("number", ""))
-    return {**row, "law": law, "role": role, "stage": "draft" if draft else "final", "dated": None if none else day, "text_upto": upto or None, "number": number, "sure": True, "day_seen": True, "role_seen": True,
+    return {**row, "law": law, "role": role, "stage": "draft" if draft else "final", "dated": None if none else day, "text_upto": upto or None, "upto_year_only": False, "number": number, "sure": True, "day_seen": True, "role_seen": True,
             "replaces": row["replaces"] if tidy_name(law) == tidy_name(row["law"]) else [],
             "note": f"{(row.get('note') or '')[:120]} | role: \"{role_quote[:80]}\"; law: \"{law_quote[:90]}\"; day: \"{day_quote[:70]}\"",
             "why": f"{len(readers)} separate AI readers, at least two agree on each point, quotes found on the page by code"}, []

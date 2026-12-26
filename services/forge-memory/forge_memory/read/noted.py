@@ -206,6 +206,14 @@ def load(settings: Settings, database: str, rows: Sequence[Mapping[str, Any]], b
     return done, [row["id"] for row in rows if row["id"] not in full]
 
 
+def _by_state(path: Path) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for line in path.read_text("utf-8").splitlines():
+        row = json.loads(line)
+        found[row["state"]].append(row)
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database")
@@ -213,14 +221,12 @@ def main() -> int:
     parser.add_argument("states", nargs="*", help="only these; empty means all")
     parser.add_argument("--by", required=True, help="who made the cards, for example the AI used")
     parser.add_argument("--warnings", type=Path, help="a JSON object: paper id to a list of warnings")
+    parser.add_argument("--among", type=Path, help="all cards of the library, when the list holds only some of them: a newer edition may be among the others")
     args = parser.parse_args()
-    by_state: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for line in args.list.read_text("utf-8").splitlines():
-        row = json.loads(line)
-        by_state[row["state"]].append(row)
+    by_state, others = _by_state(args.list), _by_state(args.among) if args.among else {}
     warnings = json.loads(args.warnings.read_text("utf-8")) if args.warnings else {}
     for state in args.states or sorted(by_state):
-        done, missing = load(Settings.from_env(), args.database, by_state[state], args.by, warnings)
+        done, missing = load(Settings.from_env(), args.database, by_state[state], args.by, warnings, others.get(state, ()))
         print(f"{state}: {done} papers with a card" + (f", {len(missing)} not in the library: {' '.join(missing[:8])}" if missing else ""), flush=True)
     return 0
 
