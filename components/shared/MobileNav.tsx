@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
 import { useAuthStore } from '@/store/authStore'
+import useDoorOn from '@/components/assistant/useDoorOn'
 import { userCan } from '@/lib/permissions'
 
 // ── Icons (inline SVG so we don't pull an icon lib into the bundle) ──────────
@@ -37,6 +38,7 @@ function isNavActive(href: string, pathname: string): boolean {
 export default function MobileNav() {
   const pathname = usePathname()
   const { user } = useAuthStore()
+  const doorOn = useDoorOn()
   const [moreOpen, setMoreOpen] = useState(false)
 
   // Hidden until the user is approved (mirrors the desktop nav gate).
@@ -83,6 +85,10 @@ export default function MobileNav() {
       ? { href: '/dashboard/onboarding', label: 'Onboarding', icon: <IconUserPlus /> }
       : { href: '/dashboard/profile', label: 'Profile', icon: <IconUser /> },
     { href: '/dashboard/issues', label: 'Issues', icon: <IconFlag /> },
+    ...(doorOn ? [
+      { href: '/dashboard/knowledge/states', label: 'Rules by state', icon: <IconReport /> },
+      { href: '/dashboard/knowledge/area-statement', label: 'Area statement', icon: <IconGrid /> },
+    ] : []),
   ]
   const moreActive = more.some((m) => isNavActive(m.href, pathname))
 
@@ -150,7 +156,7 @@ export default function MobileNav() {
                     ].join(' ')}
                   >
                     {icon}
-                    <span className="text-[11px] font-medium leading-none">{label}</span>
+                    <span className="text-[11px] font-medium leading-tight text-center">{label}</span>
                   </Link>
                 )
               })}

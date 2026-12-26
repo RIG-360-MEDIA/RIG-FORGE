@@ -1,0 +1,17 @@
+# User unit. Copy to ~/.config/systemd/user/ together with the timer; settings come from forge.env (never in the repo).
+# With FORGE_OFFSITE_DIR and FORGE_OFFSITE_RECIPIENT (the public line of an age key) set, the night also writes one sealed file
+# of the newest backup there, for another machine to fetch. The key that opens it is never kept in forge.env.
+[Unit]
+Description=Forge: nightly backup and compare
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/forge-next/etc/forge.env
+WorkingDirectory=%h/forge-next/current/services/forge-memory
+# The sealed copy (FORGE_OFFSITE_DIR, FORGE_OFFSITE_RECIPIENT in forge.env) is what other machines keep.
+# FORGE_NIGHTLY_DATABASES names the databases in use; trial databases are not compared.
+ExecStart=/bin/bash -c 'exec %h/forge-next/bin/python -m forge_memory.nightly $FORGE_NIGHTLY_DATABASES'
+PrivateDevices=yes
+Nice=15
+MemoryMax=4G
+TimeoutStartSec=3h

@@ -34,6 +34,7 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { buildAllToolsAsync } from './ai-sdk-tools'
 import { reserveRateLimit, recordUsage } from './rate-limit'
 import { sendWhatsappMessage } from '@/lib/whatsapp/bridge'
+import { askForgeDoor } from '@/lib/rag/forge-door'
 
 // Kept modest for WhatsApp: combined with the trimmed WA tool guidance this
 // keeps the request under Groq's free-tier 12k tokens/minute cap so the fast
@@ -200,6 +201,8 @@ interface WaSender {
   id: string
   name: string
   role: string
+  organizationId: string
+  customRole: { isExternal: boolean } | null
 }
 
 /** Everything after the sender is known. Runs inside the sender's company. */
@@ -282,11 +285,26 @@ async function replyToSender(msg: IncomingWaMessage, user: WaSender): Promise<Ha
     // no LLM. Same engine as web chat. Null → fall through to the model.
     const ruleAnswer = tryRuleAnswer(userBody, context)
 
+    // The new chat engine (FORGE_DOOR, off by default; null = answer as always).
+    // Only in a direct chat with somebody of the firm: in a group we do not know
+    // who reads along, and a client must not see office files.
+    const viaDoor = ruleAnswer || msg.isGroup || user.customRole?.isExternal
+      ? null
+      : await askForgeDoor({
+          organizationId: user.organizationId, user, conversationId: conversation.id, question: userBody,
+          format: { style: 'plain', site: process.env.NEXT_PUBLIC_APP_URL },
+        })
+
     let result: GenerateResult
     if (ruleAnswer) {
       result = {
         text: ruleAnswer, provider: 'rule' as GenerateResult['provider'], model: 'rule',
         inputTokens: null, outputTokens: null, latencyMs: 0, fallback: false, toolCalls: [],
+      }
+    } else if (viaDoor) {
+      result = {
+        text: viaDoor.text, provider: viaDoor.provider as GenerateResult['provider'], model: viaDoor.model,
+        inputTokens: null, outputTokens: null, latencyMs: viaDoor.latencyMs, fallback: false, toolCalls: viaDoor.toolCalls,
       }
     } else {
       const brand = await getOrgIdentity(getOrgId())
@@ -311,7 +329,7 @@ async function replyToSender(msg: IncomingWaMessage, user: WaSender): Promise<Ha
         },
         orderBy: { createdAt: 'desc' },
         take: MAX_HISTORY_MESSAGES,
-        select: { role: true, content: true },
+        select: { role: true, content: true, model: true },
       })
       const ordered = history.reverse()
 
@@ -323,8 +341,10 @@ async function replyToSender(msg: IncomingWaMessage, user: WaSender): Promise<Ha
         })),
       ]
 
-      // Step 8 — call the LLM.
-      result = await generate(messages, { tools, dataClass: 'assistant_whatsapp' })
+      // Step 8 — call the LLM. An earlier answer of the new engine may hold office
+      // text: the whole history goes along, so this call then counts as NAS text.
+      const officeText = ordered.some((m) => m.model === 'nas-forge-door')
+      result = await generate(messages, { tools, dataClass: officeText ? ['assistant_whatsapp', 'nas'] : 'assistant_whatsapp' })
     }
 
     // Step 9 — persist the assistant message + usage. Bookkeeping mistakes
@@ -334,7 +354,7 @@ async function replyToSender(msg: IncomingWaMessage, user: WaSender): Promise<Ha
         data: {
           conversationId: conversation.id,
           role: 'ASSISTANT',
-          content: result.text,
+          content: viaDoor?.kept ?? result.text,
           provider: result.provider ?? undefined,
           model: result.model ?? undefined,
           inputTokens: result.inputTokens ?? undefined,

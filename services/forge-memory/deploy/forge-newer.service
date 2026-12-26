@@ -1,0 +1,14 @@
+# User unit. Copy to ~/.config/systemd/user/ together with the timer; settings come from forge.env (never in the repo).
+[Unit]
+Description=Forge: read the law papers that came in since yesterday
+After=forge-nightly.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/forge-next/etc/forge.env
+WorkingDirectory=%h/forge-next/current/services/forge-memory
+ExecStart=%h/forge-next/bin/python -m forge_memory.read.newer forge_law --most 60 --minutes 180
+PrivateDevices=yes
+Nice=15
+MemoryMax=12G
+TimeoutStartSec=5h

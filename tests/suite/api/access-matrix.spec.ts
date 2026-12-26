@@ -28,6 +28,9 @@ const PUBLIC: Record<string, number[]> = {
   'POST /api/whatsapp/incoming': [401, 503],
   // Says that Google is not set up here, before it looks at who asks.
   'GET /api/auth/google/connect': [401, 503],
+  // The new chat engine is off in the practice run: "on: false" is all that anybody hears, and the signed door hides.
+  'GET /api/forge-door/on': [200],
+  'POST /api/forge-door/facts': [404],
 }
 /** Coworkers hide themselves while they are switched off, as in the practice run: 404 to everybody, never data. */
 const refusals = (pattern: string): number[] => (pattern.startsWith('/api/coworkers/') ? [401, 403, 404] : [401, 403])

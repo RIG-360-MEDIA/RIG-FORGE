@@ -37,8 +37,9 @@ const SITES: Array<{ file: string; call: string; cls: RegExp }> = [
   { file: 'app/api/google/meet/schedule/route.ts', call: 'generate', cls: /dataClass:\s*'assistant_meet'/ },
   { file: 'lib/assistant/daily-log-draft.ts', call: 'generate', cls: /dataClass:\s*'assistant_daily_log'/ },
   { file: 'lib/assistant/standup-digest.ts', call: 'generate', cls: /dataClass:\s*'assistant_standup'/ },
-  { file: 'lib/assistant/whatsapp-handler.ts', call: 'generate', cls: /dataClass:\s*'assistant_whatsapp'/ },
-  { file: 'lib/chat/forgie.ts', call: 'generate', cls: /dataClass:\s*'assistant_chat'/ },
+  // whatsapp-handler and chat/forgie are stricter than one class: a history that holds office text must count as office text too.
+  { file: 'lib/assistant/whatsapp-handler.ts', call: 'generate', cls: /dataClass:\s*officeText \? \['assistant_whatsapp', 'nas'\] : 'assistant_whatsapp'/ },
+  { file: 'lib/chat/forgie.ts', call: 'generate', cls: /dataClass:\s*officeText \? \['assistant_chat', 'nas'\] : 'assistant_chat'/ },
   { file: 'lib/proposals.ts', call: 'selectNextModel', cls: /dataClass:\s*'assistant_proposals'/ },
 ]
 

@@ -10,6 +10,7 @@ header rows. Cross-page stitching is in tables.py (Docling has none).
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 HEADING, TEXT, LIST, TABLE, CAPTION, FOOTNOTE = "heading", "text", "list", "table", "caption", "footnote"
@@ -72,7 +73,8 @@ def converter(threads: int):
     opts.table_structure_options.do_cell_matching = True
     opts.generate_page_images = False
     opts.generate_picture_images = False
-    opts.accelerator_options = AcceleratorOptions(num_threads=threads, device="cpu")
+    # The processor, unless the caller has a graphics card to itself: the same model, only faster.
+    opts.accelerator_options = AcceleratorOptions(num_threads=threads, device=os.environ.get("FORGE_LAYOUT_DEVICE", "cpu"))
     opts.document_timeout = 900
     conv = DocumentConverter(
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts, backend=PyPdfiumDocumentBackend)}
@@ -94,6 +96,21 @@ def _bl_box(bbox, page_height: float) -> tuple:
 def _label(item) -> str:
     lab = getattr(item, "label", "")
     return str(getattr(lab, "value", lab))
+
+
+def own_text(item) -> str:
+    """The words of an item as they are printed, with the number of a list item in front ("24. Height of buildings").
+
+    Docling cuts the printed number of a list item off and keeps it apart (item.marker); item.orig is the text of
+    the page before the cut. Only what stands in orig is given back: a number Docling counted itself stays out,
+    and so do bullets and dashes."""
+    text = getattr(item, "text", "") or ""
+    marker = (getattr(item, "marker", "") or "").strip()
+    printed = (getattr(item, "orig", "") or "").strip()
+    if not any(c.isalnum() for c in marker) or not printed.startswith(marker):
+        return text
+    behind = printed[len(marker):].strip()
+    return printed if behind and behind == text.strip() else text
 
 
 def _table(item, doc, page_no: int, page_height: float, cell_text) -> Table:
@@ -125,7 +142,7 @@ def blocks_from_doc(doc, cell_text=None, item_text=None) -> list:
         return cell.text or ""
 
     def default_item(item, page_no, height):
-        return getattr(item, "text", "") or ""
+        return own_text(item)
 
     cell_text = cell_text or default_cell
     item_text = item_text or default_item
