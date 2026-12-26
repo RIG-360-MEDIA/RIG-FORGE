@@ -351,6 +351,11 @@ SAID = {
         "hi": "यह {paper} के पन्ना {page} पर हो सकता है। उस पन्ने के सहेजे हुए शब्द ख़राब हैं: कृपया पन्ना ख़ुद देखें।",
         "hinglish": "Yeh {paper} ke page {page} par ho sakta hai. Us page ke saved shabd kharab hain: kripya page khud dekhein.",
     },
+    "table_partly": {
+        "en": "Some cells of the table on page {page} of {paper} could not be read for certain and are left out here. Compare with the page shown.",
+        "hi": "{paper} के पन्ना {page} की तालिका के कुछ खाने पक्के तौर पर पढ़े नहीं जा सके और यहाँ छोड़ दिए गए हैं। दिखाए गए पन्ने से मिला लें।",
+        "hinglish": "{paper} ke page {page} ki table ke kuch khaane pakke taur par padhe nahi ja sake aur yahan chhod diye gaye hain. Dikhaye gaye page se mila lein.",
+    },
     "table_unchecked": {
         "en": "The figures of the table on page {page} of {paper} have not been checked against the page yet. Compare them with the page shown.",
         "hi": "{paper} के पन्ना {page} की तालिका के आँकड़े अभी पन्ने से मिलाए नहीं गए हैं। दिखाए गए पन्ने से मिला लें।",

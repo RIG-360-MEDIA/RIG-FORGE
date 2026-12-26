@@ -71,7 +71,7 @@ class Rows:
         self.rows = rows
 
     def execute(self, _, values):
-        return [(piece, *self.rows[piece]) for piece in values[1] if piece in self.rows]
+        return [(piece, *self.rows[piece], *("", 2, {})[len(self.rows[piece]) - 2:]) for piece in values[1] if piece in self.rows]
 
 
 @pytest.mark.parametrize(("first", "second", "wanted"), [("good", "good", "good"), ("differs", "good", "differs"), ("good", "differs", "differs"), ("picture only", "good", "picture only")])
@@ -82,6 +82,29 @@ def test_the_part_on_the_next_page_is_no_surer_than_the_part_that_has_the_titles
 
 def test_a_torn_table_whose_first_part_was_not_looked_at_is_not_checked():
     assert states(Rows({2: ("good", 1)}), "seal", [2]) == {2: ""}
+
+
+CELLS = {"open": [[3, 1]], "heads": 1}
+
+
+@pytest.mark.parametrize("why", ["1 cells differ or are not proved", "some cells are open", "2 cells have a word that the readers spell differently; cells at the page turn are open"])
+def test_when_only_single_cells_are_open_the_others_count(why):
+    assert states(Rows({1: ("differs", None, why, 2, CELLS)}), "seal", [1]) == {1: "partly"}
+    got = ask(table("partly"), ROW)
+    assert got.status == "answered" and "3 m" in got.text and any("left out" in line and "page 7" in line for line in got.warnings)
+
+
+@pytest.mark.parametrize(("why", "readers", "cells"), [
+    ("it goes on from another page, and the headings of that page were not found", 2, CELLS), ("some cells are open; the headings may go on below", 2, CELLS),
+    ("no second reader saw this table; some cells are open", 2, CELLS), ("some cells are open", 1, CELLS), ("some cells are open", 2, {"open": [[0, 1]], "heads": 1}),
+    ("1 cells differ or are not proved", 2, {"open": [], "heads": 1}), ("only headings were read", 2, {"open": [], "heads": 4})])
+def test_a_table_with_a_doubtful_heading_or_one_reader_stays_shut(why, readers, cells):
+    assert states(Rows({1: ("differs", None, why, readers, cells)}), "seal", [1]) == {1: "differs"}
+
+
+def test_a_part_under_a_partly_open_first_part_counts():
+    rows = Rows({1: ("differs", None, "some cells are open", 2, CELLS), 2: ("good", 1)})
+    assert states(rows, "seal", [2]) == {2: "good"}
 
 
 @pytest.mark.parametrize("words", [ROW, HIDDEN_ROW])

@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 
@@ -16,7 +16,9 @@ if TYPE_CHECKING:
     from .found import Hit
 
 BROKEN = "broken"  # law 0032: typed text of a broken font, of any kind of passage
-GOOD, DOUBTFUL, NO_TABLE = "good", ("differs", "picture only", BROKEN), "no table"
+GOOD, DIFFERS, DOUBTFUL, NO_TABLE = "good", "differs", ("differs", "picture only", BROKEN), "no table"
+PARTLY = "partly"  # two readers agree on the table and on its headings, only named cells are open: those stand as "(unclear)", the others count
+_ONLY_CELLS = re.compile(r"(?:\d+ cells (?:differ or are not proved|have a word that the readers spell differently)|some cells are open|cells at the page turn are open|the readers differ in some cells)")
 HIDDEN = "(only on the page)"
 _FIGURE = re.compile(r"[\d०-९][\d०-९.,/]*(?: or [^|\n]{1,40}?(?=" + re.escape(UNCLEAR) + r"))?(?:" + re.escape(UNCLEAR) + ")?")
 _NUMBER = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|crores?|half|one-third)\b"
@@ -40,15 +42,22 @@ def states(con: psycopg.Connection, seal: str, tables: Sequence[int]) -> dict[in
 
 
 def _read(con: psycopg.Connection, seal: str, tables: Sequence[int]) -> dict[int, tuple[str, int | None]]:
-    return {piece: (state, part_of) for piece, state, part_of in con.execute("SELECT piece_id, state, part_of FROM table_looks(%s, %s)", (seal, list(tables)))}
+    rows = con.execute("SELECT piece_id, state, part_of, why, cardinality(readers), cells FROM table_looks(%s, %s)", (seal, list(tables)))
+    return {piece: (PARTLY if only_cells_open(state, why, readers, cells) else state, part_of) for piece, state, part_of, why, readers, cells in rows}
+
+
+def only_cells_open(state: str, why: str, readers: int, cells: Mapping[str, Any]) -> bool:
+    """A table of which single cells are open, and nothing else. A missing or doubtful heading makes every figure under it doubtful: such a table stays shut as a whole."""
+    spots, heads = cells.get("open") or [], cells.get("heads") or 0
+    return state == DIFFERS and readers >= 2 and bool(spots) and all(row >= heads for row, _ in spots) and all(_ONLY_CELLS.fullmatch(one.strip()) for one in why.split(";"))
 
 
 def _surest(piece: int, rows: Mapping[int, tuple[str, int | None]]) -> str:
     state, first = rows[piece]
-    if state != GOOD or first is None:
+    if state not in (GOOD, PARTLY) or first is None:
         return state
     before = rows.get(first, ("", None))[0]
-    return before if before in DOUBTFUL else state if before == GOOD else ""  # the first part was not looked at: not checked
+    return before if before in DOUBTFUL else state if before in (GOOD, PARTLY) else ""  # the first part was not looked at: not checked
 
 
 def with_states(hits: Iterable[Hit], known: Mapping[int, str]) -> list[Hit]:

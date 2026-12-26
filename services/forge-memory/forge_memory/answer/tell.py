@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from ..search.found import Draft, Hit
+from ..search.looked import PARTLY
 from ..search.shelf import Paper
 from .check import Part, _figures, limits_left_out, misprinted
 from .clash import Clash
@@ -30,6 +31,8 @@ def about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str 
     lines = [say("unclear", language, page=part.source.page) for part in parts if part.unclear]
     unchecked = {(_name(page), page.page): page for page in pages if page.kind == "table" and page.origin == "law" and not page.look}
     lines += [say("table_unchecked", language, paper=paper, page=number) for paper, number in list(unchecked)[:TABLES]]
+    partly = {(_name(page), page.page): page for page in pages if page.look == PARTLY}
+    lines += [say("table_partly", language, paper=paper, page=number) for paper, number in list(partly)[:TABLES]]
     told = " ".join([asked, *(part.text for part in parts)])
     alone = all(part.only_for for part in parts if part.source.origin == "law")
     lines += [say("special" if alone else "special_too", language, page=part.source.page, words=part.only_for.rstrip(". ")) for part in parts if part.only_for]
