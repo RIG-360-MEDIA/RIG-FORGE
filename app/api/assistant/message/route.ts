@@ -816,7 +816,7 @@ async function prepareDocumentAnswer(conversationId: string, content: string, us
  * The answer goes to the cloud providers first, like the agentic path does
  * for NAS tools, because the small local model answers these badly. Set
  * RAG_ANSWER_LOCAL_FIRST=true to keep document text on the local model when
- * it is available (docs/RAG_CHANGES_OCT_2026.md, open issue 3).
+ * it is available (docs/archive/RAG_CHANGES_OCT_2026.md, open issue 3).
  */
 async function streamDocumentAnswer(
   plan: DocumentAnswerPlan,

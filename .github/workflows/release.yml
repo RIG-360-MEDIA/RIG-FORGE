@@ -1,0 +1,59 @@
+name: Release
+
+# main is where finished work comes together. live is what people use: Render
+# builds the branch "live", never main. This moves live forward to a commit of
+# main, and only after every CI job of that very commit is green.
+#
+# Held: after "Way back" the tag release-hold stands, and nothing goes live
+# until someone starts this by hand with "lift the hold".
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      lift_hold:
+        description: Lift the hold and release the newest green commit of main
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  move:
+    # Only this step waits for another release, so a way back never waits for the look at the live app.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.move.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Move live forward to the green commit
+        id: move
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIFT: ${{ inputs.lift_hold }}
+          TESTED: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/release/move-live.mjs
+
+  verify:
+    needs: move
+    if: needs.move.outputs.sha != ''
+    uses: ./.github/workflows/post-deploy.yml
+    permissions:
+      contents: read
+    with:
+      sha: ${{ needs.move.outputs.sha }}
+    secrets:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}

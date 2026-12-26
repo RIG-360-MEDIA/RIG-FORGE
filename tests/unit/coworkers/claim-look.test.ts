@@ -155,9 +155,14 @@ test('a very long answer is read quickly, whatever stands in it', () => {
   const row = 'The mail to the client about the drawings of the second floor and the letter to the contractor with the new rates and the plan of the site ';
   const long = [`${row.repeat(400)}has been sent`, Array.from({ length: 3000 }, (_, i) => `- ${i + 1}. ${row}has been sent.`).join('\n'), 'maine mail '.repeat(4000), '"'.repeat(5000), 'a-'.repeat(20_000), ' '.repeat(50_000)]
   for (const s of long) {
-    const from = performance.now()
-    weighClaims(s, [])
-    assert.ok(performance.now() - from < 4000, `${s.slice(0, 40)}: ${Math.round(performance.now() - from)} ms`)
+    // The best of three: a busy test machine is slow once, a slow program is slow each time.
+    let best = Infinity
+    for (let i = 0; i < 3 && best >= 4000; i++) {
+      const from = performance.now()
+      weighClaims(s, [])
+      best = Math.min(best, performance.now() - from)
+    }
+    assert.ok(best < 4000, `${s.slice(0, 40)}: ${Math.round(best)} ms`)
   }
 })
 

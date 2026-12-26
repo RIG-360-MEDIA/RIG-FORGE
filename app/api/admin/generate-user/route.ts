@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { withoutOrgScope } from '@/lib/tenant-context'
-import { hashPassword } from '@/lib/auth'
+import { isDeveloperEmail, hashPassword } from '@/lib/auth'
 import { authenticateCapable } from '@/lib/authz'
 import { can } from '@/lib/permissions'
 import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
@@ -57,6 +57,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const normalizedEmail = email.toLowerCase().trim()
+    // Developer addresses open a page that reads every company, so a company
+    // admin must not be able to create one and receive its password.
+    if (isDeveloperEmail(normalizedEmail)) return errorResponse('Email already in use', 409)
     // Email is unique across EVERY company (it is the login identifier), so the
     // check has to be global; a company-filtered lookup would miss an address
     // used elsewhere and the insert would then fail on the unique index.

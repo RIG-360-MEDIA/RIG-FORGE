@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Bodoni_Moda, Outfit } from 'next/font/google'
 import './globals.css'
 import OfflineBanner from '@/components/shared/OfflineBanner'
+import PracticeBanner from '@/components/shared/PracticeBanner'
 import ServiceWorkerRegister from '@/components/shared/ServiceWorkerRegister'
 import { APP_NAME } from '@/lib/branding'
 
@@ -67,6 +68,7 @@ export default function RootLayout({
       >
         <OfflineBanner />
         <ServiceWorkerRegister />
+        <PracticeBanner />
         {children}
       </body>
     </html>

@@ -1,6 +1,6 @@
 /**
  * Regression suite for the NAS + bylaws RAG pipeline, grouped by the fixes made
- * in commit 775e152. See docs/NAS_RAG_REVIEW.md for what each fix is and why.
+ * in commit 775e152. See docs/archive/NAS_RAG_REVIEW.md for what each fix is and why.
  *
  * Two kinds of check:
  *  - Most reproduce a defect found in review, and would fail against the code
@@ -898,7 +898,7 @@ async function main() {
   check('still truncates to `limit` after re-ranking', truncated.length === 1 && truncated[0]!.path === 'setback.txt')
 
   // ── Review fixes (round 4) — the pure parts; the database parts were
-  // tested live against Postgres, see docs/RAG_BACKLOG_CHANGES.md ──────────
+  // tested live against Postgres, see docs/archive/RAG_BACKLOG_CHANGES.md ──────────
   console.log('\n## Round 4 — keyword boost works for Hindi too')
   const hindi = [
     { score: 0.60, text: 'अधिकतम भवन ऊंचाई 15 मीटर होगी।', path: 'height-hi.txt' },

@@ -2,8 +2,8 @@
 // covers EVERY model selection (selectNextModel), not only streamPlainAnswer:
 // the main chat tool loop, generate(), proposals. A call without a class, a
 // tool set that can return NAS text, or a conversation that already carried
-// NAS text is treated as NAS (local host only). With v2 off nothing moves
-// (production unchanged on merge).
+// NAS text is treated as NAS (local host only). With v2 off only the text of
+// office files is held back: it goes to OFFICE_TEXT_PROVIDERS and nowhere else.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -36,9 +36,16 @@ test('v2 on: no class, or NAS, leaves only the local host; a classed chat keeps 
   assert.deepEqual(gatedOrder(ORDER, 'assistant_chat', V2), ['openai', 'groq', 'local'])
 })
 
-test('v2 off: the order is untouched (production unchanged on merge)', () => {
-  assert.deepEqual(gatedOrder(ORDER, undefined, V1), [...ORDER])
-  assert.deepEqual(gatedOrder(ORDER, 'nas', V1), [...ORDER])
+test('v2 off: other text keeps its order, office text never reaches a free service', () => {
+  const all = ['openai', 'local', 'groq', 'gemini', 'cerebras'] as const
+  assert.deepEqual(gatedOrder(all, undefined, V1), [...all])
+  assert.deepEqual(gatedOrder(all, 'assistant_chat', V1), [...all])
+  assert.deepEqual(gatedOrder(all, 'nas', V1), ['openai', 'local'])
+  assert.deepEqual(gatedOrder(all, ['assistant_chat', 'nas'], V1), ['openai', 'local'])
+  assert.deepEqual(gatedOrder(all, 'id_gated', V1), ['openai', 'local'])
+  const own = buildRouterConfig({ OFFICE_TEXT_PROVIDERS: 'local' })
+  assert.deepEqual(gatedOrder(all, 'nas', own), ['local'], 'one setting keeps it on our own machine')
+  assert.throws(() => buildRouterConfig({ OFFICE_TEXT_PROVIDERS: 'nobody' }))
 })
 
 test('selectNextModel applies the gate on every path (main chat loop, generate, proposals)', async () => {

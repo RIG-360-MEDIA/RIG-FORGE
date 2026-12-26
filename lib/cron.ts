@@ -62,6 +62,19 @@ export function isCronAuthorized(request: NextRequest): boolean {
   return false
 }
 
+/**
+ * The list of every stored chat file has a key of its own (MEDIA_BACKUP_SECRET):
+ * CRON_SECRET is also held by GitHub's schedulers, and must not open all chat
+ * pictures. Header only, so it never lands in a request log. Without the key,
+ * with a short one, or with the general one used again, nobody gets in.
+ */
+export function isMediaBackupAuthorized(request: NextRequest): boolean {
+  const expected = process.env.MEDIA_BACKUP_SECRET
+  if (!expected || expected.length < 24 || expected === process.env.CRON_SECRET) return false
+  const given = request.headers.get('x-media-backup-secret')
+  return !!given && timingSafeEqual(given, expected)
+}
+
 // Constant-time compare so attackers can't time-attack the secret.
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false
