@@ -313,7 +313,7 @@ describe('an older copy is put back', { skip }, () => {
     // The first has counted in the database; the disk with the book is slow.
     const slow: Book = { ...book, beat: () => book.beat(), setBeat: async (n) => { await new Promise((r) => setTimeout(r, 700)); await book.setBeat(n) } }
     const first = newHouse(slow).start()
-    while ((await w.q<{ b: bigint }>(`SELECT coalesce(max("beat"),0) AS b FROM "CoworkerBeat"`))[0]!.b < 1n) await new Promise((r) => setTimeout(r, 10))
+    while ((await w.q<{ b: bigint }>(`SELECT coalesce(max("beat"),0) AS b FROM "CoworkerBeat"`))[0]!.b < BigInt(1)) await new Promise((r) => setTimeout(r, 10))
     assert.equal(await book.beat(), null)
     await Promise.all([first, newHouse().start()])
     assert.equal((await jobOf(open))?.status, 'working')

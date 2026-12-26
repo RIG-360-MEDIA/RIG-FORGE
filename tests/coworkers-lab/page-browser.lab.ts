@@ -105,6 +105,20 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
     void r.response().then((x) => note(String(x?.status() ?? 'none')), () => note('lost'))
   })
   // The person names the pages. An address the coworker makes up by itself after reading something private would need a yes.
+  // When each piece of the live picture reaches the page, for each long answer. The page itself reads it as always.
+  await page.addInitScript(() => {
+    const [ask, w] = [window.fetch.bind(window), window as unknown as { came: number[][] }]
+    w.came = []
+    window.fetch = async (...a: Parameters<typeof fetch>) => {
+      const r = await ask(...a)
+      if (!String(a[0]).includes('browser/stream') || !r.body) return r
+      const [mine, theirs] = r.body.tee()
+      const times: number[] = []
+      w.came.push(times)
+      void (async () => { const from = mine.getReader(); try { while (!(await from.read()).done) times.push(Date.now()) } catch { /* the page let it go */ } })()
+      return new Response(theirs, { status: r.status, headers: r.headers })
+    }
+  })
   await app.begin(page, `Get the papers from ${at('/tenders')} and hand in the form ${at('/form')}`, 'Browser')
 
   // The question opens the picture by itself.
@@ -134,6 +148,11 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   const box = (await mine.getByLabel(/^The website\./).boundingBox())!
   for (let i = 0; i < 60; i++) { await page.mouse.move(box.x + 40 + i * 8, box.y + 60 + (i % 9) * 20); await page.waitForTimeout(50) }
   const took = timed.stop()
+  // On the built app nothing on the way may keep the pictures back: many pieces, spread over the time the person drives.
+  const came = (await page.evaluate(() => (window as unknown as { came: number[][] }).came)).sort((a, b) => b.length - a.length)[0] ?? []
+  const gaps = came.slice(1).map((x, i) => x - came[i]!).sort((a, b) => a - b)
+  t.diagnostic(`live picture: ${came.length} pieces in one answer over ${came.length > 0 ? came.at(-1)! - came[0]! : 0} ms, middle gap ${gaps[Math.floor(gaps.length / 2)]} ms, longest ${gaps.at(-1)} ms`)
+  assert.ok(came.length >= 5 && came.at(-1)! - came[0]! > 2000, `the pictures came all at once: ${JSON.stringify(came)}`)
   const shots = process.env.COWORKERS_SHOTS
   if (shots) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, 'failed-times.txt'), JSON.stringify({ millisecondsPerRequest: took, load: [before, loadavg()[0]], processors: cpus().length }, null, 1)) }
   for (const [what, t] of Object.entries(took)) assert.ok(t.middle < 2000, `${what} takes ${t.middle} ms`)
