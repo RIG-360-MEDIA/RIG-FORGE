@@ -18,6 +18,8 @@ export interface WorkerSettings {
   copiesUrl: string | null
   /** The coworkers' own browser program (coworkers/browser). Null: only the person's Chrome can be used. */
   browserUrl: string | null
+  /** Forge's own address, when the browser can only be reached from here: then the worker carries the page's requests to it. */
+  browserLine: string | null
   /** Locks the sign-ins people keep. Empty: none are kept. */
   signInSecret: string
   /** Forge's number and secret at Microsoft. Empty: Microsoft is not set up. */
@@ -70,6 +72,9 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   need('COWORKERS_COPIES_URL', copiesUrl === null || /^https:\/\/[^/@?#]+\/?$/.test(copiesUrl), 'is not an https address without a path')
   const browserUrl = env.COWORKERS_BROWSER_URL || null
   need('COWORKERS_BROWSER_URL', browserUrl === null || /^https?:\/\/[^/@]+\/?$/.test(browserUrl), 'is not a web address without a path')
+  const browserLine = env.COWORKERS_BROWSER_LINE || null
+  need('COWORKERS_BROWSER_LINE', browserLine === null || /^https:\/\/[^/@?#]+\/?$/.test(browserLine), "is not Forge's https address without a path")
+  need('COWORKERS_BROWSER_LINE', browserLine === null || browserUrl !== null, 'needs COWORKERS_BROWSER_URL')
   const bookDir = env.COWORKERS_BOOK_DIR ?? ''
   need('COWORKERS_BOOK_DIR', /^(\/|[A-Za-z]:[\\/])/.test(bookDir), 'is missing: a full path to a folder outside the database, for the list of what was deleted')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
@@ -82,7 +87,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail, autodesk,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, browserUrl, browserLine, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', microsoft: { clientId: env.MICROSOFT_CLIENT_ID ?? '', clientSecret: env.MICROSOFT_CLIENT_SECRET ?? '' }, atOnce, modelPlaces, wholeMail, autodesk,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }

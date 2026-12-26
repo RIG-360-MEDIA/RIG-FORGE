@@ -5,7 +5,9 @@
 import { browserTicket, type BrowserWho, type LiveMode, type Signer } from './browser-ticket'
 import { OutboundError, outboundFetch } from './outbound'
 
-export interface BrowserPlace { url: string; privateKey: string }
+/** Carries one request some other way than straight to an address (see browser-line.ts). */
+export type BrowserCarrier = (path: string, authorization: string, body: string, timeoutMs: number, signal?: AbortSignal) => Promise<{ status: number; body: string }>
+export interface BrowserPlace { /** Its address, or what carries the requests there. */ url: string | BrowserCarrier; privateKey: string }
 export interface BrowserOutcome { status: 'done' | 'failed' | 'unsure'; result: unknown; /** Someone is or was signed in in that browser. */ personal?: boolean }
 
 /** `reached` false: the request surely never arrived, so nothing was done. */
@@ -25,13 +27,21 @@ export class BrowserDoor {
 
   async ask(who: BrowserWho, path: string, content: unknown, o: { timeoutMs?: number; signal?: AbortSignal; mode?: LiveMode } = {}): Promise<{ type: string; headers: Readonly<Record<string, string>>; body: Buffer }> {
     const body = JSON.stringify(content)
-    let res: Awaited<ReturnType<typeof outboundFetch>>
+    const authorization = `Ticket ${browserTicket({ by: this.by, privateKey: this.place.privateKey }, who, path, body, { mode: o.mode })}`
+    const [{ url }, timeoutMs] = [this.place, o.timeoutMs ?? 100_000]
+    let res: Pick<Awaited<ReturnType<typeof outboundFetch>>, 'status' | 'headers' | 'body'>
     try {
-      res = await outboundFetch(`${this.place.url.replace(/\/+$/, '')}/${path}`, {
-        method: 'POST', body, maxRedirects: 0, timeoutMs: o.timeoutMs ?? 100_000, maxBytes: MOST, signal: o.signal,
-        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), authorization: `Ticket ${browserTicket({ by: this.by, privateKey: this.place.privateKey }, who, path, body, { mode: o.mode })}` },
-      }, { allowAddress: () => true })
+      if (typeof url === 'string') {
+        res = await outboundFetch(`${url.replace(/\/+$/, '')}/${path}`, {
+          method: 'POST', body, maxRedirects: 0, timeoutMs, maxBytes: MOST, signal: o.signal,
+          headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), authorization },
+        }, { allowAddress: () => true })
+      } else {
+        const got = await url(path, authorization, body, timeoutMs, o.signal)
+        res = { status: got.status, headers: { 'content-type': 'application/json' }, body: Buffer.from(got.body) }
+      }
     } catch (e) {
+      if (e instanceof BrowserDoorError) throw e
       const refused = e instanceof OutboundError && (e.why === 'not-found' || /ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/.test(e.message))
       throw new BrowserDoorError('own-browser-away', !refused)
     }

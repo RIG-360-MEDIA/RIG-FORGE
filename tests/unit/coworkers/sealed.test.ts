@@ -10,7 +10,7 @@ const LIB = 'lib/coworkers'
 /** Outside things each file may use. Not named here = none. */
 const ALLOWED: Record<string, readonly string[]> = {
   'asked-values.ts': ['zod'],
-  'link.ts': ['node:crypto'], 'files.ts': ['node:crypto'], 'tools-files.ts': ['zod'], 'tools-pc.ts': ['node:crypto', 'zod'],
+  'link.ts': ['node:crypto'], 'browser-line.ts': ['node:crypto'], 'files.ts': ['node:crypto'], 'tools-files.ts': ['zod'], 'tools-pc.ts': ['node:crypto', 'zod'],
   // Forge's own functions, run as the person inside their firm. Only the tools use these two files.
   'forge.ts': ['node:util', '@/lib/assistant/tools/bylaws', '@/lib/assistant/tools/members', '@/lib/assistant/tools/projects', '@/lib/assistant/tools/tasks', '@/lib/assistant/tools/tickets', '@/lib/chat/forgie', '@/lib/chat/service', '@/lib/db', '@/lib/org-features', '@/lib/payment-types', '@/lib/payments', '@/lib/proposal-pdf', '@/lib/proposal-types', '@/lib/proposals', '@/lib/tenant-context'],
   'google.ts': ['googleapis', '@/lib/assistant/tools/gcal', '@/lib/assistant/tools/gcontacts', '@/lib/assistant/tools/gdrive', '@/lib/assistant/tools/gmail', '@/lib/google/oauth', '@/lib/tenant-context'],
@@ -22,7 +22,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'undo.ts': ['node:crypto'], 'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Work that goes on by itself, and cards: made-up ids and checked details only.
   'again.ts': ['node:crypto'], 'remind-change.ts': ['zod'], 'aside.ts': ['node:crypto'], 'card-aside.ts': ['node:crypto', 'zod'], 'reminders.ts': ['node:crypto'], 'standing-round.ts': ['node:crypto'], 'library-learn.ts': ['node:crypto'], 'tools-library.ts': ['zod'], 'tools-registers.ts': ['zod'], 'register-store.ts': ['node:crypto'], 'register-put.ts': ['node:crypto'], 'register-page.ts': ['node:crypto', 'xlsx'], 'board.ts': ['node:crypto', 'zod'], 'skill-news.ts': ['node:crypto'], 'skill-pack.ts': ['jszip'], 'add-on-file.ts': ['node:fs/promises', 'node:path', 'jszip'], 'tools-board.ts': ['zod'], 'skill-files.ts': ['node:crypto'], 'skill-trial.ts': ['node:crypto'], 'remind-from.ts': ['zod'], 'offers.ts': ['node:crypto'], 'offer-work.ts': ['zod'], 'standing-set.ts': ['zod'], 'tools-standing.ts': ['zod'],
-  'made-files.ts': ['zod'], 'computers.ts': ['zod'], 'pc-back.ts': ['zod'], 'tools-undo.ts': ['zod'], 'tools-window.ts': ['zod'], 'tools-meeting.ts': ['zod'], 'voice-store.ts': ['node:crypto'], 'recordings.ts': ['node:crypto'], 'tools-computers.ts': ['zod'], 'right-when.ts': ['zod'], 'tools-tables.ts': ['zod'], 'table-store.ts': ['node:crypto'], 'said-settings.ts': ['zod'], 'step-seen.ts': ['zod'], 'step-result.ts': ['zod'], 'meeting-notes.ts': ['zod'], 'dictation.ts': ['node:crypto'], 'dictation-run.ts': ['node:crypto'], 'schedule-files.ts': ['node:crypto'], 'check-back.ts': ['node:crypto'], 'wake-when.ts': ['node:crypto'], 'schedule-change.ts': ['zod'],
+  'made-files.ts': ['zod'], 'computers.ts': ['zod'], 'pc-back.ts': ['zod'], 'tools-undo.ts': ['zod'], 'tools-window.ts': ['zod'], 'close-look.ts': ['zod'], 'tools-meeting.ts': ['zod'], 'voice-store.ts': ['node:crypto'], 'recordings.ts': ['node:crypto'], 'tools-computers.ts': ['zod'], 'right-when.ts': ['zod'], 'tools-tables.ts': ['zod'], 'table-store.ts': ['node:crypto'], 'said-settings.ts': ['zod'], 'step-seen.ts': ['zod'], 'step-result.ts': ['zod'], 'meeting-notes.ts': ['zod'], 'dictation.ts': ['node:crypto'], 'dictation-run.ts': ['node:crypto'], 'schedule-files.ts': ['node:crypto'], 'check-back.ts': ['node:crypto'], 'wake-when.ts': ['node:crypto'], 'schedule-change.ts': ['zod'],
   // What an admin asked to be checked: the wish, the worker's side of it, and the one tool that tries a connection.
   'browser-ends.ts': ['zod'], 'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
   // Signing in to a tool server: the rules, the page's side, and the worker's side that goes out by the checked way. Keys are locked with Forge's own lock.
@@ -54,7 +54,7 @@ const ALLOWED: Record<string, readonly string[]> = {
 }
 /** Names that reach the world, run code from text, or read settings. */
 const REACH = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'eval', 'Function', 'require', 'process', 'globalThis', 'global'])
-const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'], 'browser-web.ts': ['process'], 'microsoft-web.ts': ['process'] }
+const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'], 'browser-web.ts': ['process', 'globalThis'], 'microsoft-web.ts': ['process'] }
 
 interface Facts { values: string[]; types: string[]; reach: string[]; dynamic: boolean }
 function read(file: string): Facts {

@@ -15,8 +15,8 @@ const MAX_CHARS = 4096
 
 export type Signer = 'worker' | 'web'
 export type LiveMode = 'watch' | 'drive'
-/** What each side may ask for. Anything not named here is refused. */
-export const MAY: Record<Signer, readonly string[]> = { worker: ['do', 'sign-in', 'end', 'health', 'open'], web: ['view', 'live', 'hands', 'state', 'end'] }
+/** What each side may ask for. Anything not named here is refused. `line-…` are not for the browser but for Forge itself (browser-line.ts). */
+export const MAY: Record<Signer, readonly string[]> = { worker: ['do', 'sign-in', 'end', 'health', 'open', 'line-next', 'line-answer'], web: ['view', 'live', 'hands', 'state', 'end'] }
 
 const id = z.string().min(1).max(200)
 const claims = z.strictObject({

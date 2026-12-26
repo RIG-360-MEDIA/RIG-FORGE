@@ -14,6 +14,7 @@ The web app only stores jobs and answers. This separate program carries them out
 | `COWORKERS_COMMAND_PRIVATE_KEY` | Signs commands to people's computers (P-256, PKCS8, base64). **Never give it to the web app** |
 | `COWORKERS_COMMAND_KEY` | Its public half, the same value the web app has. Given here it is checked |
 | `COWORKERS_BROWSER_URL` | The coworkers' own browser program (see `coworkers/browser/README.md`). Without it, only the person's own Chrome can be used |
+| `COWORKERS_BROWSER_LINE` | Forge's own address (`https://…`), when the browser program can only be reached from this computer. The worker then fetches the page's requests at Forge and brings the answers, so no port has to be opened. The web app gets `COWORKERS_BROWSER_URL=through-worker` |
 | `COWORKERS_SEARCH_URL` | Our own SearXNG search service. Without it, web search says it is not set up |
 | `COWORKERS_SEARCH_URL_2` | A second search service of the same kind. It is asked when the first does not work |
 | `COWORKERS_COPIES_URL` | A service that keeps old pages, such as `https://web.archive.org`. When a page refuses us or its site is down, its last copy is read and always called a copy with its date. Not behind a sign-in, and not where the site says no. The address of the page goes to that service. Leave it empty for no copies |
@@ -25,7 +26,7 @@ The web app only stores jobs and answers. This separate program carries them out
 | `APS_CLIENT_ID`, `APS_CLIENT_SECRET` | Forge's own number and secret at Autodesk (aps.autodesk.com), the same values the web app has. The address to come back to there is `https://<forge>/api/coworkers/autodesk/signed-in`. Both or none: without them Autodesk says that it is not set up |
 | `DGX_BASE_URL`, `DGX_MODEL`, `DGX_API_KEY` | Our own model on the DGX. Works only on a computer where its connector window is open. The worker puts it on the list for every firm at its start |
 | `DGX_HOURS` | When it is on, Indian time: `always`, or `18:07-08:55`. Left out: from 6:07 pm to 8:55 am. Jobs wait when it is off |
-| `QWEN_BASE_URL`, `QWEN_MODEL` | Our own Qwen, put on the list the same way. No key. Asked one thing at a time |
+| `QWEN_BASE_URL`, `QWEN_MODEL` | Our own Qwen, put on the list the same way. No key. Asked one thing at a time: `QWEN_AT_ONCE` for more, when it was started with more places. `QWEN_CONTEXT`: how much it reads at once (16000), as it was started |
 | `COWORKERS_AT_ONCE` | Jobs at the same time (4) |
 | `COWORKERS_MODEL_PLACES` | Answers one of our own model machines gives at once (2). A model may have its own number, as the DGX has (8). Counted for each worker: with two workers it is twice as many |
 

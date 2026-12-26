@@ -32,6 +32,8 @@ It uses the Chromium that comes with Playwright (`playwright install --with-deps
 
 In Forge: the worker needs `COWORKERS_BROWSER_URL`; the web app needs `COWORKERS_BROWSER_URL` and `COWORKERS_BROWSER_WEB_KEY` (a P-256 key of its own, PKCS8, base64). With a certificate of your own, start Forge and the worker with `NODE_EXTRA_CA_CERTS`.
 
+**On a computer that nothing on the internet can reach** no port is opened. This program listens on `127.0.0.1`, the worker beside it gets `COWORKERS_BROWSER_LINE` (Forge's address), and the web app gets `COWORKERS_BROWSER_URL=through-worker`. The worker then waits at Forge for what the page asks and carries it over. The web app's ticket is still checked here, on every request.
+
 Kept sign-ins are locked in Forge's database with a key per firm, made from `FIELD_ENCRYPTION_KEY`. The worker and the web app need the same one. Without it no sign-in is ever kept; everything else works.
 
 Playwright is a development package in this repository. The image of this program must hold it, and the Chromium it asks for.

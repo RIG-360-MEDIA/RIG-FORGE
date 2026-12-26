@@ -9,6 +9,7 @@ import path from 'node:path'
 import * as React from 'react'
 
 import type { Book } from '../../lib/coworkers/book'
+import { walkBrowserLine } from '../../lib/coworkers/browser-line'
 import { listOwnModels, ownModels } from '../../lib/coworkers/own-model-list'
 import { readSettings } from '../../lib/coworkers/worker-settings'
 import { fileBook } from './book-file'
@@ -65,9 +66,14 @@ async function main(): Promise<void> {
     book, afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code, at: placeOf(e) }),
   })
-  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })
+  const line = new AbortController()
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); line.abort(); crew.stop() })
+  if (s.browserLine && s.browserUrl) {
+    void walkBrowserLine({ fetcher: fetch, forge: s.browserLine, browser: s.browserUrl, commandKey: s.commandKey, signal: line.signal, onError: (e) => log('problem', { part: 'the line to the browser', kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }) })
+  }
   log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null, searchToo: s.searchUrl2 !== null, copies: s.copiesUrl !== null, autodesk: s.autodesk !== null, ownBrowser: s.browserUrl !== null })
   await crew.run()
+  line.abort()
   await prisma.$disconnect()
   log('stopped')
 }
