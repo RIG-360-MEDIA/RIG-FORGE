@@ -4,13 +4,14 @@
  * and any job cut short is picked up again by the next worker. `--after-restore`: say it once, when an older copy of the
  * database was put back. The worker notices that by itself too.
  */
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import * as React from 'react'
 
 import type { Book } from '../../lib/coworkers/book'
 import { walkBrowserLine } from '../../lib/coworkers/browser-line'
 import { CodeBox } from '../../lib/coworkers/code-box'
+import { Office } from '../../lib/coworkers/office'
 import { listOwnModels, ownModels } from '../../lib/coworkers/own-model-list'
 import { readSettings } from '../../lib/coworkers/worker-settings'
 import { fileBook } from './book-file'
@@ -34,6 +35,21 @@ async function codeBox(python: string | null): Promise<{ box: CodeBox; has: stri
   if (!walls.ok) { log('problem', { part: 'the box for small programs', why: walls.why }); return null }
   const there = await box.go({ program: `import importlib.util as u\nprint(' '.join(n for n in ${JSON.stringify(USEFUL)} if u.find_spec(n)))`, files: [], seconds: 20 })
   return { box, has: there.ok ? there.value.printed.trim().split(/\s+/).filter((n) => USEFUL.includes(n)) : [] }
+}
+
+/** The program for documents, and what it may read. A folder may be a link: then the place it leads to counts too, or the program could never start. */
+async function officeParts(): Promise<{ box: string; readable: string[] }> {
+  const folders = await Promise.all(['coworkers/office', 'node_modules', 'lib/fonts'].map(async (p) => [path.resolve(p), await realpath(p)]))
+  return { box: path.resolve('coworkers/office/box.mjs'), readable: [...new Set(folders.flat())].map((p) => path.join(p, '*')) }
+}
+/** Tried once at the start. Without it no PDF can be read and no file made, and nobody would hear of it before the first job. */
+async function officeWorks(parts: { box: string; readable: readonly string[] }): Promise<boolean> {
+  const office = new Office({ ...parts, againAfterMs: [2000] })
+  for (const type of ['word', 'pdf'] as const) {
+    const made = await office.open({ do: 'make', type, spec: { title: 'Start', letterhead: null, blocks: [{ kind: 'text', text: 'Start' }] } })
+    if (!made.ok) { log('problem', { part: 'the program for documents', why: made.why }); return false }
+  }
+  return true
 }
 
 async function main(): Promise<void> {
@@ -64,6 +80,8 @@ async function main(): Promise<void> {
   const listed = await listOwnModels(prismaCoworkerDb(prisma as never), own.models).catch((e: unknown) => { log('problem', { part: 'own models', kind: e instanceof Error ? e.name : 'unknown' }); return [] })
   if (listed.length > 0) log('own models on the list', { models: listed })
   const keyFor = modelKeys({ db: prismaCoworkerDb(prisma as never), ofRig: s.modelKey })
+  const office = await officeParts()
+  const documents = await officeWorks(office)
   const crew = assemble({
     version,
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
@@ -75,7 +93,7 @@ async function main(): Promise<void> {
     search: rememberedSearch(searchInTurn([s.searchUrl, s.searchUrl2].filter((u) => u !== null).map((u) => searxng(u, (a, o) => outboundFetch(a, o, { allowAddress: () => true }))), { onFail: (which, e) => log('problem', { part: `search service ${which}`, kind: e instanceof Error ? e.name : 'unknown' }) })),
     copiesUrl: s.copiesUrl, code: s.codeBox && await codeBox(s.codeBox.python),
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }), microsoft: s.microsoft, autodesk: s.autodesk,
-    office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
+    office, speech: speechFrom(process.env),
     book, afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code, at: placeOf(e) }),
   })
@@ -84,7 +102,7 @@ async function main(): Promise<void> {
   if (s.browserLine && s.browserUrl) {
     void walkBrowserLine({ fetcher: fetch, forge: s.browserLine, browser: s.browserUrl, commandKey: s.commandKey, signal: line.signal, onError: (e) => log('problem', { part: 'the line to the browser', kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }) })
   }
-  log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null, searchToo: s.searchUrl2 !== null, copies: s.copiesUrl !== null, autodesk: s.autodesk !== null, ownBrowser: s.browserUrl !== null })
+  log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null, searchToo: s.searchUrl2 !== null, copies: s.copiesUrl !== null, autodesk: s.autodesk !== null, ownBrowser: s.browserUrl !== null, documents })
   await crew.run()
   line.abort()
   await prisma.$disconnect()

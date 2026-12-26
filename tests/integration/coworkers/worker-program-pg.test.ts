@@ -121,6 +121,7 @@ test('a job goes from the page’s start to the right answer: sum, search, Forge
   await until('job not done', async () => (await job(id)).status === 'done')
   assert.equal((await job(id)).answer, RIGHT)
   assert.match(log, /"what":"started"/)
+  assert.match(log, /"documents":true/, 'the program for documents was tried at the start')
   assert.doesNotMatch(log, /SECRET-GOAL|"what":"problem"/)
 })
 

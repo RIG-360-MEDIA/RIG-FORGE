@@ -52,6 +52,10 @@ async function main(): Promise<void> {
   follow()
   try {
     for (let i = 0; i < 60 && (await t.q(`SELECT 1 FROM "CoworkerModel" WHERE "id" = '${modelId}'`)).length === 0; i++) await wait(1000)
+    // A worker without its program for documents reads no PDF. Its report would say nothing about how good the work is.
+    const says = (): string => { try { return readFileSync(path.join(out, 'worker.log'), 'utf8') } catch { return '' } }
+    for (let i = 0; i < 60 && !says().includes('"what":"started"'); i++) await wait(1000)
+    if (!says().includes('"documents":true')) throw new Error(`the program for documents does not work here: see ${path.join(out, 'worker.log')}`)
     // One after the other: two questions may need the same paper.
     const who = { orgId: 'firm-a', userId: 'asha' }
     const begun: Array<{ jobId: string } | null> = []
