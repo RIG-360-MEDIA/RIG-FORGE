@@ -7,6 +7,8 @@ import pytest
 pytest.importorskip("rapidfuzz")
 
 from forge_memory.answer.engine import Answerer, Place, Turn  # noqa: E402
+from forge_memory.answer.measures import facts_of  # noqa: E402
+from forge_memory.answer.tell import said_so_far  # noqa: E402
 from forge_memory.read.ask import NoAnswer  # noqa: E402
 from test_answer import HERE, StandFinder, StandModel, hit, says  # noqa: E402
 
@@ -130,6 +132,25 @@ def test_nothing_changes_when_there_are_no_office_files():
     model = StandModel(says("At least 3 m.", RULE))
     got, _ = chat(StandFinder([hit()]), model, question="front setback?")
     assert got.text == "At least 3 m." and "OFFICE" not in model.seen[-1]
+
+
+
+def test_after_another_size_the_newest_one_counts():
+    """The row for 400 sq m was refused because the talk had begun with 200 sq m."""
+    first, now = "What front setback for a plot of 200 sq m in Dehradun?", "What front setback for a plot of 400 sq m in Dehradun?"
+    said = said_so_far("And for 400 sq m?", now, [first])
+    assert facts_of(said) == {"plot": 400.0} and "200" not in said
+    assert facts_of(said_so_far("and at the rear?", first.replace("front", "rear"), [first])) == {"plot": 200.0}
+    assert "9 m" in said_so_far("And for 400 sq m?", now, ["The road is 9 m wide.", first]), "what is not contradicted stays"
+    assert "10 m" not in said_so_far("And for 400 sq m?", now, ["My plot is 10 m wide and 14 m deep."])
+    assert said_so_far("Front setback?", "Front setback?", []) == "Front setback?"
+
+
+def test_the_row_for_the_new_size_is_the_answer():
+    table = "| Plot area | Front |\n|---|---|\n| 150 to 300 sq m | 3.0 m |\n| above 300 up to 500 sq m | 4.5 m |"
+    model = StandModel(says("At least 4.5 m in front.", "| above 300 up to 500 sq m | 4.5 m |"), asks_rule=True, same_case=True, full="What front setback for a plot of 400 sq m?")
+    got, _ = chat(StandFinder([hit(body=table, kind="table")]), model, question="And for 400 sq m?", before=[Turn("What front setback for a plot of 200 sq m?", "At least 3 m.")])
+    assert got.status == "answered" and "4.5" in got.text
 
 
 DEHRA = {"Dehradun": Place(277, "Dehradun", state="Uttarakhand")}

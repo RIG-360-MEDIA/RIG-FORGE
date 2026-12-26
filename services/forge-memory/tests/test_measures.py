@@ -108,3 +108,8 @@ def test_a_price_for_an_area_is_money(title, units):
     ("| Above 100 to 200 | 2.5 | 1.5 |", False), ("| 200 to 300 | 3.0 | 2.0 |", False), ("| >= 200 | 3.0 | 2.0 |", False)])
 def test_above_200_is_not_for_a_plot_of_200(row, out):
     assert misfit(row, TOP, {"plot": 200.0}) is out
+
+
+@pytest.mark.parametrize("words", ["@ Rs.11/- (Rupees Eleven) per sq.ft. of covered area", "Rs. 11/- per sq. ft.", "Rs 11 (Rupees eleven only) per square foot"])
+def test_a_rate_with_its_amount_in_words_is_still_a_rate(words):
+    assert units_of(words) == {"11": {"rs per sqft"}}

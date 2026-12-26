@@ -36,7 +36,7 @@ from .reading import CLOSE, TONGUE, Reader, not_sure_tables, speak_of_it
 from .ready import Ready
 from .reply import Reply, Turn
 from .tell import MAYBE_SHOWN, _carried, _grouped, _name, _not_found, _note, _short, _still_open, about, beside_lines, clash_lines, for_another, holdings
-from .tell import unplaced_lines
+from .tell import said_so_far, unplaced_lines
 from .side import side_by_side
 from .tongue import in_their_letters
 from .understand import SEVERAL, understand
@@ -167,7 +167,7 @@ class Answerer:
         place, named, warnings = self.where.look(understood, question, here, language, bool(talk) and understood["same_case"], [turn.question for turn in talk])
         diary.note("understood", **{key: value for key, value in understood.items()}, place=place.name if place else "", not_held=place.not_held if place else "")
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"], understood["hindi"]) if t.strip() and t.strip() != full))
-        said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
+        said = said_so_far(question, full, [turn.question for turn in talk] if understood["same_case"] else [])
         plot = plot_from_sides(said)  # the rules speak of the size of a plot, people often of its sides
         land = land_said(said, place) if not plot else None
         plot = plot or (land.square_metres if land else None)

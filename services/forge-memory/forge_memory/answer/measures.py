@@ -26,7 +26,7 @@ _UNIT = [(name, re.compile(r"\s*[-)]?\s*(?:" + words + ")", re.I)) for name, wor
 _ON = re.compile(r"\s*(?:to|and|or|by|से|[-–x×])\s*", re.I)
 _MONEY = re.compile(r"(?:\brs\.?|₹|\binr|रु\.?|रुपये)\s*$", re.I)
 _MONEY_IN = re.compile(r"\brs\b|₹|\binr\b|rupees|रु|\bfees?\b|\bcharges?\b|\brates?\b|शुल्क|दर\b", re.I)
-_PER_AREA = re.compile(r"\s*(?:/-)?\s*(?:rs\.?|rupees|rupa?ye|रुपये|रु\.?)?\s*(?:(?:for\s+)?(?:each|every)|per|/|प्रति|har)\s*(?:(sq\.?\s*m|square\s*met|वर्ग\s*मी)|sq\.?\s*f|square\s*f|वर्ग\s*फ)", re.I)
+_PER_AREA = re.compile(r"\s*(?:/[-–=])?\s*(?:\([^()|]{3,60}\))?\s*(?:rs\.?|rupees|rupa?ye|रुपये|रु\.?)?\s*(?:(?:for\s+)?(?:each|every)|per|/|प्रति|har)\s*(?:(sq\.?\s*m|square\s*met|वर्ग\s*मी)|sq\.?\s*f|square\s*f|वर्ग\s*फ)", re.I)
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048}
 SQUARE = {"sqm": 1.0, "sqft": 0.09290304, "gaj": 0.83612736, "acre": 4046.8564224, "hectare": 10000.0}
 SUBJECT = {"plot": re.compile(r"plot|site|of land|zame+n|jame+n|ज़मीन|जमीन|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|means of access|sadak|rasta|सड़क|सड़क|मार्ग|रास्त", re.I),
@@ -63,7 +63,7 @@ def _measures(text: str) -> list[tuple[int, int, float, str]]:
     plain = text.translate(PLAIN)
     found: list[tuple[int, int, float, str]] = []
     for match in NUMBER.finditer(plain):
-        rest, unit = plain[match.end():match.end() + 30], ""
+        rest, unit = plain[match.end():match.end() + 100], ""  # "11/- (Rupees Eleven only) per sq.ft."
         rate = _PER_AREA.match(rest)
         if rate:  # "300 per sq ft" is money, also where no Rs stands before it
             unit = "rs per sqm" if rate.group(1) else "rs per sqft"
@@ -140,7 +140,7 @@ def plot_from_sides(said: str) -> float | None:
         behind = [(_WIDE, _DEEP), (_DEEP, _WIDE)]
         named = any(a.search(between) and b.search(after[:18]) or a.search(before[-16:]) and b.search(between) for a, b in behind)
         sizes += [round(one * two, 2)] if named or _BY.fullmatch(between) else []
-    return sizes[0] if len(sizes) == 1 else None
+    return sizes[0] if len(set(sizes)) == 1 else None
 
 
 def _cells(row: str) -> list[str]:

@@ -12,7 +12,7 @@ from ..search.shelf import Paper
 from .check import Part, _figures, limits_left_out, misprinted
 from .clash import Clash
 from .fits import HIGH, LOW
-from .measures import facts_of
+from .measures import facts_of, plot_from_sides
 from .place import Place
 from .uses import for_uses, uses_in
 from .words import calculated, condition, say
@@ -136,6 +136,19 @@ def _with_places(parts: Sequence[Part]) -> list[Part]:
         return list(parts)
     return [replace(part, text=f"{part.source.of_place}: {part.text}")
             if part.source.origin == "law" and part.source.of_place and part.source.of_place.lower() not in part.text.lower() else part for part in parts]
+
+
+def said_so_far(question: str, full: str, earlier: Sequence[str]) -> str:
+    """The person's words about this building. An earlier question about another size does not count any more:
+    after "200 sq m" the question "and for 400 sq m?" is about 400, and the row for 400 is the right one."""
+    now = facts_of(full)
+
+    def another(text: str) -> bool:
+        plot = plot_from_sides(text)
+        before = {**facts_of(text), **({"plot": plot} if plot else {})}
+        return any(what in now and abs(now[what] - value) > 0.01 * value for what, value in before.items())
+
+    return " ".join(dict.fromkeys([question, *([full] if earlier else []), *(text for text in earlier if not another(text))]))
 
 
 def _carried(question: str, full: str) -> str:
