@@ -15,6 +15,9 @@ HINDI = re.compile(r"[\u0900-\u097f]")
 # Hindi words written in English letters that are no English words.
 HINGLISH = re.compile(r"\b(?:hai|hain|ki|ke|kitn[aie]|kya|kaise|mein|aur|liye|chahiye|sakt[aei]|hog[ai]|nahi|nahin|kar|karn[aei]|wal[aei]|kaun|kaunsa|kahan|kab|kyun|kyon|agar|toh|yeh|ye|woh|"
                       r"mer[aei]|hum|humein|apn[aei]|koi|hot[aei]|rakhn[aei]|chhodn[aei]|pad(?:ta|ti|ega|egi)|jagah|makaan|makan|zameen|rah[aei]|banan[aei]|bhi|sirf|kam|zyada|batao|dena|lagta|lagega)\b", re.I)
+# "And in Bengaluru?": the same question for the same plot in another place. "What about another house in Pune?" is another plot.
+ONLY_ELSEWHERE = re.compile(r"^\s*(?:(?:and|but|ok|so)\s+)*(?:(?:what|how)\s+about\s+)?(?:in|at)\s+(?!(?:an?|another|other|the|my|our)\b)[^\W\d_]+(?:\s+[^\W\d_]+){0,2}\s*\??\s*$|"
+                            r"^\s*aur\s+[^\W\d_]+\s+(?:mein|me)\s*\??\s*$|^\s*और\s+\S+\s+में\s*\??\s*$", re.I)
 LONG_ENOUGH = 5  # words of a question without any Hindi word that make it English for sure
 TURN_LENGTH = 600  # letters of an earlier answer that are read again with a new question
 SEVERAL = ("more_rules", "more_places", "sum", "check", "list")  # what the second gear is for
@@ -82,14 +85,28 @@ def understand(model: Model, question: str, before: Sequence[Turn], here: Place 
     elif understood["language"] == "hi" or len(question.split()) >= LONG_ENOUGH:
         understood["language"] = "en"
     said = " ".join([question, *(turn.question for turn in before)])
+    if before and ONLY_ELSEWHERE.search(question) and understood["places"]:
+        understood["same_case"] = True
     allowed = said if understood["same_case"] else question
-    if not before or not understood["full"].strip() or not _figures(understood["full"]) <= _figures(allowed):
-        understood["full"] = question  # only what the person said, about this building, may enter the question
+    strange = _figures(understood["full"]) - _figures(allowed)  # only what the person said, about this building, may enter the question
+    if before and strange:  # the subject and the place are still wanted: once more without these figures
+        understood["full"] = _without(model, asked, form, system, strange, allowed)
+    if not before or not understood["full"].strip():
+        understood["full"] = question
     if understood["asked_day"] and understood["asked_day"][:4] not in said.translate(str.maketrans("०१२३४५६७८९", "0123456789")):
         understood["asked_day"] = ""
     if not HINDI.search(understood["hindi"]):
         understood["hindi"] = ""
     return understood
+
+
+def _without(model: Model, asked: str, form: dict[str, Any], system: str, strange: set[str], allowed: str) -> str:
+    try:
+        again = str(model.ask(f"{system}\nThe person did not say these figures about the building asked for now, so leave them out of full: {', '.join(sorted(strange))}.",
+                              asked, form, longest=700).get("full", ""))
+    except NoAnswer:
+        return ""
+    return again if _figures(again) <= _figures(allowed) else ""
 
 
 def really_named(name: str, question: str, english: str) -> bool:
