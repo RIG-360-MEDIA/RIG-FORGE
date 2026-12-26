@@ -143,3 +143,16 @@ class Drive:
 def later(seconds: float = 1.1) -> None:
     """Two looks at the drive in the same second can not be told apart."""
     time.sleep(seconds)
+
+
+def drawn_pdf() -> bytes:
+    """A blank page, and a page whose words are one drawn shape: no text in the file, and no picture either."""
+    marks = "".join(f"{60 + 9 * n} {700 - 20 * row} 5 9 re\n" for row in range(20) for n in range(45)) + "f\n"
+    parts = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R >>", f"<< /Length {len(marks)} >>\nstream\n{marks}endstream"]
+    out, places = b"%PDF-1.4\n", []
+    for n, part in enumerate(parts, 1):
+        places.append(len(out))
+        out += f"{n} 0 obj\n{part}\nendobj\n".encode()
+    table = "".join(f"{place:010d} 00000 n \n" for place in places)
+    return out + f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n{table}trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF\n".encode()

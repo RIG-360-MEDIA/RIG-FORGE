@@ -163,6 +163,25 @@ def render_gray(pdf, index: int, dpi: int, max_pixels: int = 16_000_000):
         page.close()
 
 
+INK, DARK, LOOK_DPI, EDGE = 0.0008, 140, 60, 0.04  # a page is blank when less than this share of it is darker than DARK; seen small, without its edges
+
+
+def has_ink(pdf, index: int) -> bool:
+    """Is there anything to see on the page? Some papers draw their letters as shapes, or hold a scan
+    whose size is not told: they have no words and no picture, and are not blank."""
+    page = pdf[index]
+    try:
+        wide, high = page.get_size()
+        seen = page.render(scale=min(LOOK_DPI / 72, 2000 / max(wide, high)), grayscale=True)
+        width, height, stride, data = seen.width, seen.height, seen.stride, bytes(seen.buffer)
+    finally:
+        page.close()
+    left, right = int(width * EDGE), int(width * (1 - EDGE)) or 1
+    rows = range(int(height * EDGE), int(height * (1 - EDGE)) or 1)
+    looked = b"".join(data[row * stride + left:row * stride + right] for row in rows)
+    return len(looked) - len(looked.translate(None, bytes(range(DARK)))) >= INK * len(looked)
+
+
 # ── PyMuPDF-shaped view of the spans, for the vendored krutidev module ────────
 
 def lines_of(spans: list) -> list:

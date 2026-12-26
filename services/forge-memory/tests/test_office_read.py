@@ -49,6 +49,11 @@ def test_an_empty_pdf_page_is_not_a_picture():
     assert [page.kind for page in got.pages] == ["typed", "empty"] and got.state == "ok"
 
 
+def test_a_pdf_page_whose_words_are_one_drawn_shape_waits_to_be_read():
+    got = read("pdf", made.drawn_pdf())
+    assert [page.kind for page in got.pages] == ["empty", "picture"], "the first page is blank, the second one is not"
+
+
 def test_a_pdf_page_in_the_old_hindi_font_becomes_real_hindi():
     got = read("pdf", made.pdf("Hkou fuekZ.k ds fu;e vkSj vuqKk dh 'krsZa", font="KrutiDev010"))
     assert got.pages[0].kind == "fixed" and "भवन निर्माण के नियम और" in got.pages[0].text

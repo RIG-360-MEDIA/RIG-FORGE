@@ -64,7 +64,8 @@ def _page(doc: pdfium.PdfDocument, n: int, budget: Budget) -> Page:
         if letters < SOME:
             share, drawn = _picture(page)
             if letters < FEW:
-                return Page(n, "picture" if share > 0.05 or drawn or fonts else ("typed" if text else "empty"), budget.take(text))
+                seen = share > 0.05 or drawn or fonts or (not text and pdf.has_ink(doc, n - 1))  # letters drawn as a few large shapes
+                return Page(n, "picture" if seen else ("typed" if text else "empty"), budget.take(text))
             if share >= LARGE:
                 kind = "picture"
         if kind == "typed" and _laid_over(page):
