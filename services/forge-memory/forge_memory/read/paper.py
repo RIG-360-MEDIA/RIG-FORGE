@@ -21,6 +21,7 @@ WINDOW = 12  # pages given to the layout reader at once
 PAUSE = 20.0  # seconds before a window is tried again on a card that had no room
 HEADING_ONLY = 700  # typed letters; with a large picture on the page, fewer than this are only its heading or footer
 PICTURE = 0.25  # share of the page a picture must cover to hold the text itself
+INK, DARK, LOOK_DPI, EDGE = 0.0008, 140, 60, 0.04  # a page is blank when less than this share of it is darker than DARK; seen small, without its edges
 HOW = {triage.KEEP: "text", triage.CONVERT: "font_fixed", triage.OCR: "scan_read"}
 
 
@@ -48,6 +49,14 @@ def photographed(page: pdf.PageData) -> bool:
     return page.image_coverage >= PICTURE and _letters(page.text) < HEADING_ONLY
 
 
+def has_ink(doc: object, page: int) -> bool:
+    """Is there anything to see on the page? Some papers draw their letters as shapes, or hold a scan whose size is not told: they have no words and no picture, and are not blank."""
+    seen = pdf.render_gray(doc, page, LOOK_DPI)
+    wide, high = seen.size
+    seen = seen.crop((int(wide * EDGE), int(high * EDGE), int(wide * (1 - EDGE)) or 1, int(high * (1 - EDGE)) or 1))
+    return sum(seen.histogram()[:DARK]) >= INK * seen.size[0] * seen.size[1]
+
+
 def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", scan_workers: int = 6) -> Paper:
     if triage.DICTIONARY != "wordfreq":
         raise RuntimeError("the word list (wordfreq) is not installed: without it good typed pages look like rubbish and are read from their picture")
@@ -56,6 +65,7 @@ def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", s
     try:
         data = [pdf.read_page(doc, i) for i in range(len(doc))]
         fonts, routes, texts, _ = pipeline.triage_pages(data)
+        routes = {i: triage.OCR if route == triage.EMPTY and has_ink(doc, i) else route for i, route in routes.items()}
         scans = [i for i, route in routes.items() if route == triage.OCR]
         around = [i for i, route in routes.items() if route in (triage.KEEP, triage.CONVERT) and photographed(data[i])]
         read = read_scans(doc, sorted([*scans, *around]), scan_languages, scan_workers, problems)

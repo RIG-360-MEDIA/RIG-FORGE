@@ -63,6 +63,8 @@ def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
         with tempfile.TemporaryDirectory() as folder:
             paper = read_pdf(found.file if kind == ".pdf" else as_pdf(found.file, Path(folder)), threads=threads)
         pieces, share = keep_lost_text(cut(paper.blocks), {page.n: page.text for page in paper.pages})
+        if not pieces:  # saved like this it would count as read, and nobody would ever miss it
+            return f"FAILED {file_hash[:10]} no words came out of its {len(paper.pages)} pages; problems {list(paper.problems)[:3]}"
         save.save_reading(con, file_hash, paper.pages, pieces)
     low = [n for n, kept in share.items() if kept < 0.85]
     kinds = {how: sum(p.how == how for p in paper.pages) for how in ("text", "font_fixed", "scan_read", "not_read")}

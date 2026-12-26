@@ -145,3 +145,26 @@ def test_typed_words_stay_exact_when_the_picture_says_nothing_more(tmp_path):
     paper = read_pdf(file, threads=4, scan_languages="eng")
     assert paper.pages[0].how == "text" and "1234" in paper.pages[0].text and "unclear" not in paper.pages[0].text
     assert any("large picture" in problem for problem in paper.problems)
+
+
+def _drawn_page(path: Path) -> Path:
+    """A blank page, and a page whose words are only drawn shapes: no text in the file, and no picture either."""
+    marks = "".join(f"{60 + 9 * n} {700 - 20 * row} 5 9 re f\n" for row in range(20) for n in range(45))
+    parts = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R >>", f"<< /Length {len(marks)} >>\nstream\n{marks}endstream"]
+    out, places = b"%PDF-1.4\n", []
+    for n, part in enumerate(parts, 1):
+        places.append(len(out))
+        out += f"{n} 0 obj\n{part}\nendobj\n".encode()
+    table = "".join(f"{place:010d} 00000 n \n" for place in places)
+    path.write_bytes(out + f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n{table}trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF\n".encode())
+    return path
+
+
+def test_a_page_of_drawn_shapes_goes_to_the_scan_reader_and_a_blank_one_does_not(tmp_path, monkeypatch):
+    from forge_memory.read import paper as module
+    asked = []
+    monkeypatch.setattr(module, "read_scans", lambda doc, pages, *rest: asked.extend(pages) or {})
+    got = module.read_pdf(_drawn_page(tmp_path / "drawn.pdf"), threads=1)
+    assert asked == [1], "the second page has something on it, the first one has not"
+    assert [page.how for page in got.pages] == ["text", "not_read"], "what could not be read is never told as typed text"
