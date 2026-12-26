@@ -17,6 +17,7 @@ import { pagePicture, upright } from './scan.mjs'
 import { putAnswers } from './sheet-answers.mjs'
 import { OUTSIDE } from './sheet-change.mjs'
 import { lineSheet } from './line-pictures.mjs'
+import { withOldHindi } from './old-hindi.mjs'
 import { fits } from './tables.mjs'
 import { unpackZip } from './unzip.mjs'
 
@@ -285,7 +286,7 @@ function compare(a, b) {
 }
 
 async function run(m) {
-  if (m.do === 'read') { const r = await (READ[m.type] ?? no('cannot-read-this-type'))(m.bytes, { layout: m.layout === true }); cut(r.text); return r }
+  if (m.do === 'read') { const r = await (READ[m.type] ?? no('cannot-read-this-type'))(m.bytes, { layout: m.layout === true }); cut(r.text); return m.bytes[0] === 0x50 && m.bytes[1] === 0x4b ? withOldHindi(r, await openZip(m.bytes)) : r }
   if (m.do === 'tables') { const tables = await (TABLES[m.type] ?? no('cannot-read-this-type'))(m.bytes); return fits(tables) ? { tables } : no('too-much-text') }
   if (m.do === 'make') return { bytes: new Uint8Array(await MAKE[m.type](m.spec)) }
   if (m.do === 'pdf') return { bytes: new Uint8Array(await PDF[m.what](m.files, m.options)) }

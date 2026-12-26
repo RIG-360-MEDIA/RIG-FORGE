@@ -12,7 +12,7 @@ import { keep, keepText, openFile, shortName } from './files'
 import { all, N, T } from './gives'
 import type { CommandSender } from './link'
 import { controlRefusal, windowRefusal } from './refusals'
-import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 import { askPc } from './tools-pc'
 
 export interface WindowConfig { db: CoworkerDb; sender: CommandSender; look: LookAt; office: Cutter }

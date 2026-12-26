@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { oldSlides, oldWord } from './old-files.mjs'
 import { openDocument } from './open-document.mjs'
 import { linePictures, withoutRepeated } from './line-pictures.mjs'
+import { OLD_NOTE, oldFonts, turned } from './old-hindi.mjs'
 import { no, openZip, Parts } from './parts.mjs'
 import { forReading, hasPicture, mostlyPicture } from './scan.mjs'
 import { htmlTables, pdfTables, pipeTables, sheetTables, sheetText, slideTables, textTables } from './tables.mjs'
@@ -89,13 +90,29 @@ function placesFor(lines, items) {
   }
   return at
 }
-function textOf(items, lines) {
+function textOf(items, lines, fonts = new Map()) {
   const at = placesFor(lines, items)
   const marks = (i) => (at.get(i) ?? []).map((l) => ` ${lineMark(l)}`).join('')
-  let text = marks(-1).trimStart()
+  // Pieces of one font that follow each other are turned together: a word is often cut in the middle.
+  let [text, open, kind] = [marks(-1).trimStart(), '', null]
+  const close = () => { text += turned(open, kind); open = '' }
   let last = null
-  for (const [i, t] of items.entries()) { text += `${last === null ? (text ? '\n' : '') : between(last, t, text)}${t.str}${marks(i)}`; last = t }
+  for (const [i, t] of items.entries()) {
+    const gap = last === null ? (text ? '\n' : '') : between(last, t, open || text)
+    const own = t.str.trim() === '' ? kind : fonts.get(t.fontName) ?? null
+    if (own !== kind) { close(); kind = own }
+    open += gap + t.str
+    if (at.has(i)) { close(); text += marks(i) }
+    last = t
+  }
+  close()
   return text
+}
+/** The fonts of a file whose words are kept in an old way, from all pages together. */
+function oldFontsOf(pages) {
+  const texts = new Map()
+  for (const items of pages) { let last = null; for (const t of items) { const was = texts.get(t.fontName) ?? ''; texts.set(t.fontName, `${was}${last === null ? '\n' : last.fontName === t.fontName ? between(last, t, was) : ' '}${t.str}`); last = t } }
+  return oldFonts(texts)
 }
 export const READ = {
   async pdf(bytes, { layout } = {}) {
@@ -106,22 +123,27 @@ export const READ = {
     const until = Date.now() + LOOK_AT_THIN_MS
     const linesUntil = Date.now() + LOOK_FOR_LINES_MS
     const small = new Map()
+    const all = []
     const got = await parse(await forReading(bytes), {
       pagerender: async (page) => {
         const { items } = await page.getTextContent({ normalizeWhitespace: true })
         if (layout) drawn.push({ view: page.view, items: placed(items), picture: items.length < 60 && await hasPicture(page).catch(() => true) })
+        all.push(items)
         let text = textOf(items, [])
         const few = text.replace(/[^\p{L}\p{N}]/gu, '').length
         if (few > 0 && few < FEW && Date.now() < until && await mostlyPicture(page).catch(() => false)) text = `${text.trim()}\n(most of this page is a picture that is not read yet)`
-        else if (few > 0 && Date.now() < linesUntil) { const lines = await linePictures(page, placed(items)).catch(() => []); if (lines.length > 0) small.set(pages.length, { lines, items }) }
+        else if (few > 0 && Date.now() < linesUntil) { const lines = await linePictures(page, placed(items)).catch(() => []); if (lines.length > 0) small.set(pages.length, { lines }) }
         pages.push(text)
         return ''
       },
     }).catch(() => no('cannot-be-opened'))
     const kept = withoutRepeated([...small.values()].map((s) => s.lines))
-    for (const [k, [n, s]] of [...small].entries()) if (kept[k].length > 0) pages[n] = textOf(s.items, kept[k])
+    const lines = new Map([...small.keys()].map((n, k) => [n, kept[k]]))
+    const fonts = oldFontsOf(all)
+    const has = (n) => fonts.size > 0 && all[n].some((t) => fonts.has(t.fontName))
+    for (const [n, items] of all.entries()) if (lines.get(n)?.length > 0 || has(n)) { const tail = /\n\(most of this page[^\n]*$/.exec(pages[n])?.[0] ?? ''; pages[n] = textOf(items, lines.get(n) ?? [], fonts) + tail }
     const empty = pages.filter((p) => p.trim() === '').length
-    return { text: pages.map((p, n) => `[page ${n + 1}]\n${p.trim() || '(no text on this page: a scan or a drawing)'}`).join('\n\n'), pages: got.numpages, notes: empty > 0 ? [`${empty} of ${pages.length} pages hold no text, only pictures.`] : [], ...(layout ? { layout: layoutOf(drawn) } : {}) }
+    return { text: pages.map((p, n) => `[page ${n + 1}]\n${p.trim() || '(no text on this page: a scan or a drawing)'}`).join('\n\n'), pages: got.numpages, notes: [...(empty > 0 ? [`${empty} of ${pages.length} pages hold no text, only pictures.`] : []), ...(fonts.size > 0 ? [OLD_NOTE] : [])], ...(layout ? { layout: layoutOf(drawn) } : {}) }
   },
   async docx(bytes) {
     const zip = await openZip(bytes)
@@ -175,8 +197,9 @@ export const TABLES = {
   async pdf(bytes) {
     const { default: parse } = await import('pdf-parse/lib/pdf-parse.js')
     const pages = []
-    await parse(new Uint8Array(bytes), { pagerender: async (page) => { pages.push(placed((await page.getTextContent({ normalizeWhitespace: true })).items)); return '' } }).catch(() => no('cannot-be-opened'))
-    return pdfTables(pages)
+    await parse(new Uint8Array(bytes), { pagerender: async (page) => { pages.push((await page.getTextContent({ normalizeWhitespace: true })).items); return '' } }).catch(() => no('cannot-be-opened'))
+    const fonts = oldFontsOf(pages)
+    return pdfTables(pages.map((items) => placed(items.map((t) => (fonts.has(t.fontName) ? { ...t, str: turned(t.str, fonts.get(t.fontName)) } : t)))))
   },
   txt: async (bytes) => textTables((await READ.txt(bytes)).text),
 }
