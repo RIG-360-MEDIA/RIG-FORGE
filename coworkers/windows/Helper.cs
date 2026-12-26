@@ -62,7 +62,7 @@ class Link {
   const int Remember = 500, LongestMs = 80000;
   /// 2: files can be written over with the old one kept, work can take long, a locked screen is told, pictures of a window.
   /// 4: programs of the firm's own list.
-  const int Version = 4;
+  const int Version = 5;
   static readonly string[] ForgeHosts = { }; // filled in for each installation; empty = any https address the person types
   static readonly byte[] SpkiHead = { 0x30,0x59,0x30,0x13,0x06,0x07,0x2a,0x86,0x48,0xce,0x3d,0x02,0x01,0x06,0x08,0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07,0x03,0x42,0x00,0x04 };
   readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
@@ -249,7 +249,7 @@ class Link {
     switch (what) {
       case "apps.open": return "is opening a program";
       case "apps.look": case "apps.picture": case "apps.near": return "is looking at a program window";
-      case "apps.type": case "apps.click": case "apps.press": case "apps.pressat": return "is working in a program";
+      case "apps.type": case "apps.write": case "apps.scroll": case "apps.click": case "apps.press": case "apps.pressat": return "is working in a program";
       default: return "is working on your files";
     }
   }
@@ -260,6 +260,7 @@ class Link {
     object by; c.TryGetValue("by", out by);
     var far = new HowFar { job = job };
     object result = null; string status = null, why = null;
+    Guard hands = null;
     var t = new Thread(() => {
       try {
         if (paused) throw new Refused("paused-by-person");
@@ -271,10 +272,10 @@ class Link {
         var a = c["args"] as Dictionary<string, object> ?? new Dictionary<string, object>();
         object allowed; c.TryGetValue("programs", out allowed);
         var rules = Rules(Firm.From(allowed));
-        result = what.StartsWith("pc.") ? PcFiles.Carry(what, a, effect, rules.folders, home, far) : new Guard(rules).Carry(what, a, effect); status = "done"; // made afresh, so a tick taken away counts at once
+        result = what.StartsWith("pc.") ? PcFiles.Carry(what, a, effect, rules.folders, home, far) : (hands = new Guard(rules)).Carry(what, a, effect); status = "done"; // made afresh, so a tick taken away counts at once
       }
       catch (Refused e) { status = "failed"; why = e.Message; }
-      catch (Exception e) { status = effect ? "unsure" : "failed"; why = e is TimeoutException ? "took-too-long" : "not-answering"; }
+      catch (Exception e) { status = effect && (what.StartsWith("pc.") || hands != null && hands.acted) ? "unsure" : "failed"; why = e is TimeoutException ? "took-too-long" : "not-answering"; }
     }) { IsBackground = true };
     t.SetApartmentState(ApartmentState.MTA);
     var slow = effect && PcFiles.MayTakeLong(what);
@@ -435,6 +436,7 @@ class Screen_ : Form {
 static class Start {
   [STAThread]
   static int Main(string[] argv) {
+    Win.RealSizes(); // before the first window
     ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
 #if LAB
     // The test drives the link without the window: the first line connects, the end of input quits.

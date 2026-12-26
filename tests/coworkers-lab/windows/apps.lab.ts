@@ -21,6 +21,7 @@ import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { appTools } from '../../../lib/coworkers/tools-apps'
 import { keep, openFile } from '../../../lib/coworkers/files'
 import { pcTools } from '../../../lib/coworkers/tools-pc'
+import { undoTools } from '../../../lib/coworkers/tools-undo'
 import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '../../integration/coworkers/harness'
 import { Lab, sleep } from './lab'
 
@@ -88,7 +89,7 @@ before(async () => {
   mkdirSync(home)
   writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ link: null, counter: 0, done: [], programs: [], folders: [l.folder], lab: [{ id: 'mail', path: l.mail, level: 'full', free: ['button:zoom:Zoom'], never: [] }] }))
   sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
-  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry([...appTools(sender), ...pcTools({ db: t.db, sender })]), keys, stillHere: async () => true })
+  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry([...appTools(sender), ...pcTools({ db: t.db, sender }), ...undoTools({ db: t.db, sender })]), keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
 })
 after(async () => {
@@ -361,6 +362,7 @@ test('showing how in a program: what was pressed is noted, never the words typed
   assert.deepEqual(await tell({ do: 'watch', program: 'mail' }), { ok: true })
   await sleep(1500)
   await fill(j, w, 'To', 'client@example.com')
+  await sleep(1200) // nobody types and presses in the same moment
   await l.poke('lock')
   // The mouse is the owner's: the test only says where it would have been pressed.
   for (const name of ['Archive', 'Password', 'To', 'Zoom']) assert.deepEqual(await tell({ do: 'point', window: String(w), name }), { ok: true }, name)
@@ -384,7 +386,9 @@ test('pause on the PC stops everything at once; go on lets it work again', { ski
   const a = await j.act('list', {})
   assert.deepEqual([a.status, (a as { why?: string }).why], ['failed', 'paused-by-person'])
   await tell({ do: 'go' })
-  assert.equal((await j.act('list', {})).status, 'done')
+  await sleep(3000)
+  const b = await j.act('list', {})
+  assert.deepEqual([b.status, (b as { why?: string }).why], ['done', undefined])
 })
 
 test('Forge goes away and comes back; the helper is started again: it finds its way back by itself', { skip, timeout: 180_000 }, async () => {

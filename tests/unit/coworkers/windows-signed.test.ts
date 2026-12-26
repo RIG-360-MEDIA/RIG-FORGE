@@ -12,7 +12,7 @@ test('a command is measured by the list signed into it, never by what was only t
   // Without a list of its own a command gets an empty one, not the one that was told.
   assert.match(helper, /if \(all == null \|\| list is string\) return new FirmProgram\[0\];/)
   assert.equal((helper.match(/new Guard\(/g) ?? []).length, 1)
-  assert.match(helper, /new Guard\(rules\)\.Carry/)
+  assert.match(helper, /new Guard\(rules\)\)?\.Carry/)
 })
 
 test('ticked here, allowed there, and signed by the one the admin named: all three, each time', () => {

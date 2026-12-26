@@ -88,7 +88,8 @@ test('the window changes after the yes: nothing is pressed', async () => {
     await l.poke(what)
     assert.equal((await press(k, by(k, 'Send'), true)).why, 'window-changed', what)
     assert.equal((await press(k, by(k, 'Zoom'))).why, 'window-changed', what)
-    assert.equal((await type(k, by(k, 'To', 'edit'), 'x')).why, 'window-changed', what)
+    // Typing goes by the field itself: only when that one changed is it refused.
+    assert.equal((await type(k, by(k, 'To', 'edit'), 'x')).why, what === 'to' ? 'window-changed' : undefined, what)
     assert.deepEqual(l.did(), ['poked'], what)
   }
 })

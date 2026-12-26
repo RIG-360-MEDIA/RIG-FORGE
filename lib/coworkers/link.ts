@@ -19,6 +19,8 @@ import { keepShown, type ShownIn } from './shown'
 import { NotDoneError, StillGoing, type ToolContext } from './tools'
 
 export type { ComputerKind } from './computers'
+const PAUSED_WAIT_MS = 2000
+
 /** `state` counts only while it is online. `old`: the helper there has to be updated for the newest work. */
 export interface Computer { id: string; kind: ComputerKind; name: string; createdAt: Date; seenAt: Date | null; online: boolean; state: ScreenState; old: boolean }
 export interface SignedRequest { computerId: string; counter: number; signature: string; path: string; body: string }
@@ -140,13 +142,16 @@ export class Link {
   /** The next command, if there is one. Each is handed out once. Waits up to `waitMs` for one to come. */
   async next(r: SignedRequest, session: string, waitMs = 0): Promise<{ command: Command | null; now: number; programs?: FirmProgram[] } | null> {
     let programs: { programs?: FirmProgram[] } = {}
+    let paused = false
     const first = await this.signed(r, async (q, c, now) => {
       const state = screenState.safeParse((bodyOf(r) as { state?: unknown } | null)?.state)
       if (state.success && state.data !== c.state && c.session === session) await q(`UPDATE "CoworkerComputer" SET "state" = $2 WHERE "id" = $1`, c.id, state.data)
+      paused = state.success && state.data === 'paused'
       programs = await offered(q, c)
       return take(q, c.id, session, now)
     })
-    const end = Date.now() + waitMs
+    // A paused PC asks again soon, so that "Go on" counts within a moment and not only at the end of a long wait.
+    const end = Date.now() + (paused ? Math.min(waitMs, PAUSED_WAIT_MS) : waitMs)
     let got = first
     while (got && !got.command && Date.now() < end) {
       await new Promise((done) => setTimeout(done, WAIT_STEP_MS))

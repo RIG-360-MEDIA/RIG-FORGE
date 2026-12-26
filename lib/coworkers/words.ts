@@ -214,6 +214,16 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/no-such-|not-found|name-does-not-match|not there/, 'Look it up first and use the exact id and name from the list.'],
   [NOT_CONNECTED, 'Only the person can connect this. Do the rest, and say what they need to connect.'],
   [/broke-off-often/, 'Forge stopped three times while it did this. Leave it out, and tell the person which one could not be read.'],
+  [/dialog-in-front/, 'A box of the program stands in front of that window, so nothing in it can be used. Find the box with apps.list, look at it, and deal with it first.'],
+  [/not-in-the-list/, 'That dropdown does not offer exactly these words. Look at its options and use one of them as it is written.'],
+  [/words-found-more-than-once/, 'Take a longer piece around it, so that it stands there only once.'],
+  [/words-not-found/, 'Look at the letter again and take the words exactly as they stand.'],
+  [/formula-there/, 'That cell works out its value by itself. Change the cells it counts with, or ask the person.'],
+  [/never-saved/, 'This file has no place yet. Ask the person to save it once and pick the folder.'],
+  [/not-saved/, 'The program did not save it. Say so to the person.'],
+  [/letter-is-locked/, 'It is open to read only. Say so to the person.'],
+  [/cannot-scroll/, 'That cannot be moved up or down. Everything it has is shown already.'],
+  [/not-typed-as-asked/, 'The field did not take it: it stands as it was. Look at what it allows.'],
   [/file-changed|changed-meanwhile|changed-since|window-changed|tool-changed/, 'It changed since you looked. Look again, then decide.'],
   [/not-a-|another-kind-of-file|a-picture-has-no-text|unreadable/, 'Use another tool for this kind of file, or say that it cannot be read.'],
   [/brackets?|the-sum|cannot-read-the-sum/, 'Write the sum again, with numbers and + - * / ( ) only.'],
@@ -386,7 +396,9 @@ export const MISSING_ASK = `Before you plan: what is not said, and would change 
 Write at most five lines, each with one thing that is missing, and "look up" if your tools can find it or "ask" if only the person knows. Leave out what does not change the result. If nothing is missing, write only: nothing.`
 export const missingNote = (list: string): string => `You noted what is missing:\n${list}\nLook up first what you can look up. Then ask the person at most three questions, all together, each with your own guess, so a yes is enough. Then write the plan.`
 
-export const lastWordsAsk = (why: string): string => `You must stop now. ${REASONS[why] ?? why}
+/** `much`: it looked at a lot, or a coworker waits for what it found. A few lines would throw that work away. */
+export const lastWordsAsk = (why: string, much = false): string => much ? `You must stop now. ${REASONS[why] ?? why}
+Hand over your work as it stands. Write down everything you found that the task asks for: every figure, date, name and rule, each with its source, in the order of the task. Mark what you could not check. Then what is not done and why. At most 900 words. Do not call a tool. Do not promise anything.` : `You must stop now. ${REASONS[why] ?? why}
 Write to the person in plain words, at most 120 words: what you did, what you found, what is not done and why, and what they could do next. Do not call a tool. Do not promise anything.`
 
 /** Used when the model gives no last words: only what the record shows. */

@@ -8,7 +8,7 @@ import path from 'node:path'
 const TEST = 'tests/coworkers-lab/windows/windows-guard.lab.ts'
 /** [name, from, to] */
 const BREAKS = [
-  ['window not compared before acting', 'if (Print(w, items) != seen) throw new Refused("window-changed");', ''],
+  ['window not compared before acting', 'if (Print(w, items) != seen && (', 'if (false && ('],
   ['names left out of the fingerprint', '{ i.role, i.name, i.id,', '{ i.role, i.id,'],
   ['text left out of the fingerprint', 'i.password ? "hidden" : i.value, i.enabled, i.content }', 'i.enabled, i.content }'],
   ['no yes needed', 'if (kind == "yes" && !approved)', 'if (false)'],
@@ -43,6 +43,16 @@ function run(file, test = TEST, helper = '') {
   })
 }
 
+/** Real kinds of forms. */
+const FORM_TEST = 'tests/coworkers-lab/windows/windows-form.lab.ts'
+const FORM_BREAKS = [
+  ['form: another choice is not noticed', 'i.id, i.chosen, i.whole,', 'i.id, i.whole,'],
+  ['form: a change far down a long text is not noticed', 'i.id, i.chosen, i.whole,', 'i.id, i.chosen,'],
+  ['form: a box in front is not noticed', 'throw new Refused("dialog-in-front")', '{ }'],
+  ['form: a yes is carried out on a window that changed', 'if (Print(w, items) != seen && (!moved ||', 'if (Print(w, items) != seen && moved && (!moved ||'],
+  ['form: a dropdown says yes to anything', 'throw new Refused("not-in-the-list"); return; }', 'return; return; }'],
+  ['form: ticks are not on the card', 'Ticked(i) ??', '(string)null ??'],
+]
 /** The same for the helper and the link: judged by the end-to-end test. A third item names the file. */
 const APPS_TEST = 'tests/coworkers-lab/windows/apps.lab.ts'
 const HELPER = readFileSync('coworkers/windows/Helper.cs', 'utf8').replace(/\r\n/g, '\n')
@@ -55,7 +65,7 @@ const APPS_BREAKS = [
   ['helper: late commands run', '|| !(Convert.ToInt64(c["expiresAt"]) > now)', ''],
   ['helper: commands for another PC run', '|| (string)c["computerId"] != l.computerId', ''],
   ['helper: pause does nothing', 'if (paused) throw', 'if (false) throw'],
-  ['helper: keeps its key after removal', '{ Forget(); onStatus("Removed in Forge"); return; }', '{ onStatus("Removed in Forge"); return; }'],
+  ['helper: keeps its key after removal', '{ Forget("This PC was removed in Forge."); onStatus("Removed in Forge"); return; }', '{ onStatus("Removed in Forge"); return; }'],
   ['helper: plain http anywhere', 'if (u.Scheme != "https" && !(', 'if (false && !('],
   ['guard: the card is not compared', 'if (p.id != program || items[0].name != title || filled == null', 'if (false && filled == null', 'guard'],
   ['guard: a missing field is not noticed', '|| filled.Count != now.Count', '', 'guard'],
@@ -83,13 +93,14 @@ const APPS_BREAKS = [
 ]
 
 let missed = 0
-const all = [...BREAKS.map((b) => [...b, 'old']), ...APPS_BREAKS.map((b) => (b.length === 4 ? b : [...b, 'helper']))]
+const all = [...BREAKS.map((b) => [...b, 'old']), ...FORM_BREAKS.map((b) => [...b, 'form']), ...APPS_BREAKS.map((b) => (b.length === 4 ? b : [...b, 'helper']))]
 const chosen = all.filter((b) => b[0].includes(only))
 // A test that already fails would "catch" everything, so the tests must pass first.
-for (const [kind, test] of [['old', TEST], ['new', APPS_TEST]]) {
-  if (!chosen.some((b) => (b[3] === 'old') === (kind === 'old'))) continue
+const own = (kind) => kind === 'old' || kind === 'form'
+for (const [kind, test] of [['old', TEST], ['form', FORM_TEST], ['new', APPS_TEST]]) {
+  if (!chosen.some((b) => (own(b[3]) ? b[3] : 'new') === kind)) continue
   for (const [n, text] of [['Guard.cs', source], ['Helper.cs', HELPER], ['Files.cs', FILES], ['Inside.cs', INSIDE]]) writeFileSync(path.join(tmp, n), text)
-  const out = await run(path.join(tmp, 'Guard.cs'), test, kind === 'old' ? '' : path.join(tmp, 'Helper.cs'))
+  const out = await run(path.join(tmp, 'Guard.cs'), test, own(kind) ? '' : path.join(tmp, 'Helper.cs'))
   if (!/^# fail 0$/m.test(out) || !/^# pass [1-9]/m.test(out)) {
     console.log(`the tests fail before any break: ${/^not ok \d+ - (.*)$/m.exec(out)?.[1] ?? out.slice(-300)}`)
     process.exit(2)
@@ -104,7 +115,7 @@ for (const [name, from, to, kind] of chosen) {
   writeFileSync(path.join(tmp, 'Files.cs'), kind === 'files' ? FILES.replace(from, () => to) : FILES)
   writeFileSync(path.join(tmp, 'Inside.cs'), kind === 'inside' ? INSIDE.replace(from, () => to) : INSIDE)
   writeFileSync(helper, kind === 'helper' ? HELPER.replace(from, () => to) : HELPER)
-  const out = found === 1 ? await run(file, kind === 'old' ? TEST : kind === 'inside' ? HELPER_TEST : APPS_TEST, helper) : ''
+  const out = found === 1 ? await run(file, kind === 'old' ? TEST : kind === 'form' ? FORM_TEST : kind === 'inside' ? HELPER_TEST : APPS_TEST, own(kind) ? '' : helper) : ''
   const first = /^not ok \d+ - (.*)$/m.exec(out)?.[1]
   const bad = found !== 1 || /error CS\d+|hookFailed/.test(out) || (!first && !/^# fail 0$/m.test(out))
   if (bad || !first) missed += 1

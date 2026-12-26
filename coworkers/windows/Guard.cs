@@ -81,6 +81,63 @@ static class Win {
     if (SendMessageTimeout(h, 0x000C, IntPtr.Zero, text, 2, 5000, out r) == IntPtr.Zero) throw new TimeoutException();
   }
 
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, IntPtr l, int flags, int ms, out IntPtr res);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, StringBuilder l, int flags, int ms, out IntPtr res);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  /// Windows then tells places and sizes as they are on the screen, also when the screen is set to show things larger.
+  public static void RealSizes() {
+    try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch (EntryPointNotFoundException) { }
+    SetProcessDPIAware();
+  }
+  /// Off while a box of its own stands in front of it: a person could not press anything in it either.
+  public static bool IsOn(IntPtr h) { return IsWindowEnabled(h); }
+  static bool IsClass(IntPtr h, string like) { var c = new StringBuilder(256); return h != IntPtr.Zero && GetClassName(h, c, 256) > 0 && Regex.IsMatch(c.ToString(), like, RegexOptions.IgnoreCase); }
+  static int Tell(IntPtr h, int msg, int w, IntPtr l) { IntPtr r; if (SendMessageTimeout(h, msg, new IntPtr(w), l, 2, 5000, out r) == IntPtr.Zero) throw new TimeoutException(); return r.ToInt32(); }
+  /// The whole text of a plain box: the usual question gives only its first 4,096 letters. Null when it is no plain box.
+  public static string WholeText(IntPtr h, int most) {
+    if (!IsClass(h, @"(^|\.)(Rich)?Edit(\d*W?|\.|$)")) return null;
+    var n = Tell(h, 0x000E, 0, IntPtr.Zero);
+    if (n > most) throw new Refused("window-too-big");
+    var s = new StringBuilder(n + 2); IntPtr r;
+    if (SendMessageTimeout(h, 0x000D, new IntPtr(n + 1), s, 2, 5000, out r) == IntPtr.Zero && n > 0) throw new TimeoutException();
+    return s.ToString();
+  }
+
+  public static bool IsPlainCombo(IntPtr h) { return IsClass(h, @"^ComboBox$|^WindowsForms10\.COMBOBOX\.") && ((GetWindowLong(h, -16) & 0x30) == 0 || (GetWindowLong(h, -16) & 0x200) != 0); }
+  /// What a plain dropdown offers, without opening it.
+  public static string[] Options(IntPtr h, int most) {
+    var all = new List<string>();
+    for (int n = Tell(h, 0x0146, 0, IntPtr.Zero), i = 0; i < n && i < most; i++) {
+      var long_ = Tell(h, 0x0149, i, IntPtr.Zero);
+      if (long_ < 0 || long_ > 500) { all.Add(""); continue; }
+      var s = new StringBuilder(long_ + 2); IntPtr r;
+      if (SendMessageTimeout(h, 0x0148, new IntPtr(i), s, 2, 5000, out r) == IntPtr.Zero && long_ > 0) throw new TimeoutException();
+      all.Add(s.ToString());
+    }
+    return all.ToArray();
+  }
+  /// Chooses in a plain dropdown and tells the program so, as Windows does when a person picks. False: that choice is not there.
+  public static bool Choose(IntPtr h, string text) {
+    IntPtr at;
+    if (SendMessageTimeout(h, 0x0158, new IntPtr(-1), text, 2, 5000, out at) == IntPtr.Zero && Marshal.GetLastWin32Error() != 0) throw new TimeoutException();
+    if (at.ToInt32() < 0) return false;
+    Tell(h, 0x014E, at.ToInt32(), IntPtr.Zero);
+    Say(h, 9); Say(h, 1);
+    return true;
+  }
+  /// Own words in a dropdown that takes them. False when it only takes what it offers.
+  public static bool TypeInCombo(IntPtr h, string text) {
+    if ((GetWindowLong(h, -16) & 3) == 3) return false;
+    SetText(h, text);
+    Say(h, 6); Say(h, 5);
+    return true;
+  }
+  static void Say(IntPtr h, int what) { IntPtr r; SendMessageTimeout(GetParent(h), 0x0111, new IntPtr((GetDlgCtrlID(h) & 0xffff) | (what << 16)), h, 2, 5000, out r); }
+
   delegate bool Each(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -154,18 +211,19 @@ static class Folders {
 /// Numbers Windows gives to the facts we ask about a control.
 static class Fact {
   public const int Process = 30002, Type = 30003, Name = 30005, Enabled = 30010, Id = 30011, Class = 30012, Password = 30019, Window = 30020, Framework = 30024,
-    CanExpand = 30028, CanInvoke = 30031, CanSelect = 30036, HasText = 30040, CanToggle = 30041, HasValue = 30043, Value = 30045, ReadOnly = 30046, Expanded = 30070, Toggled = 30086;
-  public static readonly int[] All = { Process, Type, Name, Enabled, Id, Class, Password, Window, Framework, CanExpand, CanInvoke, CanSelect, HasText, CanToggle, HasValue, Value, ReadOnly, Expanded, Toggled };
+    CanExpand = 30028, CanInvoke = 30031, CanSelect = 30036, HasText = 30040, CanToggle = 30041, HasValue = 30043, Value = 30045, ReadOnly = 30046, Expanded = 30070, Toggled = 30086, Help = 30013, CanScroll = 30034, ScrollsDown = 30058, Selected = 30079;
+  public static readonly int[] All = { Process, Type, Name, Enabled, Id, Class, Password, Window, Framework, CanExpand, CanInvoke, CanSelect, HasText, CanToggle, HasValue, Value, ReadOnly, Expanded, Toggled, Help, CanScroll, ScrollsDown, Selected };
 }
-static class Do { public const int Invoke = 10000, Value = 10002, Expand = 10005, Select = 10010, Text = 10014, Toggle = 10015; }
+static class Do { public const int Invoke = 10000, Value = 10002, Expand = 10005, Scroll = 10004, Select = 10010, Text = 10014, Toggle = 10015; }
 
 class Item {
   public static readonly string[] Roles = { "button", "calendar", "checkbox", "combobox", "edit", "hyperlink", "image", "listitem", "list", "menu", "menubar", "menuitem", "progressbar", "radiobutton", "scrollbar", "slider", "spinner", "statusbar", "tab", "tabitem", "text", "toolbar", "tooltip", "tree", "treeitem", "custom", "group", "thumb", "datagrid", "dataitem", "document", "splitbutton", "window", "pane", "header", "headeritem", "table", "titlebar", "separator", "semanticzoom", "appbar" };
   public readonly IUIAutomationElement el;
-  public readonly string role, name, id, cls, framework;
+  public readonly string role, name, id, cls, framework, tip;
   public readonly int process, handle;
-  public readonly bool password, enabled, invoke, toggle, select, expand, hasValue, hasText, readOnly;
-  public string key, value; public bool content, fileBox;
+  public readonly bool password, enabled, invoke, toggle, select, expand, hasValue, hasText, readOnly, scrolls, chosen;
+  /// `whole`: a mark of all of a long text, of which only the beginning is in `value`. `far`: a row too far down to list. `rows`: how many it has.
+  public string key, value, whole; public bool content, fileBox, far; public int rows; public Item combo;
   public Item(IUIAutomationElement e) {
     el = e;
     var t = Num(Fact.Type) - 50000;
@@ -175,14 +233,29 @@ class Item {
     password = Yes(Fact.Password); enabled = Yes(Fact.Enabled);
     invoke = Yes(Fact.CanInvoke); toggle = Yes(Fact.CanToggle); select = Yes(Fact.CanSelect); expand = Yes(Fact.CanExpand);
     hasValue = Yes(Fact.HasValue); hasText = Yes(Fact.HasText); readOnly = Yes(Fact.ReadOnly);
+    scrolls = Yes(Fact.CanScroll) && Yes(Fact.ScrollsDown); chosen = select && Yes(Fact.Selected); tip = name.Trim() == "" ? Str(Fact.Help) : "";
     if (password) value = null;
-    else if (hasValue) value = Str(Fact.Value);
+    else if (hasValue) { value = Str(Fact.Value); if (value.Length >= Guard.CutAt) value = Whole(e); }
     else if (hasText) value = TextOf(e);
+    if (value != null && value.Length > Guard.MaxText) { whole = Guard.Mark(value); value = value.Substring(0, Guard.MaxText - 100) + "… (" + (value.Length - Guard.MaxText + 100) + " more letters in the window)"; }
     if (toggle) value = "ticked=" + Num(Fact.Toggled);
     else if (expand && !hasValue) value = "open=" + Num(Fact.Expanded);
   }
   /// A password, or a field for a code, a PIN or a card number. A whole document is not one field, whatever its name.
-  public bool secret { get { return password || Guard.Holds.Contains(role) && role != "document" && Watch.Secret.IsMatch(name + " " + id); } }
+  public bool secret { get { return password || (cell || Guard.Holds.Contains(role)) && role != "document" && Watch.Secret.IsMatch(name + " " + id); } }
+  /// The same field after the rest of the window has moved on: same names, same place in the program, same content.
+  public string Self { get { return string.Join("\n", role, name, id, cls, framework, content, fileBox, Guard.Mark(value ?? ""), whole); } }
+  /// It can be filled in: a cell of a table too.
+  public bool cell { get { return (role == "dataitem" || role == "custom") && hasValue && !readOnly; } }
+  /// A value that comes back cut off is asked for again, whole.
+  public string Whole(IUIAutomationElement e) {
+    var box = Win.WholeText(new IntPtr(handle), Guard.MostText);
+    if (box != null) return box;
+    if (hasText) return TextOf(e);
+    var now = e.GetCurrentPropertyValue(Fact.Value) as string ?? "";
+    if (now.Length == 4095 || now.Length == 4096) throw new Refused("window-too-big"); // cut off, and no way to the rest
+    return now;
+  }
   public bool canPress { get { return invoke || toggle || select || expand; } }
   object Get(int f) { return el.GetCachedPropertyValue(f); }
   string Str(int f) { return Get(f) as string ?? ""; }
@@ -190,13 +263,18 @@ class Item {
   bool Yes(int f) { return true.Equals(Get(f)); }
   public static string TextOf(IUIAutomationElement e) {
     var t = e.GetCurrentPattern(Do.Text) as IUIAutomationTextPattern;
-    return t == null ? "" : t.DocumentRange.GetText(Guard.MaxText + 1) ?? "";
+    var s = t == null ? "" : t.DocumentRange.GetText(Guard.MostText + 1) ?? "";
+    if (s.Length > Guard.MostText) throw new Refused("window-too-big");
+    return s;
   }
 }
 
 class Guard {
-  public const int MaxText = 20000;
-  const int MaxItems = 1500, MaxDepth = 60, PressMs = 10000;
+  public const int MaxText = 20000, MostText = 2000000, CutAt = 4000;
+  const int MaxItems = 12000, MaxShown = 1500, MaxRows = 150, MaxCells = 60, MaxDepth = 60, PressMs = 10000;
+  /// True from the moment something was pressed or typed. Before that, a failure means that nothing happened.
+  public bool acted;
+  public static string Mark(string s) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s))).Replace("-", ""); }
   readonly CUIAutomation8 uia = new CUIAutomation8();
   readonly IUIAutomationCacheRequest facts;
   static readonly Regex Runs = new Regex(@"macro|visual basic|developer|command (line|prompt)|\bscripts?\b|\badd-?ins?\b|\brun\b(?! spell)|object|\bdde\b|hyperlink", RegexOptions.IgnoreCase);
@@ -250,7 +328,7 @@ class Guard {
     foreach (var h in Win.Tops()) {
       int pid;
       if (Win.GetWindowThreadProcessId(h, out pid) == 0) continue;
-      try { list.Add(new { program = Allowed(pid).id, window = h.ToInt32(), title = Win.Title(h) }); }
+      try { list.Add(new { program = Allowed(pid).id, window = h.ToInt32(), title = Win.Title(h), behind = !Win.IsOn(h) }); }
       catch (Refused) { } // not on the list: its title is not told either
     }
     return list;
@@ -272,24 +350,30 @@ class Guard {
     var items = new List<Item>();
     var root = uia.ElementFromHandleBuildCache(h, facts);
     string path = null;
-    Action<IUIAutomationElement, int, bool, bool> walk = null;
-    walk = (e, depth, content, box) => {
+    Action<IUIAutomationElement, int, bool, bool, Item, Item> walk = null;
+    walk = (e, depth, content, box, above, combo) => {
       if (depth > MaxDepth || items.Count >= MaxItems) throw new Refused("window-too-big");
       var i = new Item(e);
       if (path == null) path = Win.PathOf(i.process);
       else if (i.process != items[0].process && Win.PathOf(i.process) != path) throw new Refused("mixed-window"); // another program drawn inside this one
-      if ((i.value ?? "").Length > MaxText || i.name.Length > MaxText) throw new Refused("window-too-big");
+      if (i.name.Length > MaxText) throw new Refused("window-too-big");
       var page = Page.IsMatch(i.framework) || Page.IsMatch(i.cls);
       i.content = content || page;
       i.fileBox = box = box || (i.cls == "#32770" && Has(e, "1148", "1001", "FileNameControlHost"));
       i.key = items.Count.ToString();
+      i.combo = combo;
+      // Of a long list only the first rows are told, and every chosen one. All of it is in the fingerprint.
+      if (Rows.Contains(i.role) && above != null) i.far = ++above.rows > MaxRows && !i.chosen;
+      if (above != null && above.far) i.far = true;
       items.Add(i);
       var kids = e.GetCachedChildren();
-      for (var n = 0; kids != null && n < kids.Length; n++) walk(kids.GetElement(n), depth + 1, i.content || i.role == "document", box);
+      for (var n = 0; kids != null && n < kids.Length; n++) walk(kids.GetElement(n), depth + 1, i.content || i.role == "document", box, Lists.Contains(i.role) || Rows.Contains(i.role) || above == null ? i : above, i.role == "combobox" ? i : combo);
     };
-    walk(root, 0, false, false);
+    walk(root, 0, false, false, null, null);
+    if (items.Count(i => !i.far) > MaxShown) throw new Refused("window-too-big");
     return items;
   }
+  static readonly HashSet<string> Rows = new HashSet<string> { "listitem", "dataitem", "treeitem" }, Lists = new HashSet<string> { "list", "datagrid", "tree", "table" };
   static bool Has(IUIAutomationElement e, params string[] ids) {
     var kids = e.GetCachedChildren();
     for (var n = 0; kids != null && n < kids.Length; n++) { var k = kids.GetElement(n); if (ids.Contains(k.GetCachedPropertyValue(Fact.Id) as string) || Has(k, ids)) return true; }
@@ -298,7 +382,7 @@ class Guard {
 
   /// One fingerprint for the whole window: titles, controls and what is in them.
   static string Print(IntPtr w, List<Item> items) {
-    var sb = new StringBuilder(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(items.Select(i => new object[] { i.role, i.name, i.id, i.password ? "hidden" : i.value, i.enabled, i.content }).ToArray()));
+    var sb = new StringBuilder(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(items.Select(i => new object[] { i.role, i.name, i.id, i.chosen, i.whole, i.password ? "hidden" : i.value, i.enabled, i.content }).ToArray()));
     sb.Append('\n').Append(w.ToInt64()).Append('\n').Append(items[0].process);
     using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()))).Replace("-", "").ToLowerInvariant();
   }
@@ -311,17 +395,27 @@ class Guard {
     if (i.name.Trim() == "" || i.name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)) return "person"; // nobody can say what it is
     if (Runs.IsMatch(i.name) || (p.never ?? new string[0]).Contains(i.name)) return "never";
     if (p.level == "person") return "person";
+    if (SavesElsewhere(i, all, p)) return "person";
     var same = all.Count(o => o.role == i.role && o.name == i.name && o.canPress);
     var tested = i.role + ":" + i.id + ":" + i.name;
     if (!i.content && (p.free ?? new string[0]).Contains(tested) && all.Count(o => !o.content && o.role + ":" + o.id + ":" + o.name == tested) == 1) return "free";
+    // Ticks, choices, tabs and opening a dropdown fill in a form, as typing does. What was ticked is on the card of the press that sends it.
+    if (!i.content && same == 1 && (i.toggle || i.select || i.role == "combobox") && FillsIn.Contains(i.role)) return "free";
     return same > 1 ? "person" : "yes"; // two that look the same: the person who says yes could not tell which
+  }
+  static readonly HashSet<string> FillsIn = new HashSet<string> { "checkbox", "radiobutton", "tabitem", "combobox" };
+  /// Office's own save page shows no folder that could be checked, so the person presses Save there.
+  static bool SavesElsewhere(Item i, List<Item> all, Program_ p) {
+    return !i.fileBox && (p.id == "word" || p.id == "excel" || p.id == "powerpoint") && Regex.IsMatch(i.name.Trim(), "^save$", RegexOptions.IgnoreCase) && all.Any(o => o.role == "edit" && !o.fileBox && Regex.IsMatch(o.name, "file ?name", RegexOptions.IgnoreCase));
   }
   public static readonly HashSet<string> Holds = new HashSet<string> { "edit", "document", "combobox", "spinner" };
   /// Everything filled in, by the name on the screen. A yes covers exactly this.
   static Dictionary<string, string> Filled(List<Item> items) {
     var f = new Dictionary<string, string>();
+    var cells = items.Count(i => i.cell && !string.IsNullOrEmpty(i.value));
+    if (cells > MaxCells) f["Cells filled in"] = cells.ToString();
     foreach (var i in items) {
-      var text = i.password ? null : !Holds.Contains(i.role) ? null : i.secret && !string.IsNullOrEmpty(i.value) ? "(hidden)" : i.value;
+      var text = i.combo != null && i.role == "listitem" ? null : i.cell && !i.secret && !i.password && !string.IsNullOrEmpty(i.value) ? (cells > MaxCells ? null : i.value) : Ticked(i) ?? (i.password ? null : !Holds.Contains(i.role) && !i.cell ? null : i.secret && !string.IsNullOrEmpty(i.value) ? "(hidden)" : i.value);
       if (string.IsNullOrEmpty(text)) continue;
       var name = i.name.Trim() == "" ? "(no name)" : i.name.Trim();
       var label = name;
@@ -329,6 +423,11 @@ class Guard {
       f[label] = Norm(text);
     }
     return f;
+  }
+
+  static string Ticked(Item i) {
+    if (i.toggle && i.role == "checkbox") return i.value == "ticked=1" ? "ticked" : i.value == "ticked=0" ? "not ticked" : "partly ticked";
+    return i.chosen && (i.role == "radiobutton" || Rows.Contains(i.role)) ? "chosen" : null;
   }
 
   /// One command from Forge. `effect` is true only for a press the person said yes to, just now, on a card.
@@ -341,8 +440,10 @@ class Guard {
       case "apps.list": return new { programs = cfg.programs.Select(p => p.id).ToArray(), windows = OpenWindows() };
       case "apps.open": return Start(s("program"), s("file"));
       case "apps.look": return Look(win());
-      case "apps.type": Named(win(), s("key"), s("seen"), s("field")); return Type(win(), s("key"), s("seen"), s("text"));
+      case "apps.type": Named(win(), s("key"), s("seen"), s("field"), true); return Type(win(), s("key"), s("seen"), s("text"));
       case "apps.click": Named(win(), s("key"), s("seen"), s("control")); return Press(win(), s("key"), s("seen"), false);
+      case "apps.write": Named(win(), s("key"), s("seen"), s("field"), true); return Write(win(), s("key"), s("seen"), s("find"), s("text"));
+      case "apps.scroll": Named(win(), s("key"), s("seen"), s("control"), true); return Scroll(win(), s("key"), s("seen"), s("to"));
       case "apps.press":
         if (!effect) throw new Refused("needs-a-yes");
         Named(win(), s("key"), s("seen"), s("control"));
@@ -359,9 +460,9 @@ class Guard {
     }
   }
   /// The name the person read must be the name of the very control that is used.
-  void Named(int handle, string key, string seen, string name) {
+  void Named(int handle, string key, string seen, string name, bool moved = false) {
     IntPtr w; List<Item> items; Program_ p;
-    if (name == null || Find(handle, key, seen, out w, out items, out p).name != name) throw new Refused("not-on-the-card");
+    if (name == null || Find(handle, key, seen, out w, out items, out p, moved).name != name) throw new Refused("not-on-the-card");
   }
   void OnCard(int handle, string program, string title, Dictionary<string, object> filled) {
     Program_ p;
@@ -456,18 +557,36 @@ class Guard {
     IntPtr w;
     var items = Shown(handle, out w, out p); // a sign-in is not read either
     Hands.Watch(items[0].process); Hands.Looked(items[0].process);
+    var seen = Print(w, items);
+    RememberLook(seen, items);
     return new {
-      program = p.id, title = items[0].name, seen = Print(w, items), filled = Filled(items),
-      items = items.Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.secret ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content }).ToArray()
+      program = p.id, title = items[0].name, seen = seen, filled = Filled(items), behind = !Win.IsOn(w),
+      items = items.Where(i => !i.far).Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.secret ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content,
+        chosen = i.chosen, cell = i.cell, scrolls = i.scrolls, tip = i.tip.Length > 200 ? i.tip.Substring(0, 200) : i.tip, more = i.rows > MaxRows ? i.rows - MaxRows : 0, options = i.role == "combobox" && Win.IsPlainCombo(new IntPtr(i.handle)) ? Win.Options(new IntPtr(i.handle), 60) : null }).ToArray()
     };
   }
+  /// What each field was at a look, kept here for a while. A clock in the window must not stop somebody from filling in a field.
+  static readonly List<KeyValuePair<string, string[]>> looks = new List<KeyValuePair<string, string[]>>();
+  static void RememberLook(string seen, List<Item> items) {
+    lock (looks) { looks.RemoveAll(l => l.Key == seen); looks.Add(new KeyValuePair<string, string[]>(seen, items.Select(i => Mark(i.Self)).ToArray())); if (looks.Count > 20) looks.RemoveAt(0); }
+  }
+  /// The very field that was looked at, when only other things in the window changed. Null when it is not certain.
+  static Item SameField(string seen, string key, List<Item> items) {
+    int n; string[] was;
+    lock (looks) was = looks.Where(l => l.Key == seen).Select(l => l.Value).FirstOrDefault();
+    if (was == null || !int.TryParse(key, out n) || n < 0 || n >= was.Length || was.Count(x => x == was[n]) != 1) return null;
+    var now = items.Where(i => Mark(i.Self) == was[n]).ToList();
+    return now.Count == 1 && Mark(items[0].Self) == was[0] ? now[0] : null;
+  }
 
-  Item Find(int handle, string key, string seen, out IntPtr w, out List<Item> items, out Program_ p) {
+  Item Find(int handle, string key, string seen, out IntPtr w, out List<Item> items, out Program_ p, bool moved = false) {
     w = Open(handle, out p);
+    if (!Win.IsOn(w)) throw new Refused("dialog-in-front");
     items = Read(w);
     Hands.Watch(items[0].process); Hands.MustBeFree(items[0].process);
-    if (Print(w, items) != seen) throw new Refused("window-changed");
-    var i = items.FirstOrDefault(x => x.key == key);
+    Item i = null;
+    if (Print(w, items) != seen && (!moved || (i = SameField(seen, key, items)) == null)) throw new Refused("window-changed");
+    i = i ?? items.FirstOrDefault(x => x.key == key);
     if (i == null) throw new Refused("no-such-control");
     if (!i.enabled) throw new Refused("control-is-off");
     return i;
@@ -475,21 +594,90 @@ class Guard {
 
   public object Type(int handle, string key, string seen, string text) {
     IntPtr w; List<Item> items; Program_ p;
-    var i = Find(handle, key, seen, out w, out items, out p);
+    var i = Find(handle, key, seen, out w, out items, out p, true);
     if (i.password) throw new Refused("password-field");
     if (i.content && i.role != "document" && i.role != "edit") throw new Refused("not-a-text-field");
-    if ((i.role != "edit" && i.role != "document" && i.role != "combobox") ) throw new Refused("not-a-text-field");
+    if (i.role != "edit" && i.role != "document" && i.role != "combobox" && !(i.cell && !i.content)) throw new Refused("not-a-text-field");
     var box = new IntPtr(i.handle);
-    if (i.hasValue ? i.readOnly : !Win.IsPlainBox(box)) throw new Refused("not-a-text-field");
+    if (i.role != "combobox" && (i.hasValue ? i.readOnly : !Win.IsPlainBox(box))) throw new Refused("not-a-text-field");
     if (text == null || text.Length > MaxText || text.Any(c => char.IsControl(c) && c != '\n' && c != '\r' && c != '\t')) throw new Refused("bad-text");
     if (i.fileBox) text = Folders.Check(text, cfg.folders);
-    else if (Regex.IsMatch(text, @"^\s*[=+@\-]") && p.id.StartsWith("excel")) throw new Refused("formula"); // a formula can fetch from the web or start programs
+    else if (Regex.IsMatch(text, @"^\s*[=+@\-]") && !Regex.IsMatch(text, @"^\s*[+-]?\d[\d,. ]*%?\s*$") && p.id.StartsWith("excel")) throw new Refused("formula"); // a formula can fetch from the web or start programs
     Hands.MustBeFree(items[0].process); // looking takes a moment, and the person may have come in between
-    if (i.hasValue) Timed(() => ((IUIAutomationValuePattern)i.el.GetCurrentPattern(Do.Value)).SetValue(text));
+    if (p.id == "excel" && !i.fileBox && i.name.Trim() == "Formula Bar") throw new Refused("not-a-text-field"); // the cell itself is typed in
+    if (p.id == "excel" && i.cell) {
+      // Excel shows what is put in from outside, but its own book does not have it. Its own door writes it, and says what stands there.
+      string stands = null;
+      Timed(() => { stands = Letter.Cell(w, i.name.Trim(), text, () => { acted = true; }); });
+      return new { typed = true, now = Norm(stands) == Norm(text) ? null : i.secret ? "(hidden)" : stands };
+    }
+    var before = Now(i);
+    acted = true;
+    if (i.role == "combobox") ChooseIn(i, text);
+    else if (i.hasValue) Timed(() => ((IUIAutomationValuePattern)i.el.GetCurrentPattern(Do.Value)).SetValue(text));
     else Win.SetText(box, Norm(text).Replace("\n", "\r\n"));
-    var got = i.hasValue ? i.el.GetCurrentPropertyValue(Fact.Value) as string : Item.TextOf(i.el);
-    if (Norm(got) != Norm(text)) throw new Refused("not-typed-as-asked");
-    return new { typed = true };
+    var got = Now(i);
+    if (Norm(got) == Norm(text)) return new { typed = true, now = (string)null };
+    if (got == before || string.IsNullOrEmpty(got)) throw new Refused("not-typed-as-asked");
+    // "12000" became "12,000": the program writes it its own way. What stands there now is told, and is what a card shows later.
+    return new { typed = true, now = i.secret ? "(hidden)" : got.Length > 500 ? got.Substring(0, 500) + "…" : got };
+  }
+  /// What the field holds at this moment, whole.
+  static string Now(Item i) {
+    if (!i.hasValue) return i.role == "combobox" ? ChosenIn(i) ?? "" : Item.TextOf(i.el);
+    var v = i.el.GetCurrentPropertyValue(Fact.Value) as string ?? "";
+    return v.Length >= CutAt ? i.Whole(i.el) : v;
+  }
+  /// A dropdown: what it offers is chosen, and the program is told. Own words only where it takes them.
+  void ChooseIn(Item i, string text) {
+    var h = new IntPtr(i.handle);
+    if (Win.IsPlainCombo(h)) { if (!Win.Choose(h, text) && !Win.TypeInCombo(h, text)) throw new Refused("not-in-the-list"); return; }
+    if (i.hasValue && !i.readOnly) { Timed(() => ((IUIAutomationValuePattern)i.el.GetCurrentPattern(Do.Value)).SetValue(text)); return; }
+    if (!i.expand) throw new Refused("not-a-text-field");
+    var found = false;
+    Timed(() => {
+      var e = (IUIAutomationExpandCollapsePattern)i.el.GetCurrentPattern(Do.Expand);
+      e.Expand();
+      try {
+        IUIAutomationElement one = null;
+        for (var n = 0; n < 20 && one == null; n++) { one = i.el.FindFirst(TreeScope.TreeScope_Descendants, uia.CreateAndCondition(uia.CreatePropertyCondition(Fact.Name, text), uia.CreatePropertyCondition(Fact.CanSelect, true))); if (one == null) Thread.Sleep(50); }
+        if (one != null) { ((IUIAutomationSelectionItemPattern)one.GetCurrentPattern(Do.Select)).Select(); found = true; }
+      } finally { e.Collapse(); }
+    });
+    if (!found) throw new Refused("not-in-the-list");
+  }
+  /// The chosen entry of a dropdown that has no text of its own.
+  static string ChosenIn(Item i) {
+    var s = i.el.GetCurrentPattern(10001) as IUIAutomationSelectionPattern;
+    var all = s == null ? null : s.GetCurrentSelection();
+    return all == null || all.Length == 0 ? null : all.GetElement(0).CurrentName;
+  }
+
+  /// Changes one place of an open letter, or adds at its end. Everything else in it stays, with its looks. `find` stands in it exactly once.
+  object Write(int handle, string key, string seen, string find, string text) {
+    IntPtr w; List<Item> items; Program_ p;
+    var i = Find(handle, key, seen, out w, out items, out p, true);
+    if (p.id != "word" || i.role != "document") throw new Refused("not-an-open-letter");
+    if (string.IsNullOrEmpty(text) && find == null || text == null || text.Length > MaxText || text.Any(c => char.IsControl(c) && c != '\n' && c != '\r' && c != '\t')) throw new Refused("bad-text");
+    Hands.MustBeFree(items[0].process);
+    Timed(() => Letter.Change(w, find == null ? null : Norm(find), Norm(text), () => { acted = true; }));
+    return new { written = true };
+  }
+
+  /// Moves a long list or page, without a mouse. What was out of sight can then be looked at.
+  object Scroll(int handle, string key, string seen, string to) {
+    IntPtr w; List<Item> items; Program_ p;
+    var i = Find(handle, key, seen, out w, out items, out p, true);
+    if (!i.scrolls) throw new Refused("cannot-scroll");
+    if (to != "down" && to != "up" && to != "top" && to != "end") throw new Refused("bad-request");
+    Hands.MustBeFree(items[0].process);
+    acted = true;
+    var s = (IUIAutomationScrollPattern)i.el.GetCurrentPattern(Do.Scroll);
+    Timed(() => {
+      if (to == "top" || to == "end") s.SetScrollPercent(-1, to == "top" ? 0 : 100);
+      else s.Scroll(ScrollAmount.ScrollAmount_NoAmount, to == "down" ? ScrollAmount.ScrollAmount_LargeIncrement : ScrollAmount.ScrollAmount_LargeDecrement);
+    });
+    return new { at = (int)Math.Round(s.CurrentVerticalScrollPercent) };
   }
   static string Norm(string s) { return (s ?? "").Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n'); }
 
@@ -502,12 +690,27 @@ class Guard {
     if (kind == "yes" && !approved) throw new Refused("needs-a-yes");
     if (i.fileBox && kind != "free") foreach (var f in items.Where(x => x.fileBox && x.role == "edit" && (x.id == "1148" || x.id == "1001"))) Folders.Check((f.value ?? "").Trim('"'), cfg.folders);
     Hands.MustBeFree(items[0].process);
+    if (OfficeSave(i, p)) { Timed(() => Letter.Save(w, p.id, () => { acted = true; })); return new { pressed = i.name, now = "saved" }; }
+    acted = true;
+    if (i.combo != null && i.role == "listitem" && Win.IsPlainCombo(new IntPtr(i.combo.handle))) { if (!Win.Choose(new IntPtr(i.combo.handle), i.name)) throw new Refused("not-in-the-list"); return new { pressed = i.name, now = Now(i.combo) == i.name ? "chosen" : "not chosen" }; }
     if (i.role == "button" && Win.Click(new IntPtr(i.handle))) { }
-    else if (i.invoke) Timed(() => ((IUIAutomationInvokePattern)i.el.GetCurrentPattern(Do.Invoke)).Invoke());
+    else if (i.invoke && !(FillsIn.Contains(i.role) && (i.toggle || i.select))) Timed(() => ((IUIAutomationInvokePattern)i.el.GetCurrentPattern(Do.Invoke)).Invoke());
     else if (i.toggle) Timed(() => ((IUIAutomationTogglePattern)i.el.GetCurrentPattern(Do.Toggle)).Toggle());
     else if (i.select) Timed(() => ((IUIAutomationSelectionItemPattern)i.el.GetCurrentPattern(Do.Select)).Select());
-    else Timed(() => { var e = (IUIAutomationExpandCollapsePattern)i.el.GetCurrentPattern(Do.Expand); if (e.CurrentExpandCollapseState == ExpandCollapseState.ExpandCollapseState_Expanded) e.Collapse(); else e.Expand(); });
-    return new { pressed = i.name };
+    // A branch of a tree is chosen and opened: only choosing it would show nothing of what is in it.
+    if (i.expand && (i.role == "treeitem" || !i.invoke && !i.toggle && !i.select)) Timed(() => { var e = (IUIAutomationExpandCollapsePattern)i.el.GetCurrentPattern(Do.Expand); if (e.CurrentExpandCollapseState == ExpandCollapseState.ExpandCollapseState_LeafNode) return; if (e.CurrentExpandCollapseState == ExpandCollapseState.ExpandCollapseState_Expanded) e.Collapse(); else e.Expand(); });
+    return new { pressed = i.name, now = After(i) };
+  }
+
+  /// Word and Excel say "pressed" and then sometimes do nothing. Their own door for saving tells whether it was done.
+  static bool OfficeSave(Item i, Program_ p) { return (p.id == "word" || p.id == "excel") && i.role == "button" && !i.fileBox && Regex.IsMatch(i.name.Trim(), "^save$", RegexOptions.IgnoreCase); }
+
+  /// How a tick or a choice stands after the press. Null for what does not stay pressed, and when the window is gone already.
+  static string After(Item i) {
+    try {
+      if (i.toggle) { var on = i.el.GetCurrentPropertyValue(Fact.Toggled); return on is int ? (int)on == 1 ? "ticked" : (int)on == 0 ? "not ticked" : "partly ticked" : null; }
+      return i.select && (FillsIn.Contains(i.role) || Rows.Contains(i.role)) ? true.Equals(i.el.GetCurrentPropertyValue(Fact.Selected)) ? "chosen" : "not chosen" : null;
+    } catch (COMException) { return null; }
   }
 
   /// A program that hangs must not hang the helper. The answer is then "unsure", never "done".
@@ -517,11 +720,13 @@ class Guard {
     t.SetApartmentState(ApartmentState.MTA);
     t.Start();
     if (!t.Join(PressMs)) throw new TimeoutException();
+    if (bad is Refused) throw bad;
     if (bad != null) throw new InvalidOperationException("control", bad);
   }
 
   [MTAThread]
   static int Main(string[] argv) {
+    Win.RealSizes();
     Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
     var json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
     Guard g;
@@ -540,6 +745,8 @@ class Guard {
           case "windows": answer = g.Windows(); break;
           case "look": answer = g.Look(win()); break;
           case "type": answer = g.Type(win(), s("key"), s("seen"), s("text")); break;
+          case "write": answer = g.Write(win(), s("key"), s("seen"), s("find"), s("text")); break;
+          case "scroll": answer = g.Scroll(win(), s("key"), s("seen"), s("to")); break;
           case "press": answer = g.Press(win(), s("key"), s("seen"), r.ContainsKey("approved") && true.Equals(r["approved"])); break;
           default: throw new Refused("bad-request");
         }

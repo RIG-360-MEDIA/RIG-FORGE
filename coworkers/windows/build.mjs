@@ -5,14 +5,14 @@ import path from 'node:path'
 
 const CSC = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'
 
-export function compile(source, out, { lab = false, window = false, link = [], main = null } = {}) {
-  const args = ['-nologo', '-optimize', '-warn:4', '-platform:x64', window ? '-target:winexe' : '-target:exe', ...(lab ? ['-define:LAB'] : []), ...(main ? [`-main:${main}`] : []), `-out:${path.resolve(out)}`, ...link.map((l) => `-link:${path.resolve(l)}`), '-r:System.Web.Extensions.dll', '-r:System.IO.Compression.dll', ...[source].flat().map((s) => path.resolve(s))]
+export function compile(source, out, { lab = false, window = false, link = [], uses = [], main = null } = {}) {
+  const args = ['-nologo', '-optimize', '-warn:4', '-platform:x64', window ? '-target:winexe' : '-target:exe', ...(lab ? ['-define:LAB'] : []), ...(main ? [`-main:${main}`] : []), `-out:${path.resolve(out)}`, ...link.map((l) => `-link:${path.resolve(l)}`), ...uses.map((l) => `-r:${path.resolve(l)}`), '-r:System.Web.Extensions.dll', '-r:System.IO.Compression.dll', ...[source].flat().map((s) => path.resolve(s))]
   const r = spawnSync(CSC, args, { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(r.stdout + r.stderr)
 }
 
 /** Copies of written-over files, whose turn it is, long work, pictures of a window, showing how (it has the list of secret fields). */
-const PARTS = ['Copies', 'Present', 'Work', 'Picture', 'Watch'].map((n) => process.env[`COWORKERS_${n.toUpperCase()}_SOURCE`] || `coworkers/windows/${n}.cs`)
+const PARTS = ['Copies', 'Present', 'Work', 'Picture', 'Watch', 'Letter'].map((n) => process.env[`COWORKERS_${n.toUpperCase()}_SOURCE`] || `coworkers/windows/${n}.cs`)
 
 export function buildGuard(out, lab = false, source = 'coworkers/windows/Guard.cs', helper = null) {
   const tmp = mkdtempSync(path.join(path.dirname(path.resolve(out)), 'build-'))
