@@ -62,3 +62,26 @@ def test_nothing_changes_when_no_page_is_good(lib, paper):  # noqa: F811
         reading = save.save_reading(con, paper, PAGES, [])
         by_model.take(con, paper, Path("none.pdf"), {2: [RULE, "EMPTY"]}, seen=lambda file, page: "")
         assert con.execute("SELECT id FROM reading WHERE hash = %s AND live", (paper,)).fetchone()[0] == reading
+
+
+def test_a_page_with_a_broken_font_gets_new_words_in_the_place_of_the_old(lib, paper):  # noqa: F811
+    stairs = "7 Stairs shall be 1.2 m wide in every building"
+    with lib.login("worker") as con:
+        read_and_looked_at(con, paper)
+        assert "pages 1 " in by_model.take(con, paper, Path("none.pdf"), {4: [stairs, stairs]}, seen=lambda file, page: "1.2")  # page 4 is fine: not touched
+        assert not any("in every building" in body for _, body in entries(con, paper))
+        con.execute("INSERT INTO broken_text (piece_id, kind, way) SELECT p.id, 'false figures', 'test' FROM piece p JOIN reading r ON r.id = p.reading_id "
+                    "JOIN piece_place l ON l.piece_id = p.id WHERE r.hash = %s AND r.live AND l.page = 4", (paper,))
+        tables = [row for row in entries(con, paper) if "Stairs" not in row[1]]
+        assert "found 1" in by_model.take(con, paper, Path("none.pdf"), {4: [stairs, stairs]}, seen=lambda file, page: "7 1.2")
+        after = entries(con, paper)
+        assert [row for row in after if "Stairs" not in row[1]] == tables
+        assert sum("Stairs" in body for _, body in after) == 1 and any("1.2 m wide in every building" in body for _, body in after)
+        assert con.execute("SELECT count(*) FROM broken_text b JOIN piece p ON p.id = b.piece_id JOIN reading r ON r.id = p.reading_id WHERE r.live AND r.hash = %s AND b.kind <> 'none'", (paper,)).fetchone()[0] == 0
+
+
+def test_a_whole_table_stays_on_a_page_with_a_broken_font(lib, paper):  # noqa: F811
+    with lib.login("worker") as con:
+        read_and_looked_at(con, paper)
+        goes = con.execute(by_model.GOES, (paper, [3, 4])).fetchall()
+        assert len(goes) == 1  # the clause about stairs; not the table of page 3, which nothing says is broken

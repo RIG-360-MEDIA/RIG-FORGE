@@ -6,7 +6,7 @@ has no number here, and says so by having none."""
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -79,8 +79,10 @@ def _order(old: Sequence[tuple[int, int | None, str, int]], new: Sequence[Piece]
     return out + [("new", n) for n in waiting]
 
 
-def put_in(con: psycopg.Connection, file_hash: str, pages: Sequence[Page], pieces: Sequence[Piece]) -> int:
-    """All or nothing: a new reading out of the old one and the found pages, with its search entries and its second looks."""
+def put_in(con: psycopg.Connection, file_hash: str, pages: Sequence[Page], pieces: Sequence[Piece], out: Collection[int] = ()) -> int:
+    """All or nothing: a new reading out of the old one and the found pages, with its search entries and its second looks.
+
+    out: old pieces that the found pages take the place of. The old reading keeps them."""
     with con.transaction():
         old, in_file = con.execute("SELECT id, pages_in_file FROM reading WHERE hash = %s AND live", (file_hash,)).fetchone()
         labels = labels_before(con, file_hash)
@@ -92,14 +94,14 @@ def put_in(con: psycopg.Connection, file_hash: str, pages: Sequence[Page], piece
                     (reading, old, [page.n for page in pages]))
         for page in pages:
             con.execute("INSERT INTO page (reading_id, n, how, score) VALUES (%s, %s, %s, %s)", (reading, page.n, page.how, page.score))
-        rows = con.execute(PIECES, (old,)).fetchall()
+        rows = [row for row in con.execute(PIECES, (old,)).fetchall() if row[0] not in out]
         new_of: dict[int, int] = {}
         ids = [0] * len(pieces)
         scores = {page.n: page.score for page in pages}
         for seq, (which, n) in enumerate(_order(rows, pieces), 1):
             if which == "old":
                 number, parent, _, _ = rows[n]
-                new_of[number] = con.execute(COPY, (reading, new_of[parent] if parent is not None else None, seq, number)).fetchone()[0]
+                new_of[number] = con.execute(COPY, (reading, new_of.get(parent), seq, number)).fetchone()[0]
             else:
                 ids[n] = save.put_piece(con, reading, seq, pieces[n], ids[pieces[n].parent] if pieces[n].parent is not None else None, scores)
         pairs: tuple[Any, ...] = (list(new_of), list(new_of.values()))
@@ -117,6 +119,8 @@ def put_in(con: psycopg.Connection, file_hash: str, pages: Sequence[Page], piece
 def _copy_grids(con: psycopg.Connection, old: int, reading: int, new_of: dict[int, int]) -> None:
     grids: dict[int, int] = {}
     for grid, piece, goes_on in con.execute("SELECT id, piece_id, continues FROM grid WHERE reading_id = %s ORDER BY id", (old,)).fetchall():
+        if piece is not None and piece not in new_of:
+            continue
         grids[grid] = con.execute(
             "INSERT INTO grid (reading_id, piece_id, title, notes, page_from, page_to, sheet, hidden, continues, checks_passed, problem) "
             "SELECT %s, %s, title, notes, page_from, page_to, sheet, hidden, %s, checks_passed, problem FROM grid WHERE id = %s RETURNING id",

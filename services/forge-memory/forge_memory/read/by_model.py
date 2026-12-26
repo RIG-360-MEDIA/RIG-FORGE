@@ -1,4 +1,4 @@
-"""Pages that the scan reader gave up on (faint typewriter pages, bad copies) are read by a model with eyes.
+"""Pages that the scan reader gave up on (faint typewriter pages, bad copies), and typed pages whose broken font gives nonsense, are read by a model with eyes.
 
 A model can write smooth words that are not on the page. So it reads every page twice, from two pictures of different sharpness, and a page counts only when both
 say the same. A figure stays without a mark only if both say it and one of the two scan readers, which work in another way, saw it on the page too.
@@ -34,7 +34,13 @@ EMPTY, NOT_CLEAR = "EMPTY", "[?]"
 SAME = 0.8  # share of the words on which both readings must agree
 LEAST = 5  # words; a page with fewer has a number or a stamp on it and no rule
 MOST_OPEN = 0.15  # share of words that may be missing in a page that is still of use
-WAITING = ("SELECT r.hash, g.n FROM reading r JOIN page g ON g.reading_id = r.id AND g.how = 'not_read' WHERE r.live ORDER BY r.hash, g.n")
+BROKEN = ("SELECT 1 FROM piece p JOIN piece_place l ON l.piece_id = p.id AND l.page = g.n JOIN broken_text b ON b.piece_id = p.id AND b.kind <> 'none' WHERE p.reading_id = r.id")
+WAITING = ("SELECT r.hash, g.n, g.how FROM reading r JOIN page g ON g.reading_id = r.id "
+           f"WHERE r.live AND (%s::text IS NULL OR r.hash = %s) AND (g.how = 'not_read' OR g.how = 'text' AND EXISTS ({BROKEN})) ORDER BY r.hash, g.n")
+# what the new words of a page take the place of: all that stands on it alone, but for a table that is whole
+GOES = ("SELECT p.id FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s AND r.live "
+        "AND (SELECT bool_and(l.page = ANY (%s)) FROM piece_place l WHERE l.piece_id = p.id) "
+        "AND (p.kind <> 'table' OR EXISTS (SELECT 1 FROM broken_text b WHERE b.piece_id = p.id AND b.kind <> 'none'))")
 Pages = Mapping[tuple[str, int], Mapping[int, str]]  # paper and page: what was said at each sharpness
 
 
@@ -121,9 +127,9 @@ def take(con: psycopg.Connection, file_hash: str, file: Path, said: Mapping[int,
     from .cut import cut, keep_lost_text
     from .paper import Page
 
-    waiting = {n for n, in con.execute("SELECT p.n FROM page p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s AND r.live AND p.how = 'not_read'", (file_hash,))}
+    waiting = {n: how for _, n, how in con.execute(WAITING, (file_hash, file_hash)).fetchall()}
     pages, blocks, why = [], [], []
-    for n in sorted(waiting & set(said)):
+    for n in sorted(set(waiting) & set(said)):
         text, share, reason = said_of(said[n])
         if reason:
             why.append(f"{n}: {reason}")
@@ -136,7 +142,9 @@ def take(con: psycopg.Connection, file_hash: str, file: Path, said: Mapping[int,
         found, _ = keep_lost_text(cut(some), {page.n: page.text})
         pieces += [lost_pages._moved(piece, 0, len(pieces)) for piece in found]
     if pieces:
-        lost_pages.put_in(con, file_hash, pages, pieces)
+        typed = [page.n for page in pages if waiting[page.n] == "text"]
+        out = {piece for piece, in con.execute(GOES, (file_hash, typed)).fetchall()} if typed else set()
+        lost_pages.put_in(con, file_hash, pages, pieces, out)
     return f"pages {len(waiting)} found {len(pages)} pieces {len(pieces)} left {why[:12]}"
 
 
@@ -159,7 +167,7 @@ def main() -> int:
     held = _pdfs()
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
         if args.what == "jobs":
-            for file_hash, page in con.execute(WAITING).fetchall():
+            for file_hash, page, _ in con.execute(WAITING, (None, None)).fetchall():
                 if file_hash in held:
                     print(json.dumps({"hash": file_hash, "page": page, "file": str(held[file_hash])}))
             return 0
