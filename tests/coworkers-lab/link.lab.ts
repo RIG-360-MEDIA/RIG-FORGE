@@ -318,6 +318,25 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
   await page.close()
 })
 
+test('showing how: a wrong press and straight back is left out, in a real Chrome', { skip, timeout: 60_000 }, async () => {
+  const page = await ctx.newPage()
+  await page.goto(`${at}/teach`)
+  await popup.reload(); await page.bringToFront()
+  await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /do your work/.test(document.getElementById('said')!.textContent ?? ''))
+  await page.getByRole('link', { name: 'Next page' }).click()
+  await page.waitForURL(/teach2/); await page.waitForTimeout(500)
+  await page.goBack()
+  await page.waitForURL(/teach$/); await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Add line' }).click()
+  await page.waitForTimeout(300)
+  await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''))
+  const [row] = await t.q<{ steps: Array<{ how: string; what: string }> }>(`SELECT * FROM "CoworkerShown" ORDER BY "createdAt" DESC LIMIT 1`)
+  assert.deepEqual(row!.steps.map((s) => [s.how, s.what]), [['open', ''], ['press', 'Add line']])
+  await page.close()
+})
+
 test('shown once, then repeated by the program with other values, up to the sending; the yes sends exactly those', { skip, timeout: 120_000 }, async () => {
   const page = await ctx.newPage()
   await page.goto(`${at}/portal`)

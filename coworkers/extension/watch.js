@@ -4,6 +4,7 @@
  * this computer until they press Finish. It stops by itself after half an hour, or when the tab is closed.
  * When they want, they also say why, or write it. Only that sound goes to Forge at once, to become text; it is kept nowhere.
  */
+import { withoutDetours } from './detours.js'
 import { hearWhy, sendShown } from './link.js'
 import { isNever } from './never.js'
 import { naming } from './page-code.js'
@@ -126,8 +127,9 @@ export async function end(keep) {
   await turn.catch(() => {})
   const w = await now()
   if (w && keep) {
-    if (w.steps.length < 2) { await clear(); throw new Error('nothing-shown') }
-    if (!(await sendShown({ place: w.place, steps: w.steps.map(({ how, what, where, address, came }) => ({ how, what, where, ...(address ? { address } : {}), ...(came ? { came } : {}) })) }))?.kept) throw new Error('full')
+    const steps = withoutDetours(w.steps)
+    if (steps.length < 2) { await clear(); throw new Error('nothing-shown') }
+    if (!(await sendShown({ place: w.place, steps: steps.map(({ how, what, where, address, came }) => ({ how, what, where, ...(address ? { address } : {}), ...(came ? { came } : {}) })) }))?.kept) throw new Error('full')
   }
   await clear()
 }
