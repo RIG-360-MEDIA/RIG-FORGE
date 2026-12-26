@@ -35,10 +35,28 @@ def test_without_a_quote_on_the_page_it_stays_open(field, said, left):
     assert settle({field: said}, {field: said})[1] == [left]
 
 
-def test_a_paper_without_a_day_stays_undated_but_a_change_needs_one():
+def test_a_paper_without_a_day_stays_undated():
     none = {"day": "", "day_words": ""}
     assert settle(none, none)[0]["dated"] is None
-    assert settle({**none, "role": "change"}, {**none, "role": "change"})[1] == ["day"]
+    assert settle(none, {}, {"day": "2023-08-12"})[1] == ["day"], "three readers, three answers"
+
+
+def test_a_day_that_code_can_not_read_needs_all_three():
+    page, odd = PAGE + "\nNew Delhi, the Ist July, 2022", {"day": "2022-07-01", "day_words": "New Delhi, the Ist July, 2022"}
+    assert settle(odd, odd, page=page)[1] == ["day"]
+    assert settle(odd, odd, odd, page=page)[0]["dated"] == "2022-07-01"
+
+
+def test_readers_who_quote_the_same_printed_name_mean_the_same_law():
+    hindi, english = {"law": "new: नगर पालिका अधिनियम"}, {"law": "new: Municipal Law of the Hill Towns"}
+    assert settle(hindi, english)[1] == ["law"]
+    assert settle(hindi, english, english | {"law": "new: Goa Town Act"})[0]["law"] == "Goa Town Act"
+
+
+def test_a_paper_that_is_no_rule_needs_no_law():
+    other = {"role": "other", "law": "", "law_words": ""}
+    card, missing = settle(other, other)
+    assert not missing and card["role"] == "other" and card["law"] == ROW["law"]
 
 
 def test_a_change_goes_under_the_law_it_alters_not_under_its_own_name():
@@ -55,6 +73,7 @@ def test_a_place_that_is_not_on_the_page_must_be_seen_by_a_reader():
     row = {**ROW, "place": "Hillcrest"}
     assert settle({}, {}, row=row)[1] == ["place"]
     assert settle({}, {}, {"place_right": "yes"}, row=row)[0]
+    assert settle({}, {}, {"place_right": "no"})[1] == ["place"], "and one who sees another place is heard"
 
 
 def test_another_year_is_another_law():
