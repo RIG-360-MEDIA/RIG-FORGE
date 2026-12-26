@@ -300,7 +300,7 @@ test('what fills the model: counted at each call, shown to an admin of this firm
   const w = await world((h) => (h.turn === 1 ? [['web.open', { url: 'https://page.example/1' }]] : 'end'))
   await w.job('look at the page')
   await w.drain()
-  const [first, last] = await t.q<{ fill: Record<string, number> }>(`SELECT "fill" FROM "CoworkerModelCall" WHERE "requestKey" ~ '^t[0-9]+$' ORDER BY "createdAt"`)
+  const [first, last] = await t.q<{ fill: Record<string, number> }>(`SELECT "fill" FROM "CoworkerModelCall" WHERE "requestKey" ~ '^t[0-9]+$' ORDER BY length("requestKey"), "requestKey"`)
   assert.ok(first!.fill.rules! > 200 && first!.fill.tools! > 200 && first!.fill.memory! > 15 && first!.fill.talk! > 5, JSON.stringify(first))
   assert.deepEqual([first!.fill.results, last!.fill.rules, last!.fill.memory], [0, first!.fill.rules, first!.fill.memory])
   assert.ok(last!.fill.results! > 0 && last!.fill.talk! > first!.fill.talk!)
