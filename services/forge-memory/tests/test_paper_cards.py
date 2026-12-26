@@ -109,6 +109,21 @@ def test_an_old_law_without_a_date_is_cancelled_only_by_its_full_name(lib, city)
     assert lib.standing(loose)[0] != "replaced"
 
 
+def test_an_act_replaces_its_ordinance_from_the_same_day(lib, city):
+    ordinance = lib.add(city, "growth ordinance", "main", "2022-10-17", title="Growth Ordinance, 2022")
+    lib.add(city, "growth act", "main", "2023-01-02", starts="2022-10-17", title="Growth Act, 2022", replaces=[{"family": "growth ordinance", "page": 2, "words": "replaces Growth Ordinance, 2022"}])
+    assert lib.standing(ordinance)[0] == "replaced"
+
+
+def test_of_two_acts_that_print_only_a_year_the_later_one_counts(lib, city):
+    said = [{"family": "plan act", "page": 9, "words": "The Plan Act, 1975 is hereby repealed"}]
+    old = lib.add(city, "plan act", "main", None, title="Plan Act, 1975")
+    new = lib.add(city, "city plan act", "main", None, title="City Plan Act, 2018", replaces=said)
+    assert [lib.standing(h)[0] for h in (old, new)] == ["replaced", "latest"]
+    early = lib.add(city, "first plan act", "main", None, title="First Plan Act, 1960", replaces=[{"family": "city plan act", "page": 9, "words": "The City Plan Act, 2018"}])
+    assert [lib.standing(h)[0] for h in (early, new)] == ["latest", "latest"]
+
+
 def test_a_draft_or_a_doubtful_paper_can_never_put_a_rule_away(lib, city):
     old = lib.add(city, "zoning rules", "main", "2010-01-01")
     repeal = [{"family": "zoning rules", "page": 2, "words": "are hereby repealed"}]
