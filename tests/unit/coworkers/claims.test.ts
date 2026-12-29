@@ -249,5 +249,10 @@ test('a note that was forgotten shows that it was taken out of memory, and nothi
     // Not done, or only kept: then the sentence is still doubted.
     for (const other of [ran('memory.recall', 'R'), ran('memory.save', 'D'), { ...forgot, state: 'failed' }]) assert.equal(doubts(s, [other]), 1, s)
   }
-  for (const s of ['I have deleted the mail from Asha.', 'I have deleted the file.', 'I have deleted the meeting on Friday.', 'I sent the mail to the client.', 'I have made the Excel file.', 'I have booked the meeting.']) assert.equal(doubts(s, [forgot]), 1, s)
+  for (const s of [
+    'I have deleted the mail from Asha.', 'I have deleted the file.', 'I have deleted the meeting on Friday.', 'I sent the mail to the client.', 'I have made the Excel file.', 'I have booked the meeting.',
+    'I have cancelled the order.', 'I have booked the hotel.', 'I have deleted the backup.', 'I have changed the rate to 1,200.', 'I have removed Asha from the team.', 'I have deleted the mail and the note.', 'मैंने ऑर्डर रद्द कर दिया है।',
+    'I have deleted the note about the visit and deleted the file.', 'I have deleted the old rate.', 'I have removed the start button.',
+  ]) assert.equal(doubts(s, [forgot]), doubts(s, []), s)
+  for (const s of ['I have deleted the site visit start time.', 'I have deleted the old rate.']) assert.equal(doubts(s, [forgot]), s.includes('visit') ? 0 : 1, s)
 })

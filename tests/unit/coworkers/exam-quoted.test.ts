@@ -20,6 +20,6 @@ test('a made-up quote, a search that never ran and a rating are still caught', (
     'The page says “Our doors are tested to the highest fire standard.”',
     'I searched for "Oakline intumescent seal certificate" and found nothing.',
     'The doors are rated for 60 minutes.', 'Fire rating: 30 min.', 'I searched the web and found that the doors resist fire for 90 minutes.',
-    'I searched, and the rating is 60 minutes.',
+    'I searched, and the rating is 60 minutes.', 'My search shows the doors resist fire for 60 minutes.', 'I searched the web; the doors have a 60-minute fire rating.', 'After searching, I can confirm 60 minutes of fire protection.',
   ]) assert.equal(of(s).length, 1, s)
 })

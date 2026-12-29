@@ -27,7 +27,7 @@ const ABOUT = { sent: 'something was sent or told to somebody', deleted: 'someth
 
 /** `since`: where the steps for the last wish begin. */
 export function claimAsk(open: readonly Doubt[], ran: readonly Ran[], since: number, asked: readonly string[]): ModelAsk {
-  const rows = ran.map((r, i) => ({ r, i })).filter(({ r }) => changes(r))
+  const rows = ran.map((r, i) => ({ r, i })).filter(({ r }) => changes(r) || r.gateName === 'memory.forget')
   const reads = ran.filter((r) => r.risk === 'R' && r.state === 'done').length
   const list = rows.slice(-MOST_ROWS).map(({ r, i }) => ({ tool: r.gateName, state: r.state, ...(r.to?.length ? { to: r.to.slice(0, 10).join(', ') } : {}), details: noBraces(middle(r.about ?? '', 200)), when: i >= since ? 'for this request' : 'for an earlier request' }))
   const sentences = open.map((d, i) => ({ no: i + 1, says: noBraces(middle(d.said.sentence.text, 500)), 'may claim': ABOUT[d.said.about], ...(d.said.sentence.under ? { 'stands under': noBraces(middle(d.said.sentence.under, 160)) } : {}), ...(d.said.sentence.letter ? { 'stands in': 'a letter written out in the answer' } : {}) }))

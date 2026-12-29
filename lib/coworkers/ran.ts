@@ -11,15 +11,22 @@ export interface Ran { gateName: string; risk: Risk; state: string; about?: stri
 export const groupOf = (r: Ran): string => r.gateName.split('.')[0] ?? ''
 /** The person asked for a note to be taken out, and said yes to it: that is a doing, unlike a note the coworker keeps for itself. */
 const forgets = (r: Ran): boolean => r.gateName === 'memory.forget'
-const OF_MEMORY = /\bmemor|\bremember|\bnotes?\b|\bforg[eo]t|याद|नोट/i
-/** A note that is gone shows nothing about a mail, a file or a meeting that is said to be gone. */
-const OF_ELSEWHERE = /\b(?:(?:e-?)?mails?|letters?|drafts?|files?|folders?|documents?|drawings?|photos?|events?|meetings?|calendar|tasks?|tickets?|projects?|contacts?|reminders?|proposals?|registers?|messages?)\b|मेल|फ़ाइल|फाइल|फोल्डर|मीटिंग|बैठक|टास्क/i
-const showsForgotten = (words: string): boolean => OF_MEMORY.test(words) || !OF_ELSEWHERE.test(words)
+const OF_MEMORY = /\bmemor(?:y|ies)\b|\bnotes?\b|याद|नोट/i
+const NOTE_ABOUT = /\bnotes?\b[^,;.]{0,40}?\b(?:about|on|of|for|that|saying|called)\b(?:(?! and\b)[^,;.])*/gi
+const OF_ELSEWHERE = /\b(?:(?:e-?)?mails?|letters?|drafts?|files?|folders?|documents?|drawings?|photos?|pictures?|events?|meetings?|appointments?|calendar|tasks?|tickets?|projects?|contacts?|reminders?|proposals?|registers?|messages?|orders?|backups?|accounts?|teams?|rows?|lists?)\b|मेल|फ़ाइल|फाइल|फोल्डर|मीटिंग|बैठक|टास्क|ऑर्डर/gi
+const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{M}\p{N}]{4,}/gu) ?? []
+/** A forgotten note shows only that this note is gone: the sentence speaks of a note or of memory, or names what the note was about, and of no other thing. */
+function showsForgotten(r: Ran, words: string): boolean {
+  const topic = wordsOf(/"topic"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(r.about ?? '')?.[1] ?? '')
+  const said = wordsOf(words)
+  const other = (words.replace(NOTE_ABOUT, 'note').match(OF_ELSEWHERE) ?? []).filter((w) => !topic.some((t) => t.startsWith(w.toLowerCase()) || w.toLowerCase().startsWith(t)))
+  return other.length === 0 && (OF_MEMORY.test(words) || (topic.length > 0 && topic.filter((t) => said.includes(t)).length * 2 > topic.length))
+}
 /** The coworker's own order of work: a plan or a note to itself changes nothing outside. */
 export const isOwnWork = (r: Ran): boolean => /^(?:plan|memory|person|results|job|team)\./.test(r.gateName) && !forgets(r)
 /** Typed into a page, and not sent: nothing changed on the site. */
 const onlyTyped = (r: Ran): boolean => r.risk === 'D' && /^(?:site|recipe)\./.test(r.gateName)
-export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r) && !onlyTyped(r)
+export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r) && !forgets(r) && !onlyTyped(r)
 /** Behind these can be anything: a web form, a program on the PC, a tool the firm added. */
 const ANYTHING: readonly string[] = ['added', 'apps', 'forms', 'page', 'site', 'recipe', 'browser']
 /** What each group of Forge's own tools has to do with. A group that is not here may be new, and then it is believed. */
@@ -59,7 +66,7 @@ const endsReminder = (r: Ran, words: string): boolean => r.gateName === 'standin
 /** Can this step be what is claimed? `verb`: what is said to be done. `words`: the whole sentence, its things in English. */
 export function canShow(r: Ran, about: About, verb: string, words: string): boolean {
   if (about === 'sent') return (r.risk === 'S' && (!PAID.test(verb) || mayBeAny(r))) || (TO_DRIVE.test(verb) && changes(r) && ['drive', 'onedrive'].includes(groupOf(r)))
-  if (forgets(r)) return (about === 'deleted' || about === 'changed') && showsForgotten(words)
+  if (forgets(r)) return (about === 'deleted' || (about === 'changed' && /remov|delet|eras|clear|forg[eo]t|taken|took|wip/i.test(verb))) && showsForgotten(r, words)
   if (about === 'deleted') return takesAway(r) || endsReminder(r, words)
   if (about === 'file') return makesFile(r) || DRAFTED(r, words) || (/attach/i.test(verb) && r.risk === 'S')
   if (CANCEL.test(verb)) return takesAway(r) || endsReminder(r, words) || (r.gateName === 'mailwatch.stop' && fits(r, words))
