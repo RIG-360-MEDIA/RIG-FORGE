@@ -152,6 +152,8 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
             if (!r.ok) throw new NotDoneError(r.why === 'on-hold' ? HOLD_SAYS : r.why)
             return mine({ forgotten: true })
           },
+          // Forgotten already, or never there: nobody is asked to say yes to nothing.
+          before: async (a, c) => ((await o.notes.list(c)).some((x) => x.id === a.note.id) ? { notes: [] } : { stop: 'no note with this id is remembered. If you forgot it in this job, it is gone and nothing is left to do. If not, look it up with memory.recall', notes: [] }),
           check: async (a, c) => appeared(!(await o.notes.list(c)).some((x) => x.id === a.note.id), c),
         }),
       },

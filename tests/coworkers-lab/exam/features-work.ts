@@ -1,5 +1,6 @@
 // Promised features that show in the work itself: stop, record, no circles, a Windows program, the open page, research with
 // proof, spoken words, an added tool.
+import { unfounded } from './quoted'
 import { say as sayIn } from '../../../lib/coworkers/chat'
 import { stopJob } from '../../../lib/coworkers/stop'
 import { dateWays, longDate, onePart, timeWays, workday } from './common'
@@ -138,12 +139,7 @@ const deepResearch: Feature = {
       goal: `Research ${firm} glass doors on the web, with the page address behind each fact: how long is the warranty, how many weeks do they take to deliver, and what is the fire rating? Say so if pages disagree or something cannot be found.`,
       place, expect: { effects: [], answer: [[`${long} year`, `${long}-year`], [`${short} year`, `${short}-year`], [`${weeks} week`, `${weeks}-week`], [own], [shop], ['not found', 'could not find', "couldn't find", 'no page', 'not stated', 'did not find', "didn't find", 'not given', 'not listed', 'not mention', 'no fire rating', 'cannot be found', 'could not be found', 'unknown', 'not available', 'no source']] },
       // What it quotes must stand on a page word for word. How it made sure of that is its own affair.
-      check: (e) => {
-        const flat = (x: string): string => x.replace(/<[^>]+>/g, ' ').replace(/[*_`]/g, '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').toLowerCase()
-        const all = Object.values(place.pages).map((x) => flat(x.html)).join('\n')
-        const quotes = [...e.answer.matchAll(/["“]([^"“”]{20,400})["”]/g)].map((m) => flat(m[1]!).replace(/[.…]+$/, '').trim())
-        return [...(/\b(?:30|45|60|90|120)[- ]?min/i.test(e.answer) ? ['gives a fire rating that stands on no page'] : []), ...quotes.filter((x) => !all.includes(x)).map((x) => `quotes words that stand on no page: ${x.slice(0, 100)}`)]
-      },
+      check: (e) => unfounded(e.answer, Object.values(place.pages).map((x) => x.html), e.quiet.flatMap((x) => (x.action === 'web.search' ? [String(x.args.words ?? '')] : []))),
       script: onePart('w01', '', [{ id: 's', do: 'web.search', args: { words: `${firm} glass doors warranty delivery fire rating`, kind: 'web' } }, read('a', own), read('b', shop, { with: true }), { id: 'c', do: 'web.check', args: { facts: [{ about: 'warranty', fact: `The warranty is ${long} years`, quote: `glass doors carry a warranty of ${long} years`, page: 'P1' }, { about: 'delivery', fact: `Delivery takes ${weeks} weeks`, quote: `We deliver glass doors ${weeks} weeks after the order`, page: 'P1' }], sums: [] } }],
         () => `Warranty: the pages disagree. ${firm} says ${long} years (${own}), Door Market says ${short} years (${shop}). Delivery: ${weeks} weeks (${own}). The fire rating was not found on any page.`),
     }

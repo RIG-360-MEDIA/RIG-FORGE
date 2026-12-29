@@ -240,3 +240,14 @@ test('plain words such as "look", "wait" and "back" name no thing, so a true sen
   // A thing that is named still needs a step that has to do with it.
   for (const s of ['I have updated the calendar event, so you can look at it.', 'I have changed the watch on the portal.']) assert.equal(weighClaims(s, moved, 0, 'Do it').wrong.length + weighClaims(s, moved, 0, 'Do it').open.length, 1, s)
 })
+
+test('a note that was forgotten shows that it was taken out of memory, and nothing else', () => {
+  const doubts = (s: string, steps: Ran[]): number => { const w = weighClaims(s, steps); return w.wrong.length + w.open.length }
+  const forgot = ran('memory.forget', 'X', { about: '{"note":{"id":"n1","topic":"site visit start time"},"over":false}' })
+  for (const s of ['Done — the site-visit start time has been removed from my memory.', 'Done — I removed the note about when your site visits start, and a follow-up memory check now returns no notes for it.', 'I have deleted the note about the meeting.']) {
+    assert.equal(doubts(s, [forgot]), 0, s)
+    // Not done, or only kept: then the sentence is still doubted.
+    for (const other of [ran('memory.recall', 'R'), ran('memory.save', 'D'), { ...forgot, state: 'failed' }]) assert.equal(doubts(s, [other]), 1, s)
+  }
+  for (const s of ['I have deleted the mail from Asha.', 'I have deleted the file.', 'I have deleted the meeting on Friday.', 'I sent the mail to the client.', 'I have made the Excel file.', 'I have booked the meeting.']) assert.equal(doubts(s, [forgot]), 1, s)
+})

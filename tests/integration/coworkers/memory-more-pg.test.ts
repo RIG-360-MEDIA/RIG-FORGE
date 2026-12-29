@@ -159,6 +159,26 @@ test('a fact that is over is ended with its day, by the person or with their yes
   assert.equal(await x.notes.back(boss, f.id), true)
 })
 
+test('a note that is forgotten is not asked about a second time, and Forge does not doubt that it is gone', { skip }, async () => {
+  let id = ''
+  let second = ''
+  const x = await make((h) => {
+    if (h.turn === 1) return [['memory.recall', { words: 'site visits' }]]
+    if (h.turn === 2) id = /"id":"([^"]+)"/.exec(h.last)![1]!
+    if (h.turn === 4) second = h.last
+    return h.turn < 4 ? [['memory.forget', { note: { id, topic: 'Site visits' }, over: false }]] : 'Done. I have deleted the note about your site visits.'
+  })
+  await x.me('Site visits', 'Site visits start at 8:40')
+  const job = await x.run('Forget when my site visits start')
+  await x.w.sayYes()
+  await x.w.drain()
+  const cards = await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'memory' AND "action" = 'forget' ORDER BY "createdAt"`, job)
+  assert.equal(cards.filter((c) => c.status === 'done').length, 1)
+  assert.equal(cards.filter((c) => c.status === 'waiting').length, 0, 'one yes is enough')
+  assert.match(second, /it is gone and nothing is left to do/)
+  assert.equal((await x.w.row(job)).answer, 'Done. I have deleted the note about your site visits.', 'no word of doubt under a true sentence')
+})
+
 test('what was said no to is not suggested again; other figures are something new; "remember" opens it (PJ9, R13)', { skip }, async () => {
   let save: object = { about: 'project', topic: 'Lift lobby', text: 'The lift lobby is 2100 wide in this project' }
   let answer = ''

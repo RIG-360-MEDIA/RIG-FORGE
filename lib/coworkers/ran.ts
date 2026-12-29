@@ -9,8 +9,14 @@ import type { Risk } from './tools'
 export interface Ran { gateName: string; risk: Risk; state: string; about?: string; to?: readonly string[] }
 
 export const groupOf = (r: Ran): string => r.gateName.split('.')[0] ?? ''
+/** The person asked for a note to be taken out, and said yes to it: that is a doing, unlike a note the coworker keeps for itself. */
+const forgets = (r: Ran): boolean => r.gateName === 'memory.forget'
+const OF_MEMORY = /\bmemor|\bremember|\bnotes?\b|\bforg[eo]t|याद|नोट/i
+/** A note that is gone shows nothing about a mail, a file or a meeting that is said to be gone. */
+const OF_ELSEWHERE = /\b(?:(?:e-?)?mails?|letters?|drafts?|files?|folders?|documents?|drawings?|photos?|events?|meetings?|calendar|tasks?|tickets?|projects?|contacts?|reminders?|proposals?|registers?|messages?)\b|मेल|फ़ाइल|फाइल|फोल्डर|मीटिंग|बैठक|टास्क/i
+const showsForgotten = (words: string): boolean => OF_MEMORY.test(words) || !OF_ELSEWHERE.test(words)
 /** The coworker's own order of work: a plan or a note to itself changes nothing outside. */
-export const isOwnWork = (r: Ran): boolean => /^(?:plan|memory|person|results|job|team)\./.test(r.gateName)
+export const isOwnWork = (r: Ran): boolean => /^(?:plan|memory|person|results|job|team)\./.test(r.gateName) && !forgets(r)
 /** Typed into a page, and not sent: nothing changed on the site. */
 const onlyTyped = (r: Ran): boolean => r.risk === 'D' && /^(?:site|recipe)\./.test(r.gateName)
 export const changes = (r: Ran): boolean => r.risk !== 'R' && !isOwnWork(r) && !onlyTyped(r)
@@ -53,6 +59,7 @@ const endsReminder = (r: Ran, words: string): boolean => r.gateName === 'standin
 /** Can this step be what is claimed? `verb`: what is said to be done. `words`: the whole sentence, its things in English. */
 export function canShow(r: Ran, about: About, verb: string, words: string): boolean {
   if (about === 'sent') return (r.risk === 'S' && (!PAID.test(verb) || mayBeAny(r))) || (TO_DRIVE.test(verb) && changes(r) && ['drive', 'onedrive'].includes(groupOf(r)))
+  if (forgets(r)) return (about === 'deleted' || about === 'changed') && showsForgotten(words)
   if (about === 'deleted') return takesAway(r) || endsReminder(r, words)
   if (about === 'file') return makesFile(r) || DRAFTED(r, words) || (/attach/i.test(verb) && r.risk === 'S')
   if (CANCEL.test(verb)) return takesAway(r) || endsReminder(r, words) || (r.gateName === 'mailwatch.stop' && fits(r, words))
